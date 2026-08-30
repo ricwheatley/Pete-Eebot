@@ -11,6 +11,7 @@ from pete_e.application.composition import (
     provide_apple_health_ingestor,
     provide_cycle_service,
     provide_daily_sync_service,
+    provide_plan_generation_context_assembler,
     provide_plan_service,
     provide_postgres_dal,
     provide_telegram_client,
@@ -23,6 +24,7 @@ from pete_e.application.composition import (
     provide_withings_client,
 )
 from pete_e.application.adapter_contracts import NotificationChannel
+from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
@@ -114,7 +116,19 @@ def _register_defaults(container: Container) -> None:
             client=c.resolve(AppleDropboxClient),
         ),
     )
-    container.register(PlanService, factory=lambda c: provide_plan_service(dal=c.resolve(PostgresDal)))
+    container.register(
+        PlanGenerationContextAssembler,
+        factory=lambda c: provide_plan_generation_context_assembler(
+            dal=c.resolve(PostgresDal)
+        ),
+    )
+    container.register(
+        PlanService,
+        factory=lambda c: provide_plan_service(
+            dal=c.resolve(PostgresDal),
+            context_assembler=c.resolve(PlanGenerationContextAssembler),
+        ),
+    )
     container.register(UserService, factory=lambda c: provide_user_service(dal=c.resolve(PostgresDal)))
     container.register(
         WgerExportService,

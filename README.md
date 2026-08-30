@@ -711,6 +711,7 @@ Useful docs:
 - `docs/production_readiness_checklist.md`
 - `docs/credential_incident_runbook.md`
 - `docs/planner_feature_flags.md`
+- `docs/plan_generation_context.md`
 - `docs/unified_global_planner.md`
 - `docs/pete_coach_openapi.yaml`
 - `CONTRIBUTING.md`

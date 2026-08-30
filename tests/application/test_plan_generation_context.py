@@ -1,0 +1,343 @@
+"""Tests for the Stage 1 immutable plan-generation input seam."""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+from datetime import date
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+    PlanGenerationContextAssembler,
+)
+from pete_e.application.services import PlanService
+from pete_e.domain.plan_generation_context import (
+    AthleteReference,
+    PlanGenerationContext,
+    PlanGenerationContextProvenance,
+    PlanGenerationInputProvenance,
+    PlanGenerationSource,
+)
+from pete_e.domain.profile import UserProfile
+from pete_e.domain.running_planner import RunningGoal
+from pete_e.infrastructure.di_container import build_container
+from pete_e.infrastructure.postgres_dal import PostgresDal
+
+
+GENERATION_DATE = date(2026, 9, 7)
+TRAINING_MAXES = {
+    "bench": 120.0,
+    "squat": 180.0,
+    "deadlift": 220.0,
+    "ohp": 70.0,
+}
+
+
+def _settings(**overrides: Any) -> SimpleNamespace:
+    values = {
+        "PETEEEBOT_DEFAULT_PROFILE_SLUG": "default-athlete",
+        "PETEEEBOT_DEFAULT_PROFILE_NAME": "Default Athlete",
+        "USER_DATE_OF_BIRTH": date(1980, 1, 2),
+        "USER_HEIGHT_CM": 180,
+        "USER_GOAL_WEIGHT_KG": 80.0,
+        "USER_TIMEZONE": "Europe/London",
+        "RUNNING_TARGET_RACE": "marathon",
+        "RUNNING_RACE_DATE": date(2027, 4, 18),
+        "RUNNING_TARGET_TIME": "03:30:00",
+        "RUNNING_WEIGHT_LOSS_TARGET_KG": 12.0,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+class ReadOnlyDataSource:
+    def __init__(self) -> None:
+        self.training_maxes = dict(TRAINING_MAXES)
+        self.health = [
+            {
+                "date": date(2026, 9, 6),
+                "sleep_total_minutes": 440.0,
+                "nested": {"source": "apple"},
+            }
+        ]
+        self.running = [
+            {
+                "date": date(2026, 9, 5),
+                "distance_km": 8.0,
+                "samples": [1, 2],
+            }
+        ]
+        self.calls: list[tuple[Any, ...]] = []
+
+    def get_latest_training_maxes(self) -> dict[str, float]:
+        self.calls.append(("training_maxes",))
+        return self.training_maxes
+
+    def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
+        self.calls.append(("health", days))
+        return self.health
+
+    def get_recent_running_workouts(
+        self,
+        *,
+        days: int,
+        end_date: date,
+    ) -> list[dict[str, Any]]:
+        self.calls.append(("running", days, end_date))
+        return self.running
+
+    def save_full_plan(self, _payload: object) -> int:  # pragma: no cover - guard
+        raise AssertionError("context assembly must be read-only")
+
+
+class PersistedProfileSource:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get_default_profile(self) -> UserProfile:
+        self.calls += 1
+        return UserProfile(
+            id=41,
+            slug="persisted-athlete",
+            display_name="Display Name Is Not Identity",
+            is_default=True,
+        )
+
+
+def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
+    source = ReadOnlyDataSource()
+    profile_source = PersistedProfileSource()
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=profile_source,
+    )
+
+    context = assembler.assemble(generation_date=GENERATION_DATE)
+
+    assert context.athlete_ref == AthleteReference(
+        profile_id=41,
+        profile_slug="persisted-athlete",
+    )
+    assert context.generation_date == GENERATION_DATE
+    assert context.running_goal == RunningGoal(
+        target_race="marathon",
+        race_date=date(2027, 4, 18),
+        target_time="03:30:00",
+        weight_loss_target_kg=12.0,
+    )
+    assert context.copy_training_maxes() == TRAINING_MAXES
+    assert context.copy_health_observations() == source.health
+    assert context.copy_running_observations() == source.running
+    assert source.calls == [
+        ("training_maxes",),
+        ("health", 180),
+        ("running", 180, date(2026, 9, 6)),
+    ]
+    assert profile_source.calls == 1
+
+    provenance = context.provenance
+    assert provenance.athlete_ref.source is PlanGenerationSource.PERSISTED_PROFILE
+    assert provenance.generation_date.source is PlanGenerationSource.REQUEST_ARGUMENT
+    assert provenance.running_goal.source is PlanGenerationSource.LEGACY_SETTINGS
+    assert (
+        provenance.training_maxes.source
+        is PlanGenerationSource.PERSISTED_TRAINING_MAXES
+    )
+    assert provenance.training_maxes.record_count == 4
+    assert (
+        provenance.recent_health_observations.source
+        is PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS
+    )
+    assert provenance.recent_health_observations.record_count == 1
+    assert provenance.recent_running_observations.record_count == 1
+
+
+def test_context_is_defensively_and_recursively_immutable() -> None:
+    source = ReadOnlyDataSource()
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+    ).assemble(generation_date=GENERATION_DATE)
+
+    source.training_maxes["bench"] = 1.0
+    source.health[0]["nested"]["source"] = "changed"
+    source.running[0]["samples"].append(3)
+
+    assert context.training_maxes["bench"] == 120.0
+    assert context.recent_health_observations[0]["nested"]["source"] == "apple"
+    assert context.recent_running_observations[0]["samples"] == (1, 2)
+
+    with pytest.raises(FrozenInstanceError):
+        context.generation_date = date(2026, 9, 8)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        context.training_maxes["bench"] = 1.0  # type: ignore[index]
+    with pytest.raises(TypeError):
+        context.recent_health_observations[0]["date"] = date.today()  # type: ignore[index]
+
+    mutable_health = context.copy_health_observations()
+    mutable_health[0]["nested"]["source"] = "mutable-copy"
+    assert context.recent_health_observations[0]["nested"]["source"] == "apple"
+
+
+def test_assembler_preserves_legacy_fallbacks_and_marks_missing_inputs() -> None:
+    class MinimumSource:
+        def get_latest_training_maxes(self) -> dict[str, float]:
+            return {}
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=MinimumSource(),
+        settings_source=_settings(
+            PETEEEBOT_DEFAULT_PROFILE_SLUG="settings-athlete",
+            RUNNING_TARGET_RACE="half_marathon",
+            RUNNING_RACE_DATE=None,
+            RUNNING_TARGET_TIME=None,
+            RUNNING_WEIGHT_LOSS_TARGET_KG=None,
+        ),
+    ).assemble(generation_date=GENERATION_DATE)
+
+    assert context.athlete_ref == AthleteReference(
+        profile_id=None,
+        profile_slug="settings-athlete",
+    )
+    assert context.running_goal == RunningGoal(target_race="half_marathon")
+    assert context.copy_training_maxes() == {}
+    assert context.copy_health_observations() == []
+    assert context.copy_running_observations() == []
+    assert context.provenance.athlete_ref.source is PlanGenerationSource.LEGACY_SETTINGS
+    assert (
+        context.provenance.training_maxes.source
+        is PlanGenerationSource.MISSING_UNAVAILABLE
+    )
+    assert (
+        context.provenance.recent_health_observations.source
+        is PlanGenerationSource.MISSING_UNAVAILABLE
+    )
+    assert (
+        context.provenance.recent_running_observations.source
+        is PlanGenerationSource.MISSING_UNAVAILABLE
+    )
+
+
+def _test_context() -> PlanGenerationContext:
+    present = PlanGenerationInputProvenance(
+        source=PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS,
+        available=True,
+        detail="test",
+        record_count=1,
+    )
+    return PlanGenerationContext(
+        athlete_ref=AthleteReference(profile_id=9, profile_slug="athlete-9"),
+        generation_date=GENERATION_DATE,
+        running_goal=RunningGoal(target_race="10k"),
+        training_maxes=TRAINING_MAXES,
+        recent_health_observations=({"date": date(2026, 9, 6)},),
+        recent_running_observations=({"date": date(2026, 9, 5), "distance_km": 5.0},),
+        provenance=PlanGenerationContextProvenance(
+            athlete_ref=present,
+            generation_date=present,
+            running_goal=present,
+            training_maxes=present,
+            recent_health_observations=present,
+            recent_running_observations=present,
+        ),
+    )
+
+
+class StubAssembler:
+    def __init__(self, context: PlanGenerationContext) -> None:
+        self.context = context
+        self.calls: list[date] = []
+
+    def assemble(self, *, generation_date: date) -> PlanGenerationContext:
+        self.calls.append(generation_date)
+        return self.context
+
+
+class PlanServiceDalGuard:
+    def __init__(self) -> None:
+        self.saved: dict[str, Any] | None = None
+
+    def get_latest_training_maxes(self) -> dict[str, float]:  # pragma: no cover - guard
+        raise AssertionError("PlanService must obtain training maxes from the context")
+
+    def get_historical_metrics(
+        self, _days: int
+    ) -> list[dict[str, Any]]:  # pragma: no cover - guard
+        raise AssertionError("PlanService must obtain health data from the context")
+
+    def get_recent_running_workouts(
+        self, **_kwargs: Any
+    ) -> list[dict[str, Any]]:  # pragma: no cover - guard
+        raise AssertionError("PlanService must obtain running data from the context")
+
+    def save_full_plan(self, payload: dict[str, Any]) -> int:
+        self.saved = payload
+        return 88
+
+
+@pytest.mark.parametrize(
+    ("service_method", "factory_method", "is_test"),
+    [
+        ("create_and_persist_531_block", "create_unified_531_block_plan", False),
+        ("create_and_persist_strength_test_week", "create_strength_test_plan", True),
+    ],
+)
+def test_plan_service_uses_injected_context_for_both_generation_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    service_method: str,
+    factory_method: str,
+    is_test: bool,
+) -> None:
+    context = _test_context()
+    assembler = StubAssembler(context)
+    dal = PlanServiceDalGuard()
+    service = PlanService(
+        dal=dal,  # type: ignore[arg-type]
+        context_assembler=assembler,
+    )
+    captured: dict[str, Any] = {}
+
+    def build_plan(start_date: date, training_maxes: dict[str, float], **kwargs: Any):
+        captured.update(
+            {
+                "start_date": start_date,
+                "training_maxes": training_maxes,
+                **kwargs,
+            }
+        )
+        return {
+            "start_date": start_date,
+            "weeks": 1,
+            "plan_weeks": [{"week_number": 1, "is_test": is_test, "workouts": []}],
+        }
+
+    monkeypatch.setattr(service.factory, factory_method, build_plan)
+
+    assert getattr(service, service_method)(GENERATION_DATE) == 88
+    assert assembler.calls == [GENERATION_DATE]
+    assert captured == {
+        "start_date": GENERATION_DATE,
+        "training_maxes": TRAINING_MAXES,
+        "running_goal": RunningGoal(target_race="10k"),
+        "health_metrics": [{"date": date(2026, 9, 6)}],
+        "recent_runs": [{"date": date(2026, 9, 5), "distance_km": 5.0}],
+    }
+
+
+def test_container_injects_the_registered_context_assembler() -> None:
+    assembler = StubAssembler(_test_context())
+    dal = PlanServiceDalGuard()
+    container = build_container(
+        overrides={
+            PostgresDal: dal,
+            PlanGenerationContextAssembler: assembler,
+        }
+    )
+
+    service = container.resolve(PlanService)
+
+    assert service.context_assembler is assembler

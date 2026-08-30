@@ -11,6 +11,10 @@ import json
 import math
 
 from pete_e.application.exceptions import ConflictError
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+    PlanGenerationContextAssembler,
+)
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.strength_test import StrengthTestService
 from pete_e.domain.validation import ValidationDecision
@@ -24,7 +28,6 @@ from pete_e.domain.prescription_validation import (
     validate_training_maxes,
     validate_wger_payload_prescriptions,
 )
-from pete_e.domain.running_planner import RunningGoal
 from pete_e.domain import schedule_rules
 from pete_e.config import settings
 from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
@@ -35,9 +38,23 @@ from pete_e.infrastructure import log_utils
 class PlanService:
     """Service for creating and managing training plans."""
 
-    def __init__(self, dal: PostgresDal):
+    def __init__(
+        self,
+        dal: PostgresDal,
+        *,
+        context_assembler: PlanGenerationContextAssembler | None = None,
+    ):
         """Initializes the service with a data access layer."""
         self.dal = dal
+        self.context_assembler = (
+            context_assembler
+            if context_assembler is not None
+            else LegacyPlanGenerationContextAssembler(
+                data_source=dal,
+                settings_source=settings,
+                warning_sink=log_utils.warn,
+            )
+        )
         self.factory = PlanFactory(plan_repository=self.dal)
         self.plan_mapper = PlanMapper()
         self.strength_test_service = StrengthTestService(dal)
@@ -48,28 +65,26 @@ class PlanService:
         Orchestrates fetching TMs, building the plan object, and saving it.
         """
         log_utils.info(f"Creating new 5/3/1 block starting {start_date.isoformat()}...")
-        # 1. Get latest TMs from DAL
-        tms = self.dal.get_latest_training_maxes()
+        context = self.context_assembler.assemble(generation_date=start_date)
+        tms = context.copy_training_maxes()
         validate_training_maxes(tms)
-        health_metrics = self._load_recent_health_metrics()
-        recent_runs = self._load_recent_running_workouts(end_date=start_date - timedelta(days=1))
-        running_goal = self._running_goal_from_settings()
-        
-        # 2. Use PlanFactory to build the plan dictionary
+
+        # Keep adapting the immutable context to the legacy PlanFactory contract.
         plan_dict = self.factory.create_unified_531_block_plan(
-            start_date,
+            context.generation_date,
             tms,
-            running_goal=running_goal,
-            health_metrics=health_metrics,
-            recent_runs=recent_runs,
+            running_goal=context.running_goal,
+            health_metrics=context.copy_health_observations(),
+            recent_runs=context.copy_running_observations(),
         )
-        self._audit_planner_feature_flag_effects(plan_dict, start_date=start_date)
+        self._audit_planner_feature_flag_effects(
+            plan_dict,
+            start_date=context.generation_date,
+        )
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
 
-        # 3. Persist the plan using the DAL
-        # This will be a new method in the DAL to save a full plan object.
         plan_id = self.dal.save_full_plan(payload)
         log_utils.info(f"Successfully created and persisted plan_id: {plan_id}")
         return plan_id
@@ -96,52 +111,18 @@ class PlanService:
             tag="AUDIT",
         )
 
-    def _load_recent_health_metrics(self) -> List[Dict[str, Any]]:
-        loader = getattr(self.dal, "get_historical_metrics", None)
-        if not callable(loader):
-            return []
-        try:
-            return list(loader(180) or [])
-        except Exception as exc:  # pragma: no cover - environment specific
-            log_utils.warn(f"Running planner could not load health metrics: {exc}")
-            return []
-        """Perform load recent health metrics."""
-
-    def _load_recent_running_workouts(self, *, end_date: date) -> List[Dict[str, Any]]:
-        loader = getattr(self.dal, "get_recent_running_workouts", None)
-        if not callable(loader):
-            return []
-        try:
-            return list(loader(days=180, end_date=end_date) or [])
-        except Exception as exc:  # pragma: no cover - environment specific
-            log_utils.warn(f"Running planner could not load recent run workouts: {exc}")
-            return []
-        """Perform load recent running workouts."""
-
-    @staticmethod
-    def _running_goal_from_settings() -> RunningGoal:
-        return RunningGoal(
-            target_race=getattr(settings, "RUNNING_TARGET_RACE", "marathon"),
-            race_date=getattr(settings, "RUNNING_RACE_DATE", None),
-            target_time=getattr(settings, "RUNNING_TARGET_TIME", None),
-            weight_loss_target_kg=getattr(settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", None),
-        )
-        """Perform running goal from settings."""
-
     def create_and_persist_strength_test_week(self, start_date: date) -> int:
         """Creates and persists a new 1-week strength test plan."""
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
-        tms = self.dal.get_latest_training_maxes()
+        context = self.context_assembler.assemble(generation_date=start_date)
+        tms = context.copy_training_maxes()
         validate_training_maxes(tms)
-        health_metrics = self._load_recent_health_metrics()
-        recent_runs = self._load_recent_running_workouts(end_date=start_date - timedelta(days=1))
-        running_goal = self._running_goal_from_settings()
         plan_dict = self.factory.create_strength_test_plan(
-            start_date,
+            context.generation_date,
             tms,
-            running_goal=running_goal,
-            health_metrics=health_metrics,
-            recent_runs=recent_runs,
+            running_goal=context.running_goal,
+            health_metrics=context.copy_health_observations(),
+            recent_runs=context.copy_running_observations(),
         )
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)

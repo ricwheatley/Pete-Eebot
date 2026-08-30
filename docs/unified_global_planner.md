@@ -2,6 +2,11 @@
 
 This document describes the unified globally aware weekly planner used by Pete Eebot. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
 
+`PlanGenerationContext` is a separate, upstream application boundary documented
+in `docs/plan_generation_context.md`. It supplies the legacy `PlanFactory`
+inputs used by both generation routes. It does not wire the coordinator's
+domain-level `ContextAssembler`.
+
 ## 1) Architecture overview and module map
 
 ### End-to-end flow
@@ -22,7 +27,9 @@ This document describes the unified globally aware weekly planner used by Pete E
   - stores planner metadata (`planner_version`, `plan_decision_trace`)
 - `pete_e/domain/unified_load_coordinator.py`
   - planner domain model + control logic
-  - `ContextAssembler`: gathers input signals from DAL
+  - `ContextAssembler`: optional DAL-backed context component; production
+    `PlanFactory` does not currently supply it, so the coordinator retains its
+    existing fallback context
   - `StressBudgetEngine`: maps context → stress budget
   - `UnifiedLoadCoordinator`: constraints + finalization + decision trace
 - `pete_e/domain/running_planner.py`

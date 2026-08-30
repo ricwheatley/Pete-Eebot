@@ -34,6 +34,9 @@ The important operating concepts are:
 
 Current plan generation behaviour:
 
+- both normal and strength-test generation obtain their existing inputs through
+  the immutable `PlanGenerationContext` seam; source ownership and coaching
+  behaviour remain legacy-compatible (see `docs/plan_generation_context.md`)
 - `pete lets-begin` creates a 1-week strength-test plan and exports week 1.
 - `pete plan` creates a 4-week 5/3/1 block and exports week 1.
 - CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.

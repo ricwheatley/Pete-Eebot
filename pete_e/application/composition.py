@@ -11,6 +11,10 @@ from pete_e.application.message_preview import (
     TrainerMessageBuilder,
 )
 from pete_e.application.morning_report import MorningReportOperation
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+    PlanGenerationContextAssembler,
+)
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.user_service import UserService
@@ -101,8 +105,35 @@ def provide_apple_health_ingestor(*, dal: PostgresDal, client: AppleDropboxClien
     return AppleHealthDropboxIngestor(dal=dal, client=client)
 
 
-def provide_plan_service(*, dal: PostgresDal) -> PlanService:
-    return PlanService(dal)
+def provide_plan_generation_context_assembler(
+    *,
+    dal: PostgresDal,
+) -> PlanGenerationContextAssembler:
+    pool = getattr(dal, "pool", None)
+    profile_repository = (
+        PostgresProfileRepository(pool=pool) if pool is not None else None
+    )
+    return LegacyPlanGenerationContextAssembler(
+        data_source=dal,
+        settings_source=settings,
+        profile_source=profile_repository,
+        warning_sink=log_utils.warn,
+    )
+
+
+def provide_plan_service(
+    *,
+    dal: PostgresDal,
+    context_assembler: PlanGenerationContextAssembler | None = None,
+) -> PlanService:
+    return PlanService(
+        dal,
+        context_assembler=(
+            context_assembler
+            if context_assembler is not None
+            else provide_plan_generation_context_assembler(dal=dal)
+        ),
+    )
 
 
 def provide_user_service(*, dal: PostgresDal) -> UserService:

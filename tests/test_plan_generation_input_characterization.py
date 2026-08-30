@@ -1,0 +1,152 @@
+"""Characterize the legacy inputs and outputs at the PlanService boundary."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+import pytest
+
+from pete_e.application.services import PlanService
+from pete_e.config import settings
+from pete_e.domain import schedule_rules
+from pete_e.domain.plan_factory import PlanFactory
+from pete_e.domain.repositories import PlanRepository
+from pete_e.domain.running_planner import RunningGoal
+from pete_e.infrastructure.mappers import PlanMapper
+
+
+START_DATE = date(2026, 1, 5)
+TRAINING_MAXES = {
+    "squat": 180.0,
+    "bench": 120.0,
+    "deadlift": 220.0,
+    "ohp": 70.0,
+}
+HEALTH_OBSERVATIONS = [
+    {
+        "date": date(2026, 1, 4),
+        "hr_resting": 52.0,
+        "sleep_total_minutes": 450.0,
+    }
+]
+RUNNING_OBSERVATIONS = [
+    {
+        "date": date(2026, 1, 3),
+        "distance_km": 7.5,
+        "duration_sec": 2700.0,
+    }
+]
+
+
+class CharacterizationDal(PlanRepository):
+    def __init__(self) -> None:
+        self.saved_plan: dict[str, Any] | None = None
+        self.input_calls: list[tuple[Any, ...]] = []
+
+    def get_latest_training_maxes(self) -> dict[str, float]:
+        self.input_calls.append(("training_maxes",))
+        return dict(TRAINING_MAXES)
+
+    def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
+        self.input_calls.append(("health", days))
+        return [dict(item) for item in HEALTH_OBSERVATIONS]
+
+    def get_recent_running_workouts(
+        self,
+        *,
+        days: int,
+        end_date: date,
+    ) -> list[dict[str, Any]]:
+        self.input_calls.append(("running", days, end_date))
+        return [dict(item) for item in RUNNING_OBSERVATIONS]
+
+    def get_assistance_pool_for(self, main_lift_id: int) -> list[int]:
+        return {
+            schedule_rules.SQUAT_ID: [201, 202],
+            schedule_rules.BENCH_ID: [301, 302],
+            schedule_rules.OHP_ID: [401, 402],
+            schedule_rules.DEADLIFT_ID: [501, 502],
+        }.get(main_lift_id, [])
+
+    def get_core_pool_ids(self) -> list[int]:
+        return [900, 901]
+
+    def save_full_plan(self, plan_dict: dict[str, Any]) -> int:
+        self.saved_plan = plan_dict
+        return 73
+
+
+def _configure_running_goal(monkeypatch: pytest.MonkeyPatch) -> RunningGoal:
+    monkeypatch.setattr(settings, "RUNNING_TARGET_RACE", "half_marathon")
+    monkeypatch.setattr(settings, "RUNNING_RACE_DATE", date(2026, 10, 4))
+    monkeypatch.setattr(settings, "RUNNING_TARGET_TIME", "01:50:00")
+    monkeypatch.setattr(settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", 8.0)
+    return RunningGoal(
+        target_race="half_marathon",
+        race_date=date(2026, 10, 4),
+        target_time="01:50:00",
+        weight_loss_target_kg=8.0,
+    )
+
+
+def _persistence_payload(plan_dict: dict[str, Any]) -> dict[str, Any]:
+    mapper = PlanMapper()
+    return mapper.to_persistence_payload(mapper.from_dict(plan_dict))
+
+
+def test_normal_generation_matches_direct_legacy_factory_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running_goal = _configure_running_goal(monkeypatch)
+    monkeypatch.setattr("random.sample", lambda population, k: population[:k])
+
+    expected_dal = CharacterizationDal()
+    expected = _persistence_payload(
+        PlanFactory(expected_dal).create_unified_531_block_plan(
+            START_DATE,
+            dict(TRAINING_MAXES),
+            running_goal=running_goal,
+            health_metrics=[dict(item) for item in HEALTH_OBSERVATIONS],
+            recent_runs=[dict(item) for item in RUNNING_OBSERVATIONS],
+        )
+    )
+
+    actual_dal = CharacterizationDal()
+    assert PlanService(actual_dal).create_and_persist_531_block(START_DATE) == 73
+
+    assert actual_dal.input_calls == [
+        ("training_maxes",),
+        ("health", 180),
+        ("running", 180, date(2026, 1, 4)),
+    ]
+    assert actual_dal.saved_plan == expected
+
+
+def test_strength_test_generation_matches_direct_legacy_factory_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running_goal = _configure_running_goal(monkeypatch)
+
+    expected_dal = CharacterizationDal()
+    expected = _persistence_payload(
+        PlanFactory(expected_dal).create_strength_test_plan(
+            START_DATE,
+            dict(TRAINING_MAXES),
+            running_goal=running_goal,
+            health_metrics=[dict(item) for item in HEALTH_OBSERVATIONS],
+            recent_runs=[dict(item) for item in RUNNING_OBSERVATIONS],
+        )
+    )
+
+    actual_dal = CharacterizationDal()
+    assert (
+        PlanService(actual_dal).create_and_persist_strength_test_week(START_DATE) == 73
+    )
+
+    assert actual_dal.input_calls == [
+        ("training_maxes",),
+        ("health", 180),
+        ("running", 180, date(2026, 1, 4)),
+    ]
+    assert actual_dal.saved_plan == expected
