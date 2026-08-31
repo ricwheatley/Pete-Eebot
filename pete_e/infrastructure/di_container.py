@@ -11,6 +11,8 @@ from pete_e.application.composition import (
     provide_apple_health_ingestor,
     provide_cycle_service,
     provide_daily_sync_service,
+    provide_running_goal_repository,
+    provide_running_goal_resolver,
     provide_plan_generation_context_assembler,
     provide_plan_service,
     provide_postgres_dal,
@@ -25,6 +27,7 @@ from pete_e.application.composition import (
 )
 from pete_e.application.adapter_contracts import NotificationChannel
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
+from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
@@ -117,9 +120,20 @@ def _register_defaults(container: Container) -> None:
         ),
     )
     container.register(
+        RunningGoalRepository,
+        factory=lambda c: provide_running_goal_repository(dal=c.resolve(PostgresDal)),
+    )
+    container.register(
+        RunningGoalResolver,
+        factory=lambda c: provide_running_goal_resolver(
+            repository=c.resolve(RunningGoalRepository)
+        ),
+    )
+    container.register(
         PlanGenerationContextAssembler,
         factory=lambda c: provide_plan_generation_context_assembler(
-            dal=c.resolve(PostgresDal)
+            dal=c.resolve(PostgresDal),
+            running_goal_resolver=c.resolve(RunningGoalResolver),
         ),
     )
     container.register(

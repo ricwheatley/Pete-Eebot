@@ -4,9 +4,11 @@ from datetime import date, timedelta
 
 from pete_e.application.api_services import MetricsService
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.config import settings
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.domain.profile import UserProfile
+from pete_e.domain.running_planner import RunningGoal
 
 
 class CoachDal:
@@ -163,6 +165,16 @@ def test_goal_state_keeps_settings_backed_default_without_profile_repository():
     payload = MetricsService(CoachDal()).goal_state(principal=_principal())
 
     assert payload["profile"]["slug"] == "default"
+    assert payload["running_goal"] == {
+        "target_race": settings.RUNNING_TARGET_RACE,
+        "race_date": (
+            settings.RUNNING_RACE_DATE.isoformat()
+            if settings.RUNNING_RACE_DATE is not None
+            else None
+        ),
+        "target_time": settings.RUNNING_TARGET_TIME,
+        "weight_loss_target_kg": settings.RUNNING_WEIGHT_LOSS_TARGET_KG,
+    }
     assert payload["body_composition_goal"]["goal_weight_kg"] == settings.USER_GOAL_WEIGHT_KG
 
 
@@ -174,3 +186,43 @@ def test_goal_state_can_use_database_backed_profile():
     assert payload["profile"]["slug"] == "athlete"
     assert payload["body_composition_goal"]["goal_weight_kg"] == 82
     assert payload["body_composition_goal"]["height_cm"] == 180
+
+
+def test_goal_state_and_coach_state_share_the_persisted_goal_resolution() -> None:
+    class GoalRepository:
+        def __init__(self) -> None:
+            self.reads: list[int] = []
+
+        def get_for_profile(self, profile_id: int) -> RunningGoal | None:
+            self.reads.append(profile_id)
+            return RunningGoal(
+                target_race="10k",
+                race_date=date(2026, 11, 1),
+                target_time=None,
+                weight_loss_target_kg=3.0,
+            )
+
+    repository = GoalRepository()
+    service = MetricsService(
+        CoachDal(),
+        profile_service=ProfileService(ProfileRepo()),
+        running_goal_resolver=RunningGoalResolver(
+            settings_source=settings,
+            repository=repository,
+        ),
+    )
+
+    goal_state = service.goal_state(principal=_principal(), profile_slug="athlete")
+    coach_state = service.coach_state(
+        "2024-01-08", principal=_principal(), profile_slug="athlete"
+    )
+
+    expected = {
+        "target_race": "10k",
+        "race_date": "2026-11-01",
+        "target_time": None,
+        "weight_loss_target_kg": 3.0,
+    }
+    assert goal_state["running_goal"] == expected
+    assert coach_state["goal_state"]["running_goal"] == expected
+    assert repository.reads == [2, 2]

@@ -13,6 +13,7 @@ from pete_e.application.plan_generation_context import (
     LegacyPlanGenerationContextAssembler,
     PlanGenerationContextAssembler,
 )
+from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.services import PlanService
 from pete_e.domain.plan_generation_context import (
     AthleteReference,
@@ -25,6 +26,9 @@ from pete_e.domain.profile import UserProfile
 from pete_e.domain.running_planner import RunningGoal
 from pete_e.infrastructure.di_container import build_container
 from pete_e.infrastructure.postgres_dal import PostgresDal
+from pete_e.infrastructure.running_goal_repository import (
+    PostgresRunningGoalRepository,
+)
 
 
 GENERATION_DATE = date(2026, 9, 7)
@@ -154,6 +158,43 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     )
     assert provenance.recent_health_observations.record_count == 1
     assert provenance.recent_running_observations.record_count == 1
+
+
+def test_assembler_resolves_profile_before_reading_its_persisted_goal() -> None:
+    events: list[tuple[str, int | None]] = []
+
+    class OrderedProfileSource(PersistedProfileSource):
+        def get_default_profile(self) -> UserProfile:
+            profile = super().get_default_profile()
+            events.append(("profile", profile.id))
+            return profile
+
+    class ReadOnlyGoalRepository:
+        def get_for_profile(self, profile_id: int) -> RunningGoal:
+            events.append(("goal", profile_id))
+            return RunningGoal(
+                target_race=None,
+                race_date=None,
+                target_time="00:40:00",
+                weight_loss_target_kg=None,
+            )
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=ReadOnlyDataSource(),
+        settings_source=_settings(RUNNING_TARGET_TIME="settings-must-not-merge"),
+        profile_source=OrderedProfileSource(),
+        running_goal_resolver=RunningGoalResolver(
+            settings_source=_settings(),
+            repository=ReadOnlyGoalRepository(),
+        ),
+    ).assemble(generation_date=GENERATION_DATE)
+
+    assert events == [("profile", 41), ("goal", 41)]
+    assert context.running_goal == RunningGoal(target_time="00:40:00")
+    assert (
+        context.provenance.running_goal.source
+        is PlanGenerationSource.PERSISTED_RUNNING_GOAL
+    )
 
 
 def test_context_is_defensively_and_recursively_immutable() -> None:
@@ -341,3 +382,17 @@ def test_container_injects_the_registered_context_assembler() -> None:
     service = container.resolve(PlanService)
 
     assert service.context_assembler is assembler
+
+
+def test_container_composes_postgres_running_goal_read_boundary() -> None:
+    dal = SimpleNamespace(pool=object())
+    container = build_container(overrides={PostgresDal: dal})
+
+    repository = container.resolve(RunningGoalRepository)
+    resolver = container.resolve(RunningGoalResolver)
+    assembler = container.resolve(PlanGenerationContextAssembler)
+
+    assert isinstance(repository, PostgresRunningGoalRepository)
+    assert isinstance(resolver, RunningGoalResolver)
+    assert isinstance(assembler, LegacyPlanGenerationContextAssembler)
+    assert isinstance(assembler._running_goal_resolver, RunningGoalResolver)

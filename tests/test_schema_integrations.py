@@ -135,6 +135,26 @@ def test_schema_permissions_block_only_grants_to_pete_user_when_role_exists() ->
     """Perform test schema permissions block only grants to pete user when role exists."""
 
 
+def test_profile_running_goal_schema_is_scoped_complete_and_non_bootstrapping() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260831_add_profile_running_goals"
+    ).path.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS profile_running_goals" in migration
+    assert "profile_id BIGINT PRIMARY KEY" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "target_race TEXT" in migration
+    assert "race_date DATE" in migration
+    assert "target_time TEXT" in migration
+    assert "weight_loss_target_kg DOUBLE PRECISION" in migration
+    assert "created_at TIMESTAMPTZ NOT NULL DEFAULT now()" in migration
+    assert "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()" in migration
+    assert "INSERT INTO profile_running_goals" not in migration
+    assert "DROP TABLE" not in migration
+
+
 _EXPECTED_DAILY_SUMMARY_COLUMNS = {
     "muscle_pct",
     "water_pct",

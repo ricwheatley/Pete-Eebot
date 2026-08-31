@@ -8,6 +8,7 @@ import pytest
 
 from pete_e.infrastructure.schema_migrations import (
     INITIAL_REVISION,
+    LEGACY_RESET_MISSING_REVISIONS,
     ManifestError,
     SchemaMigrationError,
     SchemaStatus,
@@ -22,11 +23,13 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
 
     assert migrations[0].revision == INITIAL_REVISION
     assert migrations[-1].revision == head_revision()
-    assert len(migrations) == 26
+    assert len(migrations) == 27
     assert [migration.filename for migration in migrations] == sorted(
         migration.filename for migration in migrations
     )
     assert all(migration.transactional for migration in migrations)
+    assert migrations[-1].revision == "20260831_add_profile_running_goals"
+    assert migrations[-1].revision in LEGACY_RESET_MISSING_REVISIONS
 
 
 def test_initial_revision_is_non_destructive_and_runner_owns_transactions() -> None:

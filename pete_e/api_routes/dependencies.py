@@ -17,6 +17,7 @@ from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_logging import session_fingerprint
 from pete_e.client_identity import client_identity
 from pete_e.application.api_services import MetricsService, PlanService, StatusService
+from pete_e.application.composition import provide_metrics_service
 from pete_e.application import alerts
 from pete_e.application.concurrency_guard import OperationInProgress, high_risk_operation_guard
 from pete_e.application.jobs import ApplicationJobService
@@ -312,7 +313,10 @@ def get_dal() -> PostgresDal:
 def get_metrics_service() -> MetricsService:
     global _metrics_service
     if _metrics_service is None:
-        _metrics_service = MetricsService(get_dal(), profile_service=get_profile_service())
+        _metrics_service = provide_metrics_service(
+            dal=get_dal(),
+            profile_service=get_profile_service(),
+        )
     return _metrics_service
 
 

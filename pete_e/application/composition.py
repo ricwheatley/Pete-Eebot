@@ -1,7 +1,7 @@
 """Application dependency composition roots and provider helpers."""
 from __future__ import annotations
 
-from typing import Callable, cast
+from typing import TYPE_CHECKING, Callable, cast
 
 from pete_e.application.adapter_contracts import NotificationChannel
 from pete_e.application.coach_voice import CoachVoiceService
@@ -16,6 +16,7 @@ from pete_e.application.plan_generation_context import (
     PlanGenerationContextAssembler,
 )
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
@@ -38,6 +39,7 @@ from pete_e.infrastructure.apple_health_ingestor import AppleHealthDropboxIngest
 from pete_e.infrastructure.ollama_client import OllamaChatClient
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+from pete_e.infrastructure.running_goal_repository import PostgresRunningGoalRepository
 from pete_e.infrastructure.telegram_client import TelegramClient
 from pete_e.infrastructure.telegram_notification_channel import TelegramNotificationChannel
 from pete_e.infrastructure.user_repository import PostgresUserRepository
@@ -45,6 +47,9 @@ from pete_e.infrastructure.token_storage import JsonFileTokenStorage
 from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
 from pete_e.infrastructure.withings_client import WithingsClient, configured_withings_token_file
+
+if TYPE_CHECKING:
+    from pete_e.application.api_services import MetricsService
 
 
 def provide_postgres_dal() -> PostgresDal:
@@ -108,6 +113,7 @@ def provide_apple_health_ingestor(*, dal: PostgresDal, client: AppleDropboxClien
 def provide_plan_generation_context_assembler(
     *,
     dal: PostgresDal,
+    running_goal_resolver: RunningGoalResolver | None = None,
 ) -> PlanGenerationContextAssembler:
     pool = getattr(dal, "pool", None)
     profile_repository = (
@@ -117,7 +123,53 @@ def provide_plan_generation_context_assembler(
         data_source=dal,
         settings_source=settings,
         profile_source=profile_repository,
+        running_goal_resolver=(
+            running_goal_resolver
+            if running_goal_resolver is not None
+            else provide_running_goal_resolver(
+                repository=provide_running_goal_repository(dal=dal)
+            )
+        ),
         warning_sink=log_utils.warn,
+    )
+
+
+def provide_running_goal_repository(
+    *,
+    dal: PostgresDal,
+) -> RunningGoalRepository | None:
+    pool = getattr(dal, "pool", None)
+    return PostgresRunningGoalRepository(pool=pool) if pool is not None else None
+
+
+def provide_running_goal_resolver(
+    *,
+    repository: RunningGoalRepository | None = None,
+) -> RunningGoalResolver:
+    return RunningGoalResolver(settings_source=settings, repository=repository)
+
+
+def provide_metrics_service(
+    *,
+    dal: PostgresDal,
+    profile_service: ProfileService | None = None,
+    running_goal_resolver: RunningGoalResolver | None = None,
+) -> MetricsService:
+    from pete_e.application.api_services import MetricsService
+
+    pool = getattr(dal, "pool", None)
+    if pool is None and profile_service is None and running_goal_resolver is None:
+        return MetricsService(dal)
+    resolved_profile_service = profile_service or ProfileService(
+        PostgresProfileRepository(pool=pool) if pool is not None else None
+    )
+    return MetricsService(
+        dal,
+        profile_service=resolved_profile_service,
+        running_goal_resolver=running_goal_resolver
+        or provide_running_goal_resolver(
+            repository=provide_running_goal_repository(dal=dal)
+        ),
     )
 
 

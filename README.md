@@ -572,7 +572,7 @@ Use `.env.sample` as the starting point.
 | `ENVIRONMENT` | Runtime environment label. |
 | `PETEEEBOT_ENV_FILE` | Explicit env file path, for example `/opt/myapp/shared/.env`. |
 | `USER_DATE_OF_BIRTH`, `USER_HEIGHT_CM`, `USER_GOAL_WEIGHT_KG`, `USER_TIMEZONE` | Default coached-person profile facts. |
-| `RUNNING_TARGET_RACE`, `RUNNING_RACE_DATE`, `RUNNING_TARGET_TIME`, `RUNNING_WEIGHT_LOSS_TARGET_KG` | Running goal context for planning. |
+| `RUNNING_TARGET_RACE`, `RUNNING_RACE_DATE`, `RUNNING_TARGET_TIME`, `RUNNING_WEIGHT_LOSS_TARGET_KG` | Compatibility/bootstrap running-goal fallback. A complete `profile_running_goals` row for the resolved profile takes precedence. |
 | `PETEEEBOT_DEFAULT_PROFILE_SLUG`, `PETEEEBOT_DEFAULT_PROFILE_NAME` | Optional default profile metadata. |
 
 ### PostgreSQL

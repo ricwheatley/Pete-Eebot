@@ -157,6 +157,12 @@
       "filename": "20260825_require_percentage_targets.sql",
       "sha256": "8a44d6d12bbf5a42d0e9a8fc7847b3563f09bbb5bca972988f91894db4c2ef57",
       "transactional": true
+    },
+    {
+      "revision": "20260831_add_profile_running_goals",
+      "filename": "20260831_add_profile_running_goals.sql",
+      "sha256": "7142d185cc26a89dc63e85bb7a4a8e97c48930bd1960cc97a3a8fce78cba3ac8",
+      "transactional": true
     }
   ]
 }

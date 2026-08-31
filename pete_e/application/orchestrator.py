@@ -19,6 +19,7 @@ from pete_e.application.exceptions import (
 from pete_e.application.composition import (
     provide_coach_voice_service,
     provide_cycle_service,
+    provide_metrics_service,
     provide_narrative_builder,
     provide_validation_service,
     provide_weekly_plan_message_builder,
@@ -690,10 +691,9 @@ class Orchestrator:
 
     def _load_coach_state_context(self, target: date) -> Dict[str, Any]:
         try:
-            from pete_e.application.api_services import MetricsService
             from pete_e.domain.auth import trusted_profile_reader
 
-            return MetricsService(self.dal).coach_state(
+            return provide_metrics_service(dal=self.dal).coach_state(
                 target.isoformat(),
                 principal=trusted_profile_reader("morning-orchestrator"),
             )

@@ -14,10 +14,12 @@ from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.exceptions import BadRequestError, DataAccessError
 from pete_e.domain.auth import AuthenticatedPrincipal
+from pete_e.domain.plan_generation_context import AthleteReference
 from pete_e.utils import converters
 from pete_e.utils.coercion import coerce_numeric
 
@@ -185,9 +187,18 @@ class _DateParserMixin:
 class MetricsService(_DateParserMixin):
     """Read-only service exposing metrics related stored procedures."""
 
-    def __init__(self, dal: PostgresDal, *, profile_service: ProfileService | None = None):
+    def __init__(
+        self,
+        dal: PostgresDal,
+        *,
+        profile_service: ProfileService | None = None,
+        running_goal_resolver: RunningGoalResolver | None = None,
+    ):
         self._dal = dal
         self._profile_service = profile_service or ProfileService()
+        self._running_goal_resolver = running_goal_resolver or RunningGoalResolver(
+            settings_source=settings
+        )
         """Initialize this object."""
 
     def overview(self, iso_date: str) -> Dict[str, Any]:
@@ -366,13 +377,18 @@ class MetricsService(_DateParserMixin):
         profile_slug: str | None = None,
     ) -> Dict[str, Any]:
         profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
+        resolved_running_goal = self._running_goal_resolver.resolve(
+            AthleteReference(profile_id=profile.id, profile_slug=profile.slug)
+        ).running_goal
         return {
             "profile": profile.as_public_dict(),
             "running_goal": {
-                "target_race": getattr(settings, "RUNNING_TARGET_RACE", None),
-                "race_date": _json_safe(getattr(settings, "RUNNING_RACE_DATE", None)),
-                "target_time": getattr(settings, "RUNNING_TARGET_TIME", None),
-                "weight_loss_target_kg": _json_safe(getattr(settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", None)),
+                "target_race": resolved_running_goal.target_race,
+                "race_date": _json_safe(resolved_running_goal.race_date),
+                "target_time": resolved_running_goal.target_time,
+                "weight_loss_target_kg": _json_safe(
+                    resolved_running_goal.weight_loss_target_kg
+                ),
             },
             "body_composition_goal": {
                 "goal_weight_kg": _json_safe(profile.goal_weight_kg),

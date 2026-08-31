@@ -16,6 +16,7 @@ class PlanGenerationSource(str, Enum):
 
     REQUEST_ARGUMENT = "request_argument"
     PERSISTED_PROFILE = "persisted_profile"
+    PERSISTED_RUNNING_GOAL = "persisted_running_goal"
     LEGACY_SETTINGS = "legacy_settings"
     PERSISTED_TRAINING_MAXES = "persisted_training_maxes"
     PERSISTED_PROVIDER_OBSERVATIONS = "persisted_provider_observations"

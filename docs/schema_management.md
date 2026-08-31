@@ -13,6 +13,11 @@ Add a new ordered SQL file and manifest entry instead.
 Checksums use UTF-8 SQL with line endings normalized to LF, so the same revision
 identity is preserved across Windows and Linux checkouts.
 
+The profile-running-goal migration deliberately creates only the empty,
+profile-keyed table. It does not copy environment settings during upgrade or
+startup. See `profile_running_goal_migration.md` for the explicit operator
+bootstrap and fallback behavior.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

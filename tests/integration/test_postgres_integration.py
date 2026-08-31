@@ -10,6 +10,10 @@ from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+from pete_e.infrastructure.running_goal_repository import (
+    PostgresRunningGoalRepository,
+)
+from pete_e.domain.running_planner import RunningGoal
 
 
 pytestmark = pytest.mark.integration
@@ -203,7 +207,96 @@ def test_profile_repository_scoped_queries_never_return_another_users_profile(
                 [(alice_id, alice_profile_id), (bob_id, bob_profile_id)],
             )
 
-        assert repository.get_profile_by_slug_for_user(alice_id, "integration-alice") is not None
-        assert repository.get_profile_by_slug_for_user(alice_id, "integration-bob") is None
-        assert repository.get_profile_by_slug_for_user(bob_id, "integration-alice") is None
-        assert repository.get_default_profile_for_user(alice_id).slug == "integration-alice"
+        assert (
+            repository.get_profile_by_slug_for_user(alice_id, "integration-alice")
+            is not None
+        )
+        assert (
+            repository.get_profile_by_slug_for_user(alice_id, "integration-bob") is None
+        )
+        assert (
+            repository.get_profile_by_slug_for_user(bob_id, "integration-alice") is None
+        )
+        assert (
+            repository.get_default_profile_for_user(alice_id).slug
+            == "integration-alice"
+        )
+
+
+def test_profile_running_goal_round_trip_nullability_isolation_and_foreign_key(
+    postgres_connection,
+) -> None:
+    repository = PostgresRunningGoalRepository(
+        pool=_SingleConnectionPoolPort(postgres_connection)
+    )
+
+    with postgres_connection.transaction(force_rollback=True):
+        with postgres_connection.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO user_profiles (slug, display_name, is_default)
+                VALUES (%s, %s, false)
+                """,
+                [
+                    ("goal-alice", "Goal Alice"),
+                    ("goal-bob", "Goal Bob"),
+                    ("goal-missing", "Goal Missing"),
+                ],
+            )
+            profile_ids = dict(
+                cursor.execute(
+                    """
+                    SELECT slug, id
+                    FROM user_profiles
+                    WHERE slug IN ('goal-alice', 'goal-bob', 'goal-missing')
+                    """
+                ).fetchall()
+            )
+            cursor.execute(
+                """
+                INSERT INTO profile_running_goals (
+                    profile_id, target_race, race_date, target_time,
+                    weight_loss_target_kg
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    profile_ids["goal-alice"],
+                    "half_marathon",
+                    date(2027, 3, 14),
+                    "01:38:00",
+                    4.5,
+                ),
+            )
+            cursor.execute(
+                "INSERT INTO profile_running_goals (profile_id) VALUES (%s)",
+                (profile_ids["goal-bob"],),
+            )
+
+        assert repository.get_for_profile(profile_ids["goal-alice"]) == RunningGoal(
+            target_race="half_marathon",
+            race_date=date(2027, 3, 14),
+            target_time="01:38:00",
+            weight_loss_target_kg=4.5,
+        )
+        assert repository.get_for_profile(profile_ids["goal-bob"]) == RunningGoal()
+        assert repository.get_for_profile(profile_ids["goal-missing"]) is None
+
+        with pytest.raises(Exception):
+            with postgres_connection.transaction():
+                postgres_connection.execute(
+                    "INSERT INTO profile_running_goals (profile_id) VALUES (%s)",
+                    (profile_ids["goal-alice"],),
+                )
+
+        with pytest.raises(Exception):
+            with postgres_connection.transaction():
+                postgres_connection.execute(
+                    "INSERT INTO profile_running_goals (profile_id) VALUES (%s)",
+                    (9_999_999_999,),
+                )
+
+        postgres_connection.execute(
+            "DELETE FROM user_profiles WHERE id = %s",
+            (profile_ids["goal-alice"],),
+        )
+        assert repository.get_for_profile(profile_ids["goal-alice"]) is None

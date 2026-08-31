@@ -13,7 +13,7 @@ from pete_e.domain.plan_generation_context import (
     PlanGenerationSource,
 )
 from pete_e.domain.profile import UserProfile, profile_from_settings
-from pete_e.domain.running_planner import RunningGoal
+from pete_e.application.running_goal import RunningGoalResolver
 
 
 class PlanGenerationContextAssembler(Protocol):
@@ -46,11 +46,15 @@ class LegacyPlanGenerationContextAssembler:
         data_source: PlanGenerationDataSource,
         settings_source: Any,
         profile_source: DefaultProfileSource | None = None,
+        running_goal_resolver: RunningGoalResolver | None = None,
         warning_sink: Callable[[str], None] | None = None,
     ) -> None:
         self._data_source = data_source
         self._settings = settings_source
         self._profile_source = profile_source
+        self._running_goal_resolver = running_goal_resolver or RunningGoalResolver(
+            settings_source=settings_source
+        )
         self._warning_sink = warning_sink or (lambda _message: None)
 
     def assemble(self, *, generation_date: date) -> PlanGenerationContext:
@@ -60,13 +64,13 @@ class LegacyPlanGenerationContextAssembler:
         running, running_provenance = self._load_running_observations(
             end_date=running_end_date
         )
-        running_goal = self._running_goal_from_settings()
         athlete_ref, athlete_provenance = self._resolve_athlete_ref()
+        resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
 
         return PlanGenerationContext(
             athlete_ref=athlete_ref,
             generation_date=generation_date,
-            running_goal=running_goal,
+            running_goal=resolved_running_goal.running_goal,
             training_maxes=training_maxes,
             recent_health_observations=tuple(health),
             recent_running_observations=tuple(running),
@@ -77,11 +81,7 @@ class LegacyPlanGenerationContextAssembler:
                     available=True,
                     detail="plan start date supplied to context assembly",
                 ),
-                running_goal=PlanGenerationInputProvenance(
-                    source=PlanGenerationSource.LEGACY_SETTINGS,
-                    available=True,
-                    detail="global settings (environment value or code default)",
-                ),
+                running_goal=resolved_running_goal.provenance,
                 training_maxes=PlanGenerationInputProvenance(
                     source=(
                         PlanGenerationSource.PERSISTED_TRAINING_MAXES
@@ -186,16 +186,6 @@ class LegacyPlanGenerationContextAssembler:
                 available=True,
                 detail="legacy default profile settings fallback",
                 record_count=1,
-            ),
-        )
-
-    def _running_goal_from_settings(self) -> RunningGoal:
-        return RunningGoal(
-            target_race=getattr(self._settings, "RUNNING_TARGET_RACE", "marathon"),
-            race_date=getattr(self._settings, "RUNNING_RACE_DATE", None),
-            target_time=getattr(self._settings, "RUNNING_TARGET_TIME", None),
-            weight_loss_target_kg=getattr(
-                self._settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", None
             ),
         )
 

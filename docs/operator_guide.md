@@ -27,6 +27,8 @@ The important operating concepts are:
 - `training_plan_workouts`: scheduled sessions with canonical baseline and effective/exported prescriptions
 - `plan_readiness_adjustments`: readiness decision/audit ledger for each plan week
 - `training_max`: the latest row per `lift_code` drives weight targets during plan generation
+- `profile_running_goals`: at most one complete transitional running-goal row
+  per stable coached-person profile ID; settings are the fallback when absent
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
 - `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and export
 - `wger_export_log`: record of what was exported to wger
@@ -35,8 +37,12 @@ The important operating concepts are:
 Current plan generation behaviour:
 
 - both normal and strength-test generation obtain their existing inputs through
-  the immutable `PlanGenerationContext` seam; source ownership and coaching
-  behaviour remain legacy-compatible (see `docs/plan_generation_context.md`)
+  the immutable `PlanGenerationContext` seam; a profile-scoped persisted running
+  goal wins when present, otherwise the existing settings goal is unchanged
+  (see `docs/plan_generation_context.md`)
+- plan generation and goal/coach-state reporting share the same read-only
+  running-goal resolver. Upgrade and startup do not seed goal rows; the explicit
+  operational situation is documented in `docs/profile_running_goal_migration.md`.
 - `pete lets-begin` creates a 1-week strength-test plan and exports week 1.
 - `pete plan` creates a 4-week 5/3/1 block and exports week 1.
 - CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.

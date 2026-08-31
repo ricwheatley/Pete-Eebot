@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+)
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.services import PlanService
 from pete_e.config import settings
 from pete_e.domain import schedule_rules
 from pete_e.domain.plan_factory import PlanFactory
+from pete_e.domain.profile import UserProfile
 from pete_e.domain.repositories import PlanRepository
-from pete_e.domain.running_planner import RunningGoal
+from pete_e.domain.running_planner import RunningGoal, build_running_plan_profile
 from pete_e.infrastructure.mappers import PlanMapper
 
 
@@ -149,4 +154,73 @@ def test_strength_test_generation_matches_direct_legacy_factory_output(
         ("health", 180),
         ("running", 180, date(2026, 1, 4)),
     ]
+    assert actual_dal.saved_plan == expected
+
+
+def test_running_phase_remains_goal_date_driven() -> None:
+    recent_runs = [
+        {
+            "date": START_DATE.replace(day=3) - timedelta(days=offset * 3),
+            "distance_km": 16.0,
+        }
+        for offset in range(12)
+    ]
+
+    profile = build_running_plan_profile(
+        plan_start_date=START_DATE,
+        goal=RunningGoal(race_date=date(2026, 4, 5)),
+        recent_runs=recent_runs,
+    )
+
+    assert profile.phase == "marathon_specific"
+
+
+def test_persisted_goal_changes_only_the_factory_input_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("random.sample", lambda population, k: population[:k])
+    persisted_goal = RunningGoal(
+        target_race="10k",
+        race_date=date(2026, 3, 15),
+        target_time="00:45:00",
+        weight_loss_target_kg=None,
+    )
+
+    class ProfileSource:
+        def get_default_profile(self) -> UserProfile:
+            return UserProfile(id=91, slug="persisted-runner", display_name="Runner")
+
+    class GoalRepository:
+        def get_for_profile(self, profile_id: int) -> RunningGoal | None:
+            assert profile_id == 91
+            return persisted_goal
+
+    expected_dal = CharacterizationDal()
+    expected = _persistence_payload(
+        PlanFactory(expected_dal).create_unified_531_block_plan(
+            START_DATE,
+            dict(TRAINING_MAXES),
+            running_goal=persisted_goal,
+            health_metrics=[dict(item) for item in HEALTH_OBSERVATIONS],
+            recent_runs=[dict(item) for item in RUNNING_OBSERVATIONS],
+        )
+    )
+
+    actual_dal = CharacterizationDal()
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=actual_dal,
+        settings_source=settings,
+        profile_source=ProfileSource(),
+        running_goal_resolver=RunningGoalResolver(
+            settings_source=settings,
+            repository=GoalRepository(),
+        ),
+    )
+
+    assert (
+        PlanService(
+            actual_dal, context_assembler=assembler
+        ).create_and_persist_531_block(START_DATE)
+        == 73
+    )
     assert actual_dal.saved_plan == expected

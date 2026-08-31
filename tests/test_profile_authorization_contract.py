@@ -11,9 +11,11 @@ from pete_e.api_routes import auth, dependencies, metrics
 from pete_e.application.api_services import MetricsService
 from pete_e.application.exceptions import NotFoundError
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.user_service import UserService
 from pete_e.domain.auth import AuthenticatedPrincipal, AuthUser, ROLE_READ_ONLY, StoredUser, UserSession
 from pete_e.domain.profile import UserProfile
+from pete_e.domain.running_planner import RunningGoal
 from tests.edge_security_fakes import InMemoryEdgeSecurityRepository
 
 
@@ -137,6 +139,19 @@ class _MetricsDal:
         return None
 
 
+class _GoalRepository:
+    def __init__(self) -> None:
+        self.goals = {
+            10: RunningGoal(target_race="alice-10k"),
+            20: RunningGoal(target_race="bob-marathon"),
+        }
+        self.reads: list[int] = []
+
+    def get_for_profile(self, profile_id: int) -> RunningGoal | None:
+        self.reads.append(profile_id)
+        return self.goals.get(profile_id)
+
+
 @dataclass
 class _ContractContext:
     alice_client: TestClient
@@ -145,6 +160,7 @@ class _ContractContext:
     alice: AuthUser
     bob: AuthUser
     metrics_service: MetricsService
+    goal_repository: _GoalRepository
 
 
 @pytest.fixture()
@@ -174,7 +190,15 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
         ],
         assignments={alice.id: ["alice-profile"], bob.id: ["bob-profile"]},
     )
-    metrics_service = MetricsService(_MetricsDal(), profile_service=ProfileService(profile_repository))
+    goal_repository = _GoalRepository()
+    metrics_service = MetricsService(
+        _MetricsDal(),
+        profile_service=ProfileService(profile_repository),
+        running_goal_resolver=RunningGoalResolver(
+            settings_source=dependencies.settings,
+            repository=goal_repository,
+        ),
+    )
 
     monkeypatch.setattr(dependencies, "get_user_service", lambda: user_service)
     edge_repository = InMemoryEdgeSecurityRepository()
@@ -205,6 +229,7 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
             alice=alice,
             bob=bob,
             metrics_service=metrics_service,
+            goal_repository=goal_repository,
         )
 
 
@@ -238,8 +263,10 @@ def test_real_sessions_scope_coach_and_goal_metadata_without_enumeration(contrac
 
     assert own_coach.status_code == 200
     assert own_coach.json()["profile"]["slug"] == "alice-profile"
+    assert own_coach.json()["goal_state"]["running_goal"]["target_race"] == "alice-10k"
     assert bob_default.status_code == 200
     assert bob_default.json()["profile"]["slug"] == "bob-profile"
+    assert bob_default.json()["running_goal"]["target_race"] == "bob-marathon"
     assert _error_contract(denied_coach) == (404, "profile_not_found", "Profile not found.")
     assert _error_contract(denied_goal) == _error_contract(missing_goal)
     for denied in (denied_coach, denied_goal):
@@ -271,6 +298,8 @@ def test_direct_metrics_service_calls_require_and_enforce_the_principal(contract
     own_goal = ctx.metrics_service.goal_state(principal=alice_principal, profile_slug="alice-profile")
 
     assert own_goal["profile"]["slug"] == "alice-profile"
+    assert own_goal["running_goal"]["target_race"] == "alice-10k"
+    assert ctx.goal_repository.reads == [10]
     with pytest.raises(NotFoundError):
         ctx.metrics_service.coach_state(
             "2026-08-22",
@@ -279,6 +308,7 @@ def test_direct_metrics_service_calls_require_and_enforce_the_principal(contract
         )
     with pytest.raises(NotFoundError):
         ctx.metrics_service.goal_state(principal=alice_principal, profile_slug="bob-profile")
+    assert ctx.goal_repository.reads == [10]
     with pytest.raises(TypeError):
         ctx.metrics_service.goal_state(profile_slug="alice-profile")  # type: ignore[call-arg]
 

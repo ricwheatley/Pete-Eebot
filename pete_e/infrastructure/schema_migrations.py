@@ -31,6 +31,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260822_safe_job_ownership",
     "20260823_restore_wger_workout_ingest",
     "20260825_require_percentage_targets",
+    "20260831_add_profile_running_goals",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -361,6 +362,19 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             WHERE conname = 'training_plan_workouts_percentage_target_positive'
               AND conrelid = 'public.training_plan_workouts'::regclass
         )
+        """,
+    ),
+    SchemaProbe(
+        "20260831_add_profile_running_goals",
+        "profile-scoped running goals",
+        """
+        SELECT to_regclass('public.profile_running_goals') IS NOT NULL
+           AND EXISTS (
+               SELECT 1
+               FROM pg_constraint
+               WHERE conname = 'profile_running_goals_pkey'
+                 AND conrelid = 'public.profile_running_goals'::regclass
+           )
         """,
     ),
 )
