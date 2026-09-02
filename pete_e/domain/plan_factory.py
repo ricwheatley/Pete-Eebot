@@ -5,9 +5,10 @@ This factory creates in-memory representations of plans, which are then
 persisted by an application service.
 """
 from __future__ import annotations
+import hashlib
 import random
 from datetime import date
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Mapping, Optional
 
 from pete_e.domain.configuration import get_settings
 from pete_e.domain.planner_flags import PlannerFeatureFlags
@@ -15,6 +16,11 @@ from pete_e.domain import schedule_rules
 from pete_e.domain.repositories import PlanRepository
 from pete_e.domain.prescription_validation import calculate_target_weight
 from pete_e.domain.running_planner import RunningGoal, RunningPlanner
+from pete_e.domain.strength_programme import (
+    PETE_531_STRENGTH_TEMPLATE,
+    StrengthProgrammeTemplate,
+    StrengthSlotAssignment,
+)
 from pete_e.domain.unified_load_coordinator import GlobalTrainingContext, SessionConstraintSet, UnifiedLoadCoordinator
 
 class PlanFactory:
@@ -84,25 +90,50 @@ class PlanFactory:
         running_goal: RunningGoal | None = None,
         health_metrics: List[Dict[str, Any]] | None = None,
         recent_runs: List[Dict[str, Any]] | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
     ) -> Dict[str, Any]:
         """Build a 4-week 5/3/1 block via the unified coordinator."""
         weeks_in_plan = 4
         plan_weeks: List[Dict[str, Any]] = []
         trace_by_week: Dict[str, List[Dict[str, Any]]] = {}
 
-        cap_loader = getattr(self.plan_repository, "get_exercise_difficulty_cap", None)
-        difficulty_state = (
-            cap_loader(as_of_date=start_date)
-            if callable(cap_loader)
-            else {
-                "current_cap": 2,
-                "source": "planner-default",
-                "evidence": {"available": False},
-            }
+        supplied_assignments = (
+            self._validate_slot_assignments(slot_assignments)
+            if slot_assignments is not None
+            else None
         )
-        difficulty_cap = self._difficulty_cap_from_state(difficulty_state)
-        core_candidates = self._get_core_candidates(difficulty_cap)
-        assistance_candidate_counts: Dict[str, int] = {}
+        if supplied_assignments is None:
+            difficulty_state = self._load_difficulty_state(start_date)
+            difficulty_cap = self._difficulty_cap_from_state(difficulty_state)
+            core_candidates = self._get_core_candidates(difficulty_cap)
+            core_candidate_count = len(core_candidates)
+            assistance_candidate_counts: Dict[str, int] = {}
+        else:
+            difficulty_cap = max(
+                assignment.difficulty_cap_used
+                for assignment in supplied_assignments.values()
+            )
+            difficulty_state = {
+                "current_cap": difficulty_cap,
+                "source": "strength_episode_slot_assignments",
+                "evidence": {"available": True, "persisted_assignment": True},
+            }
+            core_candidates = []
+            core_candidate_count = max(
+                supplied_assignments[f"{lift_code}.core"].eligible_candidate_count
+                for lift_code in ("bench", "squat", "ohp", "deadlift")
+            )
+            assistance_candidate_counts = {
+                lift_code: max(
+                    supplied_assignments[
+                        f"{lift_code}.assistance.1"
+                    ].eligible_candidate_count,
+                    supplied_assignments[
+                        f"{lift_code}.assistance.2"
+                    ].eligible_candidate_count,
+                )
+                for lift_code in ("bench", "squat", "ohp", "deadlift")
+            }
 
         for week_num in range(1, weeks_in_plan + 1):
             is_deload_week = (week_num == 4)
@@ -137,16 +168,24 @@ class PlanFactory:
                     })
                 
                 # 3. Add Assistance Lifts
-                assistance_candidates = self._get_assistance_candidates(
-                    main_lift_id,
-                    difficulty_cap,
-                )
                 lift_code = schedule_rules.LIFT_CODE_BY_ID.get(
                     main_lift_id,
                     str(main_lift_id),
                 )
-                assistance_candidate_counts[lift_code] = len(assistance_candidates)
-                chosen_assistance = self._pick_random(assistance_candidates, 2)
+                if supplied_assignments is None:
+                    assistance_candidates = self._get_assistance_candidates(
+                        main_lift_id,
+                        difficulty_cap,
+                    )
+                    assistance_candidate_counts[lift_code] = len(assistance_candidates)
+                    chosen_assistance = self._pick_random(assistance_candidates, 2)
+                    chosen_core = self._pick_random(core_candidates, 1)
+                else:
+                    chosen_assistance = [
+                        supplied_assignments[f"{lift_code}.assistance.1"],
+                        supplied_assignments[f"{lift_code}.assistance.2"],
+                    ]
+                    chosen_core = [supplied_assignments[f"{lift_code}.core"]]
                 
                 if chosen_assistance:
                     a1_scheme = schedule_rules.ASSISTANCE_1
@@ -170,7 +209,6 @@ class PlanFactory:
                     })
 
                 # 4. Add Core Work
-                chosen_core = self._pick_random(core_candidates, 1)
                 if chosen_core:
                     core_scheme = schedule_rules.CORE_SCHEME
                     week_workouts.append({
@@ -228,7 +266,7 @@ class PlanFactory:
                     "source": difficulty_state.get("source"),
                     "evidence": difficulty_state.get("evidence", {}),
                     "selection": {
-                        "core_candidate_count": len(core_candidates),
+                        "core_candidate_count": core_candidate_count,
                         "assistance_candidate_counts": assistance_candidate_counts,
                     },
                 },
@@ -243,6 +281,7 @@ class PlanFactory:
         running_goal: RunningGoal | None = None,
         health_metrics: List[Dict[str, Any]] | None = None,
         recent_runs: List[Dict[str, Any]] | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
     ) -> Dict[str, Any]:
         """Backward-compatible alias for unified 5/3/1 block planning."""
         return self.create_unified_531_block_plan(
@@ -251,7 +290,81 @@ class PlanFactory:
             running_goal=running_goal,
             health_metrics=health_metrics,
             recent_runs=recent_runs,
+            slot_assignments=slot_assignments,
         )
+
+    def select_strength_slot_assignments(
+        self,
+        template: StrengthProgrammeTemplate,
+        *,
+        as_of_date: date,
+    ) -> tuple[StrengthSlotAssignment, ...]:
+        """Choose every semantic slot once using the existing candidate policy."""
+
+        difficulty_state = self._load_difficulty_state(as_of_date)
+        difficulty_cap = self._difficulty_cap_from_state(difficulty_state)
+        core_candidates = self._get_core_candidates(difficulty_cap)
+        if not core_candidates:
+            raise ValueError("no eligible core candidates are available")
+
+        assignments: list[StrengthSlotAssignment] = []
+        lift_id_by_code = {
+            lift_code: lift_id
+            for lift_id, lift_code in schedule_rules.LIFT_CODE_BY_ID.items()
+        }
+        template_slot_keys = {slot.key for slot in template.slots}
+        for lift_code in ("bench", "squat", "ohp", "deadlift"):
+            main_lift_id = lift_id_by_code[lift_code]
+            assistance_candidates = self._get_assistance_candidates(
+                main_lift_id,
+                difficulty_cap,
+            )
+            chosen_assistance = self._pick_random(assistance_candidates, 2)
+            if len(chosen_assistance) != 2:
+                raise ValueError(
+                    f"strength episode requires two assistance candidates for {lift_code}"
+                )
+            chosen_core = self._pick_random(core_candidates, 1)
+            if not chosen_core:
+                raise ValueError(
+                    f"strength episode requires one core candidate for {lift_code}"
+                )
+
+            assistance_hash = self._candidate_pool_hash(assistance_candidates)
+            core_hash = self._candidate_pool_hash(core_candidates)
+            for position, candidate in enumerate(chosen_assistance, start=1):
+                slot_key = f"{lift_code}.assistance.{position}"
+                if slot_key not in template_slot_keys:
+                    raise ValueError(f"template is missing semantic slot {slot_key}")
+                assignments.append(
+                    self._slot_assignment(
+                        slot_key=slot_key,
+                        candidate=candidate,
+                        difficulty_cap=difficulty_cap,
+                        candidate_pool_hash=assistance_hash,
+                        eligible_candidate_count=len(assistance_candidates),
+                        template=template,
+                    )
+                )
+            core_key = f"{lift_code}.core"
+            if core_key not in template_slot_keys:
+                raise ValueError(f"template is missing semantic slot {core_key}")
+            assignments.append(
+                self._slot_assignment(
+                    slot_key=core_key,
+                    candidate=chosen_core[0],
+                    difficulty_cap=difficulty_cap,
+                    candidate_pool_hash=core_hash,
+                    eligible_candidate_count=len(core_candidates),
+                    template=template,
+                )
+            )
+
+        selected = {assignment.slot_key for assignment in assignments}
+        if selected != template_slot_keys:
+            missing = ", ".join(sorted(template_slot_keys - selected))
+            raise ValueError(f"strength episode slot selection is incomplete: {missing}")
+        return tuple(assignments)
 
     def _strength_candidate_from_workout(self, workout: Dict[str, Any]) -> Dict[str, Any]:
         lift = schedule_rules.LIFT_CODE_BY_ID.get(workout.get("exercise_id"), "")
@@ -300,10 +413,83 @@ class PlanFactory:
             cap = 2
         return max(1, min(10, cap))
 
+    def _load_difficulty_state(self, as_of_date: date) -> Dict[str, Any]:
+        cap_loader = getattr(
+            self.plan_repository,
+            "get_exercise_difficulty_cap",
+            None,
+        )
+        if callable(cap_loader):
+            return cap_loader(as_of_date=as_of_date)
+        return {
+            "current_cap": 2,
+            "source": "planner-default",
+            "evidence": {"available": False},
+        }
+
+    def _validate_slot_assignments(
+        self,
+        assignments: Mapping[str, StrengthSlotAssignment],
+    ) -> dict[str, StrengthSlotAssignment]:
+        normalized = dict(assignments)
+        expected = {slot.key for slot in PETE_531_STRENGTH_TEMPLATE.slots}
+        if set(normalized) != expected:
+            missing = ", ".join(sorted(expected - set(normalized)))
+            extra = ", ".join(sorted(set(normalized) - expected))
+            raise ValueError(
+                "episode slot assignments must exactly fill the template "
+                f"(missing={missing or 'none'}, extra={extra or 'none'})"
+            )
+        for slot_key, assignment in normalized.items():
+            if assignment.slot_key != slot_key or assignment.exercise_id < 1:
+                raise ValueError(f"invalid persisted assignment for slot {slot_key}")
+        return normalized
+
+    def _slot_assignment(
+        self,
+        *,
+        slot_key: str,
+        candidate: Any,
+        difficulty_cap: int,
+        candidate_pool_hash: str,
+        eligible_candidate_count: int,
+        template: StrengthProgrammeTemplate,
+    ) -> StrengthSlotAssignment:
+        exercise_id = self._candidate_exercise_id(candidate)
+        if exercise_id is None:
+            raise ValueError(f"selected slot {slot_key} has no exercise identity")
+        return StrengthSlotAssignment(
+            slot_key=slot_key,
+            exercise_id=exercise_id,
+            programmed_difficulty=self._candidate_difficulty(candidate),
+            difficulty_cap_used=difficulty_cap,
+            selection_policy_version=(
+                f"{template.key}/v{template.version}/episode-random-v1"
+            ),
+            candidate_pool_hash=candidate_pool_hash,
+            eligible_candidate_count=eligible_candidate_count,
+        )
+
+    def _candidate_pool_hash(self, candidates: List[Any]) -> str:
+        normalized = sorted(
+            self._normalise_candidates(candidates),
+            key=lambda item: (
+                int(item["exercise_id"] or 0),
+                int(item["difficulty"] or 0),
+            ),
+        )
+        identity = "|".join(
+            f"{item['exercise_id']}:{item['difficulty']}" for item in normalized
+        )
+        return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
     def _normalise_candidates(self, items: List[Any]) -> List[Dict[str, int | None]]:
         candidates: List[Dict[str, int | None]] = []
         for item in items or []:
-            if isinstance(item, dict):
+            if isinstance(item, StrengthSlotAssignment):
+                exercise_id = item.exercise_id
+                difficulty = item.programmed_difficulty
+            elif isinstance(item, dict):
                 exercise_id = item.get("exercise_id")
                 difficulty = item.get("difficulty")
             else:

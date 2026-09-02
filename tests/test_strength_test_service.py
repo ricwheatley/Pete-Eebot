@@ -145,3 +145,31 @@ def test_create_next_plan_for_cycle_uses_refreshed_training_maxes(
     assert top_set["target_weight_kg"] == pytest.approx(expected_target)
     assert top_set["target_weight_kg"] > 80.0
     """Perform test create next plan for cycle uses refreshed training maxes."""
+
+
+def test_create_next_plan_without_test_evidence_keeps_stored_training_maxes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("random.sample", lambda population, k: population[:k])
+
+    class MissingEvidenceDal(StrengthTestDal):
+        def load_lift_log(self, exercise_ids, start_date=None, end_date=None):
+            return {}
+
+    dal = MissingEvidenceDal()
+    service = PlanService(dal=dal)
+
+    assert service.create_next_plan_for_cycle(start_date=date(2024, 8, 12)) == 42
+
+    bench_sets = [
+        workout
+        for workout in dal.saved_plan["plan_weeks"][0]["workouts"]
+        if workout["exercise_id"] == schedule_rules.BENCH_ID
+    ]
+    top_set = max(bench_sets, key=lambda workout: workout["percent_1rm"])
+    expected_target = (
+        round((80.0 * top_set["percent_1rm"] / 100.0) / 2.5) * 2.5
+    )
+    assert top_set["target_weight_kg"] == pytest.approx(expected_target)
+    assert dal.inserted_results == []
+    assert dal.upserted_tms == []

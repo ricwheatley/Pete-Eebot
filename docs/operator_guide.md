@@ -43,11 +43,11 @@ Current plan generation behaviour:
 - plan generation and goal/coach-state reporting share the same read-only
   running-goal resolver. Upgrade and startup do not seed goal rows; the explicit
   operational situation is documented in `docs/profile_running_goal_migration.md`.
-- `pete lets-begin` creates a 1-week strength-test plan and exports week 1.
+- `pete lets-begin` creates a profile-owned strength episode, its four lifecycle stages and stable assistance/core assignments, then creates the 1-week strength-test compatibility plan and exports week 1.
 - `pete plan` creates a 4-week 5/3/1 block and exports week 1.
 - CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.
 - A newly generated plan automatically deactivates any previously active plan.
-- Assistance and core selections are partly random. Generating twice is not guaranteed to produce the same accessory mix.
+- Managed strength episodes sample assistance/core once and retain it across Blocks 1-3. Legacy/unassigned generation still samples each plan week and is not reproducible.
 - Weight targets are calculated from the latest `training_max` rows. If a lift has no TM, the plan still generates but target kg values can be blank.
 
 Weekly automation behaviour:
@@ -57,9 +57,9 @@ For unified planner internals (context assembly, stress budget, constraint catal
 Planner experiments are gated by feature flags. See `docs/planner_feature_flags.md` for safe defaults, override syntax, audit-log checks, and rollback steps.
 
 - the Sunday review path validates the upcoming week
-- if the active plan is at its rollover point, Pete creates the next plan block
+- if a managed strength episode is at its rollover point, Pete advances test -> Block 1 -> Block 2 -> Block 3; after Block 3 it completes the episode and starts the next test episode
 - otherwise it re-exports the upcoming active week to wger
-- the current rollover decision is based on active plan dates and length, not on the `training_cycle` table
+- the current rollover decision is calendar-based and uses authoritative strength episode stages for managed plans; legacy plans still use active plan dates and length, and `training_cycle`/`training_blocks` are not authoritative
 - readiness assessment is non-mutating; application is transactional and derives effective sets/RIR from the stored baseline
 
 ## 2. First-Time Setup
@@ -308,7 +308,7 @@ pete lets-begin --start-date 2026-04-06
 Important:
 
 - `lets-begin` does not create a full 13-week cycle in one go
-- it creates a 1-week strength-test plan and exports week 1
+- it creates the 13-week strength episode lifecycle and a 1-week strength-test compatibility plan, then exports week 1
 - the next Sunday review can then roll that into the following 4-week block
 
 Run the weekly review automation:
@@ -398,12 +398,18 @@ Current defaults:
 - two assistance exercises are sampled from the pool for each main lift day
 - one core exercise is sampled for each main lift day
 
-Because assistance and core choices are random samples, these are not deterministic:
+For legacy/unassigned plan generation, assistance and core choices remain random samples and are not deterministic:
 
-- assistance mix can change between plan generations
+- assistance mix can change between legacy plan generations
+
+For a Stage-3-managed strength episode, the same candidate and difficulty rules
+are used once when the episode starts. The twelve semantic slot assignments are
+persisted and remain stable across Blocks 1-3. The next episode samples a new
+set. Do not change persisted assignments to react to catalogue edits; an
+explicit replacement workflow does not yet exist.
 - core movement selection can change between plan generations
 
-If you want reproducibility, you need to seed randomness in code or stop using random selection.
+If you need deterministic legacy generation in a test, control its randomness. Managed episodes obtain operational reproducibility from persisted assignments after the initial sample.
 
 ## 6. Operator Rule: DB Edit or Code Edit?
 
@@ -617,7 +623,7 @@ Current behaviour:
 
 - WGER sync keeps the catalogue aligned with WGER
 - `exercise_programming_metadata` stores Pete-owned ratings and role eligibility
-- the factory samples 2 assistance exercises per lifting day from rows rated `1` through the current adaptive cap
+- episode creation samples 2 assistance exercises per lifting day from rows rated `1` through the current adaptive cap; legacy generation performs that sample per plan week
 - `difficulty = 0` excludes an exercise from generated plans
 
 Inspect current assistance candidates:
@@ -661,7 +667,7 @@ WHERE exercise_id = <exercise_id>;
 Important:
 
 - this changes future plan generation, not already persisted workouts
-- because assistance selection is random, adding one exercise does not guarantee it appears every week
+- because initial episode and legacy selection are random, adding one exercise does not guarantee selection; an existing managed episode never swaps its persisted assignment automatically
 - the adaptive cap starts at `2` and is stored in `exercise_difficulty_unlock_state`
 - if you want a fixed accessory prescription, change `PlanFactory` instead of just editing the pool
 

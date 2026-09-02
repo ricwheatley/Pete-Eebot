@@ -15,6 +15,7 @@ from pete_e.application.composition import (
     provide_running_goal_resolver,
     provide_plan_generation_context_assembler,
     provide_plan_service,
+    provide_strength_programme_episode_service,
     provide_postgres_dal,
     provide_telegram_client,
     provide_telegram_notification_channel,
@@ -29,6 +30,7 @@ from pete_e.application.adapter_contracts import NotificationChannel
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
 from pete_e.config import settings as app_settings
@@ -140,6 +142,14 @@ def _register_defaults(container: Container) -> None:
         PlanService,
         factory=lambda c: provide_plan_service(
             dal=c.resolve(PostgresDal),
+            context_assembler=c.resolve(PlanGenerationContextAssembler),
+        ),
+    )
+    container.register(
+        StrengthProgrammeEpisodeService,
+        factory=lambda c: provide_strength_programme_episode_service(
+            dal=c.resolve(PostgresDal),
+            plan_service=c.resolve(PlanService),
             context_assembler=c.resolve(PlanGenerationContextAssembler),
         ),
     )

@@ -155,6 +155,26 @@ def test_profile_running_goal_schema_is_scoped_complete_and_non_bootstrapping() 
     assert "DROP TABLE" not in migration
 
 
+def test_strength_programme_schema_is_additive_profile_owned_and_constrained() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260902_add_strength_programme_episodes"
+    ).path.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE strength_programme_episodes" in migration
+    assert "CREATE TABLE strength_episode_stages" in migration
+    assert "CREATE TABLE strength_slot_assignments" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_strength_programme_episodes_one_active_profile" in migration
+    assert "uq_strength_episode_stage_ordinal" in migration
+    assert "ux_strength_episode_stages_generated_plan" in migration
+    assert "PRIMARY KEY (episode_id, slot_key)" in migration
+    assert "REFERENCES wger_exercise(id) ON DELETE RESTRICT" in migration
+    assert "INSERT INTO strength_programme_episodes" not in migration
+    assert "DROP TABLE" not in migration
+
+
 _EXPECTED_DAILY_SUMMARY_COLUMNS = {
     "muscle_pct",
     "water_pct",

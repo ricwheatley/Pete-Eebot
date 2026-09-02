@@ -6,7 +6,7 @@ This layer is responsible for coordinating tasks like plan creation and export.
 
 from __future__ import annotations
 from datetime import date, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 import json
 import math
 import uuid
@@ -22,6 +22,7 @@ from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.entities import Plan, Week
 from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.domain.plan_factory import PlanFactory
+from pete_e.domain.plan_generation_context import PlanGenerationContext
 from pete_e.domain.prescription_validation import (
     PrescriptionValidationError,
     calculate_target_weight,
@@ -30,6 +31,10 @@ from pete_e.domain.prescription_validation import (
     validate_wger_payload_prescriptions,
 )
 from pete_e.domain import schedule_rules
+from pete_e.domain.strength_programme import (
+    StrengthProgrammeTemplate,
+    StrengthSlotAssignment,
+)
 from pete_e.config import settings
 from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
 from pete_e.infrastructure.postgres_dal import PostgresDal
@@ -60,24 +65,37 @@ class PlanService:
         self.plan_mapper = PlanMapper()
         self.strength_test_service = StrengthTestService(dal)
 
-    def create_and_persist_531_block(self, start_date: date) -> int:
+    def create_and_persist_531_block(
+        self,
+        start_date: date,
+        *,
+        context: PlanGenerationContext | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+    ) -> int:
         """
         Creates and persists a new 4-week 5/3/1 block.
         Orchestrates fetching TMs, building the plan object, and saving it.
         """
         log_utils.info(f"Creating new 5/3/1 block starting {start_date.isoformat()}...")
-        context = self.context_assembler.assemble(generation_date=start_date)
+        context = context or self.context_assembler.assemble(generation_date=start_date)
         tms = context.copy_training_maxes()
         validate_training_maxes(tms)
 
         # Keep adapting the immutable context to the legacy PlanFactory contract.
+        generation_kwargs: Dict[str, Any] = {
+            "running_goal": context.running_goal,
+            "health_metrics": context.copy_health_observations(),
+            "recent_runs": context.copy_running_observations(),
+        }
+        if slot_assignments is not None:
+            generation_kwargs["slot_assignments"] = slot_assignments
         plan_dict = self.factory.create_unified_531_block_plan(
             context.generation_date,
             tms,
-            running_goal=context.running_goal,
-            health_metrics=context.copy_health_observations(),
-            recent_runs=context.copy_running_observations(),
+            **generation_kwargs,
         )
+        self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
         self._audit_planner_feature_flag_effects(
             plan_dict,
             start_date=context.generation_date,
@@ -112,10 +130,16 @@ class PlanService:
             tag="AUDIT",
         )
 
-    def create_and_persist_strength_test_week(self, start_date: date) -> int:
+    def create_and_persist_strength_test_week(
+        self,
+        start_date: date,
+        *,
+        context: PlanGenerationContext | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+    ) -> int:
         """Creates and persists a new 1-week strength test plan."""
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
-        context = self.context_assembler.assemble(generation_date=start_date)
+        context = context or self.context_assembler.assemble(generation_date=start_date)
         tms = context.copy_training_maxes()
         validate_training_maxes(tms)
         plan_dict = self.factory.create_strength_test_plan(
@@ -125,6 +149,7 @@ class PlanService:
             health_metrics=context.copy_health_observations(),
             recent_runs=context.copy_running_observations(),
         )
+        self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
@@ -132,7 +157,14 @@ class PlanService:
         log_utils.info(f"Successfully created and persisted strength test plan_id: {plan_id}")
         return plan_id
 
-    def create_next_plan_for_cycle(self, *, start_date: date) -> int:
+    def create_next_plan_for_cycle(
+        self,
+        *,
+        start_date: date,
+        context: PlanGenerationContext | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+    ) -> int:
         """Create the next block in the macrocycle and persist it."""
 
         log_utils.info(
@@ -151,7 +183,37 @@ class PlanService:
                 f"{evaluation.lifts_updated} training max update(s) from strength test plan "
                 f"{evaluation.plan_id} before generating the next block."
             )
-        return self.create_and_persist_531_block(start_date)
+        return self.create_and_persist_531_block(
+            start_date,
+            context=context,
+            slot_assignments=slot_assignments,
+            lifecycle_metadata=lifecycle_metadata,
+        )
+
+    def select_strength_slot_assignments(
+        self,
+        template: StrengthProgrammeTemplate,
+        *,
+        as_of_date: date,
+    ) -> tuple[StrengthSlotAssignment, ...]:
+        """Select slots through the same candidate/difficulty policy as generation."""
+
+        return self.factory.select_strength_slot_assignments(
+            template,
+            as_of_date=as_of_date,
+        )
+
+    @staticmethod
+    def _add_lifecycle_metadata(
+        plan_dict: Dict[str, Any],
+        lifecycle_metadata: Dict[str, Any] | None,
+    ) -> None:
+        if lifecycle_metadata is None:
+            return
+        metadata = plan_dict.setdefault("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("plan metadata must be a mapping")
+        metadata["strength_lifecycle"] = dict(lifecycle_metadata)
 
     def repair_missing_percentage_targets(
         self,

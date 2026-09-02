@@ -43,6 +43,7 @@ from pete_e.application.plan_generation import PlanGenerationService  # 🆕 add
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
 from pete_e.application.weekly_plan_message import WeeklyPlanMessageBuilder
@@ -123,6 +124,7 @@ class Orchestrator:
         daily_sync_service: SyncContract | None = None,
         voice_service: CoachVoiceService | None = None,
         weekly_plan_message_builder: WeeklyPlanMessageBuilder | None = None,
+        strength_programme_service: StrengthProgrammeEpisodeService | None = None,
     ):
         """Initialize orchestrator dependencies."""
         container = container or get_container()
@@ -135,6 +137,16 @@ class Orchestrator:
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
         self.validation_service = validation_service or self._resolve_validation_service(container)
         self.cycle_service = cycle_service or self._resolve_cycle_service(container)
+        self.strength_programme_service = strength_programme_service
+        if self.strength_programme_service is None and isinstance(
+            self.dal, PostgresDal
+        ):
+            try:
+                self.strength_programme_service = container.resolve(
+                    StrengthProgrammeEpisodeService
+                )
+            except KeyError:
+                self.strength_programme_service = None
 
         try:
             self.telegram_client = telegram_client or container.resolve(TelegramClient)
@@ -165,6 +177,7 @@ class Orchestrator:
             plan_service=self.plan_service,
             export_service=self.export_service,
             hold_plan_generation_lock=self._hold_plan_generation_lock,
+            strength_programme_service=self.strength_programme_service,
         )
         self.daily_sync_workflow = DailySyncWorkflow(
             daily_sync_service=self.daily_sync_service,
@@ -217,11 +230,13 @@ class Orchestrator:
         reference_date: date,
         *,
         validation_decision: ValidationDecision | None = None,
+        strength_episode_managed: bool = False,
     ) -> CycleRolloverResult:
         """Handles end-of-cycle logic by delegating to the workflow module."""
         return self.cycle_rollover_workflow.run(
             reference_date,
             validation_decision=validation_decision,
+            strength_episode_managed=strength_episode_managed,
         )
 
     def run_end_to_end_week(self, reference_date: date | None = None) -> WeeklyAutomationResult:
@@ -257,8 +272,23 @@ class Orchestrator:
         plan_snapshot = self._summarise_active_plan(active_plan, review_anchor)
         log_utils.info(f"Cycle rollover checkpoint: {plan_snapshot}")
 
+        strength_episode_managed = False
         try:
-            rollover_triggered = self.cycle_service.check_and_rollover(active_plan, review_anchor)
+            if self.strength_programme_service is not None:
+                strength_state = self.strength_programme_service.get_active_state(
+                    generation_date=review_anchor
+                )
+                strength_episode_managed = strength_state is not None
+            if strength_episode_managed:
+                rollover_triggered = self.strength_programme_service.transition_required(
+                    active_plan=active_plan,
+                    reference_date=review_anchor,
+                )
+            else:
+                rollover_triggered = self.cycle_service.check_and_rollover(
+                    active_plan,
+                    review_anchor,
+                )
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -271,10 +301,17 @@ class Orchestrator:
         )
 
         if rollover_triggered:
-            rollover_result = self.run_cycle_rollover(
-                review_anchor,
-                validation_decision=validation_decision,
-            )
+            if strength_episode_managed:
+                rollover_result = self.run_cycle_rollover(
+                    review_anchor,
+                    validation_decision=validation_decision,
+                    strength_episode_managed=True,
+                )
+            else:
+                rollover_result = self.run_cycle_rollover(
+                    review_anchor,
+                    validation_decision=validation_decision,
+                )
         else:
             next_week_start = self._next_week_start(review_anchor)
             self._export_active_week(
@@ -469,6 +506,10 @@ class Orchestrator:
 
         with self._hold_plan_generation_lock():
             try:
+                if self.strength_programme_service is not None:
+                    self.strength_programme_service.ensure_legacy_generation_allowed(
+                        generation_date=start_date
+                    )
                 plan_id = self.plan_service.create_next_plan_for_cycle(start_date=start_date)
                 self.export_service.export_plan_week(
                     plan_id=plan_id,
@@ -499,7 +540,15 @@ class Orchestrator:
 
         with self._hold_plan_generation_lock():
             try:
-                plan_id = self.plan_service.create_and_persist_strength_test_week(start_date)
+                if self.strength_programme_service is not None:
+                    stage_result = self.strength_programme_service.start_episode(
+                        start_date=start_date
+                    )
+                    plan_id = stage_result.plan_id
+                else:
+                    plan_id = self.plan_service.create_and_persist_strength_test_week(
+                        start_date
+                    )
                 self.export_service.export_plan_week(
                     plan_id=plan_id,
                     week_number=1,

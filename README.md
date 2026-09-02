@@ -418,7 +418,7 @@ pete lets-begin --start-date 2026-06-01
 python -m scripts.run_sunday_review
 ```
 
-`pete plan` creates the next 4-week block. `pete lets-begin` creates and exports a strength-test week. The Sunday review validates or rolls forward the active plan.
+`pete lets-begin` starts a profile-owned 13-week strength episode and creates/exports its strength-test week. Sunday review advances that episode through exactly three four-week 5/3/1 blocks, then starts the next episode with another test week. `pete plan` retains legacy four-week generation but is rejected while a managed strength episode is active. See [Strength programme episode lifecycle](docs/strength_programme_episodes.md).
 
 Standard plan generation has one duration contract across CLI, API, and browser console: four weeks. Omitting `weeks` selects `4`; an explicit unsupported duration is rejected before a background job is created. The separate `pete lets-begin` strength-test workflow remains a one-week plan.
 

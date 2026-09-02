@@ -163,6 +163,12 @@
       "filename": "20260831_add_profile_running_goals.sql",
       "sha256": "7142d185cc26a89dc63e85bb7a4a8e97c48930bd1960cc97a3a8fce78cba3ac8",
       "transactional": true
+    },
+    {
+      "revision": "20260902_add_strength_programme_episodes",
+      "filename": "20260902_add_strength_programme_episodes.sql",
+      "sha256": "652315b162e8e58c7b3aa065e23f679bf8480ddface483024be2134070b25365",
+      "transactional": true
     }
   ]
 }

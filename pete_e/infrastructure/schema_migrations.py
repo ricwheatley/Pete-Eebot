@@ -32,6 +32,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260823_restore_wger_workout_ingest",
     "20260825_require_percentage_targets",
     "20260831_add_profile_running_goals",
+    "20260902_add_strength_programme_episodes",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -373,8 +374,23 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
                SELECT 1
                FROM pg_constraint
                WHERE conname = 'profile_running_goals_pkey'
-                 AND conrelid = 'public.profile_running_goals'::regclass
+                 AND conrelid = to_regclass('public.profile_running_goals')
            )
+        """,
+    ),
+    SchemaProbe(
+        "20260902_add_strength_programme_episodes",
+        "profile-owned strength programme lifecycle",
+        """
+        SELECT to_regclass('public.strength_programme_episodes') IS NOT NULL
+           AND to_regclass('public.strength_episode_stages') IS NOT NULL
+           AND to_regclass('public.strength_slot_assignments') IS NOT NULL
+           AND to_regclass(
+               'public.ux_strength_programme_episodes_one_active_profile'
+           ) IS NOT NULL
+           AND to_regclass(
+               'public.ux_strength_episode_stages_generated_plan'
+           ) IS NOT NULL
         """,
     ),
 )
