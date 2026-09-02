@@ -175,6 +175,24 @@ def test_strength_programme_schema_is_additive_profile_owned_and_constrained() -
     assert "DROP TABLE" not in migration
 
 
+def test_strength_evidence_schema_is_profile_scoped_and_legacy_compatible() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260902_profile_scope_strength_evidence"
+    ).path.read_text(encoding="utf-8")
+
+    assert migration.count("ADD COLUMN profile_id BIGINT") == 2
+    assert migration.count("REFERENCES user_profiles(id) ON DELETE CASCADE") == 2
+    assert "ux_training_max_profile_lift_measured_at" in migration
+    assert "WHERE profile_id IS NOT NULL" in migration
+    assert "ux_training_max_legacy_lift_measured_at" in migration
+    assert "WHERE profile_id IS NULL" in migration
+    assert "UPDATE training_max" not in migration
+    assert "UPDATE strength_test_result" not in migration
+    assert "DROP TABLE" not in migration
+
+
 _EXPECTED_DAILY_SUMMARY_COLUMNS = {
     "muscle_pct",
     "water_pct",

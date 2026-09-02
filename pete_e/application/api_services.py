@@ -395,8 +395,12 @@ class MetricsService(_DateParserMixin):
                 "height_cm": _json_safe(profile.height_cm),
             },
             "strength": {
-                "training_maxes_kg": _json_safe(self._latest_training_maxes()),
-                "training_max_last_measured_at": _json_safe(self._latest_training_max_date()),
+                "training_maxes_kg": _json_safe(
+                    self._latest_training_maxes(profile.id)
+                ),
+                "training_max_last_measured_at": _json_safe(
+                    self._latest_training_max_date(profile.id)
+                ),
             },
             "performance_anchors": {
                 "current_half_marathon_marker": "02:15:00",
@@ -553,12 +557,34 @@ class MetricsService(_DateParserMixin):
         return "green"
         """Perform readiness state."""
 
-    def _latest_training_maxes(self) -> Dict[str, Any]:
+    def _latest_training_maxes(
+        self,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
+        if profile_id is not None:
+            profile_getter = getattr(
+                self._dal,
+                "get_latest_training_maxes_for_profile",
+                None,
+            )
+            if callable(profile_getter):
+                return profile_getter(profile_id)
         getter = getattr(self._dal, "get_latest_training_maxes", None)
         return getter() if callable(getter) else {}
         """Perform latest training maxes."""
 
-    def _latest_training_max_date(self) -> date | None:
+    def _latest_training_max_date(
+        self,
+        profile_id: int | None = None,
+    ) -> date | None:
+        if profile_id is not None:
+            profile_getter = getattr(
+                self._dal,
+                "get_latest_training_max_date_for_profile",
+                None,
+            )
+            if callable(profile_getter):
+                return profile_getter(profile_id)
         getter = getattr(self._dal, "get_latest_training_max_date", None)
         return getter() if callable(getter) else None
         """Perform latest training max date."""

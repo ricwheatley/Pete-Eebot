@@ -169,6 +169,12 @@
       "filename": "20260902_add_strength_programme_episodes.sql",
       "sha256": "652315b162e8e58c7b3aa065e23f679bf8480ddface483024be2134070b25365",
       "transactional": true
+    },
+    {
+      "revision": "20260902_profile_scope_strength_evidence",
+      "filename": "20260902_profile_scope_strength_evidence.sql",
+      "sha256": "43ec8bee28c7154361d985b4697058367082680c9ec4579389d906c886e2ba0c",
+      "transactional": true
     }
   ]
 }

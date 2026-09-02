@@ -9,6 +9,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from pete_e.application.exceptions import ConflictError, PlanRolloverError
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.services import PlanService
+from pete_e.application.strength_test import ManagedStrengthTestContext
 from pete_e.domain.strength_programme import (
     CalendarStrengthStageTransitionPolicy,
     PETE_531_STRENGTH_TEMPLATE,
@@ -371,10 +372,28 @@ class StrengthProgrammeEpisodeService:
                 lifecycle_metadata=metadata,
             )
         else:
+            assessment_stage = state.stage(0)
+            if (
+                assessment_stage.kind is not StrengthStageKind.ASSESSMENT
+                or assessment_stage.generated_training_plan_id is None
+            ):
+                raise ConflictError(
+                    "Managed block generation requires the episode's linked "
+                    "assessment plan.",
+                    code="strength_assessment_plan_required",
+                )
             plan_id = self.plan_service.create_next_plan_for_cycle(
                 start_date=stage.planned_start_date,
                 slot_assignments=state.assignment_map(),
                 lifecycle_metadata=metadata,
+                managed_strength_context=ManagedStrengthTestContext(
+                    profile_id=state.episode.profile_id,
+                    episode_id=state.episode.id,
+                    assessment_stage_id=assessment_stage.id,
+                    assessment_plan_id=(
+                        assessment_stage.generated_training_plan_id
+                    ),
+                ),
             )
         try:
             linked = self.repository.link_stage_plan(

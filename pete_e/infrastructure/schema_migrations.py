@@ -33,6 +33,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260825_require_percentage_targets",
     "20260831_add_profile_running_goals",
     "20260902_add_strength_programme_episodes",
+    "20260902_profile_scope_strength_evidence",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -391,6 +392,49 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
            AND to_regclass(
                'public.ux_strength_episode_stages_generated_plan'
            ) IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260902_profile_scope_strength_evidence",
+        "profile-owned strength evidence with deterministic legacy history",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'training_max'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'strength_test_result'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND to_regclass(
+                   'public.ux_training_max_profile_lift_measured_at'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_max_legacy_lift_measured_at'
+               ) IS NOT NULL
+           AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'training_max_lift_code_measured_at_key'
+                     AND conrelid = 'public.training_max'::regclass
+               )
+           AND (
+                   SELECT count(*) = 2
+                   FROM pg_constraint
+                   WHERE conname IN (
+                       'fk_training_max_profile',
+                       'fk_strength_test_result_profile'
+                   )
+                     AND confdeltype = 'c'
+               )
         """,
     ),
 )

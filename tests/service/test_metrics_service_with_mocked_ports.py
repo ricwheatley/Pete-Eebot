@@ -188,6 +188,31 @@ def test_goal_state_can_use_database_backed_profile():
     assert payload["body_composition_goal"]["height_cm"] == 180
 
 
+def test_goal_state_uses_profile_aware_training_max_reader_without_shape_change():
+    class ProfileTmDal(CoachDal):
+        def __init__(self) -> None:
+            self.profile_reads: list[int] = []
+
+        def get_latest_training_maxes_for_profile(self, profile_id: int):
+            self.profile_reads.append(profile_id)
+            return {"squat": 155.0}
+
+        def get_latest_training_max_date_for_profile(self, profile_id: int):
+            self.profile_reads.append(profile_id)
+            return date(2024, 1, 2)
+
+    dal = ProfileTmDal()
+    service = MetricsService(dal, profile_service=ProfileService(ProfileRepo()))
+
+    payload = service.goal_state(principal=_principal(), profile_slug="athlete")
+
+    assert payload["strength"] == {
+        "training_maxes_kg": {"squat": 155.0},
+        "training_max_last_measured_at": "2024-01-02",
+    }
+    assert dal.profile_reads == [2, 2]
+
+
 def test_goal_state_and_coach_state_share_the_persisted_goal_resolution() -> None:
     class GoalRepository:
         def __init__(self) -> None:

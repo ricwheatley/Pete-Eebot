@@ -18,6 +18,13 @@ profile-keyed table. It does not copy environment settings during upgrade or
 startup. See `profile_running_goal_migration.md` for the explicit operator
 bootstrap and fallback behavior.
 
+The profile-strength-evidence migration adds nullable profile foreign keys to
+the existing `training_max` and `strength_test_result` tables. It deliberately
+does not backfill historical rows: null ownership is the compatible legacy
+global history. Profile deletion cascades owned evidence, while legacy rows are
+unaffected. Partial unique indexes keep profile and legacy training-max retries
+deterministic.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

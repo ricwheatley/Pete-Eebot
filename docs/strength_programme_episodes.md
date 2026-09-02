@@ -1,7 +1,8 @@
 # Strength programme episode lifecycle
 
-Stage 3 introduces a canonical, profile-owned lifecycle for newly started
-strength programmes. The immutable code-owned template is
+Stage 3 introduced a canonical, profile-owned lifecycle for newly started
+strength programmes. Stage 4 adds profile ownership to the training-max and
+strength-test evidence used by that lifecycle. The immutable code-owned template is
 `pete-531-strength`, version `1`:
 
 | Ordinal | Stage | Duration | Compatibility plan |
@@ -17,6 +18,8 @@ The lifecycle relationship is authoritative:
 strength_programme_episodes
     -> strength_episode_stages
         -> training_plans compatibility snapshot
+            -> profile-owned strength_test_result
+                -> profile-owned training_max
 ```
 
 `training_plans`, `training_plan_weeks`, and `training_plan_workouts` remain the
@@ -24,6 +27,36 @@ current schedule, API, presentation, validation, and Wger-export model. Plan
 metadata contains a denormalized `strength_lifecycle` identity to support
 diagnosis and recovery after plan persistence but before stage linkage; it is
 not a second lifecycle authority.
+
+## Strength evidence ownership
+
+Before every managed block generation, Pete evaluates the assessment plan
+linked by `strength_episode_stages.generated_training_plan_id` for Stage 0 of
+that same episode. It does not search for the globally latest test plan and it
+does not infer ownership from diagnostic plan metadata. The evaluator verifies
+the expected plan, stage, episode, profile, one-week shape, and test-week flag
+before reading logs or writing evidence.
+
+Successful managed evaluation upserts both `strength_test_result` and
+`training_max` with the episode's non-null `profile_id`. The existing
+plan/week/lift test-result key and the profile/lift/date training-max key make
+retries converge. A row already carrying different legacy/profile ownership is
+an explicit conflict; it is not reparented.
+
+Effective managed TMs are resolved independently per lift:
+
+1. latest TM owned by the episode profile;
+2. latest legacy TM where `profile_id IS NULL` when that profile has no value
+   for the lift;
+3. the existing missing-value behavior when neither exists.
+
+The immutable `PlanGenerationContext` records the selected source for each
+lift. Missing AMRAP logs write nothing, leave existing effective values intact,
+and do not gate calendar progression or block generation.
+
+Historical rows are deliberately not backfilled. Null-profile rows remain the
+legacy global history. Unmanaged callers retain globally latest test-week
+selection plus null-profile test-result and TM writes.
 
 ## Stable semantic slots
 
@@ -81,6 +114,8 @@ owned by the strength lifecycle. Its goal inputs, planner, phases, and output
 are unchanged. The old `training_cycle` and `training_blocks` tables are not
 authoritative and are retained only for later cleanup.
 
-This stage does not add a general coaching-decision/effective-prescription
-model, capability freshness, profile-scoped training maxes, profile-scoped
-observations, a Session aggregate, or prescription/outcome linkage.
+Active-plan selection, health observations, running observations, Wger logs,
+and exercise difficulty remain global. Stage 4 does not add a general
+coaching-decision/effective-prescription model, capability freshness,
+profile-scoped observations, a Session aggregate, or prescription/outcome
+linkage.

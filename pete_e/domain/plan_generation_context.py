@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 from types import MappingProxyType
@@ -19,6 +19,8 @@ class PlanGenerationSource(str, Enum):
     PERSISTED_RUNNING_GOAL = "persisted_running_goal"
     LEGACY_SETTINGS = "legacy_settings"
     PERSISTED_TRAINING_MAXES = "persisted_training_maxes"
+    PERSISTED_PROFILE_TRAINING_MAX = "persisted_profile_training_max"
+    LEGACY_TRAINING_MAX_FALLBACK = "legacy_training_max_fallback"
     PERSISTED_PROVIDER_OBSERVATIONS = "persisted_provider_observations"
     MISSING_UNAVAILABLE = "missing_unavailable"
 
@@ -51,6 +53,16 @@ class PlanGenerationContextProvenance:
     training_maxes: PlanGenerationInputProvenance
     recent_health_observations: PlanGenerationInputProvenance
     recent_running_observations: PlanGenerationInputProvenance
+    training_max_lift_sources: Mapping[str, PlanGenerationSource] = field(
+        default_factory=dict
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "training_max_lift_sources",
+            _freeze(self.training_max_lift_sources),
+        )
 
 
 def _freeze(value: Any) -> Any:

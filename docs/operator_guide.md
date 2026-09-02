@@ -26,7 +26,7 @@ The important operating concepts are:
 - `training_plan_weeks`: one row per week within a plan
 - `training_plan_workouts`: scheduled sessions with canonical baseline and effective/exported prescriptions
 - `plan_readiness_adjustments`: readiness decision/audit ledger for each plan week
-- `training_max`: the latest row per `lift_code` drives weight targets during plan generation
+- `training_max`: managed episodes use the latest profile row per lift with null-profile legacy fallback; unmanaged generation uses null-profile rows
 - `profile_running_goals`: at most one complete transitional running-goal row
   per stable coached-person profile ID; settings are the fallback when absent
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
@@ -48,7 +48,10 @@ Current plan generation behaviour:
 - CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.
 - A newly generated plan automatically deactivates any previously active plan.
 - Managed strength episodes sample assistance/core once and retain it across Blocks 1-3. Legacy/unassigned generation still samples each plan week and is not reproducible.
-- Weight targets are calculated from the latest `training_max` rows. If a lift has no TM, the plan still generates but target kg values can be blank.
+- Managed weight targets use the episode profile's latest TM per lift, falling
+  back independently to the latest null-profile legacy row. Unmanaged callers
+  retain legacy global behavior. If a lift has neither value, the existing
+  missing-TM behavior is unchanged.
 
 Weekly automation behaviour:
 
@@ -815,7 +818,9 @@ That file controls:
 
 This is a DB edit.
 
-The generator uses the latest `measured_at` value per `lift_code`.
+Managed strength episodes use the latest profile-owned value per lift, then the
+latest null-profile legacy value for any missing lift. Unmanaged generation uses
+only null-profile legacy rows.
 
 Inspect current TMs:
 
@@ -826,6 +831,7 @@ SELECT DISTINCT ON (lift_code)
        source,
        measured_at
 FROM training_max
+WHERE profile_id IS NULL
 ORDER BY lift_code, measured_at DESC;
 ```
 
@@ -834,15 +840,32 @@ Add or update a TM:
 ```sql
 INSERT INTO training_max (lift_code, tm_kg, source, measured_at)
 VALUES ('bench', 97.5, 'manual-adjustment', CURRENT_DATE)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (lift_code, measured_at) WHERE profile_id IS NULL
+DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;
+```
+
+For a managed profile, supply its persisted ID explicitly:
+
+```sql
+INSERT INTO training_max (profile_id, lift_code, tm_kg, source, measured_at)
+VALUES (42, 'bench', 97.5, 'manual-adjustment', CURRENT_DATE)
+ON CONFLICT (profile_id, lift_code, measured_at) WHERE profile_id IS NOT NULL
+DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;
 ```
 
 Operator note:
 
 - there is a `strength_test_result` table
-- after you log the AMRAP test week and run sync, the next block-generation path automatically writes `strength_test_result` rows and upserts `training_max` rows with source `AMRAP_EPLEY`
+- managed block generation evaluates only the assessment plan linked through
+  the episode's authoritative Stage 0 row; a newer test plan for another
+  profile is not selected
+- after you log the AMRAP test week and run sync, managed generation writes
+  profile-owned `strength_test_result` rows and upserts profile-owned
+  `training_max` rows with source `AMRAP_EPLEY`; legacy evaluation writes rows
+  with `profile_id IS NULL`
 - if a workout log arrives late or you correct reps/weight and rerun plan generation, Pete updates the same `strength_test_result` / `training_max` rows for that test week
-- if you want to override the automatic TM manually, insert a newer `measured_at` row in `training_max`
+- if you want to override a managed automatic TM manually, insert a newer row
+  for that `profile_id`; a legacy row is only its fallback
 
 ## 9. Adding New Exercises to the Catalogue
 

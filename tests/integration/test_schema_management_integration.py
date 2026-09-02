@@ -292,6 +292,61 @@ def test_failed_migration_rolls_back_schema_and_ledger_then_can_rerun(
         ).fetchone() == ("migration_failure_probe",)
 
 
+def test_profile_strength_evidence_migration_preserves_legacy_rows(
+    disposable_database_factory,
+) -> None:
+    dsn = disposable_database_factory("strength-evidence")
+    upgrade_database(
+        dsn,
+        target_revision="20260902_add_strength_programme_episodes",
+    )
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        plan_id = int(
+            connection.execute(
+                """
+                INSERT INTO training_plans (start_date, weeks, is_active)
+                VALUES (%s, 1, false)
+                RETURNING id
+                """,
+                (date(2026, 8, 24),),
+            ).fetchone()[0]
+        )
+        connection.execute(
+            """
+            INSERT INTO training_max (lift_code, tm_kg, source, measured_at)
+            VALUES ('bench', 100, 'LEGACY_TEST', %s)
+            """,
+            (date(2026, 8, 30),),
+        )
+        connection.execute(
+            """
+            INSERT INTO strength_test_result (
+                plan_id, week_number, lift_code, test_date,
+                test_reps, test_weight_kg, e1rm_kg, tm_kg
+            ) VALUES (%s, 1, 'bench', %s, 5, 100, 116.7, 105)
+            """,
+            (plan_id, date(2026, 8, 24)),
+        )
+
+    assert upgrade_database(dsn).compatible is True
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            """
+            SELECT lift_code, tm_kg, profile_id
+            FROM training_max
+            WHERE source = 'LEGACY_TEST'
+            """
+        ).fetchone() == ("bench", 100, None)
+        assert connection.execute(
+            """
+            SELECT lift_code, tm_kg, profile_id
+            FROM strength_test_result
+            WHERE plan_id = %s
+            """,
+            (plan_id,),
+        ).fetchone() == ("bench", 105, None)
+
+
 def test_readiness_fails_when_stale_and_succeeds_at_head(
     disposable_database_factory,
     monkeypatch: pytest.MonkeyPatch,

@@ -197,6 +197,85 @@ def test_assembler_resolves_profile_before_reading_its_persisted_goal() -> None:
     )
 
 
+def test_profile_assembly_resolves_profile_then_merges_tms_with_lift_provenance() -> None:
+    events: list[tuple[Any, ...]] = []
+
+    class ProfileSource(PersistedProfileSource):
+        def get_default_profile(self) -> UserProfile:
+            profile = super().get_default_profile()
+            events.append(("profile", profile.id))
+            return profile
+
+    class ProfileTmSource(ReadOnlyDataSource):
+        def get_latest_training_maxes(self) -> dict[str, float]:
+            raise AssertionError("managed assembly must not use the global TM reader")
+
+        def get_latest_training_maxes_for_profile(
+            self,
+            profile_id: int,
+        ) -> dict[str, float]:
+            events.append(("profile_tms", profile_id))
+            return {
+                "bench": 130.0,
+                "squat": 180.0,
+                "deadlift": 220.0,
+                "ohp": 70.0,
+            }
+
+        def get_latest_training_max_sources_for_profile(
+            self,
+            profile_id: int,
+        ) -> dict[str, str]:
+            events.append(("tm_sources", profile_id))
+            return {
+                "bench": "profile",
+                "squat": "legacy_fallback",
+                "deadlift": "legacy_fallback",
+                "ohp": "profile",
+            }
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=ProfileTmSource(),
+        settings_source=_settings(),
+        profile_source=ProfileSource(),
+    ).assemble_for_profile(generation_date=GENERATION_DATE, profile_id=41)
+
+    assert events[:3] == [
+        ("profile", 41),
+        ("profile_tms", 41),
+        ("tm_sources", 41),
+    ]
+    assert context.copy_training_maxes()["bench"] == 130.0
+    assert context.provenance.training_max_lift_sources == {
+        "bench": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
+        "squat": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
+        "deadlift": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
+        "ohp": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
+    }
+    assert (
+        context.provenance.training_maxes.source
+        is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+    )
+    assert "2 profile-owned, 2 legacy fallback" in context.provenance.training_maxes.detail
+    with pytest.raises(TypeError):
+        context.provenance.training_max_lift_sources["bench"] = (  # type: ignore[index]
+            PlanGenerationSource.PERSISTED_TRAINING_MAXES
+        )
+
+
+def test_profile_assembly_rejects_settings_only_identity() -> None:
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=ReadOnlyDataSource(),
+        settings_source=_settings(),
+    )
+
+    with pytest.raises(ValueError, match="persisted profile"):
+        assembler.assemble_for_profile(
+            generation_date=GENERATION_DATE,
+            profile_id=41,
+        )
+
+
 def test_context_is_defensively_and_recursively_immutable() -> None:
     source = ReadOnlyDataSource()
     context = LegacyPlanGenerationContextAssembler(

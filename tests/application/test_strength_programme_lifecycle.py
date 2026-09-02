@@ -9,6 +9,7 @@ import pytest
 
 from pete_e.application.exceptions import ConflictError
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
+from pete_e.application.strength_test import ManagedStrengthTestContext
 from pete_e.domain.strength_programme import (
     PETE_531_STRENGTH_TEMPLATE,
     StrengthEpisodeStage,
@@ -63,6 +64,7 @@ class FakePlanService:
         self.selection_round = 0
         self.test_calls: list[date] = []
         self.block_calls: list[tuple[date, tuple[int, ...]]] = []
+        self.managed_strength_contexts: list[ManagedStrengthTestContext] = []
 
     def select_strength_slot_assignments(self, template, *, as_of_date: date):
         self.selection_round += 1
@@ -96,7 +98,9 @@ class FakePlanService:
         start_date: date,
         slot_assignments,
         lifecycle_metadata,
+        managed_strength_context: ManagedStrengthTestContext,
     ) -> int:
+        self.managed_strength_contexts.append(managed_strength_context)
         self.block_calls.append(
             (
                 start_date,
@@ -335,6 +339,24 @@ def test_full_episode_rollover_has_three_blocks_then_new_test_episode() -> None:
         first_assignment_ids,
         first_assignment_ids,
     ]
+    assert [context.profile_id for context in plan_service.managed_strength_contexts] == [
+        41,
+        41,
+        41,
+    ]
+    assert [context.episode_id for context in plan_service.managed_strength_contexts] == [
+        started.state.episode.id,
+        started.state.episode.id,
+        started.state.episode.id,
+    ]
+    assert {
+        context.assessment_plan_id
+        for context in plan_service.managed_strength_contexts
+    } == {started.state.stage(0).generated_training_plan_id}
+    assert {
+        context.assessment_stage_id
+        for context in plan_service.managed_strength_contexts
+    } == {started.state.stage(0).id}
 
     successor_result = service.rollover_active_episode(
         reference_date=date(2024, 3, 31),
@@ -428,3 +450,22 @@ def test_missing_assignment_and_active_plan_disagreement_fail_explicitly() -> No
             reference_date=date(2024, 1, 7),
         )
     assert disagreement.value.code == "strength_episode_active_plan_conflict"
+
+
+def test_block_generation_requires_authoritatively_linked_assessment_plan() -> None:
+    service, repository, _, _ = _service()
+    started = service.start_episode(start_date=date(2024, 1, 1))
+    stages = list(started.state.stages)
+    stages[0] = replace(stages[0], generated_training_plan_id=None)
+    repository.states[started.state.episode.id] = replace(
+        started.state,
+        stages=tuple(stages),
+    )
+
+    with pytest.raises(ConflictError) as missing:
+        service.rollover_active_episode(
+            reference_date=date(2024, 1, 7),
+            next_stage_start=date(2024, 1, 8),
+        )
+
+    assert missing.value.code == "strength_assessment_plan_required"

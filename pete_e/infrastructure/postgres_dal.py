@@ -1021,30 +1021,243 @@ class PostgresDal(PlanRepository):
             return cur.fetchone()
         """Perform get latest test week."""
 
-    def insert_strength_test_result(self, **kwargs) -> None:
-        sql = "INSERT INTO strength_test_result (plan_id, week_number, lift_code, test_date, test_reps, test_weight_kg, e1rm_kg, tm_kg) VALUES (%(plan_id)s, %(week_number)s, %(lift_code)s, %(test_date)s, %(test_reps)s, %(test_weight_kg)s, %(e1rm_kg)s, %(tm_kg)s) ON CONFLICT (plan_id, week_number, lift_code) DO UPDATE SET test_date = EXCLUDED.test_date, test_reps = EXCLUDED.test_reps, test_weight_kg = EXCLUDED.test_weight_kg, e1rm_kg = EXCLUDED.e1rm_kg, tm_kg = EXCLUDED.tm_kg;"
+    def get_strength_assessment_plan_context(
+        self,
+        plan_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return authoritative episode/stage ownership for one assessment plan."""
+
+        sql = """
+            SELECT
+                tp.id AS plan_id,
+                tp.start_date,
+                tp.weeks,
+                count(tw.id) AS persisted_week_count,
+                min(tw.week_number) AS week_number,
+                bool_and(tw.is_test) AS is_test,
+                stage.id AS stage_id,
+                stage.episode_id,
+                stage.ordinal AS stage_ordinal,
+                stage.stage_kind,
+                stage.status AS stage_status,
+                episode.profile_id,
+                episode.status AS episode_status
+            FROM training_plans AS tp
+            LEFT JOIN training_plan_weeks AS tw
+              ON tw.plan_id = tp.id
+            LEFT JOIN strength_episode_stages AS stage
+              ON stage.generated_training_plan_id = tp.id
+            LEFT JOIN strength_programme_episodes AS episode
+              ON episode.id = stage.episode_id
+            WHERE tp.id = %s
+            GROUP BY tp.id, stage.id, episode.id
+        """
         with self._get_cursor() as cur:
-            cur.execute(sql, kwargs)
-        """Perform insert strength test result."""
+            cur.execute(sql, (plan_id,))
+            return cur.fetchone()
+
+    def insert_strength_test_result(self, **kwargs) -> None:
+        """Idempotently persist legacy null-profile strength-test evidence."""
+
+        self._insert_strength_test_result(profile_id=None, values=kwargs)
+
+    def insert_profile_strength_test_result(
+        self,
+        *,
+        profile_id: int,
+        **kwargs: Any,
+    ) -> None:
+        """Idempotently persist strength-test evidence owned by one profile."""
+
+        if profile_id < 1:
+            raise ValueError("managed strength-test evidence requires a profile_id")
+        self._insert_strength_test_result(profile_id=profile_id, values=kwargs)
+
+    def _insert_strength_test_result(
+        self,
+        *,
+        profile_id: int | None,
+        values: Dict[str, Any],
+    ) -> None:
+        sql = """
+            INSERT INTO strength_test_result (
+                profile_id,
+                plan_id,
+                week_number,
+                lift_code,
+                test_date,
+                test_reps,
+                test_weight_kg,
+                e1rm_kg,
+                tm_kg
+            ) VALUES (
+                %(profile_id)s,
+                %(plan_id)s,
+                %(week_number)s,
+                %(lift_code)s,
+                %(test_date)s,
+                %(test_reps)s,
+                %(test_weight_kg)s,
+                %(e1rm_kg)s,
+                %(tm_kg)s
+            )
+            ON CONFLICT (plan_id, week_number, lift_code) DO UPDATE SET
+                test_date = EXCLUDED.test_date,
+                test_reps = EXCLUDED.test_reps,
+                test_weight_kg = EXCLUDED.test_weight_kg,
+                e1rm_kg = EXCLUDED.e1rm_kg,
+                tm_kg = EXCLUDED.tm_kg
+            WHERE strength_test_result.profile_id
+                  IS NOT DISTINCT FROM EXCLUDED.profile_id
+            RETURNING id
+        """
+        params = dict(values)
+        params["profile_id"] = profile_id
+        with self._get_cursor() as cur:
+            cur.execute(sql, params)
+            if cur.fetchone() is None:
+                raise ValueError(
+                    "strength-test result ownership conflicts with the existing row"
+                )
 
     def upsert_training_max(self, lift_code: str, tm_kg: float, measured_at: date, source: str) -> None:
-        sql = "INSERT INTO training_max (lift_code, tm_kg, source, measured_at) VALUES (%s, %s, %s, %s) ON CONFLICT (lift_code, measured_at) DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;"
+        """Idempotently persist one legacy null-profile training max."""
+
+        sql = """
+            INSERT INTO training_max (
+                profile_id, lift_code, tm_kg, source, measured_at
+            )
+            VALUES (NULL, %s, %s, %s, %s)
+            ON CONFLICT (lift_code, measured_at)
+                WHERE profile_id IS NULL
+            DO UPDATE SET
+                tm_kg = EXCLUDED.tm_kg,
+                source = EXCLUDED.source
+        """
         with self._get_cursor() as cur:
             cur.execute(sql, (lift_code, tm_kg, source, measured_at))
-        """Perform upsert training max."""
+
+    def upsert_profile_training_max(
+        self,
+        *,
+        profile_id: int,
+        lift_code: str,
+        tm_kg: float,
+        measured_at: date,
+        source: str,
+    ) -> None:
+        """Idempotently persist one profile-owned training max."""
+
+        if profile_id < 1:
+            raise ValueError("managed training-max writes require a profile_id")
+        sql = """
+            INSERT INTO training_max (
+                profile_id, lift_code, tm_kg, source, measured_at
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (profile_id, lift_code, measured_at)
+                WHERE profile_id IS NOT NULL
+            DO UPDATE SET
+                tm_kg = EXCLUDED.tm_kg,
+                source = EXCLUDED.source
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql,
+                (profile_id, lift_code, tm_kg, source, measured_at),
+            )
 
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
-        sql = "SELECT DISTINCT ON (lift_code) lift_code, tm_kg FROM training_max ORDER BY lift_code, measured_at DESC;"
+        """Return only the deterministic legacy null-profile training maxes."""
+
+        sql = """
+            SELECT DISTINCT ON (lift_code) lift_code, tm_kg
+            FROM training_max
+            WHERE profile_id IS NULL
+            ORDER BY lift_code, measured_at DESC, id DESC
+        """
         out: Dict[str, Optional[float]] = {}
         with self._get_cursor() as cur:
             cur.execute(sql)
             for row in cur.fetchall():
                 out[row["lift_code"]] = row["tm_kg"]
         return out
-        """Perform get latest training maxes."""
+
+    def get_latest_training_maxes_for_profile(
+        self,
+        profile_id: int,
+    ) -> Dict[str, Optional[float]]:
+        """Resolve profile-owned values over legacy fallback independently per lift."""
+
+        return {
+            str(row["lift_code"]): row["tm_kg"]
+            for row in self._latest_training_max_rows_for_profile(profile_id)
+        }
+
+    def get_latest_training_max_sources_for_profile(
+        self,
+        profile_id: int,
+    ) -> Dict[str, str]:
+        """Return the ownership source selected for each effective lift value."""
+
+        return {
+            str(row["lift_code"]): str(row["ownership_source"])
+            for row in self._latest_training_max_rows_for_profile(profile_id)
+        }
+
+    def _latest_training_max_rows_for_profile(
+        self,
+        profile_id: int,
+    ) -> List[Dict[str, Any]]:
+        if profile_id < 1:
+            raise ValueError("profile training-max reads require a profile_id")
+        sql = """
+            WITH profile_latest AS (
+                SELECT DISTINCT ON (lift_code)
+                    lift_code,
+                    tm_kg,
+                    measured_at
+                FROM training_max
+                WHERE profile_id = %s
+                ORDER BY lift_code, measured_at DESC, id DESC
+            ),
+            legacy_latest AS (
+                SELECT DISTINCT ON (lift_code)
+                    lift_code,
+                    tm_kg,
+                    measured_at
+                FROM training_max
+                WHERE profile_id IS NULL
+                ORDER BY lift_code, measured_at DESC, id DESC
+            )
+            SELECT
+                lift_code,
+                tm_kg,
+                measured_at,
+                'profile' AS ownership_source
+            FROM profile_latest
+            UNION ALL
+            SELECT
+                legacy.lift_code,
+                legacy.tm_kg,
+                legacy.measured_at,
+                'legacy_fallback' AS ownership_source
+            FROM legacy_latest AS legacy
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM profile_latest AS profile
+                WHERE profile.lift_code = legacy.lift_code
+            )
+            ORDER BY lift_code
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql, (profile_id,))
+            return [dict(row) for row in cur.fetchall()]
 
     def get_latest_training_max_date(self) -> Optional[date]:
-        sql = "SELECT MAX(measured_at) AS latest FROM training_max;"
+        """Return the latest date in legacy null-profile training-max history."""
+
+        sql = "SELECT MAX(measured_at) AS latest FROM training_max WHERE profile_id IS NULL;"
         with self._get_cursor() as cur:
             cur.execute(sql)
             row = cur.fetchone()
@@ -1052,7 +1265,16 @@ class PostgresDal(PlanRepository):
                 return None
             latest = row["latest"]
             return latest.date() if isinstance(latest, datetime) else latest
-        """Perform get latest training max date."""
+
+    def get_latest_training_max_date_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[date]:
+        """Return the latest measurement date among the effective per-lift values."""
+
+        rows = self._latest_training_max_rows_for_profile(profile_id)
+        dates = [row["measured_at"] for row in rows if row.get("measured_at")]
+        return max(dates) if dates else None
     
     # ----------------------------------------------
     # --- Wger & Withings Log Management ---

@@ -17,7 +17,10 @@ from pete_e.application.plan_generation_context import (
     PlanGenerationContextAssembler,
 )
 from pete_e.application.validation_service import ValidationService
-from pete_e.application.strength_test import StrengthTestService
+from pete_e.application.strength_test import (
+    ManagedStrengthTestContext,
+    StrengthTestService,
+)
 from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.entities import Plan, Week
 from pete_e.domain.morning_coach import DailyWgerAdjustment
@@ -164,13 +167,49 @@ class PlanService:
         context: PlanGenerationContext | None = None,
         slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
         lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_strength_context: ManagedStrengthTestContext | None = None,
     ) -> int:
         """Create the next block in the macrocycle and persist it."""
 
         log_utils.info(
             "Creating next macrocycle block via PlanService.create_next_plan_for_cycle..."
         )
-        evaluation = self.strength_test_service.evaluate_latest_test_week_and_update_tms()
+        if managed_strength_context is None:
+            evaluation = (
+                self.strength_test_service.evaluate_latest_test_week_and_update_tms()
+            )
+        else:
+            if context is not None:
+                raise ConflictError(
+                    "Managed block generation assembles a fresh profile-owned context "
+                    "after strength-test evaluation.",
+                    code="managed_strength_context_conflict",
+                )
+            evaluation = (
+                self.strength_test_service.evaluate_managed_test_week_and_update_tms(
+                    managed_strength_context
+                )
+            )
+            profile_assembler = getattr(
+                self.context_assembler,
+                "assemble_for_profile",
+                None,
+            )
+            if not callable(profile_assembler):
+                raise ConflictError(
+                    "Managed block generation requires profile-aware context assembly.",
+                    code="managed_strength_context_unavailable",
+                )
+            try:
+                context = profile_assembler(
+                    generation_date=start_date,
+                    profile_id=managed_strength_context.profile_id,
+                )
+            except ValueError as exc:
+                raise ConflictError(
+                    str(exc),
+                    code="managed_strength_profile_conflict",
+                ) from exc
         if evaluation is None:
             log_utils.info("Generating next block from the current stored training maxes.")
         elif evaluation.lifts_updated == 0:
