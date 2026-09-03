@@ -77,6 +77,22 @@ legacy plan as a whole. They never select another profile by recency. The
 one-argument SQL plan functions and no-profile DAL methods are deliberately
 legacy-only.
 
+`GET /plan_decision_trace` accepts an explicit `plan_id`, but knowing an ID does
+not grant access. The API first authenticates the caller and resolves the
+requested or principal-aware default profile, then the DAL filters on the
+persisted `training_plans.profile_id`. A profile can inspect its active or
+historical owned plans. It can inspect a null-owned plan only when it has no
+active owned plan, has no active managed episode conflict, and that plan is the
+sole active legacy fallback. A settings-only identity can inspect only that
+active legacy plan. Missing and wrong-profile IDs deliberately share the same
+`404 plan_not_found` response; diagnostic metadata never establishes ownership.
+
+Trusted internal flows that already derive a plan ID from exact/effective plan
+selection retain their existing methods: readiness calibration, lifecycle and
+strength-test evaluation, plan repair, weekly automation, stored-week
+replacement, and normal Wger export are unchanged. Their explicit IDs are not
+caller-controlled API read inputs.
+
 ## 2. First-Time Setup
 
 ### 2.1 Environment

@@ -221,6 +221,8 @@ class _MetricsService:
 
 
 class _PlanService:
+    authorized_trace_calls: list[tuple[int | None, int, int]] = []
+
     def for_week(self, iso_start_date: str, *, profile_id: int | None = None):
         assert profile_id in {None, 41}
         assert iso_start_date <= date.today().isoformat()
@@ -264,6 +266,16 @@ class _PlanService:
                 }
             ],
         }
+
+    def decision_trace_for_profile(
+        self,
+        *,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ):
+        self.authorized_trace_calls.append((profile_id, plan_id, week_number))
+        return self.decision_trace(plan_id=plan_id, week_number=week_number)
 
 
 class _NutritionService:
@@ -572,6 +584,7 @@ def test_status_page_renders_health_checks_and_source_level_sync_failures(
 
 
 def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    _PlanService.authorized_trace_calls.clear()
     service = _UserService(_user(ROLE_READ_ONLY))
     _install_console_services(monkeypatch, service)
 
@@ -588,6 +601,7 @@ def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pyt
     assert "962.5" in html
     assert "2026-05-12" not in html
     assert "constraint_heavy_strength_run_quality" in html
+    assert _PlanService.authorized_trace_calls == [(41, 42, 1)]
 
 
 def test_trends_page_renders_weight_sleep_hrv_and_volume_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:

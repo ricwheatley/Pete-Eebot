@@ -70,11 +70,20 @@ def plan_decision_trace(
     request: Request,
     plan_id: int = Query(..., ge=1),
     week_number: int = Query(..., ge=1),
+    profile: str | None = None,
     x_api_key: str = Header(None),
 ):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().decision_trace(plan_id=plan_id, week_number=week_number)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().decision_trace_for_profile(
+            profile_id=resolved.id,
+            plan_id=plan_id,
+            week_number=week_number,
+        )
     except ApplicationError:
         raise
     except Exception as exc:

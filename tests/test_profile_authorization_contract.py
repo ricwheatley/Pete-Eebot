@@ -13,7 +13,14 @@ from pete_e.application.exceptions import NotFoundError
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.user_service import UserService
-from pete_e.domain.auth import AuthenticatedPrincipal, AuthUser, ROLE_READ_ONLY, StoredUser, UserSession
+from pete_e.domain.auth import (
+    AuthenticatedPrincipal,
+    AuthUser,
+    ROLE_OWNER,
+    ROLE_READ_ONLY,
+    StoredUser,
+    UserSession,
+)
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.running_planner import RunningGoal
 from tests.edge_security_fakes import InMemoryEdgeSecurityRepository
@@ -119,6 +126,12 @@ class _ProfileRepository:
 class _MetricsDal:
     def __init__(self) -> None:
         self.plan_reads: list[tuple[str, int]] = []
+        self.trace_reads: list[tuple[int | None, int, int]] = []
+        self.trace_owners = {
+            1_001: 10,
+            1_002: 10,
+            2_001: 20,
+        }
 
     def get_historical_data(self, start_date, end_date):
         return []
@@ -157,6 +170,17 @@ class _MetricsDal:
             (start_date, f"Profile {profile_id} week")
         ]
 
+    def get_plan_decision_trace_for_profile(
+        self,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ):
+        self.trace_reads.append((profile_id, plan_id, week_number))
+        if self.trace_owners.get(plan_id) != profile_id:
+            return None
+        return [{"stage": f"profile-{profile_id}", "reason_code": "authorized"}]
+
     def get_latest_training_maxes(self):
         return {}
 
@@ -181,6 +205,7 @@ class _GoalRepository:
 class _ContractContext:
     alice_client: TestClient
     bob_client: TestClient
+    owner_client: TestClient
     machine_client: TestClient
     alice: AuthUser
     bob: AuthUser
@@ -194,6 +219,7 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
     user_service = UserService(_SessionRepository())
     alice = user_service.create_user(username="alice", password="alice-pass", roles=(ROLE_READ_ONLY,))
     bob = user_service.create_user(username="bob", password="bob-password", roles=(ROLE_READ_ONLY,))
+    user_service.create_user(username="owner", password="owner-pass", roles=(ROLE_OWNER,))
     profile_repository = _ProfileRepository(
         profiles=[
             UserProfile(
@@ -242,7 +268,12 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
         lambda **_kwargs: False,
     )
 
-    with TestClient(api.app) as alice_client, TestClient(api.app) as bob_client, TestClient(api.app) as machine_client:
+    with (
+        TestClient(api.app) as alice_client,
+        TestClient(api.app) as bob_client,
+        TestClient(api.app) as owner_client,
+        TestClient(api.app) as machine_client,
+    ):
         alice_login = alice_client.post(
             "/api/v1/auth/login",
             json={"login": "alice", "password": "alice-pass"},
@@ -251,11 +282,17 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
             "/api/v1/auth/login",
             json={"login": "bob", "password": "bob-password"},
         )
+        owner_login = owner_client.post(
+            "/api/v1/auth/login",
+            json={"login": "owner", "password": "owner-pass"},
+        )
         assert alice_login.status_code == 200
         assert bob_login.status_code == 200
+        assert owner_login.status_code == 200
         yield _ContractContext(
             alice_client=alice_client,
             bob_client=bob_client,
+            owner_client=owner_client,
             machine_client=machine_client,
             alice=alice,
             bob=bob,
@@ -360,6 +397,131 @@ def test_plan_routes_authorize_profile_and_preserve_public_shapes(contract_conte
         ("day", 10),
         ("week", 10),
     ]
+
+
+def test_explicit_plan_trace_ids_are_authorized_against_the_resolved_profile(
+    contract_context,
+) -> None:
+    ctx = contract_context
+
+    active = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"profile": "alice-profile", "plan_id": 1_001, "week_number": 1},
+    )
+    historical = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"profile": "alice-profile", "plan_id": 1_002, "week_number": 2},
+    )
+    wrong_profile = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"profile": "alice-profile", "plan_id": 2_001, "week_number": 1},
+    )
+    missing = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"profile": "alice-profile", "plan_id": 9_999, "week_number": 1},
+    )
+
+    assert active.status_code == historical.status_code == 200
+    assert set(active.json()) == {"plan_id", "week_number", "trace"}
+    assert active.json()["trace"] == [
+        {"stage": "profile-10", "reason_code": "authorized"}
+    ]
+    assert historical.json()["plan_id"] == 1_002
+    assert _error_contract(wrong_profile) == _error_contract(missing) == (
+        404,
+        "plan_not_found",
+        "Plan not found.",
+    )
+
+
+def test_trace_profile_selection_is_principal_aware_before_the_plan_read(
+    contract_context,
+) -> None:
+    ctx = contract_context
+
+    omitted = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"plan_id": 1_001, "week_number": 1},
+    )
+    reads_before_denial = list(ctx.metrics_dal.trace_reads)
+    unassigned = ctx.alice_client.get(
+        "/api/v1/plan_decision_trace",
+        params={"profile": "bob-profile", "plan_id": 2_001, "week_number": 1},
+    )
+
+    assert omitted.status_code == 200
+    assert ctx.metrics_dal.trace_reads[-1] == (10, 1_001, 1)
+    assert _error_contract(unassigned) == (
+        404,
+        "profile_not_found",
+        "Profile not found.",
+    )
+    assert ctx.metrics_dal.trace_reads == reads_before_denial
+
+
+def test_owner_and_trusted_machine_may_select_any_existing_profile_trace(
+    contract_context,
+) -> None:
+    ctx = contract_context
+    params = {"profile": "bob-profile", "plan_id": 2_001, "week_number": 1}
+
+    owner = ctx.owner_client.get("/api/v1/plan_decision_trace", params=params)
+    machine = ctx.machine_client.get(
+        "/api/v1/plan_decision_trace",
+        params=params,
+        headers={"X-API-Key": "profile-contract-key"},
+    )
+
+    assert owner.status_code == machine.status_code == 200
+    assert owner.json() == machine.json()
+    assert owner.json()["trace"][0]["stage"] == "profile-20"
+
+
+def test_decision_trace_openapi_documents_optional_profile_selection() -> None:
+    operation = api.app.openapi()["paths"]["/api/v1/plan_decision_trace"]["get"]
+    parameters = {item["name"]: item for item in operation["parameters"]}
+
+    assert parameters["profile"]["required"] is False
+    assert parameters["plan_id"]["required"] is True
+    assert parameters["week_number"]["required"] is True
+
+
+def test_settings_only_identity_can_request_only_the_active_legacy_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _SettingsTraceDal:
+        def __init__(self) -> None:
+            self.reads: list[tuple[int | None, int, int]] = []
+
+        def get_plan_decision_trace_for_profile(
+            self,
+            profile_id: int | None,
+            plan_id: int,
+            week_number: int,
+        ):
+            self.reads.append((profile_id, plan_id, week_number))
+            return [] if profile_id is None and plan_id == 77 else None
+
+    dal = _SettingsTraceDal()
+    monkeypatch.setattr(plan, "get_profile_service", lambda: ProfileService())
+    monkeypatch.setattr(plan, "get_plan_service", lambda: ApiPlanService(dal))
+
+    with TestClient(api.app) as client:
+        active_legacy = client.get(
+            "/api/v1/plan_decision_trace",
+            params={"plan_id": 77, "week_number": 1},
+            headers={"X-API-Key": "test-api-key"},
+        )
+        other = client.get(
+            "/api/v1/plan_decision_trace",
+            params={"plan_id": 78, "week_number": 1},
+            headers={"X-API-Key": "test-api-key"},
+        )
+
+    assert active_legacy.status_code == 200
+    assert active_legacy.json() == {"plan_id": 77, "week_number": 1, "trace": []}
+    assert _error_contract(other) == (404, "plan_not_found", "Plan not found.")
+    assert dal.reads == [(None, 77, 1), (None, 78, 1)]
 
 
 def test_direct_metrics_service_calls_require_and_enforce_the_principal(contract_context) -> None:

@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
+from pete_e.application.api_services import PlanService
+from pete_e.application.exceptions import DataAccessError, NotFoundError
 from pete_e.application.plan_read_model import PlanReadModel
 
 
@@ -24,6 +28,17 @@ class StubDal:
         assert plan_id == 9
         assert week_number == 2
         return [{"week_number": 2, "stage": "constraint_heavy_strength_run_quality", "reason_code": "constraint_applied"}]
+
+    def get_plan_decision_trace_for_profile(
+        self,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ):
+        assert profile_id == 41
+        assert plan_id == 9
+        assert week_number == 2
+        return []
 
 
 def test_plan_for_day_normalizes_rows_to_records() -> None:
@@ -62,4 +77,63 @@ def test_decision_trace_for_week_reads_persisted_trace() -> None:
     payload = PlanReadModel(StubDal()).decision_trace_for_week(plan_id=9, week_number=2)
     assert payload["plan_id"] == 9
     assert payload["week_number"] == 2
+    assert payload["trace"][0]["stage"] == "constraint_heavy_strength_run_quality"
+
+
+def test_profile_decision_trace_preserves_an_authorized_empty_trace() -> None:
+    payload = PlanReadModel(StubDal()).decision_trace_for_profile(
+        profile_id=41,
+        plan_id=9,
+        week_number=2,
+    )
+
+    assert payload == {"plan_id": 9, "week_number": 2, "trace": []}
+
+
+def test_profile_decision_trace_distinguishes_ownership_failure_from_empty_trace() -> None:
+    class DeniedDal:
+        def get_plan_decision_trace_for_profile(self, profile_id, plan_id, week_number):
+            return None
+
+    assert (
+        PlanReadModel(DeniedDal()).decision_trace_for_profile(
+            profile_id=41,
+            plan_id=9,
+            week_number=2,
+        )
+        is None
+    )
+
+
+def test_api_plan_service_maps_missing_and_unauthorized_plans_to_one_error() -> None:
+    class DeniedDal:
+        def get_plan_decision_trace_for_profile(self, profile_id, plan_id, week_number):
+            return None
+
+    with pytest.raises(NotFoundError) as exc:
+        PlanService(DeniedDal()).decision_trace_for_profile(
+            profile_id=41,
+            plan_id=9,
+            week_number=2,
+        )
+
+    assert (exc.value.http_status, exc.value.code, exc.value.message) == (
+        404,
+        "plan_not_found",
+        "Plan not found.",
+    )
+
+
+def test_api_plan_service_fails_safely_when_profile_authorization_is_unavailable() -> None:
+    with pytest.raises(DataAccessError):
+        PlanService(object()).decision_trace_for_profile(
+            profile_id=41,
+            plan_id=9,
+            week_number=2,
+        )
+
+
+def test_trusted_legacy_trace_method_signature_and_behavior_remain_unchanged() -> None:
+    payload = PlanService(StubDal()).decision_trace(plan_id=9, week_number=2)
+
     assert payload["trace"][0]["stage"] == "constraint_heavy_strength_run_quality"

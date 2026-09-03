@@ -53,6 +53,16 @@ the legacy fallback is not used. Legacy no-profile methods and the one-argument
 `sp_plan_for_day(DATE)` / `sp_plan_for_week(DATE)` functions read only null-owned
 plans; two-argument overloads implement profile-over-legacy selection.
 
+Explicit profile-facing plan-ID reads apply a separate persisted-owner check.
+An ID is a locator rather than proof of authorization: active and historical
+profile-owned rows require an exact `training_plans.profile_id` match, and
+metadata cannot override that owner. A null-owned row is available only when it
+is the sole active legacy plan and the resolved profile has neither an active
+owned plan nor an active managed episode. Settings-only identity has access only
+to that active legacy row. Missing and unauthorized IDs use one public
+`404 plan_not_found` response. Trusted lifecycle, readiness, replacement, and
+export paths keep their internally derived plan-ID reads.
+
 The Stage 5 migration backfills ownership only through the authoritative
 episode -> stage -> generated plan link. Unlinked historical plans, including
 metadata-only claims, remain null-owned. Profile deletion cascades through the

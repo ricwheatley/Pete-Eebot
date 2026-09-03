@@ -61,6 +61,27 @@ class PlanReadModel:
             "trace": list(trace or []),
         }
 
+    def decision_trace_for_profile(
+        self,
+        *,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ) -> Dict[str, Any] | None:
+        """Read a trace only when the persisted plan owner is authorized."""
+
+        loader = getattr(self.dal, "get_plan_decision_trace_for_profile", None)
+        if not callable(loader):
+            raise RuntimeError("profile-aware decision-trace reads are unavailable")
+        trace = loader(profile_id, plan_id, week_number)
+        if trace is None:
+            return None
+        return {
+            "plan_id": plan_id,
+            "week_number": week_number,
+            "trace": list(trace),
+        }
+
     @staticmethod
     def _normalise_rows(
         columns: Sequence[str] | None,

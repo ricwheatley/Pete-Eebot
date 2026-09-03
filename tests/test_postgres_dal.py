@@ -97,6 +97,63 @@ class TestPostgresDal(unittest.TestCase):
         dal.get_active_plan.assert_not_called()
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_trace_read_filters_on_persisted_owner_before_returning_metadata(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = {
+            "metadata": {
+                "profile_id": 999,
+                "plan_decision_trace": {"2": [{"stage": "authorized"}]},
+            }
+        }
+        dal = PostgresDal()
+
+        result = dal.get_plan_decision_trace_for_profile(41, 17, 2)
+
+        self.assertEqual(result, [{"stage": "authorized"}])
+        sql_text, params = mock_cur.execute.call_args.args
+        self.assertIn("candidate.profile_id = %s", sql_text)
+        self.assertIn("candidate.profile_id IS NULL", sql_text)
+        self.assertIn("strength_programme_episodes", sql_text)
+        self.assertEqual(params, (17, 41, 41, 41))
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_trace_read_returns_none_when_ownership_query_matches_nothing(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = None
+        dal = PostgresDal()
+
+        self.assertIsNone(dal.get_plan_decision_trace_for_profile(41, 17, 2))
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_settings_only_trace_read_is_restricted_to_the_single_active_legacy_plan(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = {"metadata": {}}
+        dal = PostgresDal()
+
+        self.assertEqual(dal.get_plan_decision_trace_for_profile(None, 17, 2), [])
+        sql_text, params = mock_cur.execute.call_args.args
+        self.assertIn("candidate.profile_id IS NULL", sql_text)
+        self.assertIn("candidate.is_active = true", sql_text)
+        self.assertIn("SELECT count(*)", sql_text)
+        self.assertNotIn("candidate.profile_id = %s", sql_text)
+        self.assertEqual(params, (17,))
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_reconcile_wger_logs_replaces_only_requested_window(self, mock_get_pool):
         mock_pool = MagicMock()
         mock_conn = MagicMock()

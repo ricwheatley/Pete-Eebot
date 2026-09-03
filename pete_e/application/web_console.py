@@ -332,11 +332,13 @@ class WebConsoleReadModel:
         if selected_view == "next":
             week_start = week_start + timedelta(days=7)
         profile_id = None
+        profile_resolved = False
         if principal is not None and self._profile_service is not None:
             profile_id = self._profile_service.resolve_profile(
                 None,
                 principal=principal,
             ).id
+            profile_resolved = True
         if profile_id is None:
             context = _safe_load(
                 lambda: self._metrics_service.plan_context(week_start.isoformat()),
@@ -380,12 +382,26 @@ class WebConsoleReadModel:
         plan_id = active_plan.get("id") if active_plan else None
         week_number = context.get("current_week_number")
         if plan_id and week_number:
-            trace = _safe_load(
-                lambda: self._plan_service.decision_trace(
+            def load_trace() -> dict[str, Any]:
+                if profile_resolved:
+                    return self._plan_service.decision_trace_for_profile(
+                        profile_id=profile_id,
+                        plan_id=int(plan_id),
+                        week_number=int(week_number),
+                    )
+                return self._plan_service.decision_trace(
                     plan_id=int(plan_id),
                     week_number=int(week_number),
-                ),
-                {"plan_id": plan_id, "week_number": week_number, "trace": [], "status": "unavailable"},
+                )
+
+            trace = _safe_load(
+                load_trace,
+                {
+                    "plan_id": plan_id,
+                    "week_number": week_number,
+                    "trace": [],
+                    "status": "unavailable",
+                },
             )
         else:
             trace = {

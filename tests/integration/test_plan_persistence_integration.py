@@ -624,6 +624,102 @@ def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
         _clear_plans(postgres_test_dsn)
 
 
+def test_profile_authorized_trace_reads_enforce_persisted_owner_and_legacy_policy(
+    postgres_test_dsn: str,
+) -> None:
+    _clear_plans(postgres_test_dsn)
+    profile_a = _seed_profile(postgres_test_dsn, "trace-a")
+    profile_b = _seed_profile(postgres_test_dsn, "trace-b")
+    fallback_profile = _seed_profile(postgres_test_dsn, "trace-fallback")
+    pool = _pool(postgres_test_dsn)
+    dal = PostgresDal(pool=pool)
+    try:
+        inactive_legacy = dal.save_full_plan(
+            _minimal_plan(
+                metadata={"plan_decision_trace": {"1": [{"stage": "inactive-legacy"}]}}
+            )
+        )
+        active_legacy = dal.save_full_plan(
+            _minimal_plan(
+                start_date=date(2026, 9, 7),
+                metadata={"plan_decision_trace": {"1": [{"stage": "active-legacy"}]}},
+            )
+        )
+        historical_a = dal.save_full_plan_for_profile(
+            profile_a,
+            _minimal_plan(metadata={}),
+        )
+        active_a = dal.save_full_plan_for_profile(
+            profile_a,
+            _minimal_plan(
+                start_date=date(2026, 9, 7),
+                metadata={"plan_decision_trace": {"1": [{"stage": "profile-a"}]}},
+            ),
+        )
+        active_b = dal.save_full_plan_for_profile(
+            profile_b,
+            _minimal_plan(
+                metadata={
+                    "profile_id": profile_a,
+                    "plan_decision_trace": {"1": [{"stage": "profile-b"}]},
+                }
+            ),
+        )
+
+        assert dal.get_plan_decision_trace_for_profile(profile_a, active_a, 1) == [
+            {"stage": "profile-a"}
+        ]
+        assert dal.get_plan_decision_trace_for_profile(profile_a, historical_a, 1) == []
+        assert dal.get_plan_decision_trace_for_profile(profile_a, active_b, 1) is None
+        assert (
+            dal.get_plan_decision_trace_for_profile(profile_a, 999_999_999, 1) is None
+        )
+        assert (
+            dal.get_plan_decision_trace_for_profile(profile_a, active_legacy, 1) is None
+        )
+        assert (
+            dal.get_plan_decision_trace_for_profile(
+                fallback_profile, inactive_legacy, 1
+            )
+            is None
+        )
+        assert dal.get_plan_decision_trace_for_profile(
+            fallback_profile, active_legacy, 1
+        ) == [{"stage": "active-legacy"}]
+        assert dal.get_plan_decision_trace_for_profile(None, inactive_legacy, 1) is None
+        assert dal.get_plan_decision_trace_for_profile(None, active_legacy, 1) == [
+            {"stage": "active-legacy"}
+        ]
+
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute(
+                """
+                INSERT INTO strength_programme_episodes (
+                    profile_id, template_key, template_version, start_date
+                ) VALUES (%s, 'pete-531-strength', 1, %s)
+                """,
+                (fallback_profile, date(2026, 9, 7)),
+            )
+
+        assert (
+            dal.get_plan_decision_trace_for_profile(
+                fallback_profile,
+                active_legacy,
+                1,
+            )
+            is None
+        )
+        assert dal.get_plan_decision_trace(active_b, 1) == [{"stage": "profile-b"}]
+    finally:
+        pool.close()
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute(
+                "DELETE FROM user_profiles WHERE id IN (%s, %s, %s)",
+                (profile_a, profile_b, fallback_profile),
+            )
+        _clear_plans(postgres_test_dsn)
+
+
 def test_migrated_schema_supports_plan_save_through_a_dml_only_role(
     postgres_test_dsn: str,
 ) -> None:

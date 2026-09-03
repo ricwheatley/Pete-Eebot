@@ -27,7 +27,7 @@ Classification definitions:
 | PATCH | `/nutrition/log-macros/{log_id}` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Updates a nutrition log entry. |
 | GET | `/plan_for_day?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows from the authorized profile/effective plan. |
 | GET | `/plan_for_week?start_date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned week rows from the authorized profile/effective plan. |
-| GET | `/plan_decision_trace?plan_id=N&week_number=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace for one plan week. |
+| GET | `/plan_decision_trace?plan_id=N&week_number=N&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace after resolving the optional/default profile and authorizing the persisted plan owner. Missing and wrong-profile plan IDs share `404 plan_not_found`. |
 | POST | `/run_pete_plan_async?weeks=4&start_date=YYYY-MM-DD` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/plan.py` | Queues a durable `plan` job that starts `pete plan`; `weeks` defaults to the only supported value, `4`, and other values are rejected before job creation. Guarded as high-risk until the spawned process exits. |
 | GET | `/healthz` | Read | None | `pete_e/api_routes/status_sync.py` | Liveness probe; confirms the API process can serve requests without running dependency checks. |
 | GET | `/readyz?timeout=N` | Read | None | `pete_e/api_routes/status_sync.py` | Public readiness probe; checks only PostgreSQL connectivity and authoritative schema compatibility, returns only coarse status, never calls providers, and returns `503` on failure. |
@@ -47,6 +47,14 @@ read access; `operator` and `read_only` sessions require an
 `auth_user_profiles` assignment. The configured machine API key has explicit
 trusted `profiles:read:any` scope. Existing-but-unassigned and missing profile
 slugs both return `404 profile_not_found` with the message `Profile not found.`.
+
+An explicit plan ID is only a locator, not authorization. The decision-trace
+route checks `training_plans.profile_id` after profile resolution. Profile-owned
+active and historical plans are readable only by that profile. A null-owned plan
+is readable through a profile-facing request only while it is that profile's
+current effective legacy fallback; settings-only identity is likewise limited
+to the sole active legacy plan. Missing and unauthorized plan IDs both return
+`404 plan_not_found` with the message `Plan not found.`.
 
 ## Browser Console Command Routes
 

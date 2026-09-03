@@ -17,7 +17,7 @@ from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
-from pete_e.application.exceptions import BadRequestError, DataAccessError
+from pete_e.application.exceptions import BadRequestError, DataAccessError, NotFoundError
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.domain.plan_generation_context import AthleteReference
 from pete_e.utils import converters
@@ -670,6 +670,25 @@ class PlanService(_DateParserMixin):
             return self._read_model.decision_trace_for_week(plan_id=plan_id, week_number=week_number)
         except Exception as exc:
             raise DataAccessError("Failed to load decision trace for requested week.") from exc
+
+    def decision_trace_for_profile(
+        self,
+        *,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ) -> Dict[str, Any]:
+        try:
+            payload = self._read_model.decision_trace_for_profile(
+                profile_id=profile_id,
+                plan_id=plan_id,
+                week_number=week_number,
+            )
+        except Exception as exc:
+            raise DataAccessError("Failed to load decision trace for requested week.") from exc
+        if payload is None:
+            raise NotFoundError("Plan not found.", code="plan_not_found")
+        return payload
 
 
 class StatusService:

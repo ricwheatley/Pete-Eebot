@@ -856,6 +856,78 @@ class PostgresDal(PlanRepository):
             cur.execute("SELECT metadata FROM training_plans WHERE id = %s;", (plan_id,))
             row = cur.fetchone() or {}
         metadata = row.get("metadata") if isinstance(row, dict) else None
+        return self._decision_trace_from_metadata(metadata, week_number)
+        """Perform get plan decision trace."""
+
+    def get_plan_decision_trace_for_profile(
+        self,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ) -> List[Dict[str, Any]] | None:
+        """Return a trace only through persisted plan ownership or safe legacy fallback."""
+
+        if profile_id is None:
+            query = """
+                SELECT candidate.metadata
+                FROM training_plans AS candidate
+                WHERE candidate.id = %s
+                  AND candidate.profile_id IS NULL
+                  AND candidate.is_active = true
+                  AND (
+                      SELECT count(*)
+                      FROM training_plans AS active_legacy
+                      WHERE active_legacy.profile_id IS NULL
+                        AND active_legacy.is_active = true
+                  ) = 1
+            """
+            params: tuple[object, ...] = (plan_id,)
+        else:
+            self._require_profile_id(profile_id)
+            query = """
+                SELECT candidate.metadata
+                FROM training_plans AS candidate
+                WHERE candidate.id = %s
+                  AND (
+                      candidate.profile_id = %s
+                      OR (
+                          candidate.profile_id IS NULL
+                          AND candidate.is_active = true
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM training_plans AS owned_active
+                              WHERE owned_active.profile_id = %s
+                                AND owned_active.is_active = true
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM strength_programme_episodes AS episode
+                              WHERE episode.profile_id = %s
+                                AND episode.status = 'active'
+                          )
+                          AND (
+                              SELECT count(*)
+                              FROM training_plans AS active_legacy
+                              WHERE active_legacy.profile_id IS NULL
+                                AND active_legacy.is_active = true
+                          ) = 1
+                      )
+                  )
+            """
+            params = (plan_id, profile_id, profile_id, profile_id)
+
+        with self._get_cursor(use_dict_row=True) as cur:
+            cur.execute(query, params)
+            row = cur.fetchone()
+        if not isinstance(row, dict):
+            return None
+        return self._decision_trace_from_metadata(row.get("metadata"), week_number)
+
+    @staticmethod
+    def _decision_trace_from_metadata(
+        metadata: object,
+        week_number: int,
+    ) -> List[Dict[str, Any]]:
         if not isinstance(metadata, dict):
             return []
         trace_by_week = metadata.get("plan_decision_trace")
@@ -865,7 +937,6 @@ class PostgresDal(PlanRepository):
         if not isinstance(traces, list):
             return []
         return [item for item in traces if isinstance(item, dict)]
-        """Perform get plan decision trace."""
 
     def get_plan_for_day(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         return self._call_function("sp_plan_for_day", target_date)

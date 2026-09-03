@@ -224,6 +224,43 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/ProfileNotFound"
+  /plan_decision_trace:
+    get:
+      operationId: get_plan_decision_trace
+      summary: Get one authorized plan week's decision trace
+      description: Resolves the requested or principal-aware default profile, then authorizes the explicit plan ID from persisted ownership. Knowing a plan ID does not grant access. Missing and wrong-profile plans are intentionally indistinguishable.
+      parameters:
+        - name: plan_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: week_number
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Authorized profile slug; omitted selection is principal-aware.
+      responses:
+        "200":
+          description: Decision trace for the authorized plan week. A plan without trace data returns an empty trace array.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanDecisionTrace"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/PlanReadNotFound"
   /user_notes:
     get:
       operationId: get_user_notes
@@ -269,6 +306,12 @@ components:
             $ref: "#/components/schemas/Error"
     ProfileNotFound:
       description: The profile is missing or is not assigned to the browser principal. These cases are intentionally indistinguishable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PlanReadNotFound:
+      description: The selected profile is unavailable, or the plan is missing or unauthorized. Missing and unauthorized resources are intentionally indistinguishable within their error code.
       content:
         application/json:
           schema:
@@ -669,6 +712,20 @@ components:
           type: boolean
         data_quality:
           type: string
+    PlanDecisionTrace:
+      type: object
+      additionalProperties: false
+      required: [plan_id, week_number, trace]
+      properties:
+        plan_id:
+          type: integer
+        week_number:
+          type: integer
+        trace:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     UserNotes:
       type: object
       additionalProperties: true
