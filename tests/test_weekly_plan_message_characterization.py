@@ -135,6 +135,29 @@ def test_get_plan_week_is_preferred_over_rows_and_receives_raw_identifier() -> N
     assert dal.calls == [("preferred", "raw-id", 1)]
 
 
+def test_default_profile_effective_plan_is_preferred_over_legacy_selection() -> None:
+    class EffectiveReader(_Dal):
+        def get_effective_active_plan_for_default_profile(self):
+            return {"id": 73, "start_date": TARGET, "weeks": 1}
+
+        def get_active_plan(self):
+            raise AssertionError(
+                "legacy active plan must not override the default profile"
+            )
+
+    dal = EffectiveReader()
+    renderer = _Renderer()
+
+    assert (
+        messenger.build_weekly_plan_overview(
+            orchestrator=_orchestrator(dal, renderer=renderer),
+            target_date=TARGET,
+        )
+        == "rendered weekly plan"
+    )
+    assert dal.calls == [("rows", 73, 1)]
+
+
 def test_active_plan_exception_message_and_log_are_exact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

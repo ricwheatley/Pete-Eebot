@@ -7,6 +7,7 @@ from pete_e.api_routes.dependencies import (
     enforce_command_rate_limit,
     get_job_service,
     get_plan_service,
+    get_profile_service,
     pete_cli_command,
     prepare_job_context,
     validate_api_key,
@@ -25,10 +26,19 @@ router = fastapi.APIRouter()
 
 
 @router.get("/plan_for_day")
-def plan_for_day(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_for_day(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().for_day(date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().for_day(date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:
@@ -36,10 +46,19 @@ def plan_for_day(request: Request, date: str = Query(...), x_api_key: str = Head
 
 
 @router.get("/plan_for_week")
-def plan_for_week(request: Request, start_date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_for_week(
+    request: Request,
+    start_date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().for_week(start_date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().for_week(start_date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:

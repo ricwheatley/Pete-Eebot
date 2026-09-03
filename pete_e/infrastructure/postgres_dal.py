@@ -20,7 +20,11 @@ from psycopg_pool import ConnectionPool
 from pete_e.config import settings
 from pete_e.infrastructure.db_conn import get_database_url
 from pete_e.infrastructure import log_utils
-from pete_e.infrastructure.plan_persistence import normalize_full_plan, write_full_plan
+from pete_e.infrastructure.plan_persistence import (
+    normalize_full_plan,
+    write_full_plan,
+    write_full_plan_for_profile,
+)
 from pete_e.domain import schedule_rules
 from pete_e.domain.repositories import PlanRepository
 from pete_e.domain.validation import MAX_BASELINE_WINDOW_DAYS
@@ -111,33 +115,6 @@ class PostgresDal(PlanRepository):
         """Perform close."""
 
     @staticmethod
-    def _ensure_single_active_plan_invariant(cur) -> None:
-        cur.execute(
-            """
-            WITH ranked_active_plans AS (
-                SELECT id, ROW_NUMBER() OVER (ORDER BY id DESC) AS row_num
-                FROM training_plans
-                WHERE is_active = true
-            )
-            UPDATE training_plans
-            SET is_active = false
-            WHERE id IN (
-                SELECT id
-                FROM ranked_active_plans
-                WHERE row_num > 1
-            );
-            """
-        )
-        cur.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS ux_training_plans_single_active
-            ON training_plans (is_active)
-            WHERE is_active = true;
-            """
-        )
-        """Perform ensure single active plan invariant."""
-
-    @staticmethod
     def _core_pool_table_exists(cur) -> bool:
         cur.execute("SELECT to_regclass('public.core_pool');")
         row = cur.fetchone()
@@ -202,6 +179,41 @@ class PostgresDal(PlanRepository):
                     conn.rollback()
                     raise
         """Perform save full plan."""
+
+    def save_full_plan_for_profile(
+        self,
+        profile_id: int,
+        plan_dict: Dict[str, Any],
+    ) -> int:
+        """Atomically replace only one persisted profile's active plan."""
+
+        self._require_profile_id(profile_id)
+        plan = normalize_full_plan(plan_dict)
+        with self.pool.connection() as conn:
+            with conn.cursor(row_factory=None) as cur:
+                try:
+                    conn.autocommit = False
+                    plan_id = write_full_plan_for_profile(cur, plan, profile_id)
+                    conn.commit()
+                    log_utils.info(
+                        "Persisted training plan "
+                        f"{plan_id} for profile {profile_id} starting "
+                        f"{plan.start_date} spanning {plan.total_weeks} week(s)."
+                    )
+                    return plan_id
+                except Exception:
+                    conn.rollback()
+                    raise
+
+    @staticmethod
+    def _require_profile_id(profile_id: object) -> int:
+        if (
+            not isinstance(profile_id, int)
+            or isinstance(profile_id, bool)
+            or profile_id < 1
+        ):
+            raise ValueError("profile_id must be a positive persisted profile ID")
+        return profile_id
 
     def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
         cap_state = self.get_exercise_difficulty_cap()
@@ -612,8 +624,10 @@ class PostgresDal(PlanRepository):
             with conn.cursor(row_factory=None) as cur:
                 try:
                     conn.autocommit = False
-                    self._ensure_single_active_plan_invariant(cur)
-                    cur.execute("UPDATE training_plans SET is_active = false WHERE is_active = true;")
+                    cur.execute(
+                        "UPDATE training_plans SET is_active = false "
+                        "WHERE is_active = true AND profile_id IS NULL;"
+                    )
                     cur.execute("INSERT INTO training_plans(start_date, weeks, is_active) VALUES (%s, %s, true) RETURNING id;", (start_date, weeks))
                     plan_id = cur.fetchone()[0]
                     week_ids: List[int] = []
@@ -635,11 +649,127 @@ class PostgresDal(PlanRepository):
         """Perform insert workout."""
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
-        sql = "SELECT * FROM training_plans WHERE is_active = true ORDER BY id DESC LIMIT 1;"
+        """Return only the active null-profile legacy plan."""
+
+        return self._get_single_active_plan(
+            "profile_id IS NULL",
+            (),
+            lane="legacy",
+        )
+
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return only the active plan owned by exactly one profile."""
+
+        self._require_profile_id(profile_id)
+        return self._get_single_active_plan(
+            "profile_id = %s",
+            (profile_id,),
+            lane=f"profile {profile_id}",
+        )
+
+    def _get_single_active_plan(
+        self,
+        ownership_predicate: str,
+        params: tuple[object, ...],
+        *,
+        lane: str,
+    ) -> Optional[Dict[str, Any]]:
+        query = f"""
+            SELECT *
+            FROM training_plans
+            WHERE is_active = true
+              AND {ownership_predicate}
+            ORDER BY id DESC
+        """
         with self._get_cursor() as cur:
-            cur.execute(sql)
-            return cur.fetchone()
-        """Perform get active plan."""
+            cur.execute(query, params)
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError(f"multiple active training plans exist in the {lane} lane")
+        return rows[0] if rows else None
+
+    def get_effective_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Prefer one profile's plan, with whole-plan legacy fallback."""
+
+        self._require_profile_id(profile_id)
+        owned = self.get_active_plan_for_profile(profile_id)
+        lifecycle = self._get_active_strength_plan_link(profile_id)
+        if lifecycle is not None:
+            if owned is None:
+                raise RuntimeError(
+                    f"active strength episode {lifecycle['episode_id']} has no "
+                    f"active plan for profile {profile_id}"
+                )
+            linked_plan_id = lifecycle.get("generated_training_plan_id")
+            if linked_plan_id is None or int(linked_plan_id) != int(owned["id"]):
+                raise RuntimeError(
+                    f"active plan {owned['id']} for profile {profile_id} does not "
+                    "match the active strength episode stage"
+                )
+        if owned is not None:
+            return owned
+        return self.get_active_plan()
+
+    def get_default_profile_id(self) -> int | None:
+        """Return the persisted active default profile, if one exists."""
+
+        with self._get_cursor(use_dict_row=False) as cur:
+            cur.execute(
+                """
+                SELECT id
+                FROM user_profiles
+                WHERE is_default = true AND is_active = true
+                ORDER BY id
+                """
+            )
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError("multiple active default profiles exist")
+        return int(rows[0][0]) if rows else None
+
+    def get_effective_active_plan_for_default_profile(
+        self,
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve the trusted operator default profile, or use legacy only."""
+
+        profile_id = self.get_default_profile_id()
+        if profile_id is None:
+            return self.get_active_plan()
+        return self.get_effective_active_plan_for_profile(profile_id)
+
+    def _get_active_strength_plan_link(
+        self,
+        profile_id: int,
+    ) -> Dict[str, Any] | None:
+        with self._get_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    episode.id AS episode_id,
+                    stage.id AS stage_id,
+                    stage.generated_training_plan_id
+                FROM strength_programme_episodes AS episode
+                LEFT JOIN strength_episode_stages AS stage
+                  ON stage.episode_id = episode.id
+                 AND stage.status = 'active'
+                WHERE episode.profile_id = %s
+                  AND episode.status = 'active'
+                ORDER BY episode.id, stage.id
+                """,
+                (profile_id,),
+            )
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError(
+                f"profile {profile_id} has ambiguous active strength lifecycle state"
+            )
+        return rows[0] if rows else None
 
     def get_plan_week_reference(self, week_start: date) -> Optional[Dict[str, Any]]:
         """Resolve an existing stored plan week without changing plan state."""
@@ -656,11 +786,42 @@ class PostgresDal(PlanRepository):
             FROM training_plans tp
             JOIN training_plan_weeks tw ON tw.plan_id = tp.id
             WHERE (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date = %s
+              AND tp.profile_id IS NULL
             ORDER BY tp.is_active DESC, tp.id DESC
             LIMIT 1;
         """
         with self._get_cursor() as cur:
             cur.execute(sql, (week_start,))
+            return cur.fetchone()
+
+    def get_plan_week_reference_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve an exact week from the profile's effective active plan."""
+
+        plan = self.get_effective_active_plan_for_profile(profile_id)
+        if plan is None:
+            return None
+        sql = """
+            SELECT
+                tp.id AS plan_id,
+                tp.start_date AS plan_start_date,
+                tp.weeks,
+                tp.is_active,
+                tw.id AS week_id,
+                tw.week_number,
+                (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date AS week_start
+            FROM training_plans tp
+            JOIN training_plan_weeks tw ON tw.plan_id = tp.id
+            WHERE tp.id = %s
+              AND (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date = %s
+            ORDER BY tw.week_number
+            LIMIT 1;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql, (int(plan["id"]), week_start))
             return cur.fetchone()
 
     def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
@@ -714,6 +875,24 @@ class PostgresDal(PlanRepository):
         return self._call_function("sp_plan_for_week", start_date)
         """Perform get plan for week."""
 
+    def get_plan_for_day_for_profile(
+        self,
+        profile_id: int,
+        target_date: date,
+    ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        self._require_profile_id(profile_id)
+        self.get_effective_active_plan_for_profile(profile_id)
+        return self._call_function("sp_plan_for_day", target_date, profile_id)
+
+    def get_plan_for_week_for_profile(
+        self,
+        profile_id: int,
+        start_date: date,
+    ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        self._require_profile_id(profile_id)
+        self.get_effective_active_plan_for_profile(profile_id)
+        return self._call_function("sp_plan_for_week", start_date, profile_id)
+
     def get_week_ids_for_plan(self, plan_id: int) -> Dict[int, int]:
         sql = "SELECT id, week_number FROM training_plan_weeks WHERE plan_id = %s;"
         out: Dict[int, int] = {}
@@ -725,11 +904,35 @@ class PostgresDal(PlanRepository):
         """Perform get week ids for plan."""
 
     def find_plan_by_start_date(self, start_date: date) -> Optional[Dict[str, Any]]:
-        sql = "SELECT * FROM training_plans WHERE start_date = %s ORDER BY id DESC LIMIT 1;"
+        sql = """
+            SELECT *
+            FROM training_plans
+            WHERE start_date = %s AND profile_id IS NULL
+            ORDER BY id DESC
+            LIMIT 1;
+        """
         with self._get_cursor() as cur:
             cur.execute(sql, (start_date,))
             return cur.fetchone()
         """Perform find plan by start date."""
+
+    def find_plan_by_start_date_for_profile(
+        self,
+        profile_id: int,
+        start_date: date,
+    ) -> Optional[Dict[str, Any]]:
+        self._require_profile_id(profile_id)
+        sql = """
+            SELECT *
+            FROM training_plans
+            WHERE start_date = %s
+              AND (profile_id = %s OR profile_id IS NULL)
+            ORDER BY (profile_id = %s) DESC NULLS LAST, id DESC
+            LIMIT 1;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql, (start_date, profile_id, profile_id))
+            return cur.fetchone()
 
     def has_any_plan(self) -> bool:
         with self._get_cursor(use_dict_row=False) as cur:
@@ -933,6 +1136,7 @@ class PostgresDal(PlanRepository):
                 SELECT id, start_date, weeks
                 FROM training_plans
                 WHERE is_active = true
+                  AND profile_id IS NULL
                 ORDER BY id DESC
                 LIMIT 1;
                 """
@@ -944,6 +1148,7 @@ class PostgresDal(PlanRepository):
                     SELECT id, start_date, weeks
                     FROM training_plans
                     WHERE start_date <= %s
+                      AND profile_id IS NULL
                     ORDER BY start_date DESC
                     LIMIT 1;
                     """,
@@ -1001,8 +1206,10 @@ class PostgresDal(PlanRepository):
             with conn.cursor(row_factory=None) as cur:
                 try:
                     conn.autocommit = False
-                    self._ensure_single_active_plan_invariant(cur)
-                    cur.execute("UPDATE training_plans SET is_active = false WHERE is_active = true;")
+                    cur.execute(
+                        "UPDATE training_plans SET is_active = false "
+                        "WHERE is_active = true AND profile_id IS NULL;"
+                    )
                     cur.execute("INSERT INTO training_plans(start_date, weeks, is_active) VALUES (%s, 1, true) RETURNING id;", (start_date,))
                     plan_id = cur.fetchone()[0]
                     cur.execute("INSERT INTO training_plan_weeks(plan_id, week_number, is_test) VALUES (%s, 1, true) RETURNING id;", (plan_id,))
@@ -1015,7 +1222,21 @@ class PostgresDal(PlanRepository):
         """Perform create test week plan."""
 
     def get_latest_test_week(self) -> Optional[Dict[str, Any]]:
-        sql = "SELECT tw.id AS week_id, tw.week_number, tw.is_test, tp.id AS plan_id, tp.start_date, tp.weeks FROM training_plan_weeks tw JOIN training_plans tp ON tp.id = tw.plan_id WHERE tw.is_test = true ORDER BY tp.start_date DESC LIMIT 1;"
+        sql = """
+            SELECT
+                tw.id AS week_id,
+                tw.week_number,
+                tw.is_test,
+                tp.id AS plan_id,
+                tp.start_date,
+                tp.weeks
+            FROM training_plan_weeks tw
+            JOIN training_plans tp ON tp.id = tw.plan_id
+            WHERE tw.is_test = true
+              AND tp.profile_id IS NULL
+            ORDER BY tp.start_date DESC, tp.id DESC
+            LIMIT 1;
+        """
         with self._get_cursor() as cur:
             cur.execute(sql)
             return cur.fetchone()
@@ -1040,7 +1261,8 @@ class PostgresDal(PlanRepository):
                 stage.ordinal AS stage_ordinal,
                 stage.stage_kind,
                 stage.status AS stage_status,
-                episode.profile_id,
+                tp.profile_id AS plan_profile_id,
+                episode.profile_id AS episode_profile_id,
                 episode.status AS episode_status
             FROM training_plans AS tp
             LEFT JOIN training_plan_weeks AS tw
@@ -2081,7 +2303,27 @@ class PostgresDal(PlanRepository):
         """Perform get historical data."""
 
     def get_data_for_validation(self, week_start: date) -> Dict[str, Any]:
-        """Return all historical, planned, and actual data required for validation."""
+        """Return validation data for the null-profile legacy plan lane."""
+
+        return self._get_data_for_validation(week_start, profile_id=None)
+
+    def get_data_for_validation_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        """Return validation data selected from exactly one profile plan lane."""
+
+        self._require_profile_id(profile_id)
+        return self._get_data_for_validation(week_start, profile_id=profile_id)
+
+    def _get_data_for_validation(
+        self,
+        week_start: date,
+        *,
+        profile_id: int | None,
+    ) -> Dict[str, Any]:
+        """Load global observations against one ownership-explicit planned context."""
 
         if not isinstance(week_start, date):
             raise TypeError("week_start must be a date instance")
@@ -2096,13 +2338,16 @@ class PostgresDal(PlanRepository):
                 SELECT id, start_date, weeks
                 FROM training_plans
                 WHERE is_active = TRUE
+                  AND profile_id IS NOT DISTINCT FROM %(profile_id)s
                 ORDER BY id DESC
                 LIMIT 1
             ),
             fallback_plan AS (
                 SELECT id, start_date, weeks
                 FROM training_plans
-                WHERE start_date = %(week_start)s
+                WHERE %(profile_id)s IS NULL
+                  AND start_date = %(week_start)s
+                  AND profile_id IS NULL
                 ORDER BY id DESC
                 LIMIT 1
             ),
@@ -2158,6 +2403,7 @@ class PostgresDal(PlanRepository):
         """
 
         params = {
+            "profile_id": profile_id,
             "week_start": week_start,
             "baseline_start": baseline_start,
             "observation_end": observation_end,

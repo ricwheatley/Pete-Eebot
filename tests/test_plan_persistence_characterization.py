@@ -147,6 +147,38 @@ def test_repository_and_adapter_keep_the_save_contract() -> None:
     assert adapter_signature.return_annotation == "int"
 
 
+def test_profile_save_is_an_explicit_sibling_with_exact_lane_dml() -> None:
+    dal, _, connection, cursor = _dal([(61,), (120,)])
+
+    assert dal.save_full_plan_for_profile(41, _minimal_plan()) == 61
+
+    update = cursor.executions[0]
+    insert = _statements_containing(cursor, "INSERT INTO training_plans")[0]
+    assert "profile_id = %s" in update[0]
+    assert update[1] == (41,)
+    assert "profile_id" in insert[0]
+    assert isinstance(insert[1], tuple)
+    assert insert[1][-1] == 41
+    assert connection.events[-1] == "commit"
+    assert all(
+        not statement.startswith(("CREATE", "ALTER", "DROP"))
+        for statement, _params in cursor.executions
+    )
+
+
+@pytest.mark.parametrize("profile_id", [None, 0, -1, True, "41"])
+def test_profile_save_rejects_non_persisted_identity_before_normalization_or_io(
+    profile_id: object,
+) -> None:
+    dal, pool, connection, _ = _dal([])
+
+    with pytest.raises(ValueError, match="positive persisted profile ID"):
+        dal.save_full_plan_for_profile(profile_id, None)  # type: ignore[arg-type]
+
+    assert pool.connection_entries == 0
+    assert connection.events == []
+
+
 def test_success_preserves_raw_week_sort_workout_order_and_every_column(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -521,6 +553,60 @@ def test_commit_failure_rolls_back_and_re_raises_same_exception() -> None:
 
     assert caught.value is commit_error
     assert connection.events[-2:] == ["commit", "rollback"]
+
+
+@pytest.mark.parametrize(
+    "fail_sql_containing",
+    [
+        "INSERT INTO training_plans",
+        "INSERT INTO training_plan_weeks",
+        "INSERT INTO training_plan_workouts",
+    ],
+)
+def test_profile_save_rolls_back_plan_week_and_workout_failures(
+    fail_sql_containing: str,
+) -> None:
+    dal, _, connection, _ = _dal(
+        [(1,), (2,)],
+        fail_sql_containing=fail_sql_containing,
+    )
+    payload = _minimal_plan(
+        plan_weeks=[{"week_number": 1, "workouts": [{"day_of_week": 1, "sets": 1}]}]
+    )
+
+    with pytest.raises(InjectedSqlFailure):
+        dal.save_full_plan_for_profile(41, payload)
+
+    assert connection.events[-1] == "rollback"
+    assert "commit" not in connection.events
+
+
+def test_profile_save_rolls_back_json_and_commit_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sentinel = object()
+    original_json = plan_persistence.Json
+
+    def raising_json(value: object) -> Json:
+        if value is sentinel:
+            raise TypeError("injected profile JSON failure")
+        return original_json(value)
+
+    monkeypatch.setattr(plan_persistence, "Json", raising_json)
+    dal, _, json_connection, _ = _dal([(1,), (2,)])
+    with pytest.raises(TypeError, match="injected profile JSON failure"):
+        dal.save_full_plan_for_profile(41, _minimal_plan(metadata=sentinel))
+    assert json_connection.events[-1] == "rollback"
+
+    commit_error = RuntimeError("injected profile commit failure")
+    dal, _, commit_connection, _ = _dal(
+        [(1,), (2,)],
+        commit_error=commit_error,
+    )
+    with pytest.raises(RuntimeError) as caught:
+        dal.save_full_plan_for_profile(41, _minimal_plan())
+    assert caught.value is commit_error
+    assert commit_connection.events[-2:] == ["commit", "rollback"]
 
 
 def test_cursor_acquisition_failure_is_re_raised_before_transaction_try() -> None:

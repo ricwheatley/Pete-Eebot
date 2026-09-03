@@ -201,8 +201,15 @@ def test_repair_active_plan_syncs_recalculates_repairs_and_republishes() -> None
         replace_stored_plan_week=lambda **kwargs: events.append(("replace", kwargs))
         or {"routine_id": 43, "status": "replaced"}
     )
+    class DefaultPlanDal(StubDal):
+        def get_effective_active_plan_for_default_profile(self):
+            return self._active_plan
+
+        def get_active_plan(self):
+            raise AssertionError("target repair must prefer the default profile")
+
     container = build_stub_container(
-        dal=StubDal(
+        dal=DefaultPlanDal(
             active_plan={"id": 17, "start_date": date(2026, 8, 24), "weeks": 4}
         ),
         wger_client=SimpleNamespace(),
@@ -236,6 +243,50 @@ def test_repair_active_plan_syncs_recalculates_repairs_and_republishes() -> None
     ]
     assert result["workouts_updated"] == 6
     assert result["replacement"] == {"routine_id": 43, "status": "replaced"}
+
+
+def test_default_profile_plan_drives_daily_export_and_day_context() -> None:
+    class ProfileDal(StubDal):
+        def __init__(self) -> None:
+            super().__init__()
+            self.day_reads: list[tuple[int, date]] = []
+
+        def get_active_plan(self):
+            raise AssertionError("default-profile consumers must not select legacy")
+
+        def get_effective_active_plan_for_default_profile(self):
+            return {
+                "id": 73,
+                "profile_id": 41,
+                "start_date": date(2026, 8, 24),
+                "weeks": 4,
+            }
+
+        def get_default_profile_id(self):
+            return 41
+
+        def get_plan_for_day_for_profile(self, profile_id: int, target: date):
+            self.day_reads.append((profile_id, target))
+            return ["workout_date", "exercise_name"], [
+                (target, "Profile session")
+            ]
+
+    dal = ProfileDal()
+    orchestrator = _make_orchestrator(dal)
+
+    export_context = orchestrator._resolve_daily_export_context(  # noqa: SLF001
+        date(2026, 8, 25)
+    )
+    plan_rows = orchestrator._load_plan_for_day(date(2026, 8, 25))  # noqa: SLF001
+
+    assert export_context["plan_id"] == 73
+    assert plan_rows == [
+        {
+            "workout_date": date(2026, 8, 25),
+            "exercise_name": "Profile session",
+        }
+    ]
+    assert dal.day_reads == [(41, date(2026, 8, 25))]
 
 
 def test_run_end_to_end_week_exports_when_rollover_skipped(monkeypatch: pytest.MonkeyPatch):

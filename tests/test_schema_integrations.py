@@ -108,10 +108,14 @@ def test_body_age_table_tracks_enriched_body_comp_usage() -> None:
     """Perform test body age table tracks enriched body comp usage."""
 
 
-def test_training_plan_schema_includes_single_active_index_and_core_pool() -> None:
+def test_training_plan_schema_includes_profile_active_indexes_and_core_pool() -> None:
     schema_sql = _schema_history_sql()
 
+    # The historical global index is introduced and then retired at Stage 5.
     assert "CREATE UNIQUE INDEX IF NOT EXISTS ux_training_plans_single_active" in schema_sql
+    assert "DROP INDEX ux_training_plans_single_active" in schema_sql
+    assert "CREATE UNIQUE INDEX ux_training_plans_one_active_profile" in schema_sql
+    assert "CREATE UNIQUE INDEX ux_training_plans_one_active_legacy" in schema_sql
     assert "programmed_difficulty" in schema_sql
     core_pool_columns = _extract_table_columns(schema_sql, "core_pool")
     assert core_pool_columns == ["exercise_id"]
@@ -124,6 +128,29 @@ def test_training_plan_schema_includes_single_active_index_and_core_pool() -> No
     assert unlock_columns[:2] == ["scope", "current_cap"]
     assert "CHECK (difficulty BETWEEN 0 AND 10)" in schema_sql
     """Perform test training plan schema includes single active index and core pool."""
+
+
+def test_training_plan_profile_migration_is_owned_and_legacy_compatible() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260903_profile_scope_training_plans"
+    ).path.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "fk_training_plans_profile" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_training_plans_one_active_profile" in migration
+    assert "WHERE is_active = true AND profile_id IS NOT NULL" in migration
+    assert "ux_training_plans_one_active_legacy" in migration
+    assert "WHERE is_active = true AND profile_id IS NULL" in migration
+    assert "DROP INDEX ux_training_plans_single_active" in migration
+    assert "SET profile_id = episode.profile_id" in migration
+    assert "stage.generated_training_plan_id = plan.id" in migration
+    assert "CREATE FUNCTION sp_plan_for_day(p_date DATE, p_profile_id BIGINT)" in migration
+    assert "CREATE FUNCTION sp_plan_for_week(p_start_date DATE, p_profile_id BIGINT)" in migration
+    assert "GRANT EXECUTE ON FUNCTION sp_plan_for_day(DATE, BIGINT)" in migration
+    assert "GRANT EXECUTE ON FUNCTION sp_plan_for_week(DATE, BIGINT)" in migration
 
 
 def test_schema_permissions_block_only_grants_to_pete_user_when_role_exists() -> None:

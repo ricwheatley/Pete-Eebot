@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -21,7 +23,8 @@ class _MetricsServiceFake:
 
 
 class _PlanServiceFake:
-    def for_day(self, date: str):
+    def for_day(self, date: str, *, profile_id: int | None = None):
+        assert profile_id == 41
         return {"columns": ["date", "session"], "rows": [[date, "A"]]}
 
 
@@ -180,6 +183,13 @@ def test_metrics_overview_contract_shape(client: TestClient, monkeypatch: pytest
 
 def test_plan_for_day_contract_and_auth(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(plan, "get_plan_service", lambda: _PlanServiceFake())
+    monkeypatch.setattr(
+        plan,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
 
     response = client.get(
         "/api/v1/plan_for_day",

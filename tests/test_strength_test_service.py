@@ -60,7 +60,8 @@ class StrengthTestDal:
             "stage_ordinal": 0,
             "stage_kind": "assessment",
             "stage_status": "active",
-            "profile_id": 41,
+            "plan_profile_id": 41,
+            "episode_profile_id": 41,
             "episode_status": "active",
         }
         """Initialize this object."""
@@ -178,6 +179,16 @@ class StrengthTestDal:
         self.saved_plan = plan_dict
         return 42
         """Perform save full plan."""
+
+    def save_full_plan_for_profile(
+        self,
+        profile_id: int,
+        plan_dict: Dict[str, Any],
+    ) -> int:
+        assert profile_id == 41
+        self.saved_plan = plan_dict
+        self.saved_plan["persisted_profile_id"] = profile_id
+        return 42
     """Represent StrengthTestDal."""
 
 
@@ -283,7 +294,9 @@ def test_managed_evaluation_uses_explicit_plan_and_idempotently_owns_writes() ->
 @pytest.mark.parametrize(
     ("change", "error_code"),
     [
-        ({"profile_id": 42}, "strength_assessment_profile_conflict"),
+        ({"episode_profile_id": 42}, "strength_assessment_profile_conflict"),
+        ({"plan_profile_id": None}, "strength_assessment_plan_owner_conflict"),
+        ({"plan_profile_id": 42}, "strength_assessment_plan_owner_conflict"),
         ({"stage_id": None}, "strength_assessment_plan_unlinked"),
         ({"stage_kind": "531_block"}, "strength_assessment_stage_required"),
         ({"is_test": False}, "strength_assessment_plan_not_test_week"),
@@ -350,6 +363,7 @@ def test_managed_block_uses_fresh_profile_tms_after_assessment() -> None:
     assert top_set["target_weight_kg"] == pytest.approx(expected_target)
     assert dal.inserted_results == []
     assert dal.upserted_tms == []
+    assert dal.saved_plan["persisted_profile_id"] == 41
 
 
 def test_managed_block_without_logs_keeps_effective_profile_tms(
@@ -385,6 +399,7 @@ def test_managed_block_without_logs_keeps_effective_profile_tms(
     assert dal.profile_results == {}
     assert dal.profile_tm_writes == {}
     assert dal.profile_training_maxes[41]["bench"] == 80.0
+    assert dal.saved_plan["persisted_profile_id"] == 41
 
 
 def test_managed_block_with_no_effective_tms_keeps_existing_failure_behavior() -> None:

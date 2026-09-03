@@ -137,18 +137,25 @@ class StrengthTestService:
 
         stage_id = coerce_int(plan_context.get("stage_id"))
         episode_id = coerce_int(plan_context.get("episode_id"))
-        profile_id = coerce_int(plan_context.get("profile_id"))
-        if stage_id is None or episode_id is None or profile_id is None:
+        plan_profile_id = coerce_int(plan_context.get("plan_profile_id"))
+        episode_profile_id = coerce_int(plan_context.get("episode_profile_id"))
+        if stage_id is None or episode_id is None or episode_profile_id is None:
             raise ConflictError(
                 f"Plan {expected.assessment_plan_id} is not authoritatively linked "
                 "to a managed strength assessment stage.",
                 code="strength_assessment_plan_unlinked",
             )
-        if profile_id != expected.profile_id:
+        if episode_profile_id != expected.profile_id:
             raise ConflictError(
                 f"Assessment plan {expected.assessment_plan_id} belongs to profile "
-                f"{profile_id}, not profile {expected.profile_id}.",
+                f"{episode_profile_id}, not profile {expected.profile_id}.",
                 code="strength_assessment_profile_conflict",
+            )
+        if plan_profile_id != expected.profile_id:
+            raise ConflictError(
+                f"Assessment plan {expected.assessment_plan_id} is not owned by "
+                f"profile {expected.profile_id}.",
+                code="strength_assessment_plan_owner_conflict",
             )
         if episode_id != expected.episode_id or stage_id != expected.assessment_stage_id:
             raise ConflictError(

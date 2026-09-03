@@ -205,6 +205,12 @@ paths:
             type: string
             format: date
           description: Date in YYYY-MM-DD format.
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Authorized profile slug; omitted selection is principal-aware.
       responses:
         "200":
           description: Active plan context for the requested date.
@@ -216,6 +222,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ProfileNotFound"
   /user_notes:
     get:
       operationId: get_user_notes

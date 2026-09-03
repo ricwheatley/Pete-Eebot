@@ -30,16 +30,39 @@ class ActivePlanStore:
         self.plans: list[dict[str, Any]] = []
 
     def get_active_plan(self):
-        return self.active_plan
+        for plan in reversed(self._known_plans()):
+            if plan.get("is_active", True) and plan.get("profile_id") is None:
+                return plan
+        return None
 
-    def save(self, plan_id: int, start_date: date, metadata: dict[str, Any]) -> None:
+    def get_active_plan_for_profile(self, profile_id: int):
+        for plan in reversed(self._known_plans()):
+            if plan.get("is_active", True) and plan.get("profile_id") == profile_id:
+                return plan
+        return None
+
+    def _known_plans(self) -> list[dict[str, Any]]:
+        if self.active_plan is None or self.active_plan in self.plans:
+            return list(self.plans)
+        return [*self.plans, self.active_plan]
+
+    def save(
+        self,
+        plan_id: int,
+        start_date: date,
+        metadata: dict[str, Any],
+        *,
+        profile_id: int,
+    ) -> None:
         for plan in self.plans:
-            plan["is_active"] = False
+            if plan.get("profile_id") == profile_id:
+                plan["is_active"] = False
         plan = {
             "id": plan_id,
             "start_date": start_date,
             "weeks": 1 if metadata["stage_ordinal"] == 0 else 4,
             "is_active": True,
+            "profile_id": profile_id,
             "metadata": {"strength_lifecycle": dict(metadata)},
         }
         self.plans.append(plan)
@@ -88,9 +111,14 @@ class FakePlanService:
         *,
         context=None,
         lifecycle_metadata=None,
+        managed_profile_id: int,
     ) -> int:
         self.test_calls.append(start_date)
-        return self._save(start_date, lifecycle_metadata)
+        return self._save(
+            start_date,
+            lifecycle_metadata,
+            profile_id=managed_profile_id,
+        )
 
     def create_next_plan_for_cycle(
         self,
@@ -110,12 +138,22 @@ class FakePlanService:
                 ),
             )
         )
-        return self._save(start_date, lifecycle_metadata)
+        return self._save(
+            start_date,
+            lifecycle_metadata,
+            profile_id=managed_strength_context.profile_id,
+        )
 
-    def _save(self, start_date: date, metadata: dict[str, Any]) -> int:
+    def _save(
+        self,
+        start_date: date,
+        metadata: dict[str, Any],
+        *,
+        profile_id: int,
+    ) -> int:
         plan_id = self.next_plan_id
         self.next_plan_id += 1
-        self.store.save(plan_id, start_date, metadata)
+        self.store.save(plan_id, start_date, metadata, profile_id=profile_id)
         return plan_id
 
 
@@ -373,6 +411,7 @@ def test_full_episode_rollover_has_three_blocks_then_new_test_episode() -> None:
     assert successor.current_stage.ordinal == 0
     assert len(plan_service.block_calls) == 3  # never a Block 4
     assert plan_service.test_calls == [date(2024, 1, 1), date(2024, 4, 1)]
+    assert {plan["profile_id"] for plan in store.plans} == {41}
     assert {
         assignment.exercise_id for assignment in successor.assignments
     }.isdisjoint(
@@ -423,6 +462,73 @@ def test_start_refuses_legacy_active_plan_and_manual_plan_refuses_episode() -> N
     with pytest.raises(ConflictError) as manual:
         service.ensure_legacy_generation_allowed(generation_date=date(2024, 1, 8))
     assert manual.value.code == "active_strength_episode"
+
+
+def test_other_profiles_active_plan_neither_blocks_start_nor_drives_retry() -> None:
+    service, _, plan_service, store = _service()
+    other_plan = {
+        "id": 900,
+        "start_date": date(2024, 1, 1),
+        "weeks": 4,
+        "is_active": True,
+        "profile_id": 77,
+        "metadata": {},
+    }
+    store.active_plan = other_plan
+
+    started = service.start_episode(start_date=date(2024, 1, 1))
+    assert started.created is True
+    assert started.state.episode.profile_id == 41
+    assert plan_service.test_calls == [date(2024, 1, 1)]
+
+    store.active_plan = other_plan
+    retried = service.start_episode(start_date=date(2024, 1, 1))
+    assert retried.created is False
+    assert retried.plan_id == started.plan_id
+    assert plan_service.test_calls == [date(2024, 1, 1)]
+
+
+@pytest.mark.parametrize("owner", [None, 77])
+def test_stage_metadata_candidate_cannot_replace_persisted_plan_ownership(
+    owner: int | None,
+) -> None:
+    service, repository, plan_service, store = _service()
+    repository.fail_link_once_for_ordinal = 0
+
+    with pytest.raises(ConflictError, match="simulated link interruption"):
+        service.start_episode(start_date=date(2024, 1, 1))
+    candidate = store.plans[-1]
+    candidate["profile_id"] = owner
+    store.active_plan = candidate
+
+    with pytest.raises(ConflictError) as conflict:
+        service.start_episode(start_date=date(2024, 1, 1))
+
+    assert conflict.value.code == "strength_stage_plan_owner_conflict"
+    assert plan_service.test_calls == [date(2024, 1, 1)]
+
+
+def test_exact_profile_plan_missing_does_not_fall_back_to_legacy() -> None:
+    service, _, _, store = _service()
+    service.start_episode(start_date=date(2024, 1, 1))
+    for plan in store.plans:
+        plan["is_active"] = False
+    store.active_plan = {
+        "id": 9,
+        "start_date": date(2024, 1, 1),
+        "weeks": 1,
+        "is_active": True,
+        "profile_id": None,
+        "metadata": {},
+    }
+
+    with pytest.raises(ConflictError) as conflict:
+        service.rollover_active_episode(
+            reference_date=date(2024, 1, 7),
+            next_stage_start=date(2024, 1, 8),
+        )
+
+    assert conflict.value.code == "strength_episode_active_plan_conflict"
 
 
 def test_missing_assignment_and_active_plan_disagreement_fail_explicitly() -> None:

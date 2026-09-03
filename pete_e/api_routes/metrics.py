@@ -5,7 +5,11 @@ from fastapi import Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from pete_e.application.exceptions import ApplicationError
-from pete_e.api_routes.dependencies import get_metrics_service, validate_api_key
+from pete_e.api_routes.dependencies import (
+    get_metrics_service,
+    get_profile_service,
+    validate_api_key,
+)
 
 router = fastapi.APIRouter()
 
@@ -89,10 +93,19 @@ def user_notes(request: Request, days: int = Query(14, ge=1, le=90), x_api_key: 
 
 
 @router.get("/plan_context")
-def plan_context(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_context(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().plan_context(date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_metrics_service().plan_context(date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:

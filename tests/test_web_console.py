@@ -207,7 +207,8 @@ class _MetricsService:
             "data_quality": {"status": "complete"},
         }
 
-    def plan_context(self, iso_date: str):
+    def plan_context(self, iso_date: str, *, profile_id: int | None = None):
+        assert profile_id in {None, 41}
         return {
             "date": iso_date,
             "active_plan": {"id": 42, "start_date": date(2026, 5, 11), "weeks": 4},
@@ -220,7 +221,8 @@ class _MetricsService:
 
 
 class _PlanService:
-    def for_week(self, iso_start_date: str):
+    def for_week(self, iso_start_date: str, *, profile_id: int | None = None):
+        assert profile_id in {None, 41}
         assert iso_start_date <= date.today().isoformat()
         return {
             "columns": ["workout_date", "exercise_name", "sets", "reps", "target_weight_kg"],
@@ -476,6 +478,13 @@ def _install_console_services(monkeypatch: pytest.MonkeyPatch, user_service: _Us
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService())
     monkeypatch.setattr(dependencies, "get_job_service", lambda: _JobService())
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
     monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda *_args, **_kwargs: None)
 
 
@@ -944,6 +953,13 @@ def test_operator_nav_shows_operator_page_but_hides_owner_admin(monkeypatch: pyt
     monkeypatch.setattr(dependencies, "get_metrics_service", lambda: _MetricsService())
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService())
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
 
     response = web.console_plan(_Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token}))
 
@@ -1463,11 +1479,19 @@ def test_console_replace_wger_week_queues_guarded_stored_plan_repair(
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
     monkeypatch.setattr(
         dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
+    monkeypatch.setattr(
+        dependencies,
         "audit_command_event",
         lambda request, **event: audit_events.append(event),
     )
 
-    def _replace(*, week_start: date):
+    def _replace(*, week_start: date, profile_id: int):
+        assert profile_id == 41
         captured.append(week_start)
         return SimpleNamespace(summary_line=lambda: "Stored week replaced.")
 

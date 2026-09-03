@@ -32,6 +32,7 @@ class StubDal(MockableDal):
         self._actual_volume = actual_volume
         self.history_calls: List[Dict[str, Any]] = []
         self.validation_calls: List[Dict[str, Any]] = []
+        self.profile_validation_calls: List[Dict[str, Any]] = []
         self.adjustment_calls: List[Dict[str, Any]] = []
         """Initialize this object."""
 
@@ -60,6 +61,22 @@ class StubDal(MockableDal):
         self.validation_calls.append({"week_start": week_start})
         return super().get_data_for_validation(week_start)
         """Perform get data for validation."""
+
+    def get_data_for_validation_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        self.profile_validation_calls.append(
+            {"profile_id": profile_id, "week_start": week_start}
+        )
+        return MockableDal.get_data_for_validation(self, week_start)
+
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        return self._plan if profile_id == 41 else None
 
     def apply_plan_adjustment(self, **kwargs: Any) -> Dict[str, Any]:
         self.adjustment_calls.append(dict(kwargs))
@@ -177,6 +194,41 @@ def test_validation_service_handles_no_application(monkeypatch: pytest.MonkeyPat
     assert not dal.adjustment_calls
     assert len(dal.validation_calls) == 1
     """Perform test validation service handles no application."""
+
+
+def test_profile_validation_selects_only_the_requested_plan_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    week_start = date(2024, 6, 10)
+    plan = {"id": 41_005, "start_date": date(2024, 5, 27), "profile_id": 41}
+    dal = StubDal(
+        [{"date": date(2024, 6, 9), "hr_resting": 50.0}],
+        plan,
+        [{"muscle_id": 1, "target_volume_kg": 100.0}],
+        [{"muscle_id": 1, "actual_volume_kg": 95.0}],
+    )
+    captured: Dict[str, Any] = {}
+
+    def fake_validate(historical_rows, target_week, **kwargs):
+        captured.update(kwargs)
+        return _make_decision(should_apply=True)
+
+    monkeypatch.setattr(
+        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        fake_validate,
+    )
+
+    service = ValidationService(dal)
+    decision = service.assess_plan_for_profile(41, week_start)
+    applied = service.apply_adjustment(decision)
+
+    assert dal.profile_validation_calls == [
+        {"profile_id": 41, "week_start": week_start}
+    ]
+    assert dal.validation_calls == []
+    assert captured["plan_context"].plan_id == 41_005
+    assert decision.plan_id == applied.plan_id == 41_005
+    assert dal.adjustment_calls[0]["plan_id"] == 41_005
 
 
 class ComprehensiveDal(MockableDal):

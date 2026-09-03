@@ -154,6 +154,14 @@ class PostgresStrengthProgrammeRepository:
                             raise StrengthProgrammeRepositoryConflict(
                                 f"stage {target['id']} is already linked to another plan"
                             )
+                        self._validate_plan_identity(
+                            cur,
+                            plan_id=plan_id,
+                            profile_id=int(episode["profile_id"]),
+                            episode_id=episode_id,
+                            stage_id=int(target["id"]),
+                            stage_ordinal=stage_ordinal,
+                        )
                         conn.commit()
                         return self._read_state(cur, episode_id)
                     if target["status"] != StrengthStageStatus.PENDING.value:
@@ -164,6 +172,7 @@ class PostgresStrengthProgrammeRepository:
                     self._validate_plan_identity(
                         cur,
                         plan_id=plan_id,
+                        profile_id=int(episode["profile_id"]),
                         episode_id=episode_id,
                         stage_id=int(target["id"]),
                         stage_ordinal=stage_ordinal,
@@ -480,18 +489,28 @@ class PostgresStrengthProgrammeRepository:
         cur: Any,
         *,
         plan_id: int,
+        profile_id: int,
         episode_id: int,
         stage_id: int,
         stage_ordinal: int,
     ) -> None:
         cur.execute(
-            "SELECT id, is_active, metadata FROM training_plans WHERE id = %s FOR UPDATE",
+            """
+            SELECT id, profile_id, is_active, metadata
+            FROM training_plans
+            WHERE id = %s
+            FOR UPDATE
+            """,
             (plan_id,),
         )
         plan = cur.fetchone()
         if not plan or not bool(plan["is_active"]):
             raise StrengthProgrammeRepositoryConflict(
                 f"generated plan {plan_id} is missing or inactive"
+            )
+        if plan.get("profile_id") is None or int(plan["profile_id"]) != profile_id:
+            raise StrengthProgrammeRepositoryConflict(
+                f"generated plan {plan_id} is not owned by profile {profile_id}"
             )
         metadata = plan.get("metadata") or {}
         identity = metadata.get("strength_lifecycle") if isinstance(metadata, dict) else None

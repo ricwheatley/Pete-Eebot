@@ -18,6 +18,7 @@ from pete_e.domain.validation import (
 from pete_e.infrastructure import log_utils
 
 
+from .exceptions import DataAccessError
 from .plan_context_service import ApplicationPlanService
 
 
@@ -105,9 +106,38 @@ class ValidationService:
         except Exception:
             return base
 
+        return self._normalize_validation_payload(payload, base=base)
+
+    def _load_validation_payload_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, object]:
+        loader = getattr(self._dal, "get_data_for_validation_for_profile", None)
+        if not callable(loader):
+            raise DataAccessError("Profile-aware validation data is unavailable.")
+        try:
+            payload = loader(profile_id, week_start)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile-owned validation data.") from exc
+        return self._normalize_validation_payload(
+            payload,
+            base={
+                "plan": None,
+                "historical_rows": [],
+                "planned_rows": [],
+                "actual_rows": [],
+            },
+        )
+
+    @staticmethod
+    def _normalize_validation_payload(
+        payload: object,
+        *,
+        base: Dict[str, object],
+    ) -> Dict[str, object]:
         if not isinstance(payload, dict):
             return base
-
         merged = {**base, **payload}
         for key in ("historical_rows", "planned_rows", "actual_rows"):
             value = merged.get(key)
@@ -174,6 +204,43 @@ class ValidationService:
         plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
         if plan_context is None:
             plan_context = self._plan_service.get_plan_context(week_start)
+        return self._assess_payload(
+            week_start,
+            payload=payload,
+            plan_context=plan_context,
+        )
+
+    def assess_plan_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> ValidationDecision:
+        """Assess readiness against exactly one profile-owned planned context."""
+
+        payload = self._load_validation_payload_for_profile(profile_id, week_start)
+        plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
+        if plan_context is None:
+            plan_context = self._plan_service.get_plan_context_for_profile(
+                profile_id,
+                week_start,
+            )
+        if plan_context is None:
+            raise DataAccessError(
+                f"No active profile-owned plan exists for profile {profile_id}."
+            )
+        return self._assess_payload(
+            week_start,
+            payload=payload,
+            plan_context=plan_context,
+        )
+
+    def _assess_payload(
+        self,
+        week_start: date,
+        *,
+        payload: Dict[str, object],
+        plan_context: Optional[PlanContext],
+    ) -> ValidationDecision:
         historical_rows = payload.get("historical_rows", [])
         planned_rows = payload.get("planned_rows", [])
         actual_rows = payload.get("actual_rows", [])

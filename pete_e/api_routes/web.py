@@ -289,6 +289,7 @@ def _console_read_model() -> WebConsoleReadModel:
         nutrition_service=dependencies.get_nutrition_service(),
         plan_service=dependencies.get_plan_service(),
         status_service=dependencies.get_status_service(),
+        profile_service=dependencies.get_profile_service(),
     )
 
 
@@ -889,8 +890,12 @@ def console_plan(request: Request):
         request,
         "plan",
         template_name="console/plan.html",
-        context_loader=lambda _user: {
-            "plan_view": _console_read_model().plan(target_date=_operator_today(), week_view=week_view)
+        context_loader=lambda user: {
+            "plan_view": _console_read_model().plan(
+                target_date=_operator_today(),
+                week_view=week_view,
+                principal=AuthenticatedPrincipal.for_user(user),
+            )
         },
     )
 
@@ -1254,6 +1259,10 @@ def console_replace_wger_week(request: Request, payload: dict[str, Any] | None =
                 "field": "week_start",
             },
         )
+    profile = dependencies.get_profile_service().resolve_profile(
+        None,
+        principal=AuthenticatedPrincipal.for_user(user),
+    )
 
     summary = {
         "week_start": week_start.isoformat(),
@@ -1268,7 +1277,10 @@ def console_replace_wger_week(request: Request, payload: dict[str, Any] | None =
         dependencies.get_job_service().enqueue_callback(
             job_id=job_id,
             operation=command,
-            callback=lambda: run_wger_week_replacement(week_start=week_start),
+            callback=lambda: run_wger_week_replacement(
+                week_start=week_start,
+                profile_id=profile.id,
+            ),
             requester=user,
             request_id=correlation_id,
             correlation_id=correlation_id,

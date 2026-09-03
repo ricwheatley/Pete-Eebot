@@ -63,6 +63,11 @@ class StrengthProgrammeRepository(Protocol):
 class ActivePlanSource(Protocol):
     def get_active_plan(self) -> Mapping[str, Any] | None: ...
 
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Mapping[str, Any] | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class StrengthStagePlanResult:
@@ -98,8 +103,8 @@ class StrengthProgrammeEpisodeService:
 
         context, profile_id = self._context_and_profile(start_date)
         existing = self.repository.get_active_for_profile(profile_id)
-        active_plan = self.active_plan_source.get_active_plan()
         if existing is not None:
+            active_plan = self._get_exact_active_plan(profile_id)
             self._validate_template(existing)
             if existing.episode.start_date != start_date:
                 raise ConflictError(
@@ -115,7 +120,8 @@ class StrengthProgrammeEpisodeService:
                 assessment_context=context,
             )
 
-        if active_plan is not None:
+        legacy_active_plan = self.active_plan_source.get_active_plan()
+        if legacy_active_plan is not None:
             raise ConflictError(
                 "A legacy active plan exists; refusing to adopt or replace it with a strength episode.",
                 code="active_legacy_plan_conflict",
@@ -180,7 +186,11 @@ class StrengthProgrammeEpisodeService:
             self._validate_pending_stage_plan_context(state, stage_zero, active_plan)
             return True
 
-        if self._plan_matches_stage(active_plan, current):
+        if self._plan_matches_stage(
+            active_plan,
+            current,
+            profile_id=state.episode.profile_id,
+        ):
             return self.transition_policy.is_eligible(current, reference_date)
 
         next_ordinal = current.ordinal + 1
@@ -188,12 +198,16 @@ class StrengthProgrammeEpisodeService:
             pending = state.stage(next_ordinal)
             if (
                 pending.status is StrengthStageStatus.PENDING
-                and self._plan_matches_stage(active_plan, pending)
+                and self._plan_matches_stage(
+                    active_plan,
+                    pending,
+                    profile_id=state.episode.profile_id,
+                )
             ):
                 return True
 
         raise ConflictError(
-            "The globally active plan does not match the active strength episode stage.",
+            "The profile-owned active plan does not match the active strength episode stage.",
             code="strength_episode_active_plan_conflict",
         )
 
@@ -211,7 +225,7 @@ class StrengthProgrammeEpisodeService:
                 "No active strength episode exists for episode-aware rollover.",
                 code="active_strength_episode_not_found",
             )
-        active_plan = self.active_plan_source.get_active_plan()
+        active_plan = self._get_exact_active_plan(state.episode.profile_id)
         current = state.current_stage
 
         if current is None:
@@ -230,7 +244,11 @@ class StrengthProgrammeEpisodeService:
             pending = state.stage(next_ordinal)
             if (
                 pending.status is StrengthStageStatus.PENDING
-                and self._plan_matches_stage(active_plan, pending)
+                and self._plan_matches_stage(
+                    active_plan,
+                    pending,
+                    profile_id=state.episode.profile_id,
+                )
             ):
                 return self._ensure_stage_plan(
                     state,
@@ -240,7 +258,11 @@ class StrengthProgrammeEpisodeService:
                     transition_reason="recover generated plan linkage",
                 )
 
-        if not self._plan_matches_stage(active_plan, current):
+        if not self._plan_matches_stage(
+            active_plan,
+            current,
+            profile_id=state.episode.profile_id,
+        ):
             raise PlanRolloverError(
                 "The active plan is incompatible with the authoritative strength stage.",
                 code="strength_episode_active_plan_conflict",
@@ -321,7 +343,13 @@ class StrengthProgrammeEpisodeService:
         assessment_context: Any | None = None,
     ) -> StrengthStagePlanResult:
         if stage.generated_training_plan_id is not None:
-            if self._plan_id(active_plan) != stage.generated_training_plan_id:
+            if (
+                self._plan_id(active_plan) != stage.generated_training_plan_id
+                or not self._plan_owned_by_profile(
+                    active_plan,
+                    state.episode.profile_id,
+                )
+            ):
                 raise ConflictError(
                     f"Stage {stage.id} is linked to an inactive or unexpected plan.",
                     code="strength_stage_plan_conflict",
@@ -339,7 +367,17 @@ class StrengthProgrammeEpisodeService:
                 code="duplicate_strength_stage_plan",
             )
         if candidates:
-            plan_id = int(candidates[0]["id"])
+            candidate = candidates[0]
+            if not self._plan_owned_by_profile(
+                candidate,
+                state.episode.profile_id,
+            ):
+                raise ConflictError(
+                    f"Plan claiming stage {stage.id} is not owned by profile "
+                    f"{state.episode.profile_id}.",
+                    code="strength_stage_plan_owner_conflict",
+                )
+            plan_id = int(candidate["id"])
             try:
                 linked = self.repository.link_stage_plan(
                     episode_id=state.episode.id,
@@ -370,6 +408,7 @@ class StrengthProgrammeEpisodeService:
                 stage.planned_start_date,
                 context=context,
                 lifecycle_metadata=metadata,
+                managed_profile_id=state.episode.profile_id,
             )
         else:
             assessment_stage = state.stage(0)
@@ -421,7 +460,11 @@ class StrengthProgrammeEpisodeService:
                 f"Strength stage {stage.id} is not pending generation.",
                 code="invalid_strength_stage_state",
             )
-        if self._plan_matches_stage(active_plan, stage):
+        if self._plan_matches_stage(
+            active_plan,
+            stage,
+            profile_id=state.episode.profile_id,
+        ):
             return
         identity = self._plan_lifecycle_identity(active_plan)
         if stage.ordinal == 0:
@@ -431,17 +474,25 @@ class StrengthProgrammeEpisodeService:
             if (
                 predecessor is not None
                 and identity is not None
+                and self._plan_owned_by_profile(
+                    active_plan,
+                    state.episode.profile_id,
+                )
                 and identity.get("episode_id") == predecessor
                 and identity.get("stage_ordinal") == 3
             ):
                 return
         else:
             current = state.current_stage
-            if current is not None and self._plan_matches_stage(active_plan, current):
+            if current is not None and self._plan_matches_stage(
+                active_plan,
+                current,
+                profile_id=state.episode.profile_id,
+            ):
                 if stage.ordinal == current.ordinal + 1:
                     return
         raise ConflictError(
-            "Pending strength stage generation conflicts with the globally active plan.",
+            "Pending strength stage generation conflicts with the profile-owned active plan.",
             code="strength_episode_active_plan_conflict",
         )
 
@@ -517,12 +568,17 @@ class StrengthProgrammeEpisodeService:
     def _context_and_profile(self, generation_date: date) -> tuple[Any, int]:
         context = self.context_assembler.assemble(generation_date=generation_date)
         profile_id = context.athlete_ref.profile_id
-        if profile_id is None:
+        if (
+            not isinstance(profile_id, int)
+            or isinstance(profile_id, bool)
+            or profile_id < 1
+        ):
             raise ConflictError(
-                "Strength episodes require a persisted profile identity; settings fallback is insufficient.",
+                "Strength episodes require a positive persisted profile identity; "
+                "settings fallback is insufficient.",
                 code="persisted_profile_required",
             )
-        return context, int(profile_id)
+        return context, profile_id
 
     @staticmethod
     def _lifecycle_metadata(
@@ -544,10 +600,13 @@ class StrengthProgrammeEpisodeService:
         cls,
         plan: Mapping[str, Any] | None,
         stage: StrengthEpisodeStage,
+        *,
+        profile_id: int,
     ) -> bool:
         identity = cls._plan_lifecycle_identity(plan)
         return bool(
             identity
+            and cls._plan_owned_by_profile(plan, profile_id)
             and identity.get("episode_id") == stage.episode_id
             and identity.get("stage_id") == stage.id
             and identity.get("stage_ordinal") == stage.ordinal
@@ -570,6 +629,30 @@ class StrengthProgrammeEpisodeService:
             except (KeyError, TypeError, ValueError):
                 return None
         return normalized
+
+    @staticmethod
+    def _plan_owned_by_profile(
+        plan: Mapping[str, Any] | None,
+        profile_id: int,
+    ) -> bool:
+        if not plan:
+            return False
+        try:
+            return int(plan.get("profile_id")) == profile_id
+        except (TypeError, ValueError):
+            return False
+
+    def _get_exact_active_plan(
+        self,
+        profile_id: int,
+    ) -> Mapping[str, Any] | None:
+        getter = getattr(self.active_plan_source, "get_active_plan_for_profile", None)
+        if not callable(getter):
+            raise ConflictError(
+                "Exact profile-owned active-plan selection is unavailable.",
+                code="profile_active_plan_reader_unavailable",
+            )
+        return getter(profile_id)
 
     @staticmethod
     def _plan_id(plan: Mapping[str, Any] | None) -> int | None:

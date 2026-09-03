@@ -305,7 +305,10 @@ class MetricsService(_DateParserMixin):
         run_load_7d = self._run_load(workouts.get("running", []), target_date=target_date, days=7)
         strength_load_7d = _sum_field(last_7, "strength_volume_kg")
 
-        plan_context = self.plan_context(target_date.isoformat())
+        plan_context = self.plan_context(
+            target_date.isoformat(),
+            profile_id=profile.id,
+        )
         nutrition_context = build_nutrition_context(self._dal, target_date=target_date)
         deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(rows=rows, last_7=last_7, target_date=target_date)
@@ -421,10 +424,29 @@ class MetricsService(_DateParserMixin):
         }
         """Perform user notes."""
 
-    def plan_context(self, iso_date: str) -> Dict[str, Any]:
+    def plan_context(
+        self,
+        iso_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
-        active_plan_fn = getattr(self._dal, "get_active_plan", None)
-        plan = active_plan_fn() if callable(active_plan_fn) else None
+        active_plan_fn = getattr(
+            self._dal,
+            (
+                "get_effective_active_plan_for_profile"
+                if profile_id is not None
+                else "get_active_plan"
+            ),
+            None,
+        )
+        plan = (
+            active_plan_fn(profile_id)
+            if profile_id is not None and callable(active_plan_fn)
+            else active_plan_fn()
+            if callable(active_plan_fn)
+            else None
+        )
         if not plan:
             return {
                 "date": target_date.isoformat(),
@@ -439,9 +461,11 @@ class MetricsService(_DateParserMixin):
         if isinstance(current_week, int) and current_week < 1:
             current_week = 1
         deload_due = bool(current_week and current_week % 4 == 0)
+        public_plan = dict(plan)
+        public_plan.pop("profile_id", None)
         return {
             "date": target_date.isoformat(),
-            "active_plan": _json_safe(plan),
+            "active_plan": _json_safe(public_plan),
             "current_week_number": current_week,
             "total_weeks": weeks,
             "mesocycle": "5/3/1 strength plus running redevelopment",
@@ -609,18 +633,34 @@ class PlanService(_DateParserMixin):
         self._read_model = PlanReadModel(dal)
         """Initialize this object."""
 
-    def for_day(self, iso_date: str) -> Dict[str, Any]:
+    def for_day(
+        self,
+        iso_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
         try:
-            return self._read_model.plan_for_day(target_date)
+            return self._read_model.plan_for_day(
+                target_date,
+                profile_id=profile_id,
+            )
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested day.") from exc
         """Perform for day."""
 
-    def for_week(self, iso_start_date: str) -> Dict[str, Any]:
+    def for_week(
+        self,
+        iso_start_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_start_date, "start_date")
         try:
-            return self._read_model.plan_for_week(target_date)
+            return self._read_model.plan_for_week(
+                target_date,
+                profile_id=profile_id,
+            )
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested week.") from exc
         """Perform for week."""

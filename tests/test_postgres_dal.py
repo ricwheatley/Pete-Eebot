@@ -37,6 +37,66 @@ class TestPostgresDal(unittest.TestCase):
         self.assertEqual(params, (date(2026, 8, 24),))
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_active_plan_reads_use_separate_exact_ownership_lanes(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchall.side_effect = [
+            [{"id": 11, "profile_id": None}],
+            [{"id": 21, "profile_id": 41}],
+        ]
+        dal = PostgresDal()
+
+        self.assertEqual(dal.get_active_plan()["id"], 11)
+        self.assertEqual(dal.get_active_plan_for_profile(41)["id"], 21)
+
+        legacy_sql, legacy_params = mock_cur.execute.call_args_list[0].args
+        profile_sql, profile_params = mock_cur.execute.call_args_list[1].args
+        self.assertIn("profile_id IS NULL", legacy_sql)
+        self.assertEqual(legacy_params, ())
+        self.assertIn("profile_id = %s", profile_sql)
+        self.assertEqual(profile_params, (41,))
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_active_plan_read_rejects_ambiguity_instead_of_using_latest(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchall.return_value = [
+            {"id": 22, "profile_id": 41},
+            {"id": 21, "profile_id": 41},
+        ]
+        dal = PostgresDal()
+
+        with self.assertRaisesRegex(RuntimeError, "multiple active training plans"):
+            dal.get_active_plan_for_profile(41)
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_effective_read_does_not_mask_active_lifecycle_conflicts(self, mock_get_pool):
+        mock_get_pool.return_value = MagicMock()
+        dal = PostgresDal()
+        dal.get_active_plan_for_profile = MagicMock(return_value=None)
+        dal._get_active_strength_plan_link = MagicMock(  # type: ignore[method-assign]
+            return_value={
+                "episode_id": 7,
+                "stage_id": 8,
+                "generated_training_plan_id": 21,
+            }
+        )
+        dal.get_active_plan = MagicMock(return_value={"id": 11})
+
+        with self.assertRaisesRegex(RuntimeError, "has no active plan for profile 41"):
+            dal.get_effective_active_plan_for_profile(41)
+
+        dal.get_active_plan.assert_not_called()
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_reconcile_wger_logs_replaces_only_requested_window(self, mock_get_pool):
         mock_pool = MagicMock()
         mock_conn = MagicMock()

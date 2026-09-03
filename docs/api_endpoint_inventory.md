@@ -1,6 +1,6 @@
 # API Endpoint Inventory
 
-Last audited: 2026-08-29.
+Last audited: 2026-09-03.
 
 Versioning note: each path below is also mounted under `/api/v1` as the preferred API surface. For example, `/metrics_overview` is available as `/api/v1/metrics_overview`. Unversioned routes remain temporarily for backward compatibility and are deprecated from 2026-05-15; see `docs/api_v1_migration_note.md`.
 
@@ -20,13 +20,13 @@ Classification definitions:
 | GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context/readiness state. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
 | GET | `/goal_state?profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Current goal metadata. Omitted profile selection is principal-aware; missing and unassigned profiles share the same 404 contract. |
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
-| GET | `/plan_context?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Active plan phase/context. |
+| GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |
 | GET | `/sse` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Server-sent heartbeat stream. |
 | GET | `/nutrition/daily-summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Nutrition aggregate for a day. |
 | POST | `/nutrition/log-macros` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a nutrition log entry. |
 | PATCH | `/nutrition/log-macros/{log_id}` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Updates a nutrition log entry. |
-| GET | `/plan_for_day?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows for one day. |
-| GET | `/plan_for_week?start_date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows for one week. |
+| GET | `/plan_for_day?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows from the authorized profile/effective plan. |
+| GET | `/plan_for_week?start_date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned week rows from the authorized profile/effective plan. |
 | GET | `/plan_decision_trace?plan_id=N&week_number=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace for one plan week. |
 | POST | `/run_pete_plan_async?weeks=4&start_date=YYYY-MM-DD` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/plan.py` | Queues a durable `plan` job that starts `pete plan`; `weeks` defaults to the only supported value, `4`, and other values are rejected before job creation. Guarded as high-risk until the spawned process exits. |
 | GET | `/healthz` | Read | None | `pete_e/api_routes/status_sync.py` | Liveness probe; confirms the API process can serve requests without running dependency checks. |

@@ -17,6 +17,12 @@ class StoredPlanWeekReader(Protocol):
 
     def get_plan_week_reference(self, week_start: date) -> dict[str, Any] | None: ...
 
+    def get_plan_week_reference_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> dict[str, Any] | None: ...
+
     def get_plan_week_rows(self, plan_id: int, week_number: int) -> list[dict[str, Any]]: ...
 
     def get_plan_decision_trace(self, plan_id: int, week_number: int) -> list[dict[str, Any]]: ...
@@ -60,12 +66,20 @@ class WgerWeekReplacementService:
         dal: StoredPlanWeekReader,
         wger_client: WgerClient,
         export_service: WgerExportService | None = None,
+        profile_id: int | None = None,
     ) -> None:
         self._dal = dal
         self._export_service = export_service or WgerExportService(
             dal=cast(PostgresDal, dal),
             wger_client=wger_client,
         )
+        if profile_id is not None and (
+            not isinstance(profile_id, int)
+            or isinstance(profile_id, bool)
+            or profile_id < 1
+        ):
+            raise ValueError("profile_id must be a positive persisted profile ID")
+        self._profile_id = profile_id
 
     def replace_week(self, week_start: date) -> WgerWeekReplacementResult:
         """Resend the exact stored week after deleting matching wger days, if any."""
@@ -76,7 +90,21 @@ class WgerWeekReplacementService:
                 code="invalid_week_start",
             )
 
-        reference = self._dal.get_plan_week_reference(week_start)
+        if self._profile_id is None:
+            reference = self._dal.get_plan_week_reference(week_start)
+        else:
+            reader = getattr(
+                self._dal,
+                "get_plan_week_reference_for_profile",
+                None,
+            )
+            if not callable(reader):
+                raise ConflictError(
+                    "Profile-aware stored-plan selection is unavailable; nothing "
+                    "was changed in wger.",
+                    code="profile_plan_reader_unavailable",
+                )
+            reference = reader(self._profile_id, week_start)
         if not reference:
             raise NotFoundError(
                 f"No stored plan week starts on {week_start.isoformat()}; nothing was changed in wger.",
@@ -135,6 +163,7 @@ def run_wger_week_replacement(
     week_start: date,
     dal_factory: Callable[[], PostgresDal] | None = None,
     wger_client_factory: Callable[[], WgerClient] | None = None,
+    profile_id: int | None = None,
 ) -> WgerWeekReplacementResult:
     """Composition boundary used by the web operation."""
 
@@ -143,6 +172,7 @@ def run_wger_week_replacement(
         service = WgerWeekReplacementService(
             dal=dal,
             wger_client=(wger_client_factory or WgerClient)(),
+            profile_id=profile_id,
         )
         return service.replace_week(week_start)
     finally:

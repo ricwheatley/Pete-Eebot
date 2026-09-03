@@ -130,6 +130,15 @@ class DataAccessLayer(ABC):
         """Return all data required for validation for the supplied week."""
         pass
 
+    def get_data_for_validation_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        """Return validation data for exactly one persisted profile plan."""
+
+        raise NotImplementedError("profile-aware validation data is unavailable")
+
     @abstractmethod
     def refresh_daily_summary(self, days: int = 7) -> None:
         pass
@@ -234,6 +243,22 @@ class DataAccessLayer(ABC):
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
         pass
         """Perform get active plan."""
+
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return the active plan owned by exactly one persisted profile."""
+
+        raise NotImplementedError("profile-aware active-plan reads are unavailable")
+
+    def get_effective_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return profile-owned active plan, otherwise the legacy active plan."""
+
+        raise NotImplementedError("profile-effective active-plan reads are unavailable")
 
     @abstractmethod
     def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:

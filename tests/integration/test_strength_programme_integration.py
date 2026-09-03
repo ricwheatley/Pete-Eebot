@@ -158,17 +158,72 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
             }
         }
         with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute("UPDATE training_plans SET is_active = false")
+            null_owner_plan_id = int(
+                connection.execute(
+                    """
+                    INSERT INTO training_plans (
+                        start_date, weeks, is_active, metadata, profile_id
+                    ) VALUES (%s, 1, true, %s, NULL)
+                    RETURNING id
+                    """,
+                    (first.episode.start_date, Json(metadata)),
+                ).fetchone()[0]
+            )
+        with pytest.raises(
+            StrengthProgrammeRepositoryConflict,
+            match="not owned by profile",
+        ):
+            repository.link_stage_plan(
+                episode_id=first.episode.id,
+                stage_ordinal=0,
+                plan_id=null_owner_plan_id,
+                transition_source="integration-test",
+                transition_reason="must not adopt legacy ownership",
+            )
+
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
             connection.execute(
-                "UPDATE training_plans SET is_active = false WHERE is_active = true"
+                "UPDATE training_plans SET is_active = false WHERE id = %s",
+                (null_owner_plan_id,),
+            )
+            wrong_owner_plan_id = int(
+                connection.execute(
+                    """
+                    INSERT INTO training_plans (
+                        start_date, weeks, is_active, metadata, profile_id
+                    ) VALUES (%s, 1, true, %s, %s)
+                    RETURNING id
+                    """,
+                    (first.episode.start_date, Json(metadata), second_profile_id),
+                ).fetchone()[0]
+            )
+        with pytest.raises(
+            StrengthProgrammeRepositoryConflict,
+            match="not owned by profile",
+        ):
+            repository.link_stage_plan(
+                episode_id=first.episode.id,
+                stage_ordinal=0,
+                plan_id=wrong_owner_plan_id,
+                transition_source="integration-test",
+                transition_reason="must not adopt another profile",
+            )
+
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute(
+                "UPDATE training_plans SET is_active = false WHERE id = %s",
+                (wrong_owner_plan_id,),
             )
             plan_id = int(
                 connection.execute(
                     """
-                    INSERT INTO training_plans (start_date, weeks, is_active, metadata)
-                    VALUES (%s, 1, true, %s)
+                    INSERT INTO training_plans (
+                        start_date, weeks, is_active, metadata, profile_id
+                    ) VALUES (%s, 1, true, %s, %s)
                     RETURNING id
                     """,
-                    (first.episode.start_date, Json(metadata)),
+                    (first.episode.start_date, Json(metadata), profile_id),
                 ).fetchone()[0]
             )
         linked = repository.link_stage_plan(
@@ -189,8 +244,8 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
         )
         assert retried_link.stage(0).generated_training_plan_id == plan_id
 
-        with psycopg.connect(postgres_test_dsn) as connection:
-            with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            with psycopg.connect(postgres_test_dsn) as connection:
                 connection.execute(
                     "DELETE FROM training_plans WHERE id = %s",
                     (plan_id,),

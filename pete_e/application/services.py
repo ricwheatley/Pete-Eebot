@@ -75,6 +75,7 @@ class PlanService:
         context: PlanGenerationContext | None = None,
         slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
         lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_profile_id: int | None = None,
     ) -> int:
         """
         Creates and persists a new 4-week 5/3/1 block.
@@ -107,7 +108,11 @@ class PlanService:
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
 
-        plan_id = self.dal.save_full_plan(payload)
+        plan_id = self._save_plan(
+            payload,
+            context=context,
+            managed_profile_id=managed_profile_id,
+        )
         log_utils.info(f"Successfully created and persisted plan_id: {plan_id}")
         return plan_id
 
@@ -139,6 +144,7 @@ class PlanService:
         *,
         context: PlanGenerationContext | None = None,
         lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_profile_id: int | None = None,
     ) -> int:
         """Creates and persists a new 1-week strength test plan."""
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
@@ -156,7 +162,11 @@ class PlanService:
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
-        plan_id = self.dal.save_full_plan(payload)
+        plan_id = self._save_plan(
+            payload,
+            context=context,
+            managed_profile_id=managed_profile_id,
+        )
         log_utils.info(f"Successfully created and persisted strength test plan_id: {plan_id}")
         return plan_id
 
@@ -227,7 +237,49 @@ class PlanService:
             context=context,
             slot_assignments=slot_assignments,
             lifecycle_metadata=lifecycle_metadata,
+            managed_profile_id=(
+                managed_strength_context.profile_id
+                if managed_strength_context is not None
+                else None
+            ),
         )
+
+    def _save_plan(
+        self,
+        payload: Dict[str, Any],
+        *,
+        context: PlanGenerationContext,
+        managed_profile_id: int | None,
+    ) -> int:
+        if managed_profile_id is None:
+            return self.dal.save_full_plan(payload)
+        if (
+            not isinstance(managed_profile_id, int)
+            or isinstance(managed_profile_id, bool)
+            or managed_profile_id < 1
+        ):
+            raise ConflictError(
+                "Managed plan generation requires a positive persisted profile ID.",
+                code="persisted_profile_required",
+            )
+        context_profile_id = context.athlete_ref.profile_id
+        if (
+            not isinstance(context_profile_id, int)
+            or isinstance(context_profile_id, bool)
+            or context_profile_id < 1
+            or context_profile_id != managed_profile_id
+        ):
+            raise ConflictError(
+                "Managed plan ownership disagrees with the assembled athlete context.",
+                code="managed_strength_profile_conflict",
+            )
+        saver = getattr(self.dal, "save_full_plan_for_profile", None)
+        if not callable(saver):
+            raise ConflictError(
+                "Managed profile-owned plan persistence is unavailable.",
+                code="managed_plan_persistence_unavailable",
+            )
+        return int(saver(managed_profile_id, payload))
 
     def select_strength_slot_assignments(
         self,

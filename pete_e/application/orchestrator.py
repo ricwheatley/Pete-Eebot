@@ -7,7 +7,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 # --- NEW Clean Imports ---
 from pete_e.application.exceptions import (
@@ -221,9 +221,17 @@ class Orchestrator:
         """Perform hold plan generation lock."""
 
 
-    def run_weekly_calibration(self, reference_date: date) -> WeeklyCalibrationResult:
+    def run_weekly_calibration(
+        self,
+        reference_date: date,
+        *,
+        profile_id: int | None = None,
+    ) -> WeeklyCalibrationResult:
         """Runs validation and progression on the upcoming week."""
-        return self.weekly_calibration_workflow.run(reference_date)
+        return self.weekly_calibration_workflow.run(
+            reference_date,
+            profile_id=profile_id,
+        )
 
     def run_cycle_rollover(
         self,
@@ -253,15 +261,25 @@ class Orchestrator:
 
         self._sync_wger_before_weekly_review(review_anchor)
 
-        # Run calibration on the upcoming week
-        calibration_result = self.run_weekly_calibration(review_anchor)
-        validation_decision = calibration_result.validation
-
-        # Decide if a rollover is needed via the domain service
-        rollover_result = None
-
+        strength_state = None
+        if self.strength_programme_service is not None:
+            strength_state = self.strength_programme_service.get_active_state(
+                generation_date=review_anchor
+            )
+        strength_episode_managed = strength_state is not None
+        managed_profile_id = (
+            strength_state.episode.profile_id if strength_state is not None else None
+        )
         try:
-            active_plan = self.dal.get_active_plan()
+            if managed_profile_id is None:
+                active_plan = self.dal.get_active_plan()
+            else:
+                exact_reader = getattr(self.dal, "get_active_plan_for_profile", None)
+                if not callable(exact_reader):
+                    raise RuntimeError(
+                        "exact profile-owned active-plan selection is unavailable"
+                    )
+                active_plan = exact_reader(managed_profile_id)
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -269,16 +287,24 @@ class Orchestrator:
             log_utils.error(message, "ERROR")
             raise DataAccessError(message) from exc
 
+        # Calibrate against the same ownership-explicit plan used for rollover
+        # and export decisions.
+        calibration_result = (
+            self.run_weekly_calibration(review_anchor)
+            if managed_profile_id is None
+            else self.run_weekly_calibration(
+                review_anchor,
+                profile_id=managed_profile_id,
+            )
+        )
+        validation_decision = calibration_result.validation
+
+        rollover_result = None
+
         plan_snapshot = self._summarise_active_plan(active_plan, review_anchor)
         log_utils.info(f"Cycle rollover checkpoint: {plan_snapshot}")
 
-        strength_episode_managed = False
         try:
-            if self.strength_programme_service is not None:
-                strength_state = self.strength_programme_service.get_active_state(
-                    generation_date=review_anchor
-                )
-                strength_episode_managed = strength_state is not None
             if strength_episode_managed:
                 rollover_triggered = self.strength_programme_service.transition_required(
                     active_plan=active_plan,
@@ -396,7 +422,7 @@ class Orchestrator:
         """
 
         run_date = reference_date or date.today()
-        active_plan = self.dal.get_active_plan()
+        active_plan = self._load_default_effective_active_plan()
         if not active_plan:
             raise PlanRolloverError(
                 "No active plan is available for target repair.",
@@ -1003,7 +1029,13 @@ class Orchestrator:
     def _resolve_daily_export_context(self, action_date: date) -> Dict[str, Any] | None:
         """Resolve active plan details needed to refresh the current wger week."""
 
-        loader = getattr(self.dal, "get_active_plan", None)
+        loader = getattr(
+            self.dal,
+            "get_effective_active_plan_for_default_profile",
+            None,
+        )
+        if not callable(loader):
+            loader = getattr(self.dal, "get_active_plan", None)
         if not callable(loader):
             return None
         try:
@@ -1092,14 +1124,41 @@ class Orchestrator:
         """Fetch normalized plan context rows for the given day."""
 
         dal = getattr(self, "dal", None)
-        if dal is None or not hasattr(dal, "get_plan_for_day"):
+        if dal is None:
             return []
 
         try:
-            return PlanReadModel(dal).load_day_context(target)
+            profile_id = self._default_profile_id()
+            reader_name = (
+                "get_plan_for_day_for_profile"
+                if profile_id is not None
+                else "get_plan_for_day"
+            )
+            if not callable(getattr(dal, reader_name, None)):
+                return []
+            return PlanReadModel(dal).load_day_context(
+                target,
+                profile_id=profile_id,
+            )
         except Exception as exc:  # pragma: no cover - defensive guard
             log_utils.warn(f"Failed to load plan for {target.isoformat()}: {exc}")
             return []
+
+    def _load_default_effective_active_plan(self) -> Mapping[str, Any] | None:
+        loader = getattr(
+            self.dal,
+            "get_effective_active_plan_for_default_profile",
+            None,
+        )
+        if callable(loader):
+            return loader()
+        return self.dal.get_active_plan()
+
+    def _default_profile_id(self) -> int | None:
+        getter = getattr(self.dal, "get_default_profile_id", None)
+        if not callable(getter):
+            return None
+        return getter()
 
     @staticmethod
     def _extract_running_plan_names(plan_rows: Iterable[Dict[str, Any]]) -> List[str]:

@@ -121,7 +121,13 @@ def select_legacy_weekly_plan_reader(source: object | None) -> WeeklyPlanReader 
 
     if source is None:
         return None
-    active_loader = getattr(source, "get_active_plan", None)
+    active_loader = getattr(
+        source,
+        "get_effective_active_plan_for_default_profile",
+        None,
+    )
+    if not callable(active_loader):
+        active_loader = getattr(source, "get_active_plan", None)
     if not callable(active_loader):
         return None
     for name in ("get_plan_week", "get_plan_week_rows"):

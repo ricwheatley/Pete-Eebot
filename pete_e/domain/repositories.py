@@ -20,6 +20,15 @@ class PlanRepository(ABC):
         propagate validation, mapping, and persistence failures to the caller.
         """
 
+    def save_full_plan_for_profile(
+        self,
+        profile_id: int,
+        plan_dict: Dict[str, Any],
+    ) -> int:
+        """Persist a plan in one explicit profile-owned active lane."""
+
+        raise NotImplementedError("profile-owned plan persistence is unavailable")
+
     @abstractmethod
     def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
         """Return IDs of assistance lifts associated with the given main lift."""

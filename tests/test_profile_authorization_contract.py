@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pete_e import api
-from pete_e.api_routes import auth, dependencies, metrics
-from pete_e.application.api_services import MetricsService
+from pete_e.api_routes import auth, dependencies, metrics, plan
+from pete_e.application.api_services import MetricsService, PlanService as ApiPlanService
 from pete_e.application.exceptions import NotFoundError
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalResolver
@@ -117,6 +117,9 @@ class _ProfileRepository:
 
 
 class _MetricsDal:
+    def __init__(self) -> None:
+        self.plan_reads: list[tuple[str, int]] = []
+
     def get_historical_data(self, start_date, end_date):
         return []
 
@@ -131,6 +134,28 @@ class _MetricsDal:
 
     def get_active_plan(self):
         return None
+
+    def get_effective_active_plan_for_profile(self, profile_id: int):
+        self.plan_reads.append(("context", profile_id))
+        return {
+            "id": (profile_id * 100) + 1,
+            "profile_id": profile_id,
+            "start_date": datetime(2026, 8, 17, tzinfo=timezone.utc).date(),
+            "weeks": 4,
+            "is_active": True,
+        }
+
+    def get_plan_for_day_for_profile(self, profile_id: int, target_date):
+        self.plan_reads.append(("day", profile_id))
+        return ["workout_date", "exercise_name"], [
+            (target_date, f"Profile {profile_id} day")
+        ]
+
+    def get_plan_for_week_for_profile(self, profile_id: int, start_date):
+        self.plan_reads.append(("week", profile_id))
+        return ["workout_date", "exercise_name"], [
+            (start_date, f"Profile {profile_id} week")
+        ]
 
     def get_latest_training_maxes(self):
         return {}
@@ -161,6 +186,7 @@ class _ContractContext:
     bob: AuthUser
     metrics_service: MetricsService
     goal_repository: _GoalRepository
+    metrics_dal: _MetricsDal
 
 
 @pytest.fixture()
@@ -191,9 +217,11 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
         assignments={alice.id: ["alice-profile"], bob.id: ["bob-profile"]},
     )
     goal_repository = _GoalRepository()
+    profile_service = ProfileService(profile_repository)
+    metrics_dal = _MetricsDal()
     metrics_service = MetricsService(
-        _MetricsDal(),
-        profile_service=ProfileService(profile_repository),
+        metrics_dal,
+        profile_service=profile_service,
         running_goal_resolver=RunningGoalResolver(
             settings_source=dependencies.settings,
             repository=goal_repository,
@@ -205,6 +233,9 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(dependencies, "get_edge_security_repository", lambda: edge_repository)
     monkeypatch.setattr(auth, "get_user_service", lambda: user_service)
     monkeypatch.setattr(metrics, "get_metrics_service", lambda: metrics_service)
+    monkeypatch.setattr(metrics, "get_profile_service", lambda: profile_service)
+    monkeypatch.setattr(plan, "get_profile_service", lambda: profile_service)
+    monkeypatch.setattr(plan, "get_plan_service", lambda: ApiPlanService(metrics_dal))
     monkeypatch.setattr(dependencies.settings, "PETEEEBOT_API_KEY", "profile-contract-key", raising=False)
     monkeypatch.setattr(
         "pete_e.application.api_services.alerts.emit_stale_ingest_if_needed",
@@ -230,6 +261,7 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
             bob=bob,
             metrics_service=metrics_service,
             goal_repository=goal_repository,
+            metrics_dal=metrics_dal,
         )
 
 
@@ -289,6 +321,45 @@ def test_machine_api_key_has_explicit_global_profile_read_scope(contract_context
     assert bob_goal.json()["profile"]["slug"] == "bob-profile"
     assert default_goal.status_code == 200
     assert default_goal.json()["profile"]["slug"] == "alice-profile"
+
+
+def test_plan_routes_authorize_profile_and_preserve_public_shapes(contract_context) -> None:
+    ctx = contract_context
+
+    own_context = ctx.alice_client.get(
+        "/api/v1/plan_context",
+        params={"date": "2026-08-24", "profile": "alice-profile"},
+    )
+    own_day = ctx.alice_client.get(
+        "/api/v1/plan_for_day",
+        params={"date": "2026-08-24", "profile": "alice-profile"},
+    )
+    own_week = ctx.alice_client.get(
+        "/api/v1/plan_for_week",
+        params={"start_date": "2026-08-24", "profile": "alice-profile"},
+    )
+    denied = ctx.alice_client.get(
+        "/api/v1/plan_context",
+        params={"date": "2026-08-24", "profile": "bob-profile"},
+    )
+    missing = ctx.alice_client.get(
+        "/api/v1/plan_context",
+        params={"date": "2026-08-24", "profile": "missing-profile"},
+    )
+
+    assert own_context.status_code == own_day.status_code == own_week.status_code == 200
+    assert "profile_id" not in own_context.json()["active_plan"]
+    assert own_day.json()["columns"] == ["workout_date", "exercise_name"]
+    assert own_week.json()["columns"] == ["workout_date", "exercise_name"]
+    assert own_day.json()["rows"][0]["exercise_name"] == "Profile 10 day"
+    assert own_week.json()["rows"][0]["exercise_name"] == "Profile 10 week"
+    assert _error_contract(denied) == _error_contract(missing)
+    assert ("context", 20) not in ctx.metrics_dal.plan_reads
+    assert ctx.metrics_dal.plan_reads[-3:] == [
+        ("context", 10),
+        ("day", 10),
+        ("week", 10),
+    ]
 
 
 def test_direct_metrics_service_calls_require_and_enforce_the_principal(contract_context) -> None:

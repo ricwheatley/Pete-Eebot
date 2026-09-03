@@ -175,6 +175,12 @@
       "filename": "20260902_profile_scope_strength_evidence.sql",
       "sha256": "43ec8bee28c7154361d985b4697058367082680c9ec4579389d906c886e2ba0c",
       "transactional": true
+    },
+    {
+      "revision": "20260903_profile_scope_training_plans",
+      "filename": "20260903_profile_scope_training_plans.sql",
+      "sha256": "df337b93db7a5a789e053934d3a25d2a36c695dba75717ea639576c03284589d",
+      "transactional": true
     }
   ]
 }

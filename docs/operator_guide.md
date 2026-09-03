@@ -22,7 +22,8 @@ Supported deployment profile today: run the application natively from `/opt/myap
 
 The important operating concepts are:
 
-- `training_plans`: one row per generated plan block
+- `training_plans`: one row per generated plan block; managed rows carry the
+  owning `profile_id`, while null identifies legacy compatibility
 - `training_plan_weeks`: one row per week within a plan
 - `training_plan_workouts`: scheduled sessions with canonical baseline and effective/exported prescriptions
 - `plan_readiness_adjustments`: readiness decision/audit ledger for each plan week
@@ -46,7 +47,9 @@ Current plan generation behaviour:
 - `pete lets-begin` creates a profile-owned strength episode, its four lifecycle stages and stable assistance/core assignments, then creates the 1-week strength-test compatibility plan and exports week 1.
 - `pete plan` creates a 4-week 5/3/1 block and exports week 1.
 - CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.
-- A newly generated plan automatically deactivates any previously active plan.
+- A newly generated managed plan deactivates only the previous active plan for
+  that profile. Legacy generation deactivates only the previous null-profile
+  plan. One active plan per profile and one active legacy plan may coexist.
 - Managed strength episodes sample assistance/core once and retain it across Blocks 1-3. Legacy/unassigned generation still samples each plan week and is not reproducible.
 - Managed weight targets use the episode profile's latest TM per lift, falling
   back independently to the latest null-profile legacy row. Unmanaged callers
@@ -59,11 +62,20 @@ For unified planner internals (context assembly, stress budget, constraint catal
 
 Planner experiments are gated by feature flags. See `docs/planner_feature_flags.md` for safe defaults, override syntax, audit-log checks, and rollback steps.
 
-- the Sunday review path validates the upcoming week
+- the Sunday review path resolves the managed episode/profile before validation
+  and calibrates the upcoming week against that exact profile-owned plan;
+  legacy review uses only the null-profile plan
 - if a managed strength episode is at its rollover point, Pete advances test -> Block 1 -> Block 2 -> Block 3; after Block 3 it completes the episode and starts the next test episode
 - otherwise it re-exports the upcoming active week to wger
 - the current rollover decision is calendar-based and uses authoritative strength episode stages for managed plans; legacy plans still use active plan dates and length, and `training_cycle`/`training_blocks` are not authoritative
 - readiness assessment is non-mutating; application is transactional and derives effective sets/RIR from the stored baseline
+
+Profile-facing plan context, day/week APIs, the browser plan page, weekly
+message, daily export context, target repair, and stored Wger-week replacement
+prefer the authorized/default profile's active plan, then fall back to the
+legacy plan as a whole. They never select another profile by recency. The
+one-argument SQL plan functions and no-profile DAL methods are deliberately
+legacy-only.
 
 ## 2. First-Time Setup
 
@@ -435,15 +447,18 @@ Use a code edit when:
 
 ## 7. Inspecting the Current Plan
 
-Find the active plan:
+Find the active plan for one persisted profile (resolve the intended profile ID
+first; never choose an active plan only by recency):
 
 ```sql
-SELECT id, start_date, weeks, is_active, created_at
+SELECT id, profile_id, start_date, weeks, is_active, created_at
 FROM training_plans
 WHERE is_active = true
-ORDER BY id DESC
-LIMIT 1;
+  AND profile_id = <profile_id>;
 ```
+
+For the legacy compatibility lane, use `profile_id IS NULL` instead. The two
+lanes may coexist, so an unqualified `WHERE is_active = true` is ambiguous.
 
 View its weeks:
 
@@ -514,7 +529,8 @@ After the code change:
 
 Delete the corresponding rows from `training_plan_workouts`.
 
-Example for the active plan:
+Example for one profile-owned active plan (use `tp.profile_id IS NULL` only when
+you deliberately mean the legacy lane):
 
 ```sql
 DELETE FROM training_plan_workouts tpw
@@ -522,6 +538,7 @@ USING training_plan_weeks tw, training_plans tp
 WHERE tpw.week_id = tw.id
   AND tw.plan_id = tp.id
   AND tp.is_active = true
+  AND tp.profile_id = <profile_id>
   AND tpw.exercise_id = 1630;
 ```
 
@@ -533,6 +550,7 @@ USING training_plan_weeks tw, training_plans tp
 WHERE tpw.week_id = tw.id
   AND tw.plan_id = tp.id
   AND tp.is_active = true
+  AND tp.profile_id = <profile_id>
   AND tw.week_number = 2
   AND tpw.exercise_id = 1630;
 ```

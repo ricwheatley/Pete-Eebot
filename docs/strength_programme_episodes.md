@@ -1,9 +1,10 @@
 # Strength programme episode lifecycle
 
 Stage 3 introduced a canonical, profile-owned lifecycle for newly started
-strength programmes. Stage 4 adds profile ownership to the training-max and
-strength-test evidence used by that lifecycle. The immutable code-owned template is
-`pete-531-strength`, version `1`:
+strength programmes. Stage 4 added profile ownership to its strength evidence,
+and Stage 5 adds ownership to the compatibility plans generated for the
+lifecycle. The immutable code-owned template is `pete-531-strength`, version
+`1`:
 
 | Ordinal | Stage | Duration | Compatibility plan |
 | --- | --- | ---: | --- |
@@ -24,9 +25,40 @@ strength_programme_episodes
 
 `training_plans`, `training_plan_weeks`, and `training_plan_workouts` remain the
 current schedule, API, presentation, validation, and Wger-export model. Plan
-metadata contains a denormalized `strength_lifecycle` identity to support
+ownership is stored once on `training_plans.profile_id`; weeks and workouts are
+owned through their plan. A null plan owner is the legacy global compatibility
+lane. Plan metadata contains a denormalized `strength_lifecycle` identity to support
 diagnosis and recovery after plan persistence but before stage linkage; it is
 not a second lifecycle authority.
+
+## Plan ownership and selection
+
+Managed assessment and Block 1/2/3 plans are saved with the episode's positive
+persisted profile ID. A profile save deactivates only that profile's previous
+active plan. Legacy generation writes a null owner and deactivates only the
+previous null-profile plan. The database permits one active plan per non-null
+profile plus one active legacy plan, all at the same time.
+
+Lifecycle start, retry, linkage, and rollover use an exact profile-owned read;
+they never fall back to legacy or another profile. A diagnostic metadata claim
+is recoverable only when the plan's persisted owner also matches the episode.
+Null-owned, wrong-profile, inactive, orphaned, ambiguous, or wrongly linked
+plans fail explicitly rather than being adopted or reparented.
+
+Profile-facing presentation uses a whole-plan fallback: the authorized or
+default profile's active plan first, otherwise the active legacy plan. It never
+merges plans or selects another profile. If that profile has an active managed
+episode, a missing or stage-disagreeing exact plan is a lifecycle conflict and
+the legacy fallback is not used. Legacy no-profile methods and the one-argument
+`sp_plan_for_day(DATE)` / `sp_plan_for_week(DATE)` functions read only null-owned
+plans; two-argument overloads implement profile-over-legacy selection.
+
+The Stage 5 migration backfills ownership only through the authoritative
+episode -> stage -> generated plan link. Unlinked historical plans, including
+metadata-only claims, remain null-owned. Profile deletion cascades through the
+episode and plan aggregates; the stage-to-plan constraint is deferred `NO
+ACTION`, which still prevents deleting a linked plan independently while
+allowing both profile-owned branches to be deleted in one transaction.
 
 ## Strength evidence ownership
 
@@ -95,7 +127,7 @@ new assistance/core assignments. Legacy plans with no episode linkage continue
 through the legacy indefinite four-week rollover path. Manual `pete plan`
 generation is rejected while a managed episode is active.
 
-Lifecycle generation is retry-aware. A stage already linked to a plan is not
+Lifecycle generation is profile-safe and retry-aware. A stage already linked to a plan is not
 generated twice, persisted slot assignments are reused, and a plan carrying the
 expected lifecycle identity can be linked on retry after an interrupted write.
 Ambiguous active-plan, stage, template, or assignment disagreement fails with an
@@ -114,8 +146,10 @@ owned by the strength lifecycle. Its goal inputs, planner, phases, and output
 are unchanged. The old `training_cycle` and `training_blocks` tables are not
 authoritative and are retained only for later cleanup.
 
-Active-plan selection, health observations, running observations, Wger logs,
-and exercise difficulty remain global. Stage 4 does not add a general
-coaching-decision/effective-prescription model, capability freshness,
-profile-scoped observations, a Session aggregate, or prescription/outcome
-linkage.
+Health and running observations, actual workout/adherence evidence, exercise
+difficulty, and Wger provider state remain global. Profile-aware readers now
+cover lifecycle, weekly calibration, metrics/plan APIs, browser plan
+presentation, weekly messages, daily export context, active target repair, and
+stored-week replacement. Stage 5 does not add a general coaching-decision
+architecture, capability freshness, generalized profile-scoped observations, a
+Session aggregate, or prescription/outcome linkage.

@@ -103,7 +103,7 @@ operator bootstrap situation.
 
 `PlanGenerationContext` and the current four-field `RunningGoal` remain
 transitional representations, not the final Goal Portfolio, Athlete Model,
-Athlete State, or `CoachingContextSnapshot`. Stage 4 does not introduce or
+Athlete State, or `CoachingContextSnapshot`. Stage 5 does not introduce or
 change:
 
 - readiness, recovery, progression, or load-coordination policy;
@@ -113,7 +113,10 @@ change:
 - Wger export behavior;
 - persistence for other context inputs or unrelated configuration precedence.
 
-Active plans, health/running observations, Wger logs, and exercise difficulty
+Managed plans now persist the context's profile ID and are selected exactly for
+lifecycle and calibration. Profile-facing readers prefer that profile-owned
+plan and otherwise use the null-profile legacy plan as a whole. Health/running
+observations, actual adherence, Wger provider state, and exercise difficulty
 remain global. Capability freshness and a generalized decision/effective-
 prescription architecture are not implemented.
 

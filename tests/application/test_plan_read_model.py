@@ -12,6 +12,14 @@ class StubDal:
     def get_plan_for_week(self, start_date: date):
         return ["day", "exercise_name"], [["Mon", "Bench"]]
 
+    def get_plan_for_day_for_profile(self, profile_id: int, target_date: date):
+        assert profile_id == 41
+        return ["exercise_name", "sets"], [["Profile Squat", 3]]
+
+    def get_plan_for_week_for_profile(self, profile_id: int, start_date: date):
+        assert profile_id == 41
+        return ["day", "exercise_name"], [["Mon", "Profile Bench"]]
+
     def get_plan_decision_trace(self, plan_id: int, week_number: int):
         assert plan_id == 9
         assert week_number == 2
@@ -32,6 +40,16 @@ def test_plan_for_week_normalizes_sequence_rows() -> None:
     payload = PlanReadModel(StubDal()).plan_for_week(date(2024, 2, 5))
 
     assert payload["rows"] == [{"day": "Mon", "exercise_name": "Bench"}]
+
+
+def test_profile_day_and_week_reads_use_the_explicit_profile_operations() -> None:
+    reader = PlanReadModel(StubDal())
+
+    day = reader.plan_for_day(date(2024, 2, 5), profile_id=41)
+    week = reader.plan_for_week(date(2024, 2, 5), profile_id=41)
+
+    assert day["rows"] == [{"exercise_name": "Profile Squat", "sets": 3}]
+    assert week["rows"] == [{"day": "Mon", "exercise_name": "Profile Bench"}]
 
 
 def test_load_day_context_returns_normalized_rows() -> None:

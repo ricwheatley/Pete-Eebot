@@ -284,11 +284,13 @@ class WebConsoleReadModel:
         nutrition_service: Any,
         plan_service: Any,
         status_service: Any,
+        profile_service: Any | None = None,
     ) -> None:
         self._metrics_service = metrics_service
         self._nutrition_service = nutrition_service
         self._plan_service = plan_service
         self._status_service = status_service
+        self._profile_service = profile_service
 
     def status(
         self,
@@ -318,15 +320,36 @@ class WebConsoleReadModel:
             "last_sync": sync_outcome,
         }
 
-    def plan(self, *, target_date: date, week_view: str = "current") -> dict[str, Any]:
+    def plan(
+        self,
+        *,
+        target_date: date,
+        week_view: str = "current",
+        principal: AuthenticatedPrincipal | None = None,
+    ) -> dict[str, Any]:
         week_start = current_week_start(target_date)
         selected_view = "next" if str(week_view).strip().lower() == "next" else "current"
         if selected_view == "next":
             week_start = week_start + timedelta(days=7)
-        context = _safe_load(
-            lambda: self._metrics_service.plan_context(week_start.isoformat()),
-            {"active_plan": None, "data_quality": "unavailable"},
-        )
+        profile_id = None
+        if principal is not None and self._profile_service is not None:
+            profile_id = self._profile_service.resolve_profile(
+                None,
+                principal=principal,
+            ).id
+        if profile_id is None:
+            context = _safe_load(
+                lambda: self._metrics_service.plan_context(week_start.isoformat()),
+                {"active_plan": None, "data_quality": "unavailable"},
+            )
+        else:
+            context = _safe_load(
+                lambda: self._metrics_service.plan_context(
+                    week_start.isoformat(),
+                    profile_id=profile_id,
+                ),
+                {"active_plan": None, "data_quality": "unavailable"},
+            )
 
         active_plan = context.get("active_plan") if isinstance(context.get("active_plan"), dict) else {}
         active_plan_start = None
@@ -340,10 +363,19 @@ class WebConsoleReadModel:
                 except ValueError:
                     active_plan_start = None
 
-        week_plan = _safe_load(
-            lambda: self._plan_service.for_week(week_start.isoformat()),
-            {"columns": [], "rows": [], "status": "unavailable"},
-        )
+        if profile_id is None:
+            week_plan = _safe_load(
+                lambda: self._plan_service.for_week(week_start.isoformat()),
+                {"columns": [], "rows": [], "status": "unavailable"},
+            )
+        else:
+            week_plan = _safe_load(
+                lambda: self._plan_service.for_week(
+                    week_start.isoformat(),
+                    profile_id=profile_id,
+                ),
+                {"columns": [], "rows": [], "status": "unavailable"},
+            )
 
         plan_id = active_plan.get("id") if active_plan else None
         week_number = context.get("current_week_number")

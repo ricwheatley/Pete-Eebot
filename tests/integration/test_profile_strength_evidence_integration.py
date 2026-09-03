@@ -239,11 +239,12 @@ def _create_managed_assessment(
     plan_id = int(
         connection.execute(
             """
-            INSERT INTO training_plans (start_date, weeks, is_active, metadata)
-            VALUES (%s, 1, false, '{}'::jsonb)
+            INSERT INTO training_plans (
+                start_date, weeks, is_active, metadata, profile_id
+            ) VALUES (%s, 1, false, '{}'::jsonb, %s)
             RETURNING id
             """,
-            (start_date,),
+            (start_date, profile_id),
         ).fetchone()[0]
     )
     week_id = int(
@@ -304,11 +305,22 @@ def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
                 (week_a,),
             ).fetchone()[0]
         )
-        plan_b = int(
+        legacy_plan = int(
             postgres_connection.execute(
-                "SELECT plan_id FROM training_plan_weeks WHERE id = %s",
-                (week_b,),
+                """
+                INSERT INTO training_plans (start_date, weeks, is_active, profile_id)
+                VALUES (%s, 1, false, NULL)
+                RETURNING id
+                """,
+                (date(2099, 1, 5),),
             ).fetchone()[0]
+        )
+        postgres_connection.execute(
+            """
+            INSERT INTO training_plan_weeks (plan_id, week_number, is_test)
+            VALUES (%s, 1, true)
+            """,
+            (legacy_plan,),
         )
         for week_id in (week_a, week_b):
             postgres_connection.execute(
@@ -346,7 +358,7 @@ def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
             context
         )
 
-        assert dal.get_latest_test_week()["plan_id"] == plan_b
+        assert dal.get_latest_test_week()["plan_id"] == legacy_plan
         assert first.plan_id == second.plan_id == plan_a
         assert first.profile_id == second.profile_id == profile_a
         assert first.lifts_updated == second.lifts_updated == 1
@@ -376,11 +388,12 @@ def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
         unlinked_plan = int(
             postgres_connection.execute(
                 """
-                INSERT INTO training_plans (start_date, weeks, is_active)
-                VALUES (%s, 1, false)
+                INSERT INTO training_plans (
+                    start_date, weeks, is_active, profile_id
+                ) VALUES (%s, 1, false, %s)
                 RETURNING id
                 """,
-                (date(2026, 9, 7),),
+                (date(2026, 9, 7), profile_a),
             ).fetchone()[0]
         )
         postgres_connection.execute(

@@ -420,6 +420,11 @@ python -m scripts.run_sunday_review
 
 `pete lets-begin` starts a profile-owned 13-week strength episode and creates/exports its strength-test week. Sunday review advances that episode through exactly three four-week 5/3/1 blocks, then starts the next episode with another test week. `pete plan` retains legacy four-week generation but is rejected while a managed strength episode is active. See [Strength programme episode lifecycle](docs/strength_programme_episodes.md).
 
+Managed compatibility plans carry the episode profile ID and have one active
+lane per profile. Null-owned history remains the legacy lane; profile-facing
+readers prefer the authorized/default profile plan and otherwise fall back to
+legacy without exposing another profile's plan.
+
 Standard plan generation has one duration contract across CLI, API, and browser console: four weeks. Omitting `weeks` selects `4`; an explicit unsupported duration is rejected before a background job is created. The separate `pete lets-begin` strength-test workflow remains a one-week plan.
 
 Readiness adjustment keeps generated `baseline_sets`/`baseline_rir` separate

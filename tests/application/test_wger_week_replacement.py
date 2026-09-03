@@ -19,10 +19,15 @@ class _StoredWeekDal:
         self.rows = rows if rows is not None else []
         self.recorded: list[dict] = []
         self.reference_calls: list[date] = []
+        self.profile_reference_calls: list[tuple[int, date]] = []
         self.row_calls: list[tuple[int, int]] = []
 
     def get_plan_week_reference(self, week_start: date):
         self.reference_calls.append(week_start)
+        return self.reference
+
+    def get_plan_week_reference_for_profile(self, profile_id: int, week_start: date):
+        self.profile_reference_calls.append((profile_id, week_start))
         return self.reference
 
     def get_plan_week_rows(self, plan_id: int, week_number: int):
@@ -119,7 +124,12 @@ def _stored_row() -> dict:
     }
 
 
-def _service(*, dal: _StoredWeekDal, client: _WgerClient) -> WgerWeekReplacementService:
+def _service(
+    *,
+    dal: _StoredWeekDal,
+    client: _WgerClient,
+    profile_id: int | None = None,
+) -> WgerWeekReplacementService:
     validation = SimpleNamespace(
         assess_plan=MagicMock(side_effect=AssertionError("replacement must not assess readiness")),
         apply_adjustment=MagicMock(side_effect=AssertionError("replacement must not adjust a plan")),
@@ -136,6 +146,7 @@ def _service(*, dal: _StoredWeekDal, client: _WgerClient) -> WgerWeekReplacement
         dal=dal,
         wger_client=client,
         export_service=exporter,
+        profile_id=profile_id,
     )
 
 
@@ -253,3 +264,18 @@ def test_replacement_requires_a_monday_week_start() -> None:
 
     assert dal.reference_calls == []
     assert client.calls == []
+
+
+def test_profile_replacement_uses_only_the_profile_aware_week_reference() -> None:
+    week_start = date(2026, 8, 24)
+    dal = _StoredWeekDal(
+        reference={"plan_id": 41_017, "week_number": 2, "week_start": week_start},
+        rows=[_stored_row()],
+    )
+    client = _WgerClient(existing=False)
+
+    result = _service(dal=dal, client=client, profile_id=41).replace_week(week_start)
+
+    assert result.plan_id == 41_017
+    assert dal.profile_reference_calls == [(41, week_start)]
+    assert dal.reference_calls == []

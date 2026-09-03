@@ -14,9 +14,18 @@ from tests.di_utils import build_stub_container
 class Dal:
     def __init__(self, active_plan):
         self.active_plan = active_plan
+        self.legacy_reads = 0
+        self.profile_reads: list[int] = []
 
     def get_active_plan(self):
+        self.legacy_reads += 1
         return self.active_plan
+
+    def get_active_plan_for_profile(self, profile_id: int):
+        self.profile_reads.append(profile_id)
+        if self.active_plan and self.active_plan.get("profile_id") == profile_id:
+            return self.active_plan
+        return None
 
     def close(self):
         return None
@@ -29,6 +38,7 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
         "id": 10,
         "start_date": date(2024, 1, 1),
         "weeks": 1,
+        "profile_id": 41,
         "metadata": {
             "strength_lifecycle": {
                 "episode_id": 1,
@@ -49,7 +59,10 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
     class Lifecycle:
         def get_active_state(self, *, generation_date):
             events.append(("state", generation_date))
-            return SimpleNamespace(active=True)
+            return SimpleNamespace(
+                active=True,
+                episode=SimpleNamespace(profile_id=41),
+            )
 
         def transition_required(self, *, active_plan, reference_date):
             events.append(("transition", (active_plan["id"], reference_date)))
@@ -63,8 +76,9 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
                 created=True,
             )
 
+    dal = Dal(active_plan)
     container = build_stub_container(
-        dal=Dal(active_plan),
+        dal=dal,
         wger_client=SimpleNamespace(),
         plan_service=plan_service,
         export_service=export_service,
@@ -73,16 +87,23 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
         container=container,
         strength_programme_service=Lifecycle(),  # type: ignore[arg-type]
     )
+    calibration_calls: list[tuple[date, dict[str, object]]] = []
     monkeypatch.setattr(
         orchestrator,
         "run_weekly_calibration",
-        lambda reference_date: WeeklyCalibrationResult(message="ok", validation=None),
+        lambda reference_date, **kwargs: calibration_calls.append(
+            (reference_date, kwargs)
+        )
+        or WeeklyCalibrationResult(message="ok", validation=None),
     )
 
     result = orchestrator.run_end_to_end_week(date(2024, 1, 7))
 
     assert result.rollover_triggered is True
     assert result.rollover.plan_id == 11
+    assert dal.profile_reads == [41]
+    assert dal.legacy_reads == 0
+    assert calibration_calls == [(date(2024, 1, 7), {"profile_id": 41})]
     assert not any(event[0] == "legacy" for event in events)
     assert ("rollover", (date(2024, 1, 7), date(2024, 1, 8))) in events
     assert any(

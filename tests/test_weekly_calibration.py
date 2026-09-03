@@ -21,6 +21,7 @@ class DummyDal:
 class StubValidationService:
     def __init__(self):
         self.calls: list[date] = []
+        self.profile_calls: list[tuple[int, date]] = []
         self.applied: list[object] = []
         """Initialize this object."""
 
@@ -33,6 +34,10 @@ class StubValidationService:
         self.applied.append(decision)
         return decision
         """Perform apply adjustment."""
+
+    def assess_plan_for_profile(self, profile_id: int, week_start: date):
+        self.profile_calls.append((profile_id, week_start))
+        return SimpleNamespace(explanation="profile ok", needs_backoff=False)
 
     def validate_and_adjust_plan(self, week_start: date):  # pragma: no cover
         raise AssertionError("weekly calibration must use explicit assess/apply operations")
@@ -61,3 +66,17 @@ def test_run_weekly_calibration_uses_next_monday(monkeypatch):
     assert validation_service.calls == [date(2024, 3, 11)]
     assert len(validation_service.applied) == 1
     """Perform test run weekly calibration uses next monday."""
+
+
+def test_run_weekly_calibration_uses_exact_managed_profile() -> None:
+    validation_service = StubValidationService()
+    orch = build_orchestrator(validation_service)
+
+    orch.run_weekly_calibration(
+        reference_date=date(2024, 3, 6),
+        profile_id=41,
+    )
+
+    assert validation_service.profile_calls == [(41, date(2024, 3, 11))]
+    assert validation_service.calls == []
+    assert len(validation_service.applied) == 1

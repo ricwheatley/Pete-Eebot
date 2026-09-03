@@ -56,6 +56,21 @@ def _seed_active_plan(dsn: str) -> int:
     return int(row[0])
 
 
+def _seed_profile(dsn: str, label: str) -> int:
+    slug = f"plan-{label}-{uuid4().hex[:12]}"
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        return int(
+            connection.execute(
+                """
+                INSERT INTO user_profiles (slug, display_name, is_default)
+                VALUES (%s, %s, false)
+                RETURNING id
+                """,
+                (slug, f"Plan {label}"),
+            ).fetchone()[0]
+        )
+
+
 def _minimal_plan(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "start_date": date(2026, 8, 31),
@@ -64,6 +79,26 @@ def _minimal_plan(**overrides: object) -> dict[str, object]:
     }
     payload.update(overrides)
     return payload
+
+
+def _named_plan(name: str) -> dict[str, object]:
+    return _minimal_plan(
+        plan_weeks=[
+            {
+                "week_number": 1,
+                "workouts": [
+                    {
+                        "day_of_week": 1,
+                        "exercise_id": None,
+                        "sets": 0,
+                        "reps": 0,
+                        "comment": name,
+                        "details": {"display_name": name},
+                    }
+                ],
+            }
+        ]
+    )
 
 
 def _assert_only_previous_plan_remains(dsn: str, previous_plan_id: int) -> None:
@@ -453,6 +488,140 @@ def test_deferred_commit_failure_rolls_back_the_active_plan_transition(
 
     _assert_only_previous_plan_remains(postgres_test_dsn, previous_plan_id)
     _clear_plans(postgres_test_dsn)
+
+
+def test_profile_and_legacy_saves_replace_only_their_own_active_lane(
+    postgres_test_dsn: str,
+) -> None:
+    _clear_plans(postgres_test_dsn)
+    profile_a = _seed_profile(postgres_test_dsn, "lane-a")
+    profile_b = _seed_profile(postgres_test_dsn, "lane-b")
+    pool = _pool(postgres_test_dsn)
+    dal = PostgresDal(pool=pool)
+    try:
+        legacy_first = dal.save_full_plan(_minimal_plan())
+        profile_a_first = dal.save_full_plan_for_profile(profile_a, _minimal_plan())
+        profile_b_plan = dal.save_full_plan_for_profile(profile_b, _minimal_plan())
+        legacy_second = dal.save_full_plan(_minimal_plan(start_date=date(2026, 9, 7)))
+        profile_a_second = dal.save_full_plan_for_profile(
+            profile_a,
+            _minimal_plan(start_date=date(2026, 9, 7)),
+        )
+
+        with psycopg.connect(postgres_test_dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, profile_id, is_active
+                FROM training_plans
+                WHERE id = ANY(%s)
+                ORDER BY id
+                """,
+                (
+                    [
+                        legacy_first,
+                        profile_a_first,
+                        profile_b_plan,
+                        legacy_second,
+                        profile_a_second,
+                    ],
+                ),
+            ).fetchall()
+
+        assert rows == [
+            (legacy_first, None, False),
+            (profile_a_first, profile_a, False),
+            (profile_b_plan, profile_b, True),
+            (legacy_second, None, True),
+            (profile_a_second, profile_a, True),
+        ]
+
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            dal.save_full_plan_for_profile(999_999_999, _minimal_plan())
+        with psycopg.connect(postgres_test_dsn) as connection:
+            assert connection.execute(
+                "SELECT is_active FROM training_plans WHERE id = %s",
+                (profile_a_second,),
+            ).fetchone() == (True,)
+    finally:
+        pool.close()
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute(
+                "DELETE FROM user_profiles WHERE id IN (%s, %s)",
+                (profile_a, profile_b),
+            )
+        _clear_plans(postgres_test_dsn)
+
+
+def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
+    postgres_test_dsn: str,
+) -> None:
+    _clear_plans(postgres_test_dsn)
+    profile_a = _seed_profile(postgres_test_dsn, "read-a")
+    profile_b = _seed_profile(postgres_test_dsn, "read-b")
+    profile_without_plan = _seed_profile(postgres_test_dsn, "read-fallback")
+    pool = _pool(postgres_test_dsn)
+    dal = PostgresDal(pool=pool)
+    try:
+        legacy_plan = dal.save_full_plan(_named_plan("Legacy session"))
+        profile_a_plan = dal.save_full_plan_for_profile(
+            profile_a,
+            _named_plan("Profile A session"),
+        )
+        profile_b_plan = dal.save_full_plan_for_profile(
+            profile_b,
+            _named_plan("Profile B session"),
+        )
+
+        assert dal.get_active_plan()["id"] == legacy_plan
+        assert dal.get_active_plan_for_profile(profile_a)["id"] == profile_a_plan
+        assert dal.get_active_plan_for_profile(profile_b)["id"] == profile_b_plan
+        assert dal.get_active_plan_for_profile(profile_without_plan) is None
+        assert (
+            dal.get_effective_active_plan_for_profile(profile_without_plan)["id"]
+            == legacy_plan
+        )
+
+        day = date(2026, 8, 31)
+        legacy_columns, legacy_rows = dal.get_plan_for_day(day)
+        profile_columns, profile_rows = dal.get_plan_for_day_for_profile(
+            profile_a,
+            day,
+        )
+        fallback_columns, fallback_rows = dal.get_plan_for_day_for_profile(
+            profile_without_plan,
+            day,
+        )
+        assert legacy_columns == profile_columns == fallback_columns
+        assert [row[2] for row in legacy_rows] == ["Legacy session"]
+        assert [row[2] for row in profile_rows] == ["Profile A session"]
+        assert [row[2] for row in fallback_rows] == ["Legacy session"]
+
+        _columns, week_rows = dal.get_plan_for_week_for_profile(profile_b, day)
+        assert [row[3] for row in week_rows] == ["Profile B session"]
+        assert dal.get_plan_week_reference(day)["plan_id"] == legacy_plan
+        assert (
+            dal.get_plan_week_reference_for_profile(profile_a, day)["plan_id"]
+            == profile_a_plan
+        )
+        assert (
+            dal.get_plan_week_reference_for_profile(profile_without_plan, day)[
+                "plan_id"
+            ]
+            == legacy_plan
+        )
+        assert dal.find_plan_by_start_date(day)["id"] == legacy_plan
+        assert (
+            dal.find_plan_by_start_date_for_profile(profile_a, day)["id"]
+            == profile_a_plan
+        )
+    finally:
+        pool.close()
+        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+            connection.execute(
+                "DELETE FROM user_profiles WHERE id IN (%s, %s, %s)",
+                (profile_a, profile_b, profile_without_plan),
+            )
+        _clear_plans(postgres_test_dsn)
 
 
 def test_migrated_schema_supports_plan_save_through_a_dml_only_role(

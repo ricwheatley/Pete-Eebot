@@ -34,6 +34,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260831_add_profile_running_goals",
     "20260902_add_strength_programme_episodes",
     "20260902_profile_scope_strength_evidence",
+    "20260903_profile_scope_training_plans",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -126,10 +127,15 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
     ),
     SchemaProbe(
         "20260401_harden_plan_generation",
-        "core pool and single-active-plan index",
+        "core pool and migration-owned active-plan invariant",
         """
         SELECT to_regclass('public.core_pool') IS NOT NULL
-           AND to_regclass('public.ux_training_plans_single_active') IS NOT NULL
+           AND (
+               to_regclass('public.ux_training_plans_single_active') IS NOT NULL
+               OR to_regclass(
+                   'public.ux_training_plans_one_active_profile'
+               ) IS NOT NULL
+           )
         """,
     ),
     SchemaProbe(
@@ -435,6 +441,52 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
                    )
                      AND confdeltype = 'c'
                )
+        """,
+    ),
+    SchemaProbe(
+        "20260903_profile_scope_training_plans",
+        "profile-owned plans with exact active-lane constraints",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'training_plans'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND to_regclass(
+                   'public.ux_training_plans_one_active_profile'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_plans_one_active_legacy'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_plans_single_active'
+               ) IS NULL
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_training_plans_profile'
+                     AND conrelid = to_regclass('public.training_plans')
+                     AND confdeltype = 'c'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname =
+                       'strength_episode_stages_generated_training_plan_id_fkey'
+                     AND conrelid = to_regclass('public.strength_episode_stages')
+                     AND confdeltype = 'a'
+                     AND condeferrable
+                     AND condeferred
+               )
+           AND to_regprocedure(
+                   'public.sp_plan_for_day(date,bigint)'
+               ) IS NOT NULL
+           AND to_regprocedure(
+                   'public.sp_plan_for_week(date,bigint)'
+               ) IS NOT NULL
         """,
     ),
 )
