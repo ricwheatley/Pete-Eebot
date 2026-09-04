@@ -1,6 +1,6 @@
 # API Endpoint Inventory
 
-Last audited: 2026-09-03.
+Last audited: 2026-09-04.
 
 Versioning note: each path below is also mounted under `/api/v1` as the preferred API surface. For example, `/metrics_overview` is available as `/api/v1/metrics_overview`. Unversioned routes remain temporarily for backward compatibility and are deprecated from 2026-05-15; see `docs/api_v1_migration_note.md`.
 
@@ -17,14 +17,14 @@ Classification definitions:
 | GET | `/metrics_overview?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Metrics dashboard overview for a date. |
 | GET | `/daily_summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Daily health/training summary. |
 | GET | `/recent_workouts?days=N&end_date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent workout history. |
-| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context/readiness state. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
+| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context/readiness state, including profile-scoped nutrition trends. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
 | GET | `/goal_state?profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Current goal metadata. Omitted profile selection is principal-aware; missing and unassigned profiles share the same 404 contract. |
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
 | GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |
 | GET | `/sse` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Server-sent heartbeat stream. |
-| GET | `/nutrition/daily-summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Nutrition aggregate for a day. |
-| POST | `/nutrition/log-macros` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a nutrition log entry. |
-| PATCH | `/nutrition/log-macros/{log_id}` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Updates a nutrition log entry. |
+| GET | `/nutrition/daily-summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Aggregate from the authorized profile ownership scope; the persisted default also includes null-owned legacy history. |
+| POST | `/nutrition/log-macros?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a log owned by the authorized persisted profile, or null-owned in settings-only mode. |
+| PATCH | `/nutrition/log-macros/{log_id}?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Ownership-filtered explicit-ID update. Missing and unauthorized IDs share `404 nutrition_log_not_found`. |
 | GET | `/plan_for_day?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows from the authorized profile/effective plan. |
 | GET | `/plan_for_week?start_date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned week rows from the authorized profile/effective plan. |
 | GET | `/plan_decision_trace?plan_id=N&week_number=N&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace after resolving the optional/default profile and authorizing the persisted plan owner. Missing and wrong-profile plan IDs share `404 plan_not_found`. |
@@ -56,12 +56,25 @@ current effective legacy fallback; settings-only identity is likewise limited
 to the sole active legacy plan. Missing and unauthorized plan IDs both return
 `404 plan_not_found` with the message `Plan not found.`.
 
+Nutrition ownership follows the same profile-selection policy. The persisted
+`nutrition_log.profile_id` is authoritative, and a request body, source label,
+context string, or known `log_id` cannot establish or change ownership. The
+active persisted default profile may read, aggregate, and update its owned rows
+plus null-owned legacy rows; a settings-only identity uses only that null-owned
+lane. Non-default profiles use only their owned rows. Missing and wrong-profile
+explicit IDs both return `404 nutrition_log_not_found` with the message
+`Nutrition log not found.`. Public nutrition responses do not include
+`profile_id`.
+
 ## Browser Console Command Routes
 
 The server-rendered operator console is mounted outside `/api/v1`. These routes are browser-session only and do not accept the machine API key.
 
 | Method | Path | Classification | Auth | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
+| GET | `/console/nutrition` | Read | Any authenticated browser session with an assigned/default profile | `pete_e/api_routes/web.py` | Renders only the principal-aware default profile's nutrition scope. |
+| POST | `/console/nutrition/logs` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Creates a nutrition row for the principal-aware default profile. |
+| POST | `/console/nutrition/logs/{log_id}` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Updates only an explicitly authorized nutrition log; a known ID grants no access. |
 | GET | `/console/logs?lines=N&tag=TAG&outcome=OUTCOME` | Read | Any authenticated browser session | `pete_e/api_routes/web.py` | Renders recent application logs with request/job columns and basic filters. |
 | GET | `/console/jobs` | Read | `operator`/`owner` browser session | `pete_e/api_routes/web.py` | Renders current and recent durable command jobs. |
 | GET | `/console/jobs/{job_id}` | Read | `operator`/`owner` browser session | `pete_e/api_routes/web.py` | Renders one job with captured stdout/stderr summaries when present. |

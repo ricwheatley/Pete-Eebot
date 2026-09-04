@@ -75,6 +75,155 @@ def test_nutrition_insert_uses_real_psycopg_and_rolls_back(postgres_connection) 
         assert cursor.fetchone() == (0,)
 
 
+def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_real_postgres(
+    postgres_connection,
+) -> None:
+    dal = PostgresDal(pool=_SingleConnectionPoolPort(postgres_connection))
+    target_date = date(2026, 8, 21)
+    base_record = {
+        "client_event_id": "profile-integration-event",
+        "dedupe_fingerprint": "profile-integration-fingerprint",
+        "eaten_at": "2026-08-21T12:30:00+00:00",
+        "local_date": target_date,
+        "protein_g": 40,
+        "carbs_g": 65,
+        "fat_g": 18,
+        "alcohol_g": 0,
+        "fiber_g": 7,
+        "estimated_total_calories": 582,
+        "calories_est": 582,
+        "source": "profile-integration",
+        "context": "post_run",
+        "confidence": "high",
+        "meal_label": "test meal",
+        "notes": None,
+        "raw_payload_json": {"claimed_profile_id": 999999},
+        "profile_id": 999999,
+    }
+
+    with postgres_connection.transaction(force_rollback=True):
+        default_profile_id = postgres_connection.execute(
+            "SELECT id FROM user_profiles WHERE is_default = true"
+        ).fetchone()[0]
+        other_profile_id = postgres_connection.execute(
+            """
+            INSERT INTO user_profiles (slug, display_name, is_default)
+            VALUES ('nutrition-other', 'Nutrition Other', false)
+            RETURNING id
+            """
+        ).fetchone()[0]
+
+        legacy, legacy_duplicate = dal.insert_nutrition_log_for_profile(
+            None,
+            base_record,
+        )
+        default_owned, default_duplicate = dal.insert_nutrition_log_for_profile(
+            default_profile_id,
+            base_record,
+        )
+        other_owned, other_duplicate = dal.insert_nutrition_log_for_profile(
+            other_profile_id,
+            base_record,
+        )
+        repeated_other, repeated_other_duplicate = dal.insert_nutrition_log_for_profile(
+            other_profile_id,
+            base_record,
+        )
+
+        assert legacy_duplicate is default_duplicate is other_duplicate is False
+        assert repeated_other_duplicate is True
+        assert repeated_other["id"] == other_owned["id"]
+        assert legacy["profile_id"] is None
+        assert default_owned["profile_id"] == default_profile_id
+        assert other_owned["profile_id"] == other_profile_id
+        assert len({legacy["id"], default_owned["id"], other_owned["id"]}) == 3
+
+        default_summary = dal.get_nutrition_daily_summary_for_profile(
+            default_profile_id,
+            target_date,
+        )
+        other_summary = dal.get_nutrition_daily_summary_for_profile(
+            other_profile_id,
+            target_date,
+        )
+        settings_summary = dal.get_nutrition_daily_summary_for_profile(
+            None,
+            target_date,
+        )
+        assert default_summary["meals_logged"] == 2
+        assert default_summary["protein_g"] == 80
+        assert other_summary["meals_logged"] == 1
+        assert settings_summary["meals_logged"] == 1
+        assert [
+            row["id"]
+            for row in dal.get_nutrition_logs_for_profile(
+                other_profile_id,
+                target_date,
+            )
+        ] == [other_owned["id"]]
+
+        dal.update_nutrition_log_for_profile(
+            default_profile_id,
+            legacy["id"],
+            {"protein_g": 41},
+        )
+        dal.update_nutrition_log_for_profile(
+            default_profile_id,
+            default_owned["id"],
+            {"protein_g": 42},
+        )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(
+                other_profile_id,
+                default_owned["id"],
+                {"protein_g": 99},
+            )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(
+                other_profile_id,
+                legacy["id"],
+                {"protein_g": 99},
+            )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(
+                other_profile_id,
+                9_999_999,
+                {"protein_g": 99},
+            )
+        assert postgres_connection.execute(
+            "SELECT protein_g FROM nutrition_log WHERE id = %s",
+            (default_owned["id"],),
+        ).fetchone() == (42,)
+
+        postgres_connection.execute(
+            "UPDATE user_profiles SET is_default = (id = %s)",
+            (other_profile_id,),
+        )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(
+                default_profile_id,
+                legacy["id"],
+                {"protein_g": 50},
+            )
+        moved_default = dal.update_nutrition_log_for_profile(
+            other_profile_id,
+            legacy["id"],
+            {"protein_g": 50},
+        )
+        assert moved_default["protein_g"] == 50
+
+        postgres_connection.execute(
+            "UPDATE user_profiles SET is_active = false WHERE id = %s",
+            (other_profile_id,),
+        )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(
+                other_profile_id,
+                legacy["id"],
+                {"protein_g": 55},
+            )
+
+
 def _parsed_apple_checkpoint_fixture() -> dict:
     return AppleHealthParser().parse(
         {

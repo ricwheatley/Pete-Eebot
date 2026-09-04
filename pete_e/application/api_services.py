@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict
 
 from pete_e.config import settings
-from pete_e.application.nutrition_service import build_nutrition_context
+from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalResolver
@@ -309,7 +309,11 @@ class MetricsService(_DateParserMixin):
             target_date.isoformat(),
             profile_id=profile.id,
         )
-        nutrition_context = build_nutrition_context(self._dal, target_date=target_date)
+        nutrition_context = build_nutrition_context_for_profile(
+            self._dal,
+            target_date=target_date,
+            profile_id=profile.id,
+        )
         deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(rows=rows, last_7=last_7, target_date=target_date)
         possible_underfueling = self._possible_underfueling(

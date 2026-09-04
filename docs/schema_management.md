@@ -25,6 +25,17 @@ global history. Profile deletion cascades owned evidence, while legacy rows are
 unaffected. Partial unique indexes keep profile and legacy training-max retries
 deterministic.
 
+The profile-nutrition migration adds nullable `nutrition_log.profile_id` at the
+aggregate root with `ON DELETE CASCADE` for owned rows. Historical rows are not
+backfilled because the previous schema has no authoritative ownership source;
+they remain the null-owned compatibility lane. Profile/date and profile/ID
+indexes support scoped aggregation and explicit-ID updates. Fingerprint and
+client-event uniqueness are split into owned and null-owned partial indexes so
+idempotent retry lookup cannot cross profile boundaries. The application checks
+persisted active-default state before including legacy rows; no username,
+request metadata, source label, context, or current default is used as a
+migration-time ownership guess.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

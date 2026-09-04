@@ -339,6 +339,118 @@ class TestPostgresDal(unittest.TestCase):
         sql_text = mock_cur.execute.call_args.args[0]
         self.assertIn("INSERT INTO nutrition_log", sql_text)
         self.assertIn("ON CONFLICT DO NOTHING", sql_text)
+        self.assertIn("nl.profile_id IS NOT DISTINCT FROM", sql_text)
+        self.assertIsNone(mock_cur.execute.call_args.args[1]["profile_id"])
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_nutrition_insert_uses_resolved_owner_in_insert_and_duplicate_lookup(
+        self,
+        mock_get_pool,
+    ):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = {"id": 2, "profile_id": 27, "duplicate": False}
+        dal = PostgresDal()
+        record = {
+            "client_event_id": "evt-profile",
+            "dedupe_fingerprint": "profile-fingerprint",
+            "eaten_at": "2026-05-05T12:30:00Z",
+            "local_date": date(2026, 5, 5),
+            "protein_g": 40,
+            "carbs_g": 65,
+            "fat_g": 18,
+            "alcohol_g": 0,
+            "fiber_g": 7,
+            "estimated_total_calories": 582,
+            "calories_est": 582,
+            "source": "profile-test",
+            "context": None,
+            "confidence": "high",
+            "meal_label": None,
+            "notes": None,
+            "raw_payload_json": {"profile_id": 999},
+            "profile_id": 999,
+        }
+
+        row, duplicate = dal.insert_nutrition_log_for_profile(27, record)
+
+        self.assertFalse(duplicate)
+        self.assertEqual(row["profile_id"], 27)
+        sql_text, params = mock_cur.execute.call_args.args
+        self.assertIn("profile_id", sql_text)
+        self.assertIn("nl.profile_id IS NOT DISTINCT FROM", sql_text)
+        self.assertEqual(params["profile_id"], 27)
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_nutrition_update_constrains_both_lock_and_mutation(self, mock_get_pool):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        existing = {
+            "id": 6,
+            "profile_id": 27,
+            "local_date": date(2026, 5, 5),
+            "protein_g": Decimal("10"),
+            "carbs_g": Decimal("20"),
+            "fat_g": Decimal("5"),
+            "alcohol_g": None,
+            "fiber_g": None,
+            "estimated_total_calories": None,
+            "calories_est": Decimal("165"),
+            "source": "profile-test",
+            "context": None,
+            "confidence": "high",
+            "meal_label": None,
+            "notes": None,
+            "eaten_at": datetime(2026, 5, 5, tzinfo=timezone.utc),
+        }
+        mock_cur.fetchone.side_effect = [existing, {**existing, "protein_g": Decimal("12")}]
+        dal = PostgresDal()
+
+        updated = dal.update_nutrition_log_for_profile(
+            27,
+            6,
+            {"protein_g": Decimal("12")},
+        )
+
+        self.assertEqual(updated["protein_g"], Decimal("12"))
+        self.assertEqual(mock_cur.execute.call_count, 2)
+        lock_sql = mock_cur.execute.call_args_list[0].args[0]
+        update_sql = mock_cur.execute.call_args_list[1].args[0]
+        for sql_text in (lock_sql, update_sql):
+            self.assertIn("profile_id = %(profile_id)s::bigint", sql_text)
+            self.assertIn("requested_profile.is_default = true", sql_text)
+            self.assertIn("requested_profile.is_active = true", sql_text)
+        self.assertIn("FOR UPDATE", lock_sql)
+        self.assertIn("UPDATE nutrition_log", update_sql)
+        self.assertEqual(mock_cur.execute.call_args_list[1].args[1]["profile_id"], 27)
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_nutrition_update_does_not_mutate_when_owned_lookup_misses(
+        self,
+        mock_get_pool,
+    ):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = None
+        dal = PostgresDal()
+
+        with self.assertRaises(KeyError):
+            dal.update_nutrition_log_for_profile(27, 6, {"protein_g": 12})
+
+        self.assertEqual(mock_cur.execute.call_count, 1)
+        self.assertIn("FOR UPDATE", mock_cur.execute.call_args.args[0])
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_get_nutrition_daily_summary_queries_log_table(self, mock_get_pool):
@@ -358,6 +470,29 @@ class TestPostgresDal(unittest.TestCase):
         sql_text = mock_cur.execute.call_args.args[0]
         self.assertIn("FROM nutrition_log", sql_text)
         self.assertEqual(mock_cur.execute.call_args.args[1], (date(2026, 5, 5), date(2026, 5, 5)))
+
+    @patch('pete_e.infrastructure.postgres_dal.get_pool')
+    def test_profile_nutrition_reads_are_ownership_filtered_by_persisted_default_state(
+        self,
+        mock_get_pool,
+    ):
+        mock_pool = MagicMock()
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_get_pool.return_value = mock_pool
+        mock_pool.connection.return_value.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_cur.fetchone.return_value = {"meals_logged": 0}
+        dal = PostgresDal()
+
+        result = dal.get_nutrition_daily_summary_for_profile(27, date(2026, 5, 5))
+
+        self.assertEqual(result["meals_logged"], 0)
+        sql_text, params = mock_cur.execute.call_args.args
+        self.assertIn("nl.profile_id = %(profile_id)s::bigint", sql_text)
+        self.assertIn("requested_profile.is_default = true", sql_text)
+        self.assertIn("requested_profile.is_active = true", sql_text)
+        self.assertEqual(params, {"profile_id": 27, "target_date": date(2026, 5, 5)})
 
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')

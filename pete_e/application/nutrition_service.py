@@ -39,14 +39,9 @@ class NutritionService:
         self._timezone_name = timezone_name or getattr(settings, "USER_TIMEZONE", "Europe/London")
 
     def log_macros(self, payload: Mapping[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
-        try:
-            record = build_nutrition_log_record(
-                payload,
-                timezone_name=self._timezone_name,
-                now=now,
-            )
-        except NutritionValidationError as exc:
-            raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
+        """Persist a null-owned event for trusted legacy callers."""
+
+        record = self._build_record(payload, timezone_name=self._timezone_name, now=now)
 
         try:
             row, duplicate = self._dal.insert_nutrition_log(record.as_insert_dict())
@@ -55,8 +50,56 @@ class NutritionService:
 
         return self._shape_log_row(row, duplicate=duplicate, warnings=record.warnings)
 
+    def log_macros_for_profile(
+        self,
+        profile_id: int | None,
+        payload: Mapping[str, Any],
+        *,
+        timezone_name: str | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Persist an event with ownership supplied by resolved profile state."""
+
+        if "profile_id" in payload:
+            raise BadRequestError(
+                "profile_id is not accepted in a nutrition payload.",
+                code="invalid_nutrition_payload",
+            )
+        record = self._build_record(
+            payload,
+            timezone_name=timezone_name or self._timezone_name,
+            now=now,
+        )
+        inserter = getattr(self._dal, "insert_nutrition_log_for_profile", None)
+        if not callable(inserter):
+            raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
+        try:
+            row, duplicate = inserter(profile_id, record.as_insert_dict())
+        except Exception as exc:
+            raise DataAccessError("Failed to persist nutrition log.") from exc
+
+        return self._shape_log_row(row, duplicate=duplicate, warnings=record.warnings)
+
+    @staticmethod
+    def _build_record(
+        payload: Mapping[str, Any],
+        *,
+        timezone_name: str,
+        now: datetime | None,
+    ):
+        try:
+            record = build_nutrition_log_record(
+                payload,
+                timezone_name=timezone_name,
+                now=now,
+            )
+        except NutritionValidationError as exc:
+            raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
+        return record
 
     def update_log(self, log_id: int, payload: Mapping[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+        """Update an unrestricted row for trusted legacy callers."""
+
         if not isinstance(log_id, int) or log_id <= 0:
             raise BadRequestError("Invalid nutrition log id.", code="invalid_nutrition_log_id")
         try:
@@ -70,19 +113,66 @@ class NutritionService:
         except Exception as exc:
             raise DataAccessError("Failed to update nutrition log.") from exc
 
-        refresher = getattr(self._dal, "refresh_daily_summary_range", None)
-        if callable(refresher):
-            try:
-                refresher(row.get("local_date"), row.get("previous_local_date"))
-            except Exception:
-                pass
+        self._refresh_summary(row)
+        return self._shape_log_row(row, duplicate=False, warnings=())
 
+    def update_log_for_profile(
+        self,
+        profile_id: int | None,
+        log_id: int,
+        payload: Mapping[str, Any],
+        *,
+        timezone_name: str | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Update a row through one persistence-level ownership predicate."""
+
+        if not isinstance(log_id, int) or log_id <= 0:
+            raise BadRequestError("Invalid nutrition log id.", code="invalid_nutrition_log_id")
+        try:
+            patch = _validate_update_payload(
+                payload,
+                timezone_name=timezone_name or self._timezone_name,
+                now=now,
+            )
+        except NutritionValidationError as exc:
+            raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
+
+        updater = getattr(self._dal, "update_nutrition_log_for_profile", None)
+        if not callable(updater):
+            raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
+        try:
+            row = updater(profile_id, log_id, patch)
+        except KeyError as exc:
+            raise NotFoundError(
+                "Nutrition log not found.",
+                code="nutrition_log_not_found",
+            ) from exc
+        except Exception as exc:
+            raise DataAccessError("Failed to update nutrition log.") from exc
+
+        self._refresh_summary(row)
         return self._shape_log_row(row, duplicate=False, warnings=())
 
     def daily_summary(self, iso_date: str) -> dict[str, Any]:
         target_date = _parse_iso_date(iso_date)
         try:
             summary = self._dal.get_nutrition_daily_summary(target_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load nutrition daily summary.") from exc
+        return _shape_daily_summary(summary, target_date=target_date)
+
+    def daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        iso_date: str,
+    ) -> dict[str, Any]:
+        target_date = _parse_iso_date(iso_date)
+        loader = getattr(self._dal, "get_nutrition_daily_summary_for_profile", None)
+        if not callable(loader):
+            raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
+        try:
+            summary = loader(profile_id, target_date)
         except Exception as exc:
             raise DataAccessError("Failed to load nutrition daily summary.") from exc
         return _shape_daily_summary(summary, target_date=target_date)
@@ -97,6 +187,31 @@ class NutritionService:
         except Exception as exc:
             raise DataAccessError("Failed to load nutrition logs.") from exc
         return [self._shape_log_row(row, duplicate=False, warnings=()) for row in rows]
+
+    def daily_logs_for_profile(
+        self,
+        profile_id: int | None,
+        iso_date: str,
+        *,
+        limit: int = 25,
+    ) -> list[dict[str, Any]]:
+        target_date = _parse_iso_date(iso_date)
+        loader = getattr(self._dal, "get_nutrition_logs_for_profile", None)
+        if not callable(loader):
+            raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
+        try:
+            rows = list(loader(profile_id, target_date, limit=limit) or [])
+        except Exception as exc:
+            raise DataAccessError("Failed to load nutrition logs.") from exc
+        return [self._shape_log_row(row, duplicate=False, warnings=()) for row in rows]
+
+    def _refresh_summary(self, row: Mapping[str, Any]) -> None:
+        refresher = getattr(self._dal, "refresh_daily_summary_range", None)
+        if callable(refresher):
+            try:
+                refresher(row.get("local_date"), row.get("previous_local_date"))
+            except Exception:
+                pass
 
     @staticmethod
     def _shape_log_row(
@@ -193,6 +308,35 @@ def build_nutrition_context(dal: Any, *, target_date: date) -> dict[str, Any]:
             },
         }
 
+    return _shape_nutrition_context(rows, target_date=target_date)
+
+
+def build_nutrition_context_for_profile(
+    dal: Any,
+    *,
+    target_date: date,
+    profile_id: int | None,
+) -> dict[str, Any]:
+    """Return context from the resolved profile/default legacy ownership scope."""
+
+    getter = getattr(dal, "get_nutrition_daily_summaries_for_profile", None)
+    if not callable(getter):
+        raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
+
+    start = target_date - timedelta(days=13)
+    try:
+        rows = list(getter(profile_id, start, target_date) or [])
+    except Exception as exc:
+        raise DataAccessError("Failed to load profile nutrition context.") from exc
+
+    return _shape_nutrition_context(rows, target_date=target_date)
+
+
+def _shape_nutrition_context(
+    rows: list[Mapping[str, Any]],
+    *,
+    target_date: date,
+) -> dict[str, Any]:
     last_7 = _filter_summaries(rows, target_date - timedelta(days=6), target_date)
     prev_7 = _filter_summaries(rows, target_date - timedelta(days=13), target_date - timedelta(days=7))
     last_summary = _window_summary(last_7)

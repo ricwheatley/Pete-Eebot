@@ -1,23 +1,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from pete_e import api
-from pete_e.api_routes import auth, dependencies, metrics, plan
+from pete_e.api_routes import auth, dependencies, metrics, nutrition, plan
 from pete_e.application.api_services import MetricsService, PlanService as ApiPlanService
 from pete_e.application.exceptions import NotFoundError
+from pete_e.application.nutrition_service import NutritionService
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.user_service import UserService
 from pete_e.domain.auth import (
     AuthenticatedPrincipal,
     AuthUser,
+    ROLE_OPERATOR,
     ROLE_OWNER,
-    ROLE_READ_ONLY,
     StoredUser,
     UserSession,
 )
@@ -123,8 +124,113 @@ class _ProfileRepository:
         return list(self.profiles.values())
 
 
+class _NutritionDal:
+    def __init__(self, *, default_profile_id: int = 10) -> None:
+        self.default_profile_id = default_profile_id
+        self.rows: dict[int, dict] = {}
+        self.next_id = 1
+        self.profile_calls: list[tuple] = []
+
+    def _allowed(self, row: dict, profile_id: int | None) -> bool:
+        owner = row.get("profile_id")
+        return owner == profile_id or (
+            owner is None
+            and (profile_id is None or profile_id == self.default_profile_id)
+        )
+
+    def insert_nutrition_log_for_profile(self, profile_id, record):
+        self.profile_calls.append(("insert", profile_id))
+        for row in self.rows.values():
+            if row.get("profile_id") != profile_id:
+                continue
+            if row["dedupe_fingerprint"] == record["dedupe_fingerprint"] or (
+                record.get("client_event_id") is not None
+                and row.get("client_event_id") == record.get("client_event_id")
+            ):
+                return dict(row), True
+        row = {"id": self.next_id, **record, "profile_id": profile_id}
+        self.rows[self.next_id] = row
+        self.next_id += 1
+        return dict(row), False
+
+    def update_nutrition_log_for_profile(self, profile_id, log_id, patch):
+        self.profile_calls.append(("update", profile_id, log_id))
+        row = self.rows.get(log_id)
+        if row is None or not self._allowed(row, profile_id):
+            raise KeyError(log_id)
+        previous_date = row["local_date"]
+        row.update(patch)
+        if row.get("estimated_total_calories") is not None:
+            row["calories_est"] = row["estimated_total_calories"]
+        elif any(
+            field in patch
+            for field in ("protein_g", "carbs_g", "fat_g", "alcohol_g")
+        ):
+            row["calories_est"] = (
+                (row["protein_g"] * 4)
+                + (row["carbs_g"] * 4)
+                + (row["fat_g"] * 9)
+                + ((row.get("alcohol_g") or 0) * 7)
+            )
+        return {**row, "previous_local_date": previous_date}
+
+    def get_nutrition_daily_summary_for_profile(self, profile_id, target_date):
+        self.profile_calls.append(("summary", profile_id, target_date))
+        rows = [
+            row
+            for row in self.rows.values()
+            if row["local_date"] == target_date and self._allowed(row, profile_id)
+        ]
+        return {
+            "local_date": target_date,
+            "protein_g": sum(row["protein_g"] for row in rows),
+            "carbs_g": sum(row["carbs_g"] for row in rows),
+            "fat_g": sum(row["fat_g"] for row in rows),
+            "alcohol_g": sum((row.get("alcohol_g") or 0) for row in rows),
+            "fiber_g": sum((row.get("fiber_g") or 0) for row in rows),
+            "calories_est": sum(row["calories_est"] for row in rows),
+            "meals_logged": len(rows),
+            "source_breakdown": {},
+            "confidence_breakdown": {},
+            "last_logged_at": None,
+        }
+
+    def get_nutrition_daily_summaries_for_profile(
+        self,
+        profile_id,
+        start_date,
+        end_date,
+    ):
+        current = start_date
+        rows = []
+        while current <= end_date:
+            summary = self.get_nutrition_daily_summary_for_profile(
+                profile_id,
+                current,
+            )
+            rows.append({**summary, "date": current})
+            current = date.fromordinal(current.toordinal() + 1)
+        return rows
+
+    def get_nutrition_logs_for_profile(self, profile_id, target_date, *, limit=25):
+        self.profile_calls.append(("logs", profile_id, target_date))
+        return [
+            dict(row)
+            for row in sorted(
+                self.rows.values(),
+                key=lambda item: (item["eaten_at"], item["id"]),
+                reverse=True,
+            )
+            if row["local_date"] == target_date and self._allowed(row, profile_id)
+        ][:limit]
+
+    def refresh_daily_summary_range(self, *dates):
+        return None
+
+
 class _MetricsDal:
-    def __init__(self) -> None:
+    def __init__(self, nutrition_dal: _NutritionDal) -> None:
+        self.nutrition_dal = nutrition_dal
         self.plan_reads: list[tuple[str, int]] = []
         self.trace_reads: list[tuple[int | None, int, int]] = []
         self.trace_owners = {
@@ -144,6 +250,18 @@ class _MetricsDal:
 
     def get_nutrition_daily_summaries(self, start_date, end_date):
         return []
+
+    def get_nutrition_daily_summaries_for_profile(
+        self,
+        profile_id,
+        start_date,
+        end_date,
+    ):
+        return self.nutrition_dal.get_nutrition_daily_summaries_for_profile(
+            profile_id,
+            start_date,
+            end_date,
+        )
 
     def get_active_plan(self):
         return None
@@ -212,13 +330,14 @@ class _ContractContext:
     metrics_service: MetricsService
     goal_repository: _GoalRepository
     metrics_dal: _MetricsDal
+    nutrition_dal: _NutritionDal
 
 
 @pytest.fixture()
 def contract_context(monkeypatch: pytest.MonkeyPatch):
     user_service = UserService(_SessionRepository())
-    alice = user_service.create_user(username="alice", password="alice-pass", roles=(ROLE_READ_ONLY,))
-    bob = user_service.create_user(username="bob", password="bob-password", roles=(ROLE_READ_ONLY,))
+    alice = user_service.create_user(username="alice", password="alice-pass", roles=(ROLE_OPERATOR,))
+    bob = user_service.create_user(username="bob", password="bob-password", roles=(ROLE_OPERATOR,))
     user_service.create_user(username="owner", password="owner-pass", roles=(ROLE_OWNER,))
     profile_repository = _ProfileRepository(
         profiles=[
@@ -244,7 +363,8 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
     )
     goal_repository = _GoalRepository()
     profile_service = ProfileService(profile_repository)
-    metrics_dal = _MetricsDal()
+    nutrition_dal = _NutritionDal()
+    metrics_dal = _MetricsDal(nutrition_dal)
     metrics_service = MetricsService(
         metrics_dal,
         profile_service=profile_service,
@@ -260,6 +380,12 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(auth, "get_user_service", lambda: user_service)
     monkeypatch.setattr(metrics, "get_metrics_service", lambda: metrics_service)
     monkeypatch.setattr(metrics, "get_profile_service", lambda: profile_service)
+    monkeypatch.setattr(nutrition, "get_profile_service", lambda: profile_service)
+    monkeypatch.setattr(
+        nutrition,
+        "get_nutrition_service",
+        lambda: NutritionService(nutrition_dal),
+    )
     monkeypatch.setattr(plan, "get_profile_service", lambda: profile_service)
     monkeypatch.setattr(plan, "get_plan_service", lambda: ApiPlanService(metrics_dal))
     monkeypatch.setattr(dependencies.settings, "PETEEEBOT_API_KEY", "profile-contract-key", raising=False)
@@ -299,12 +425,353 @@ def contract_context(monkeypatch: pytest.MonkeyPatch):
             metrics_service=metrics_service,
             goal_repository=goal_repository,
             metrics_dal=metrics_dal,
+            nutrition_dal=nutrition_dal,
         )
 
 
 def _error_contract(response) -> tuple[int, str, str]:
     error = response.json()["error"]
     return response.status_code, error["code"], error["message"]
+
+
+def _csrf_headers(client: TestClient) -> dict[str, str]:
+    token = client.cookies.get(dependencies.csrf_cookie_name())
+    assert token
+    return {dependencies.CSRF_HEADER_NAME: token}
+
+
+def _nutrition_payload(*, event_id: str, protein_g: int = 40) -> dict:
+    return {
+        "protein_g": protein_g,
+        "carbs_g": 50,
+        "fat_g": 10,
+        "timestamp": "2026-08-22T12:00:00+00:00",
+        "client_event_id": event_id,
+        "source": "authorization-contract",
+    }
+
+
+def test_profile_owned_nutrition_create_summary_and_explicit_update_are_isolated(
+    contract_context,
+) -> None:
+    ctx = contract_context
+    alice_create = ctx.alice_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "alice-profile"},
+        json=_nutrition_payload(event_id="alice-meal"),
+        headers=_csrf_headers(ctx.alice_client),
+    )
+    bob_create = ctx.bob_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "bob-profile"},
+        json=_nutrition_payload(event_id="bob-meal", protein_g=20),
+        headers=_csrf_headers(ctx.bob_client),
+    )
+
+    assert alice_create.status_code == bob_create.status_code == 200
+    alice_id = alice_create.json()["id"]
+    bob_id = bob_create.json()["id"]
+    assert ctx.nutrition_dal.rows[alice_id]["profile_id"] == 10
+    assert ctx.nutrition_dal.rows[bob_id]["profile_id"] == 20
+    assert "profile_id" not in alice_create.json()
+
+    alice_summary = ctx.alice_client.get(
+        "/api/v1/nutrition/daily-summary",
+        params={"date": "2026-08-22", "profile": "alice-profile"},
+    )
+    bob_summary = ctx.bob_client.get(
+        "/api/v1/nutrition/daily-summary",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+    assert alice_summary.json()["meals_logged"] == 1
+    assert alice_summary.json()["total_protein_g"] == 40.0
+    assert bob_summary.json()["meals_logged"] == 1
+    assert bob_summary.json()["total_protein_g"] == 20.0
+
+    own_update = ctx.alice_client.patch(
+        f"/api/v1/nutrition/log-macros/{alice_id}",
+        params={"profile": "alice-profile"},
+        json={"protein_g": 45},
+        headers=_csrf_headers(ctx.alice_client),
+    )
+    wrong_profile = ctx.alice_client.patch(
+        f"/api/v1/nutrition/log-macros/{bob_id}",
+        params={"profile": "alice-profile"},
+        json={"protein_g": 99},
+        headers=_csrf_headers(ctx.alice_client),
+    )
+    missing = ctx.alice_client.patch(
+        "/api/v1/nutrition/log-macros/99999",
+        params={"profile": "alice-profile"},
+        json={"protein_g": 99},
+        headers=_csrf_headers(ctx.alice_client),
+    )
+
+    assert own_update.status_code == 200
+    assert own_update.json()["protein_g"] == 45.0
+    assert ctx.nutrition_dal.rows[bob_id]["protein_g"] == 20
+    assert _error_contract(wrong_profile) == _error_contract(missing) == (
+        404,
+        "nutrition_log_not_found",
+        "Nutrition log not found.",
+    )
+
+
+def test_nutrition_profile_resolution_precedes_reads_and_writes(contract_context) -> None:
+    ctx = contract_context
+    calls_before = list(ctx.nutrition_dal.profile_calls)
+
+    denied_read = ctx.alice_client.get(
+        "/api/v1/nutrition/daily-summary",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+    denied_write = ctx.alice_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "bob-profile"},
+        json=_nutrition_payload(event_id="denied"),
+        headers=_csrf_headers(ctx.alice_client),
+    )
+
+    assert _error_contract(denied_read) == _error_contract(denied_write) == (
+        404,
+        "profile_not_found",
+        "Profile not found.",
+    )
+    assert ctx.nutrition_dal.profile_calls == calls_before
+
+
+def test_nutrition_omitted_profile_is_principal_aware_and_global_readers_may_select(
+    contract_context,
+) -> None:
+    ctx = contract_context
+    alice = ctx.alice_client.post(
+        "/api/v1/nutrition/log-macros",
+        json=_nutrition_payload(event_id="alice-default"),
+        headers=_csrf_headers(ctx.alice_client),
+    )
+    bob = ctx.bob_client.post(
+        "/api/v1/nutrition/log-macros",
+        json=_nutrition_payload(event_id="bob-default"),
+        headers=_csrf_headers(ctx.bob_client),
+    )
+    owner = ctx.owner_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "bob-profile"},
+        json=_nutrition_payload(event_id="owner-for-bob"),
+        headers=_csrf_headers(ctx.owner_client),
+    )
+    machine = ctx.machine_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "bob-profile"},
+        json=_nutrition_payload(event_id="machine-for-bob"),
+        headers={"X-API-Key": "profile-contract-key"},
+    )
+
+    assert alice.status_code == bob.status_code == owner.status_code == machine.status_code == 200
+    assert ctx.nutrition_dal.rows[alice.json()["id"]]["profile_id"] == 10
+    for response in (bob, owner, machine):
+        assert ctx.nutrition_dal.rows[response.json()["id"]]["profile_id"] == 20
+
+
+def test_default_profile_gets_legacy_plus_owned_without_double_counting(contract_context) -> None:
+    ctx = contract_context
+    service = NutritionService(ctx.nutrition_dal)
+    legacy = service.log_macros_for_profile(
+        None,
+        _nutrition_payload(event_id="legacy-meal", protein_g=10),
+    )
+    owned = ctx.alice_client.post(
+        "/api/v1/nutrition/log-macros",
+        params={"profile": "alice-profile"},
+        json=_nutrition_payload(event_id="owned-meal", protein_g=30),
+        headers=_csrf_headers(ctx.alice_client),
+    )
+
+    alice_summary = ctx.alice_client.get(
+        "/api/v1/nutrition/daily-summary",
+        params={"date": "2026-08-22", "profile": "alice-profile"},
+    )
+    bob_summary = ctx.bob_client.get(
+        "/api/v1/nutrition/daily-summary",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+    denied_legacy_update = ctx.bob_client.patch(
+        f"/api/v1/nutrition/log-macros/{legacy['id']}",
+        params={"profile": "bob-profile"},
+        json={"protein_g": 90},
+        headers=_csrf_headers(ctx.bob_client),
+    )
+    default_legacy_update = ctx.alice_client.patch(
+        f"/api/v1/nutrition/log-macros/{legacy['id']}",
+        params={"profile": "alice-profile"},
+        json={"protein_g": 15},
+        headers=_csrf_headers(ctx.alice_client),
+    )
+
+    assert owned.status_code == 200
+    assert alice_summary.json()["meals_logged"] == 2
+    assert alice_summary.json()["total_protein_g"] == 40.0
+    assert bob_summary.json()["meals_logged"] == 0
+    assert _error_contract(denied_legacy_update) == (
+        404,
+        "nutrition_log_not_found",
+        "Nutrition log not found.",
+    )
+    assert default_legacy_update.status_code == 200
+    assert default_legacy_update.json()["protein_g"] == 15.0
+
+
+def test_coach_state_nutrition_context_uses_the_authorized_profile_scope(
+    contract_context,
+) -> None:
+    ctx = contract_context
+    for client, profile, event_id, protein in (
+        (ctx.alice_client, "alice-profile", "alice-coach", 40),
+        (ctx.bob_client, "bob-profile", "bob-coach", 20),
+    ):
+        created = client.post(
+            "/api/v1/nutrition/log-macros",
+            params={"profile": profile},
+            json=_nutrition_payload(event_id=event_id, protein_g=protein),
+            headers=_csrf_headers(client),
+        )
+        assert created.status_code == 200
+
+    alice = ctx.alice_client.get(
+        "/api/v1/coach_state",
+        params={"date": "2026-08-22", "profile": "alice-profile"},
+    )
+    bob = ctx.bob_client.get(
+        "/api/v1/coach_state",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+
+    assert alice.status_code == bob.status_code == 200
+    assert alice.json()["nutrition"]["last_7d"]["protein_g_avg"] == 40.0
+    assert bob.json()["nutrition"]["last_7d"]["protein_g_avg"] == 20.0
+
+
+def test_nutrition_openapi_documents_optional_profile_selection() -> None:
+    schema = api.app.openapi()
+    for path, method in (
+        ("/api/v1/nutrition/log-macros", "post"),
+        ("/api/v1/nutrition/log-macros/{log_id}", "patch"),
+        ("/api/v1/nutrition/daily-summary", "get"),
+    ):
+        parameters = {
+            item["name"]: item
+            for item in schema["paths"][path][method]["parameters"]
+        }
+        assert parameters["profile"]["required"] is False
+
+
+def test_settings_only_identity_retains_null_owned_create_read_and_update(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dal = _NutritionDal()
+    monkeypatch.setattr(nutrition, "get_profile_service", lambda: ProfileService())
+    monkeypatch.setattr(
+        nutrition,
+        "get_nutrition_service",
+        lambda: NutritionService(dal),
+    )
+    monkeypatch.setattr(
+        dependencies.settings,
+        "PETEEEBOT_API_KEY",
+        "settings-nutrition-key",
+        raising=False,
+    )
+    monkeypatch.setattr(
+        nutrition,
+        "enforce_command_rate_limit",
+        lambda *_args, **_kwargs: None,
+    )
+    headers = {"X-API-Key": "settings-nutrition-key"}
+
+    with TestClient(api.app) as client:
+        created = client.post(
+            "/api/v1/nutrition/log-macros",
+            json=_nutrition_payload(event_id="settings-legacy"),
+            headers=headers,
+        )
+        summary = client.get(
+            "/api/v1/nutrition/daily-summary",
+            params={"date": "2026-08-22"},
+            headers=headers,
+        )
+        updated = client.patch(
+            f"/api/v1/nutrition/log-macros/{created.json()['id']}",
+            json={"protein_g": 50},
+            headers=headers,
+        )
+
+    assert created.status_code == summary.status_code == updated.status_code == 200
+    assert dal.rows[created.json()["id"]]["profile_id"] is None
+    assert summary.json()["meals_logged"] == 1
+    assert updated.json()["protein_g"] == 50.0
+
+
+def test_profile_nutrition_api_rejects_body_owner_and_fails_closed_without_dal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(nutrition, "get_profile_service", lambda: ProfileService())
+    monkeypatch.setattr(
+        nutrition,
+        "get_nutrition_service",
+        lambda: NutritionService(object()),
+    )
+    monkeypatch.setattr(
+        nutrition,
+        "enforce_command_rate_limit",
+        lambda *_args, **_kwargs: None,
+    )
+    headers = {"X-API-Key": "test-api-key"}
+
+    with TestClient(api.app) as client:
+        rejected_owner = client.post(
+            "/api/v1/nutrition/log-macros",
+            json={**_nutrition_payload(event_id="claimed-owner"), "profile_id": 99},
+            headers=headers,
+        )
+        unavailable = client.get(
+            "/api/v1/nutrition/daily-summary",
+            params={"date": "2026-08-22"},
+            headers=headers,
+        )
+
+    assert _error_contract(rejected_owner) == (
+        400,
+        "invalid_nutrition_payload",
+        "profile_id is not accepted in a nutrition payload.",
+    )
+    assert _error_contract(unavailable) == (
+        503,
+        "data_access_failed",
+        "Profile-aware nutrition persistence is unavailable.",
+    )
+
+
+def test_nutrition_api_maps_profile_repository_failure_to_data_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _UnavailableProfiles:
+        def resolve_profile(self, profile_slug, *, principal):
+            raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(nutrition, "get_profile_service", _UnavailableProfiles)
+
+    with TestClient(api.app) as client:
+        response = client.get(
+            "/api/v1/nutrition/daily-summary",
+            params={"date": "2026-08-22"},
+            headers={"X-API-Key": "test-api-key"},
+        )
+
+    assert _error_contract(response) == (
+        503,
+        "data_access_failed",
+        "Failed to resolve nutrition profile.",
+    )
 
 
 def test_real_sessions_scope_coach_and_goal_metadata_without_enumeration(contract_context) -> None:

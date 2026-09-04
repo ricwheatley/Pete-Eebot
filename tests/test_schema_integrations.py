@@ -153,6 +153,25 @@ def test_training_plan_profile_migration_is_owned_and_legacy_compatible() -> Non
     assert "GRANT EXECUTE ON FUNCTION sp_plan_for_week(DATE, BIGINT)" in migration
 
 
+def test_nutrition_profile_migration_is_nullable_scoped_and_non_backfilling() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260904_profile_scope_nutrition_logs"
+    ).path.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "fk_nutrition_log_profile" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_nutrition_log_profile_dedupe" in migration
+    assert "WHERE profile_id IS NOT NULL" in migration
+    assert "ux_nutrition_log_legacy_dedupe" in migration
+    assert "WHERE profile_id IS NULL" in migration
+    assert "ix_nutrition_log_profile_local_date" in migration
+    assert "ix_nutrition_log_profile_id" in migration
+    assert "UPDATE nutrition_log" not in migration
+
+
 def test_schema_permissions_block_only_grants_to_pete_user_when_role_exists() -> None:
     schema_sql = _schema_history_sql()
 

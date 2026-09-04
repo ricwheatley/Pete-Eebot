@@ -173,6 +173,109 @@ def test_previous_release_upgrades_to_head_preserving_representative_data(
     assert upgraded.compatible is True
 
 
+def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
+    disposable_database_factory,
+) -> None:
+    dsn = disposable_database_factory("nutrition-scope")
+    stage_6 = "20260903_profile_scope_training_plans"
+    upgrade_database(dsn, target_revision=stage_6)
+    with psycopg.connect(dsn) as connection:
+        legacy_id = connection.execute(
+            """
+            INSERT INTO nutrition_log (
+                client_event_id, dedupe_fingerprint, eaten_at, local_date,
+                protein_g, carbs_g, fat_g, calories_est, source, confidence,
+                raw_payload_json
+            ) VALUES (
+                'nutrition-migration-legacy', 'nutrition-migration-legacy',
+                now(), CURRENT_DATE, 30, 40, 10, 370,
+                'migration-test', 'high', '{}'::jsonb
+            )
+            RETURNING id
+            """
+        ).fetchone()[0]
+
+    upgraded = upgrade_database(dsn)
+
+    assert upgraded.compatible is True
+    assert upgraded.current_revision == "20260904_profile_scope_nutrition_logs"
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            "SELECT profile_id FROM nutrition_log WHERE id = %s",
+            (legacy_id,),
+        ).fetchone() == (None,)
+        column = connection.execute(
+            """
+            SELECT is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'nutrition_log'
+              AND column_name = 'profile_id'
+            """
+        ).fetchone()
+        assert column == ("YES",)
+        constraint = connection.execute(
+            """
+            SELECT confdeltype
+            FROM pg_constraint
+            WHERE conname = 'fk_nutrition_log_profile'
+              AND conrelid = 'nutrition_log'::regclass
+            """
+        ).fetchone()
+        assert constraint == ("c",)
+        index_names = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT indexname
+                FROM pg_indexes
+                WHERE schemaname = 'public'
+                  AND tablename = 'nutrition_log'
+                """
+            ).fetchall()
+        }
+        assert {
+            "ux_nutrition_log_profile_dedupe",
+            "ux_nutrition_log_legacy_dedupe",
+            "ux_nutrition_log_profile_client_event",
+            "ux_nutrition_log_legacy_client_event",
+            "ix_nutrition_log_profile_local_date",
+            "ix_nutrition_log_profile_id",
+        } <= index_names
+        assert "ux_nutrition_log_client_event_id" not in index_names
+
+        profile_id = connection.execute(
+            """
+            INSERT INTO user_profiles (slug, display_name, is_default)
+            VALUES ('nutrition-cascade', 'Nutrition Cascade', false)
+            RETURNING id
+            """
+        ).fetchone()[0]
+        owned_id = connection.execute(
+            """
+            INSERT INTO nutrition_log (
+                profile_id, client_event_id, dedupe_fingerprint, eaten_at,
+                local_date, protein_g, carbs_g, fat_g, calories_est, source,
+                confidence, raw_payload_json
+            ) VALUES (
+                %s, 'nutrition-owned', 'nutrition-owned', now(), CURRENT_DATE,
+                30, 40, 10, 370, 'migration-test', 'high', '{}'::jsonb
+            )
+            RETURNING id
+            """,
+            (profile_id,),
+        ).fetchone()[0]
+        connection.execute("DELETE FROM user_profiles WHERE id = %s", (profile_id,))
+        assert connection.execute(
+            "SELECT count(*) FROM nutrition_log WHERE id = %s",
+            (owned_id,),
+        ).fetchone() == (0,)
+        assert connection.execute(
+            "SELECT count(*) FROM nutrition_log WHERE id = %s",
+            (legacy_id,),
+        ).fetchone() == (1,)
+
+
 def test_existing_installation_can_be_verified_baselined_without_replay(
     disposable_database_factory,
 ) -> None:

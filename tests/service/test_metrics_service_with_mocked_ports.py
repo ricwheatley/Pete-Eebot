@@ -87,6 +87,14 @@ class CoachDal:
                 "meals_logged": 3,
             }
         ]
+
+    def get_nutrition_daily_summaries_for_profile(
+        self,
+        profile_id,
+        start_date,
+        end_date,
+    ):
+        return self.get_nutrition_daily_summaries(start_date, end_date)
         """Perform get nutrition daily summaries."""
 
     def get_active_plan(self):

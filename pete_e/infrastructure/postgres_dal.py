@@ -1730,11 +1730,31 @@ class PostgresDal(PlanRepository):
         """Perform save withings measure groups."""
 
     def insert_nutrition_log(self, record: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
-        """Insert an immutable nutrition event, returning an existing row on duplicate."""
+        """Insert a null-owned nutrition event for trusted legacy callers."""
+
+        return self._insert_nutrition_log(record, profile_id=None)
+
+    def insert_nutrition_log_for_profile(
+        self,
+        profile_id: int | None,
+        record: Dict[str, Any],
+    ) -> tuple[Dict[str, Any], bool]:
+        """Insert a nutrition event into exactly the resolved ownership lane."""
+
+        return self._insert_nutrition_log(record, profile_id=profile_id)
+
+    def _insert_nutrition_log(
+        self,
+        record: Dict[str, Any],
+        *,
+        profile_id: int | None,
+    ) -> tuple[Dict[str, Any], bool]:
+        """Insert an event, returning only a duplicate from the same owner lane."""
 
         sql_text = """
             WITH inserted AS (
                 INSERT INTO nutrition_log (
+                    profile_id,
                     client_event_id,
                     dedupe_fingerprint,
                     eaten_at,
@@ -1753,6 +1773,7 @@ class PostgresDal(PlanRepository):
                     notes,
                     raw_payload_json
                 ) VALUES (
+                    %(profile_id)s,
                     %(client_event_id)s,
                     %(dedupe_fingerprint)s,
                     %(eaten_at)s,
@@ -1780,6 +1801,7 @@ class PostgresDal(PlanRepository):
             SELECT nl.*, true AS duplicate
             FROM nutrition_log nl
             WHERE NOT EXISTS (SELECT 1 FROM inserted)
+              AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s
               AND (
                   nl.dedupe_fingerprint = %(dedupe_fingerprint)s
                   OR (
@@ -1791,6 +1813,7 @@ class PostgresDal(PlanRepository):
             LIMIT 1;
         """
         params = dict(record)
+        params["profile_id"] = profile_id
         params["raw_payload_json"] = Json(record.get("raw_payload_json") or {})
         with self._get_cursor() as cur:
             cur.execute(sql_text, params)
@@ -1843,6 +1866,95 @@ class PostgresDal(PlanRepository):
                     values,
                 )
                 updated = dict(cur.fetchone())
+                updated["previous_local_date"] = existing.get("local_date")
+                return updated
+
+    def update_nutrition_log_for_profile(
+        self,
+        profile_id: int | None,
+        log_id: int,
+        patch: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Update only a row authorized by persisted profile/default state."""
+
+        ownership_sql = """
+            id = %(id)s
+            AND (
+                profile_id = %(profile_id)s::bigint
+                OR (
+                    profile_id IS NULL
+                    AND (
+                        %(profile_id)s::bigint IS NULL
+                        OR EXISTS (
+                            SELECT 1
+                            FROM user_profiles AS requested_profile
+                            WHERE requested_profile.id = %(profile_id)s::bigint
+                              AND requested_profile.is_default = true
+                              AND requested_profile.is_active = true
+                        )
+                    )
+                )
+            )
+        """
+        params = {"id": log_id, "profile_id": profile_id}
+        if not patch:
+            with self._get_cursor() as cur:
+                cur.execute(
+                    f"SELECT * FROM nutrition_log WHERE {ownership_sql}",
+                    params,
+                )
+                row = cur.fetchone()
+            if not row:
+                raise KeyError(log_id)
+            payload = dict(row)
+            payload["previous_local_date"] = payload.get("local_date")
+            return payload
+
+        with self.pool.connection() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    f"SELECT * FROM nutrition_log WHERE {ownership_sql} FOR UPDATE",
+                    params,
+                )
+                existing_row = cur.fetchone()
+                if not existing_row:
+                    raise KeyError(log_id)
+                existing = dict(existing_row)
+
+                values = dict(existing)
+                values.update(patch)
+                calories = values.get("estimated_total_calories")
+                if calories is None:
+                    calories = (
+                        (values["protein_g"] * 4)
+                        + (values["carbs_g"] * 4)
+                        + (values["fat_g"] * 9)
+                    )
+                    if values.get("alcohol_g") is not None:
+                        calories += values["alcohol_g"] * 7
+                values["calories_est"] = calories
+
+                set_fields = [
+                    "protein_g", "carbs_g", "fat_g", "alcohol_g", "fiber_g",
+                    "estimated_total_calories", "calories_est", "source", "context",
+                    "confidence", "meal_label", "notes", "eaten_at", "local_date",
+                ]
+                set_sql = ", ".join(f"{field} = %({field})s" for field in set_fields)
+                values["id"] = log_id
+                values["profile_id"] = profile_id
+                cur.execute(
+                    f"""
+                    UPDATE nutrition_log
+                    SET {set_sql}, updated_at = now()
+                    WHERE {ownership_sql}
+                    RETURNING *
+                    """,
+                    values,
+                )
+                updated_row = cur.fetchone()
+                if not updated_row:
+                    raise KeyError(log_id)
+                updated = dict(updated_row)
                 updated["previous_local_date"] = existing.get("local_date")
                 return updated
 
@@ -1903,6 +2015,75 @@ class PostgresDal(PlanRepository):
             row = cur.fetchone() or {}
         return dict(row)
 
+    def get_nutrition_daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+    ) -> Dict[str, Any]:
+        """Aggregate one profile plus its persisted default legacy lane."""
+
+        sql_text = """
+            WITH entries AS (
+                SELECT nl.*
+                FROM nutrition_log AS nl
+                WHERE nl.local_date = %(target_date)s
+                  AND (
+                      nl.profile_id = %(profile_id)s::bigint
+                      OR (
+                          nl.profile_id IS NULL
+                          AND (
+                              %(profile_id)s::bigint IS NULL
+                              OR EXISTS (
+                                  SELECT 1
+                                  FROM user_profiles AS requested_profile
+                                  WHERE requested_profile.id = %(profile_id)s::bigint
+                                    AND requested_profile.is_default = true
+                                    AND requested_profile.is_active = true
+                              )
+                          )
+                      )
+                  )
+            )
+            SELECT
+                %(target_date)s::date AS local_date,
+                COALESCE(SUM(protein_g), 0)::numeric AS protein_g,
+                COALESCE(SUM(carbs_g), 0)::numeric AS carbs_g,
+                COALESCE(SUM(fat_g), 0)::numeric AS fat_g,
+                COALESCE(SUM(alcohol_g), 0)::numeric AS alcohol_g,
+                COALESCE(SUM(fiber_g), 0)::numeric AS fiber_g,
+                COALESCE(SUM(calories_est), 0)::numeric AS calories_est,
+                COUNT(*)::int AS meals_logged,
+                COALESCE(
+                    (
+                        SELECT jsonb_object_agg(source, entry_count)
+                        FROM (
+                            SELECT source, COUNT(*)::int AS entry_count
+                            FROM entries
+                            GROUP BY source
+                        ) source_counts
+                    ),
+                    '{}'::jsonb
+                ) AS source_breakdown,
+                COALESCE(
+                    (
+                        SELECT jsonb_object_agg(confidence, entry_count)
+                        FROM (
+                            SELECT confidence, COUNT(*)::int AS entry_count
+                            FROM entries
+                            GROUP BY confidence
+                        ) confidence_counts
+                    ),
+                    '{}'::jsonb
+                ) AS confidence_breakdown,
+                MAX(created_at) AS last_logged_at
+            FROM entries;
+        """
+        params = {"profile_id": profile_id, "target_date": target_date}
+        with self._get_cursor() as cur:
+            cur.execute(sql_text, params)
+            row = cur.fetchone() or {}
+        return dict(row)
+
     def get_nutrition_logs(self, target_date: date, *, limit: int = 25) -> List[Dict[str, Any]]:
         safe_limit = max(1, min(int(limit or 25), 100))
         sql_text = """
@@ -1914,6 +2095,50 @@ class PostgresDal(PlanRepository):
         """
         with self._get_cursor() as cur:
             cur.execute(sql_text, (target_date, safe_limit))
+            return [dict(row) for row in cur.fetchall()]
+
+    def get_nutrition_logs_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+        *,
+        limit: int = 25,
+    ) -> List[Dict[str, Any]]:
+        """Return only logs in the resolved profile/default legacy scope."""
+
+        safe_limit = max(1, min(int(limit or 25), 100))
+        sql_text = """
+            SELECT nl.*
+            FROM nutrition_log AS nl
+            WHERE nl.local_date = %(target_date)s
+              AND (
+                  nl.profile_id = %(profile_id)s::bigint
+                  OR (
+                      nl.profile_id IS NULL
+                      AND (
+                          %(profile_id)s::bigint IS NULL
+                          OR EXISTS (
+                              SELECT 1
+                              FROM user_profiles AS requested_profile
+                              WHERE requested_profile.id = %(profile_id)s::bigint
+                                AND requested_profile.is_default = true
+                                AND requested_profile.is_active = true
+                          )
+                      )
+                  )
+              )
+            ORDER BY nl.eaten_at DESC, nl.id DESC
+            LIMIT %(limit)s
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "target_date": target_date,
+                    "limit": safe_limit,
+                },
+            )
             return [dict(row) for row in cur.fetchall()]
 
     def get_nutrition_daily_summaries(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
@@ -1952,6 +2177,76 @@ class PostgresDal(PlanRepository):
         """
         with self._get_cursor() as cur:
             cur.execute(sql_text, (start_date, end_date, start_date, end_date))
+            return cur.fetchall()
+
+    def get_nutrition_daily_summaries_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+    ) -> List[Dict[str, Any]]:
+        """Return date aggregates within one resolved profile/default scope."""
+
+        sql_text = """
+            WITH days AS (
+                SELECT generate_series(
+                    %(start_date)s::date,
+                    %(end_date)s::date,
+                    interval '1 day'
+                )::date AS local_date
+            ),
+            aggregates AS (
+                SELECT
+                    nl.local_date,
+                    SUM(nl.protein_g)::numeric AS protein_g,
+                    SUM(nl.carbs_g)::numeric AS carbs_g,
+                    SUM(nl.fat_g)::numeric AS fat_g,
+                    SUM(nl.alcohol_g)::numeric AS alcohol_g,
+                    SUM(nl.fiber_g)::numeric AS fiber_g,
+                    SUM(nl.calories_est)::numeric AS calories_est,
+                    COUNT(*)::int AS meals_logged
+                FROM nutrition_log AS nl
+                WHERE nl.local_date BETWEEN %(start_date)s AND %(end_date)s
+                  AND (
+                      nl.profile_id = %(profile_id)s::bigint
+                      OR (
+                          nl.profile_id IS NULL
+                          AND (
+                              %(profile_id)s::bigint IS NULL
+                              OR EXISTS (
+                                  SELECT 1
+                                  FROM user_profiles AS requested_profile
+                                  WHERE requested_profile.id = %(profile_id)s::bigint
+                                    AND requested_profile.is_default = true
+                                    AND requested_profile.is_active = true
+                              )
+                          )
+                      )
+                  )
+                GROUP BY nl.local_date
+            )
+            SELECT
+                days.local_date AS date,
+                COALESCE(aggregates.protein_g, 0)::numeric AS protein_g,
+                COALESCE(aggregates.carbs_g, 0)::numeric AS carbs_g,
+                COALESCE(aggregates.fat_g, 0)::numeric AS fat_g,
+                COALESCE(aggregates.alcohol_g, 0)::numeric AS alcohol_g,
+                COALESCE(aggregates.fiber_g, 0)::numeric AS fiber_g,
+                COALESCE(aggregates.calories_est, 0)::numeric AS calories_est,
+                COALESCE(aggregates.meals_logged, 0)::int AS meals_logged
+            FROM days
+            LEFT JOIN aggregates ON aggregates.local_date = days.local_date
+            ORDER BY days.local_date ASC;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+            )
             return cur.fetchall()
 
     def save_wger_log(self, day: date, exercise_id: int, set_number: int, reps: int, weight_kg: Optional[float], rir: Optional[float]) -> None:

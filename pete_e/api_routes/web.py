@@ -921,8 +921,11 @@ def console_nutrition(request: Request):
         request,
         "nutrition",
         template_name="console/nutrition.html",
-        context_loader=lambda _user: {
-            "nutrition_view": _console_read_model().nutrition(target_date=_operator_today())
+        context_loader=lambda user: {
+            "nutrition_view": _console_read_model().nutrition(
+                target_date=_operator_today(),
+                principal=AuthenticatedPrincipal.for_user(user),
+            )
         },
     )
 
@@ -934,9 +937,20 @@ def console_create_nutrition_log(request: Request, payload: dict[str, Any] | Non
     cleaned = _clean_form_payload(payload)
     try:
         dependencies.enforce_command_rate_limit(request, command)
-        log = dependencies.get_nutrition_service().log_macros(cleaned)
+        resolved = dependencies.get_profile_service().resolve_profile(
+            None,
+            principal=AuthenticatedPrincipal.for_user(user),
+        )
+        log = dependencies.get_nutrition_service().log_macros_for_profile(
+            resolved.id,
+            cleaned,
+            timezone_name=resolved.timezone,
+        )
         local_date = str(log.get("local_date") or _operator_today().isoformat())[:10]
-        summary = dependencies.get_nutrition_service().daily_summary(local_date)
+        summary = dependencies.get_nutrition_service().daily_summary_for_profile(
+            resolved.id,
+            local_date,
+        )
     except ApplicationError as exc:
         _audit_command_failure(request, command, exc)
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
@@ -952,9 +966,21 @@ def console_update_nutrition_log(log_id: int, request: Request, payload: dict[st
     cleaned = _clean_form_payload(payload)
     try:
         dependencies.enforce_command_rate_limit(request, command)
-        log = dependencies.get_nutrition_service().update_log(log_id, cleaned)
+        resolved = dependencies.get_profile_service().resolve_profile(
+            None,
+            principal=AuthenticatedPrincipal.for_user(user),
+        )
+        log = dependencies.get_nutrition_service().update_log_for_profile(
+            resolved.id,
+            log_id,
+            cleaned,
+            timezone_name=resolved.timezone,
+        )
         local_date = str(log.get("local_date") or _operator_today().isoformat())[:10]
-        summary = dependencies.get_nutrition_service().daily_summary(local_date)
+        summary = dependencies.get_nutrition_service().daily_summary_for_profile(
+            resolved.id,
+            local_date,
+        )
     except ApplicationError as exc:
         _audit_command_failure(request, command, exc)
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc

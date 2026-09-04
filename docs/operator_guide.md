@@ -33,7 +33,7 @@ The important operating concepts are:
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
 - `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and export
 - `wger_export_log`: record of what was exported to wger
-- `nutrition_log`: immutable approximate macro events supplied by the GPT layer; Postgres is the source of truth
+- `nutrition_log`: approximate macro events with nullable persisted profile ownership; Postgres is the source of truth
 
 Current plan generation behaviour:
 
@@ -92,6 +92,24 @@ selection retain their existing methods: readiness calibration, lifecycle and
 strength-test evaluation, plan repair, weekly automation, stored-week
 replacement, and normal Wger export are unchanged. Their explicit IDs are not
 caller-controlled API read inputs.
+
+Nutrition API and browser-console access resolves the authenticated principal's
+requested or default profile before reading or writing any log data. New rows
+store the resolved persisted `user_profiles.id`; settings-only operation keeps
+the null-owned compatibility lane. The active persisted default profile may
+include and update null-owned history alongside its owned rows, while
+non-default profiles cannot access those legacy rows. This decision is checked
+from current persisted `is_default` and `is_active` state, never from a supplied
+slug, source, context, or request metadata.
+
+An explicit nutrition `log_id` is a locator, not authorization. Both the locked
+read and final update carry the ownership predicate. Missing IDs, another
+profile's IDs, and unauthorized legacy IDs all produce the same
+`404 nutrition_log_not_found` response without revealing ownership. Daily
+aggregates union the default profile's owned and legacy rows once; other
+profiles aggregate only owned rows. Existing public nutrition DTOs omit
+`profile_id`. Trusted internal null-owned nutrition methods remain for legacy
+orchestrator and messaging paths that do not accept caller-controlled log IDs.
 
 ## 2. First-Time Setup
 

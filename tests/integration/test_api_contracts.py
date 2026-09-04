@@ -40,6 +40,11 @@ class _NutritionServiceFake:
             "warnings": [],
         }
 
+    def log_macros_for_profile(self, profile_id, payload, *, timezone_name=None):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.log_macros(payload)
+
     def update_log(self, log_id: int, payload):
         return {
             "id": log_id,
@@ -53,6 +58,18 @@ class _NutritionServiceFake:
             "warnings": [],
         }
 
+    def update_log_for_profile(
+        self,
+        profile_id,
+        log_id: int,
+        payload,
+        *,
+        timezone_name=None,
+    ):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.update_log(log_id, payload)
+
     def daily_summary(self, date: str):
         return {
             "date": date,
@@ -65,6 +82,10 @@ class _NutritionServiceFake:
             "meals_logged": 4,
         }
 
+    def daily_summary_for_profile(self, profile_id, date: str):
+        assert profile_id == 41
+        return self.daily_summary(date)
+
 
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch):
@@ -72,6 +93,16 @@ def client(monkeypatch: pytest.MonkeyPatch):
         dependencies.settings,
         "PETEEEBOT_API_KEY",
         SecretStr("test-key"),
+    )
+    monkeypatch.setattr(
+        nutrition,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
     )
     with TestClient(api.app) as test_client:
         yield test_client

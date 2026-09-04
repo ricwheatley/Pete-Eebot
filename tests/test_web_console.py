@@ -303,6 +303,10 @@ class _NutritionService:
             },
         }
 
+    def daily_summary_for_profile(self, profile_id, iso_date: str):
+        assert profile_id == 41
+        return self.daily_summary(iso_date)
+
     def daily_logs(self, iso_date: str, *, limit: int = 25):
         if not self.meals_logged:
             return []
@@ -327,13 +331,34 @@ class _NutritionService:
             }
         ]
 
+    def daily_logs_for_profile(self, profile_id, iso_date: str, *, limit: int = 25):
+        assert profile_id == 41
+        return self.daily_logs(iso_date, limit=limit)
+
     def log_macros(self, payload):
         self.created.append(payload)
         return {"id": 9, "local_date": date.today().isoformat(), "protein_g": payload.get("protein_g")}
 
+    def log_macros_for_profile(self, profile_id, payload, *, timezone_name=None):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.log_macros(payload)
+
     def update_log(self, log_id, payload):
         self.updated.append({"log_id": log_id, "payload": payload})
         return {"id": log_id, "local_date": date.today().isoformat(), **payload}
+
+    def update_log_for_profile(
+        self,
+        profile_id,
+        log_id,
+        payload,
+        *,
+        timezone_name=None,
+    ):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.update_log(log_id, payload)
 
 
 class _JobService:
@@ -494,7 +519,10 @@ def _install_console_services(monkeypatch: pytest.MonkeyPatch, user_service: _Us
         dependencies,
         "get_profile_service",
         lambda: SimpleNamespace(
-            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
         ),
     )
     monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda *_args, **_kwargs: None)
@@ -669,6 +697,16 @@ def test_console_nutrition_create_and_edit_use_service_validation_and_csrf(monke
     audit_events: list[dict] = []
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: nutrition_service)
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
+    )
     monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda request, command: None)
     monkeypatch.setattr(dependencies, "audit_command_event", lambda request, **event: audit_events.append(event))
 
@@ -721,6 +759,16 @@ def test_nutrition_page_renders_missing_daily_summary_state(monkeypatch: pytest.
     monkeypatch.setattr(dependencies, "get_metrics_service", lambda: _MetricsService())
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService(meals_logged=0))
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
+    )
 
     response = web.console_nutrition(
         _Request(path="/console/nutrition", cookies={dependencies.session_cookie_name(): service.token})

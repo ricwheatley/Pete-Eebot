@@ -527,9 +527,20 @@ class WebConsoleReadModel:
             "metric_catalog": _build_metric_catalog([row for row in trend_rows if isinstance(row, dict)]),
         }
 
-    def nutrition(self, *, target_date: date) -> dict[str, Any]:
+    def nutrition(
+        self,
+        *,
+        target_date: date,
+        principal: AuthenticatedPrincipal,
+    ) -> dict[str, Any]:
+        if self._profile_service is None:
+            raise RuntimeError("Profile service is required for nutrition reads")
+        profile = self._profile_service.resolve_profile(None, principal=principal)
         summary = _safe_load(
-            lambda: self._nutrition_service.daily_summary(target_date.isoformat()),
+            lambda: self._nutrition_service.daily_summary_for_profile(
+                profile.id,
+                target_date.isoformat(),
+            ),
             {
                 "date": target_date.isoformat(),
                 "meals_logged": 0,
@@ -539,7 +550,13 @@ class WebConsoleReadModel:
             },
         )
         logs = _safe_load(
-            lambda: {"rows": self._nutrition_service.daily_logs(target_date.isoformat(), limit=25)},
+            lambda: {
+                "rows": self._nutrition_service.daily_logs_for_profile(
+                    profile.id,
+                    target_date.isoformat(),
+                    limit=25,
+                )
+            },
             {"rows": []},
         ).get("rows", [])
         summary["logs"] = logs

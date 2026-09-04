@@ -35,6 +35,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260902_add_strength_programme_episodes",
     "20260902_profile_scope_strength_evidence",
     "20260903_profile_scope_training_plans",
+    "20260904_profile_scope_nutrition_logs",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -487,6 +488,48 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
            AND to_regprocedure(
                    'public.sp_plan_for_week(date,bigint)'
                ) IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260904_profile_scope_nutrition_logs",
+        "profile-owned nutrition logs with scoped idempotency and lookup indexes",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'nutrition_log'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_nutrition_log_profile'
+                     AND conrelid = to_regclass('public.nutrition_log')
+                     AND confdeltype = 'c'
+               )
+           AND to_regclass('public.ux_nutrition_log_profile_dedupe') IS NOT NULL
+           AND to_regclass('public.ux_nutrition_log_legacy_dedupe') IS NOT NULL
+           AND to_regclass(
+                   'public.ux_nutrition_log_profile_client_event'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_nutrition_log_legacy_client_event'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ix_nutrition_log_profile_local_date'
+               ) IS NOT NULL
+           AND to_regclass('public.ix_nutrition_log_profile_id') IS NOT NULL
+           AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'ux_nutrition_log_dedupe_fingerprint'
+                     AND conrelid = to_regclass('public.nutrition_log')
+               )
+           AND to_regclass(
+                   'public.ux_nutrition_log_client_event_id'
+               ) IS NULL
         """,
     ),
 )

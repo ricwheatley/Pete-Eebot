@@ -7,18 +7,19 @@ athlete/person whose training, health, and nutrition context is being viewed.
 ## Compatibility
 
 - Existing single-user behavior remains the default.
-- `training_plans.profile_id` now stores nullable plan ownership. Plan weeks and
-  workouts inherit that ownership through the plan and do not duplicate the
-  column. Health observations, nutrition logs, Wger logs, and summary views
-  remain global or unowned.
+- `training_plans.profile_id` and `nutrition_log.profile_id` now store nullable
+  ownership at their aggregate roots. Plan weeks and workouts inherit plan
+  ownership and do not duplicate the column. Health observations, Wger logs,
+  and the general health summary remain global or unowned.
 - If no database profile is configured, application services resolve the default
   profile from the existing `USER_DATE_OF_BIRTH`, `USER_HEIGHT_CM`,
   `USER_GOAL_WEIGHT_KG`, and `USER_TIMEZONE` settings.
 - The migration inserts a `default` profile shell. Any missing database profile
   fields continue to fall back to the existing environment settings.
 - Optional API profile selection is available on goal/coach state, plan
-  day/week, plan-context, and explicit decision-trace reads through the
-  `profile` query parameter. Data without a profile key remains shared.
+  day/week, plan-context, explicit decision-trace reads, nutrition create and
+  explicit-ID update, and nutrition daily summary through the `profile` query
+  parameter. Omitted selection remains principal-aware.
 
 ## Authorization semantics
 
@@ -52,6 +53,25 @@ settings-only identity can read only the sole active legacy plan. Plan metadata
 is diagnostic and cannot establish ownership. Missing and wrong-profile plans
 both return `404 plan_not_found`, just as missing and unassigned profile slugs
 share `404 profile_not_found`.
+
+Nutrition logs use persisted ownership independently of plan ownership. New
+profile-facing writes store exactly the profile ID returned by
+`ProfileService`; neither `profile_id` in a body nor source/context metadata is
+accepted as authority. A known nutrition `log_id` is likewise only a locator:
+the persistence update must match the resolved profile. Missing and
+wrong-profile IDs share `404 nutrition_log_not_found`, so the response does not
+disclose whether the row exists, its owner, or its legacy status.
+
+Historical nutrition rows remain null-owned because no authoritative owner
+exists in the old schema. A settings-only identity can use that lane. When a
+persisted profile is active and currently marked as the single global default,
+its reads and aggregates include owned rows plus null-owned history and it may
+update either; each row is selected once. Non-default profiles can access only
+their owned rows. Default/active status is tested from persisted database state,
+not a caller-supplied slug. Profile deletion cascades owned nutrition rows and
+leaves null-owned history intact. Profile-scoped partial unique indexes retain
+fingerprint and client-event idempotency without allowing a duplicate lookup to
+cross an ownership lane.
 
 Assign every non-owner browser user before expecting profile-derived console or
 API reads to succeed. For example:
@@ -87,6 +107,8 @@ curl -sS -H "X-API-Key: $PETEEEBOT_API_KEY" \
   "http://127.0.0.1:8000/api/v1/goal_state"
 curl -sS -H "X-API-Key: $PETEEEBOT_API_KEY" \
   "http://127.0.0.1:8000/api/v1/coach_state?date=$(date +%F)"
+curl -sS -H "X-API-Key: $PETEEEBOT_API_KEY" \
+  "http://127.0.0.1:8000/api/v1/nutrition/daily-summary?date=$(date +%F)"
 ```
 
 Expected result: machine-key responses include a `profile` object with slug
@@ -113,10 +135,11 @@ psql "$DATABASE_URL" -c "\copy auth_user_profiles TO 'auth_user_profiles_backup.
 
 ## Future Profile-Scoped Data
 
-Plan ownership is now isolated at the `training_plans` aggregate root. Before
+Plan and nutrition ownership are now isolated at their aggregate roots. Before
 storing multiple independent athletes in one database, add explicit nullable
 `profile_id` columns and backfills only to the remaining global aggregates that
 need isolation, then tighten their reads and writes around a resolved profile.
-Health, running, adherence, exercise-difficulty, nutrition, and Wger evidence
-remain global or unowned; per-profile provider accounts and generation locks
-also remain future work.
+Health, running, adherence, exercise-difficulty, and Wger evidence remain global
+or unowned; trusted legacy nutrition consumers that do not accept external log
+IDs retain their old methods. Per-profile provider accounts and generation
+locks also remain future work.
