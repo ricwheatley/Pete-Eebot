@@ -135,6 +135,17 @@ class DataAccessLayer(ABC):
         return []
         """Perform get recent running workouts."""
 
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int = 14,
+        end_date: Optional[date] = None,
+    ) -> List[Dict[str, Any]]:
+        """Return provider runs from exactly one authorized profile scope."""
+
+        raise NotImplementedError("profile-aware running persistence is unavailable")
+
     def get_recent_strength_workouts(
         self,
         *,

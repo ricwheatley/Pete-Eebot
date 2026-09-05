@@ -193,6 +193,12 @@
       "filename": "20260905_profile_scope_health_sources.sql",
       "sha256": "cfd90d5be4f1686e3e7d704e3bc584a061ef37dbed2d2ba0dd4b038112dedb72",
       "transactional": true
+    },
+    {
+      "revision": "20260906_profile_scope_structured_running",
+      "filename": "20260906_profile_scope_structured_running.sql",
+      "sha256": "d6148883e89ba223f8960164e5f4579e3f353b5e73e9cd7c7439d5aeda1ea1f3",
+      "transactional": true
     }
   ]
 }

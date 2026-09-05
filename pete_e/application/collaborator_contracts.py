@@ -25,6 +25,14 @@ class DataAccessContract(Protocol):
 
     def get_recent_running_workouts(self, *, days: int, end_date: date) -> Iterable[Any]: ...
 
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int,
+        end_date: date,
+    ) -> Iterable[Any]: ...
+
 
 class PlanGenerationContract(Protocol):
     def create_next_plan_for_cycle(self, *, start_date: date) -> int: ...

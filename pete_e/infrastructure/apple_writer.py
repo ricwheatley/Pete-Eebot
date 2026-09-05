@@ -110,6 +110,7 @@ class AppleHealthWriter:
         data: List[dict],
         *,
         conflict_predicate: str | None = None,
+        update_predicate: str | None = None,
     ):
         """A generic, high-performance bulk upsert function."""
         if not data:
@@ -124,6 +125,8 @@ class AppleHealthWriter:
                     sql.SQL("{} = EXCLUDED.{}").format(sql.Identifier(k), sql.Identifier(k)) for k in update_keys
                 )
             )
+            if update_predicate:
+                conflict_action += sql.SQL(" WHERE ") + sql.SQL(update_predicate)
         else:
             conflict_action = sql.SQL("DO NOTHING")
 
@@ -243,6 +246,7 @@ class AppleHealthWriter:
         workout_header_data = [
             {
                 "workout_id": w.workout_id,
+                "profile_id": self.profile_id,
                 "type_id": self._workout_type_cache[w.type_name],
                 "device_id": self._device_cache[w.device_name],
                 "start_time": self._utc_to_naive(w.start_time),
@@ -256,17 +260,43 @@ class AppleHealthWriter:
             for w in parsed_data["workout_headers"]
         ]
         update_cols = ["type_id", "device_id", "start_time", "end_time", "duration_sec", "location", "total_distance_km", "total_active_energy_kj", "avg_intensity", "elevation_gain_m", "environment_temp_degc", "environment_humidity_percent"]
-        self._execute_many_upsert("Workout", ["workout_id"], update_cols, workout_header_data)
+        self._execute_many_upsert(
+            "Workout",
+            ["workout_id"],
+            update_cols,
+            workout_header_data,
+            update_predicate=(
+                '"Workout".profile_id IS NOT DISTINCT FROM EXCLUDED.profile_id'
+            ),
+        )
 
-        self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"]])
-        self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"]])
-        self._execute_many_upsert("WorkoutActiveEnergy", ["workout_id", "offset_sec"], ["energy_kcal"], [asdict(p) for p in parsed_data["workout_energy"]])
-        self._execute_many_upsert("WorkoutHeartRateRecovery", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr_recovery"]])
+        # A provider UUID is the authoritative workout identity. An existing
+        # row from another ownership lane is neither reassigned nor updated,
+        # and its child samples must not be mutated by this ingestion.
+        workout_ids_in_batch = [w["workout_id"] for w in workout_header_data]
+        allowed_workout_ids: set[str] = set()
+        if workout_ids_in_batch:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT workout_id::text
+                    FROM "Workout"
+                    WHERE workout_id = ANY(%s::uuid[])
+                      AND profile_id IS NOT DISTINCT FROM %s
+                    """,
+                    (workout_ids_in_batch, self.profile_id),
+                )
+                allowed_workout_ids = {str(row[0]) for row in cur.fetchall()}
+
+        self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutActiveEnergy", ["workout_id", "offset_sec"], ["energy_kcal"], [asdict(p) for p in parsed_data["workout_energy"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutHeartRateRecovery", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr_recovery"] if p.workout_id in allowed_workout_ids])
 
         # After inserting granular data, calculate and update totals where they were NULL.
-        workout_ids_in_batch = [w['workout_id'] for w in workout_header_data]
-        if not workout_ids_in_batch:
+        if not allowed_workout_ids:
             return
+        workout_ids_in_batch = sorted(allowed_workout_ids)
 
         with self.conn.cursor() as cur:
             log_utils.info(f"Calculating and backfilling summary data for {len(workout_ids_in_batch)} workout(s)...")
@@ -278,7 +308,7 @@ class AppleHealthWriter:
                 FROM (
                     SELECT workout_id, SUM(energy_kcal) * 4.184 AS calculated_kj
                     FROM "WorkoutActiveEnergy"
-                    WHERE workout_id = ANY(%s)
+                    WHERE workout_id = ANY(%s::uuid[])
                     GROUP BY workout_id
                 ) AS sub
                 WHERE w.workout_id = sub.workout_id AND w.total_active_energy_kj IS NULL;
@@ -300,7 +330,7 @@ class AppleHealthWriter:
                     WHERE
                         mt.name = 'distance_walking_running'
                         AND dm.profile_id IS NOT DISTINCT FROM %s
-                        AND w_sub.workout_id = ANY(%s)
+                        AND w_sub.workout_id = ANY(%s::uuid[])
                     GROUP BY
                         w_sub.workout_id
                 ) AS sub

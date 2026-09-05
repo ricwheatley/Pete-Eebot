@@ -37,6 +37,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260903_profile_scope_training_plans",
     "20260904_profile_scope_nutrition_logs",
     "20260905_profile_scope_health_sources",
+    "20260906_profile_scope_structured_running",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -548,6 +549,28 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
               'DailyHeartRateSummary',
               'DailySleepSummary'
           )
+        """,
+    ),
+    SchemaProbe(
+        "20260906_profile_scope_structured_running",
+        "profile-owned structured Apple workout observations",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'Workout'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_workout_profile'
+                     AND conrelid = to_regclass('public."Workout"')
+                     AND confdeltype = 'r'
+               )
+           AND to_regclass('public.ix_workout_profile_start_time') IS NOT NULL
         """,
     ),
 )

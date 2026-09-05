@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from typing import Any, Callable, Mapping, Protocol
 
 from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.domain.plan_generation_context import (
     AthleteReference,
@@ -76,6 +77,7 @@ class LegacyPlanGenerationContextAssembler:
             end_date=running_end_date,
         )
         running, running_provenance = self._load_running_observations(
+            profile,
             end_date=running_end_date
         )
         resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
@@ -141,6 +143,7 @@ class LegacyPlanGenerationContextAssembler:
             end_date=running_end_date,
         )
         running, running_provenance = self._load_running_observations(
+            profile,
             end_date=running_end_date
         )
         resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
@@ -262,31 +265,45 @@ class LegacyPlanGenerationContextAssembler:
 
     def _load_running_observations(
         self,
+        profile: UserProfile,
         *,
         end_date: date,
     ) -> tuple[list[dict[str, Any]], PlanGenerationInputProvenance]:
-        loader = getattr(self._data_source, "get_recent_running_workouts", None)
-        if not callable(loader):
+        if not callable(
+            getattr(
+                self._data_source,
+                "get_recent_running_workouts_for_profile",
+                None,
+            )
+        ):
             return [], self._missing_provenance(
-                "running observation reader unavailable"
+                "profile-scoped running observation reader unavailable"
             )
         try:
-            observations = list(
-                loader(days=self.RUNNING_HISTORY_DAYS, end_date=end_date) or []
+            observations = ProfileRunningReader(
+                self._data_source,
+                profile,
+            ).get_recent_running_workouts(
+                days=self.RUNNING_HISTORY_DAYS,
+                end_date=end_date,
             )
         except Exception as exc:  # pragma: no cover - environment specific
             self._warning_sink(
-                f"Running planner could not load recent run workouts: {exc}"
+                "Running planner could not load profile-scoped run workouts "
+                f"({type(exc).__name__})."
             )
             return [], self._missing_provenance(
                 f"running observation read failed: {type(exc).__name__}"
             )
         return observations, PlanGenerationInputProvenance(
-            source=PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS,
+            source=(
+                PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS
+            ),
             available=bool(observations),
             detail=(
-                f"persisted running workouts from the {self.RUNNING_HISTORY_DAYS}-day "
-                f"window ending {end_date.isoformat()}"
+                "authorized source-level provider running workouts from the "
+                f"{self.RUNNING_HISTORY_DAYS}-day window ending "
+                f"{end_date.isoformat()}"
             ),
             record_count=len(observations),
         )

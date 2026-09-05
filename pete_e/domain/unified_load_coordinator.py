@@ -47,7 +47,7 @@ class SessionConstraintSet:
 
 @dataclass(frozen=True)
 class GlobalTrainingContext:
-    """Hybrid planner context: scoped health plus global training facts."""
+    """Hybrid context: scoped health/running plus global strength facts."""
 
     plan_start_date: date
     week_number: int
@@ -62,20 +62,32 @@ class GlobalTrainingContext:
     adherence_ratio: Optional[float] = None
     insufficient_data_flags: tuple[str, ...] = ()
     health_data_source: str = "profile_scoped_health_unavailable"
-    training_data_scope: str = "global"
+    running_data_source: str = "profile_scoped_running_unavailable"
+    training_data_scope: str = (
+        "hybrid_scoped_health_running_global_strength_adherence"
+    )
 
 
 class ContextAssembler:
-    """Collect global training facts and separately supplied scoped health."""
+    """Collect global strength facts and separately supplied scoped inputs."""
 
-    def __init__(self, dal: Any, *, health_source: Any | None = None) -> None:
+    def __init__(
+        self,
+        dal: Any,
+        *,
+        health_source: Any | None = None,
+        running_source: Any | None = None,
+    ) -> None:
         self._dal = dal
         self._health_source = health_source
+        self._running_source = running_source
 
     def assemble(self, *, plan_start_date: date, week_number: int, goal_phase: str = "build") -> GlobalTrainingContext:
         flags: list[str] = []
         training_maxes = self._safe_call("get_latest_training_maxes", default={})
-        running = self._safe_call("get_recent_running_workouts", default=[], kwargs={"days": 14, "end_date": plan_start_date})
+        running, running_data_source = self._load_profile_scoped_running(
+            plan_start_date
+        )
         health, health_data_source = self._load_profile_scoped_health()
         strength = self._safe_call("get_recent_strength_workouts", default=[], kwargs={"days": 14, "end_date": plan_start_date})
         adherence = self._safe_call("get_recent_adherence_signal", default=None, kwargs={"days": 21, "end_date": plan_start_date})
@@ -104,6 +116,7 @@ class ContextAssembler:
             adherence_ratio=adherence,
             insufficient_data_flags=tuple(flags),
             health_data_source=health_data_source,
+            running_data_source=running_data_source,
         )
 
     def _load_profile_scoped_health(self) -> tuple[List[Dict[str, Any]], str]:
@@ -116,6 +129,27 @@ class ContextAssembler:
             return list(loader(21) or []), "profile_scoped_health_sources"
         except Exception:
             return [], "profile_scoped_health_unavailable"
+
+    def _load_profile_scoped_running(
+        self,
+        end_date: date,
+    ) -> tuple[List[Dict[str, Any]], str]:
+        """Load optional running without consulting the global training DAL."""
+
+        loader = getattr(
+            self._running_source,
+            "get_recent_running_workouts",
+            None,
+        )
+        if not callable(loader):
+            return [], "profile_scoped_running_unavailable"
+        try:
+            return (
+                list(loader(days=14, end_date=end_date) or []),
+                "profile_scoped_structured_running_observations",
+            )
+        except Exception:
+            return [], "profile_scoped_running_unavailable"
 
     def _safe_call(self, fn_name: str, *, default: Any, args: tuple[Any, ...] = (), kwargs: Optional[dict[str, Any]] = None) -> Any:
         fn = getattr(self._dal, fn_name, None)
@@ -233,7 +267,15 @@ class UnifiedLoadCoordinator:
                     "readiness_score": context.readiness_score,
                     "insufficient_data_flags": list(context.insufficient_data_flags),
                     "health_data_source": context.health_data_source,
+                    "running_data_source": context.running_data_source,
                     "training_data_scope": context.training_data_scope,
+                    "global_training_sources": [
+                        "training_maxes",
+                        "wger_strength",
+                        "adherence",
+                        "exercise_difficulty",
+                        "exercise_catalogue",
+                    ],
                 },
             )
         )

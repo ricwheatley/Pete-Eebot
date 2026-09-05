@@ -346,7 +346,7 @@ class PlanService:
             },
             "scope": {
                 "health_recovery": "profile_scoped_authorized_source_rows",
-                "running_workouts": "global",
+                "running_workouts": "profile_scoped_authorized_provider_rows",
                 "wger_strength": "global",
                 "adherence": "global",
                 "exercise_difficulty": "global",

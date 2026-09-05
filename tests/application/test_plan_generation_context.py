@@ -98,14 +98,18 @@ class ReadOnlyDataSource:
     ) -> list[dict[str, Any]]:  # pragma: no cover - guard
         raise AssertionError("profile-aware planning must not query global health")
 
-    def get_recent_running_workouts(
+    def get_recent_running_workouts_for_profile(
         self,
+        profile_id: int | None,
         *,
         days: int,
         end_date: date,
     ) -> list[dict[str, Any]]:
-        self.calls.append(("running", days, end_date))
+        self.calls.append(("profile_running", profile_id, days, end_date))
         return self.running
+
+    def get_recent_running_workouts(self, **_kwargs: Any):  # pragma: no cover - guard
+        raise AssertionError("profile-aware planning must not query global running")
 
     def save_full_plan(self, _payload: object) -> int:  # pragma: no cover - guard
         raise AssertionError("context assembly must be read-only")
@@ -164,7 +168,7 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
             date(2026, 9, 6),
             "Europe/London",
         ),
-        ("running", 180, date(2026, 9, 6)),
+        ("profile_running", 41, 180, date(2026, 9, 6)),
     ]
     assert profile_source.calls == 1
 
@@ -332,9 +336,15 @@ def test_managed_assembly_keeps_episode_owner_when_another_profile_is_default() 
                 }
             ]
 
-        def get_recent_running_workouts(self, *, days: int, end_date: date):
-            events.append(("running", None))
-            return [{"date": end_date, "distance_km": 8.0, "scope": "global"}]
+        def get_recent_running_workouts_for_profile(
+            self,
+            profile_id: int | None,
+            *,
+            days: int,
+            end_date: date,
+        ):
+            events.append(("running", profile_id))
+            return [{"date": end_date, "distance_km": 8.0, "scope": profile_id}]
 
     class GoalRepository:
         def get_for_profile(self, profile_id: int) -> RunningGoal:
@@ -353,9 +363,10 @@ def test_managed_assembly_keeps_episode_owner_when_another_profile_is_default() 
 
     assert context.athlete_ref.profile_id == 41
     assert context.copy_health_observations()[0]["health_owner"] == 41
-    assert context.copy_running_observations()[0]["scope"] == "global"
+    assert context.copy_running_observations()[0]["scope"] == 41
     assert ("unexpected_default", 99) not in events
     assert events.index(("profile", 41)) < events.index(("health", 41))
+    assert events.index(("profile", 41)) < events.index(("running", 41))
     assert ("training_maxes", 41) in events
     assert ("goal", 41) in events
 
@@ -369,7 +380,9 @@ def test_settings_only_assembly_reads_only_the_null_owned_health_lane() -> None:
     ).assemble(generation_date=GENERATION_DATE)
 
     health_call = next(call for call in source.calls if call[0] == "profile_health")
+    running_call = next(call for call in source.calls if call[0] == "profile_running")
     assert health_call[1] is None
+    assert running_call[1] is None
     assert context.athlete_ref.profile_id is None
     assert (
         context.provenance.recent_health_observations.source
@@ -396,6 +409,30 @@ def test_optional_scoped_health_failure_never_uses_global_summary_history() -> N
         is PlanGenerationSource.MISSING_UNAVAILABLE
     )
     assert warnings and "profile-scoped health" in warnings[0]
+
+
+def test_optional_scoped_running_failure_never_uses_global_workout_history() -> None:
+    warnings: list[str] = []
+
+    class FailingRunningSource(ReadOnlyDataSource):
+        def get_recent_running_workouts_for_profile(self, *args: Any, **kwargs: Any):
+            raise OSError("scoped running unavailable")
+
+        def get_recent_running_workouts(self, **_kwargs: Any):  # pragma: no cover
+            raise AssertionError("scoped running failure must not query global history")
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=FailingRunningSource(),
+        settings_source=_settings(),
+        warning_sink=warnings.append,
+    ).assemble(generation_date=GENERATION_DATE)
+
+    assert context.copy_running_observations() == []
+    assert (
+        context.provenance.recent_running_observations.source
+        is PlanGenerationSource.MISSING_UNAVAILABLE
+    )
+    assert warnings and "profile-scoped run workouts" in warnings[0]
 
 
 def test_profile_assembly_rejects_settings_only_identity() -> None:
@@ -479,7 +516,9 @@ def test_assembler_preserves_legacy_fallbacks_and_marks_missing_inputs() -> None
 
 def _test_context() -> PlanGenerationContext:
     present = PlanGenerationInputProvenance(
-        source=PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS,
+        source=(
+            PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS
+        ),
         available=True,
         detail="test",
         record_count=1,
@@ -594,7 +633,7 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
     )
     assert metadata["scope"] == {
         "health_recovery": "profile_scoped_authorized_source_rows",
-        "running_workouts": "global",
+            "running_workouts": "profile_scoped_authorized_provider_rows",
         "wger_strength": "global",
         "adherence": "global",
         "exercise_difficulty": "global",

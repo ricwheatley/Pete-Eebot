@@ -15,6 +15,7 @@ from pete_e.application.nutrition_service import build_nutrition_context_for_pro
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
@@ -335,6 +336,8 @@ class MetricsService(_DateParserMixin):
         """Perform daily summary."""
 
     def recent_workouts(self, days: int = 14, iso_end_date: str | None = None) -> Dict[str, Any]:
+        """Return the trusted legacy unrestricted workout reporting view."""
+
         resolved_days = max(1, min(days, 90))
         end_date = self._parse_iso_date(iso_end_date, "end_date") if iso_end_date else date.today()
         running_fn = getattr(self._dal, "get_recent_running_workouts", None)
@@ -351,6 +354,44 @@ class MetricsService(_DateParserMixin):
             },
         }
         """Perform recent workouts."""
+
+    def _recent_workouts_for_profile(
+        self,
+        profile: UserProfile,
+        *,
+        days: int,
+        end_date: date,
+    ) -> Dict[str, Any]:
+        """Combine scoped provider runs with deliberately global strength."""
+
+        resolved_days = max(1, min(days, 90))
+        try:
+            running = ProfileRunningReader(
+                self._dal,
+                profile,
+            ).get_recent_running_workouts(
+                days=resolved_days,
+                end_date=end_date,
+            )
+        except Exception:
+            # Running is optional coach-state context. Fail closed to the
+            # existing insufficient-data shape without querying global runs.
+            running = []
+        strength_fn = getattr(self._dal, "get_recent_strength_workouts", None)
+        strength = (
+            strength_fn(days=resolved_days, end_date=end_date)
+            if callable(strength_fn)
+            else []
+        )
+        return {
+            "window": _window_payload(end_date=end_date, days=resolved_days),
+            "running": _json_safe(running),
+            "strength": _json_safe(strength),
+            "data_quality": {
+                "running_available": bool(running),
+                "strength_available": bool(strength),
+            },
+        }
 
     def coach_state(
         self,
@@ -405,7 +446,11 @@ class MetricsService(_DateParserMixin):
         rhr_delta = rhr_7 - rhr_28 if rhr_7 is not None and rhr_28 is not None else None
         hrv_delta = hrv_7 - hrv_28 if hrv_7 is not None and hrv_28 is not None else None
 
-        workouts = self.recent_workouts(days=14, iso_end_date=target_date.isoformat())
+        workouts = self._recent_workouts_for_profile(
+            profile,
+            days=14,
+            end_date=target_date,
+        )
         run_load_7d = self._run_load(workouts.get("running", []), target_date=target_date, days=7)
         strength_load_7d = _sum_field(last_7, "strength_volume_kg")
 

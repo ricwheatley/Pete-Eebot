@@ -36,6 +36,12 @@ persisted active-default state before including legacy rows; no username,
 request metadata, source label, context, or current default is used as a
 migration-time ownership guess.
 
+The structured-running migration adds only nullable `Workout.profile_id` with a
+profile/start-time lookup index. Apple `workout_id` remains the provider UUID
+primary key. Historical workouts are not backfilled or reassigned, and Wger
+tables are unchanged. A foreign key uses `ON DELETE RESTRICT` so deleting a
+profile cannot silently orphan or erase source workout history.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

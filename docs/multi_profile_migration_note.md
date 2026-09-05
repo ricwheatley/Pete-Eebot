@@ -8,10 +8,10 @@ athlete/person whose training, health, and nutrition context is being viewed.
 
 - Existing single-user behavior remains the default.
 - `training_plans.profile_id` and `nutrition_log.profile_id` store nullable
-  ownership at their aggregate roots. Plan weeks and workouts inherit plan
-  ownership and do not duplicate the column. The health source tables needed
-  by daily messaging also carry nullable ownership. Wger logs, workout history,
-  and the mixed legacy `daily_summary`/`body_age_daily` models remain global.
+  ownership at their aggregate roots. Plan weeks and prescribed workouts inherit
+  plan ownership and do not duplicate the column. Health source tables and the
+  structured Apple `Workout` source carry nullable ownership. Wger logs and the
+  mixed legacy `daily_summary`/`body_age_daily` models remain global.
 - If no database profile is configured, application services resolve the default
   profile from the existing `USER_DATE_OF_BIRTH`, `USER_HEIGHT_CM`,
   `USER_GOAL_WEIGHT_KG`, and `USER_TIMEZONE` settings.
@@ -154,12 +154,43 @@ falls back to the unrestricted summary; optional health keeps the established
 sparse/insufficient-data behavior, while required managed readiness keeps its
 error contract.
 
-Planning remains deliberately hybrid. Running/workout history, Wger logs,
-strength workload and volume, adherence, exercise difficulty, and catalogue
-data remain global and retain their existing behavior. Plan-generation
-provenance and readiness source summaries state that split and do not describe
-the result as fully profile-isolated. Per-profile provider credentials and the
-prescription-correctness work described in
+Stage 11 applies the same handoff to structured Apple running observations.
+Normal legacy generation resolves the effective default once. Managed
+assessment/block generation, Sunday rollover, and persisted-plan morning
+guidance inherit the exact episode or plan owner and never resolve a newer
+default afterward. CLI `plan`/`lets-begin`, API/browser plan jobs, and scheduled
+automation all reach those same boundaries. `MetricsService.coach_state` reuses
+its already-authorized profile for run-load reporting.
+
+The active persisted default may read owned `Workout` rows plus authorized
+null-owned legacy rows. A non-default or inactive persisted profile reads only
+owned rows; settings-only identity (`id=None`) reads only null-owned rows.
+Changing or deactivating the default changes legacy eligibility without
+exposing another profile's owned workouts. No row is backfilled, copied, or
+assigned from device, activity, date, request, Telegram, or display metadata.
+
+Apple `workout_id` is already the table primary key and is the stable provider
+natural identity. A collision under another selected owner does not reassign or
+mutate the existing workout or child samples. Different UUIDs remain distinct
+even on the same date with the same type or distance. Because the provider
+identity is globally unique in the existing schema, an owned and legacy copy of
+the exact same identity cannot coexist; the scoped query nevertheless ranks
+owned rows first and returns each identity once.
+
+`ProfileRunningReader` calls only
+`get_recent_running_workouts_for_profile`. Optional failures preserve empty or
+insufficient-running-history behavior and never retry through unrestricted
+`get_recent_running_workouts`, `daily_summary`, or another mixed aggregate. The
+legacy `GET /recent_workouts` report and `scripts/run_ready.sql` diagnostic
+remain unrestricted because neither feeds a coaching decision. No global
+workout refresh or derived running model is needed by scoped planning.
+
+Planning remains deliberately hybrid. Health and structured running are
+profile-scoped; Wger logs, strength workload and volume, lift history,
+adherence, exercise difficulty, catalogue data, plan prescription, and Wger
+export remain global. Plan-generation provenance and unified-planner traces
+state that split and do not describe the result as fully profile-isolated.
+Per-profile provider credentials and the prescription-correctness work in
 `docs/wger_prescription_correctness_roadmap.md` remain future work.
 
 Assign every non-owner browser user before expecting profile-derived console or
@@ -206,8 +237,10 @@ settings. Browser-session smoke tests must use a user assigned to that profile.
 
 ## Rollback
 
-Stage 10 has no schema migration; rolling back its code would restore global
-planning/readiness health and is not safe for multi-profile decisions. A Stage
+Stage 11 adds nullable `Workout.profile_id`; existing rows remain null-owned.
+Rolling back only its code would restore global planning/morning running input
+and is not safe for multi-profile decisions. Stage 10 has no schema migration;
+rolling it back would likewise restore global planning/readiness health. A Stage
 9 code rollback would also restore globally aggregated health messaging.
 Earlier profile-aware plan, API, browser,
 coach-state, and nutrition workflows also depend on the profile tables. Only

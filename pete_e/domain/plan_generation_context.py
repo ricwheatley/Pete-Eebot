@@ -23,6 +23,9 @@ class PlanGenerationSource(str, Enum):
     LEGACY_TRAINING_MAX_FALLBACK = "legacy_training_max_fallback"
     PERSISTED_PROVIDER_OBSERVATIONS = "persisted_provider_observations"
     PROFILE_SCOPED_HEALTH_OBSERVATIONS = "profile_scoped_health_observations"
+    PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS = (
+        "profile_scoped_structured_running_observations"
+    )
     MISSING_UNAVAILABLE = "missing_unavailable"
 
 

@@ -14,6 +14,7 @@ from pete_e.domain.running_planner import RunningGoal
 class CoachDal:
     def __init__(self):
         self.base = date(2024, 1, 1)
+        self.running_profile_ids: list[int | None] = []
         """Initialize this object."""
 
     def get_metrics_overview(self, target_date):
@@ -70,6 +71,16 @@ class CoachDal:
             }
         ]
         """Perform get recent running workouts."""
+
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id,
+        *,
+        days,
+        end_date,
+    ):
+        self.running_profile_ids.append(profile_id)
+        return self.get_recent_running_workouts(days=days, end_date=end_date)
 
     def get_recent_strength_workouts(self, *, days, end_date):
         return [
@@ -215,7 +226,8 @@ def test_profile_daily_summary_and_overview_use_scoped_health_boundary():
 
 
 def test_coach_state_exposes_derived_flags_and_context():
-    payload = MetricsService(CoachDal()).coach_state("2024-01-08", principal=_principal())
+    dal = CoachDal()
+    payload = MetricsService(dal).coach_state("2024-01-08", principal=_principal())
 
     assert payload["derived"]["run_load_7d_km"] == 5.0
     assert payload["derived"]["strength_load_7d_kg"] == 7000.0
@@ -225,7 +237,26 @@ def test_coach_state_exposes_derived_flags_and_context():
     assert payload["nutrition"]["last_7d"]["avg_alcohol_g"] == 15.0
     assert payload["nutrition"]["last_7d"]["avg_fiber_g"] == 20.0
     assert payload["goal_state"]["strength"]["training_maxes_kg"] == {"squat": 120}
+    assert dal.running_profile_ids == [None]
     """Perform test coach state exposes derived flags and context."""
+
+
+def test_coach_state_scoped_running_failure_uses_insufficient_history_only() -> None:
+    class FailingScopedRunningDal(CoachDal):
+        def get_recent_running_workouts_for_profile(self, *args, **kwargs):
+            raise OSError("scoped running unavailable")
+
+        def get_recent_running_workouts(self, **kwargs):  # pragma: no cover - guard
+            raise AssertionError("coach state must not fall back to global running")
+
+    payload = MetricsService(FailingScopedRunningDal()).coach_state(
+        "2024-01-08",
+        principal=_principal(),
+    )
+
+    assert payload["derived"]["run_load_7d_km"] is None
+    assert payload["recent_workouts"]["running"] == []
+    assert payload["recent_workouts"]["data_quality"]["running_available"] is False
 
 
 def test_goal_state_keeps_settings_backed_default_without_profile_repository():

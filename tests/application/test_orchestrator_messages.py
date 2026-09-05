@@ -128,6 +128,15 @@ class _RunGuidanceDal(_SummaryDal):
         ]
         """Perform get recent running workouts."""
 
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int,
+        end_date: date,
+    ):
+        return self.get_recent_running_workouts(days=days, end_date=end_date)
+
     def get_active_plan(self):
         return {
             "id": 7,
@@ -358,6 +367,7 @@ def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
         def __init__(self) -> None:
             super().__init__([], action_date=action_date)
             self.health_profile_ids: list[int | None] = []
+            self.running_profile_ids: list[int | None] = []
 
         def get_active_plan(self):
             return {
@@ -386,6 +396,25 @@ def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
 
         def get_historical_data(self, start_date, end_date):  # pragma: no cover
             raise AssertionError("morning readiness must not query global health")
+
+        def get_recent_running_workouts_for_profile(
+            self,
+            profile_id: int | None,
+            *,
+            days: int,
+            end_date: date,
+        ):
+            self.running_profile_ids.append(profile_id)
+            return [
+                {
+                    "workout_date": end_date,
+                    "total_distance_km": 8.0,
+                    "running_owner": profile_id,
+                }
+            ]
+
+        def get_recent_running_workouts(self, **_kwargs):  # pragma: no cover
+            raise AssertionError("morning readiness must not query global running")
 
     class ProfileRepository:
         def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
@@ -426,8 +455,9 @@ def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
 
     assert result is None
     assert dal.health_profile_ids == [41]
+    assert dal.running_profile_ids == [41]
     assert captured["health_metrics"][0]["health_owner"] == 41  # type: ignore[index]
-    assert captured["recent_runs"]
+    assert captured["recent_runs"][0]["running_owner"] == 41  # type: ignore[index]
 
 
 @pytest.mark.parametrize(

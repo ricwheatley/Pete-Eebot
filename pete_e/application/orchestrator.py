@@ -45,6 +45,7 @@ from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_w
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
@@ -1077,14 +1078,18 @@ class Orchestrator:
             return None
 
         try:
-            run_loader = getattr(dal, "get_recent_running_workouts", None)
-            recent_runs = (
-                run_loader(days=90, end_date=history_end)
-                if callable(run_loader)
-                else []
+            recent_runs = ProfileRunningReader(
+                dal,
+                health_profile,
+            ).get_recent_running_workouts(
+                days=90,
+                end_date=history_end,
             )
         except Exception as exc:  # pragma: no cover - defensive guard
-            log_utils.warn(f"Failed to load recent running workouts: {exc}")
+            log_utils.warn(
+                "Failed to load profile-scoped running workouts; using empty "
+                f"running history ({type(exc).__name__})."
+            )
             recent_runs = []
 
         plan_rows = self._load_daily_plan_rows(action_date, export_context=export_context)

@@ -198,7 +198,7 @@ def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20260905_profile_scope_health_sources"
+    assert upgraded.current_revision == "20260906_profile_scope_structured_running"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT profile_id FROM nutrition_log WHERE id = %s",
@@ -922,3 +922,58 @@ def test_job_ownership_migration_abandons_unowned_legacy_running_rows(
             "SELECT count(*) FROM application_operation_locks WHERE job_id = %s",
             ("legacy-unowned-running",),
         ).fetchone() == (0,)
+
+
+def test_structured_running_migration_preserves_legacy_rows_and_adds_owner(
+    disposable_database_factory,
+) -> None:
+    dsn = disposable_database_factory("runningscope")
+    upgrade_database(dsn, target_revision="20260905_profile_scope_health_sources")
+    workout_id = "10000000-0000-0000-0000-000000000001"
+    with psycopg.connect(dsn) as connection:
+        type_id = connection.execute(
+            'INSERT INTO "WorkoutType" (name) VALUES (\'Outdoor Run\') RETURNING type_id'
+        ).fetchone()[0]
+        device_id = connection.execute(
+            'INSERT INTO "Device" (name) VALUES (\'Migration Watch\') RETURNING device_id'
+        ).fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO "Workout" (
+                workout_id, type_id, device_id, start_time, end_time, duration_sec,
+                total_distance_km
+            ) VALUES (%s, %s, %s, TIMESTAMP '2026-09-01 08:00:00',
+                      TIMESTAMP '2026-09-01 08:30:00', 1800, 5)
+            """,
+            (workout_id, type_id, device_id),
+        )
+
+    upgraded = upgrade_database(dsn)
+
+    assert upgraded.compatible is True
+    assert upgraded.current_revision == "20260906_profile_scope_structured_running"
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            'SELECT profile_id FROM "Workout" WHERE workout_id = %s',
+            (workout_id,),
+        ).fetchone() == (None,)
+        assert connection.execute(
+            """
+            SELECT is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'Workout'
+              AND column_name = 'profile_id'
+            """
+        ).fetchone() == ("YES",)
+        assert connection.execute(
+            """
+            SELECT confdeltype
+            FROM pg_constraint
+            WHERE conname = 'fk_workout_profile'
+              AND conrelid = '"Workout"'::regclass
+            """
+        ).fetchone() == ("r",)
+        assert connection.execute(
+            "SELECT to_regclass('ix_workout_profile_start_time')"
+        ).fetchone() == ("ix_workout_profile_start_time",)

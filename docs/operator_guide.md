@@ -41,8 +41,9 @@ Current plan generation behaviour:
   the immutable `PlanGenerationContext` seam; a profile-scoped persisted running
   goal wins when present, otherwise the existing settings goal is unchanged
   (see `docs/plan_generation_context.md`)
-- health/recovery observations in that context come from the exact resolved
-  profile's authorized source rows. Running/workout history remains global.
+- health/recovery observations and structured Apple running workouts in that
+  context come from the exact resolved profile's authorized source rows.
+  Wger/strength, adherence, difficulty, and catalogue facts remain global.
 - plan generation and goal/coach-state reporting share the same read-only
   running-goal resolver. Upgrade and startup do not seed goal rows; the explicit
   operational situation is documented in `docs/profile_running_goal_migration.md`.
@@ -129,6 +130,12 @@ compatibility lane only in settings-only operation. A resolution or scoped
 write failure stops the health ingest; it does not retry in a global or
 null-owned lane.
 
+Apple workout headers use the same ingestion selection. New workouts store the
+explicitly supplied ingestion profile, otherwise the effective default resolved
+once by daily sync; settings-only ingestion stores `NULL`. Existing workouts are
+not backfilled. If an already persisted Apple workout UUID is encountered under
+a different profile, the original owner and child samples remain unchanged.
+
 For an active persisted default, health reads combine its owned observations
 with authorized null-owned legacy history. An owned observation wins over a
 legacy observation at the same natural key; legacy fields fill only genuinely
@@ -159,10 +166,33 @@ legacy plans remain settings-only. A profile-scoped health failure never falls
 back to a global summary: optional decisions use their existing insufficient-
 data behavior and required managed decisions fail under the existing contract.
 
-Running/workout history, adherence, exercise difficulty, catalogue data, and
-Wger/strength volume remain deliberately global. Consequently, planning and
-daily messaging are hybrid contexts, not fully profile-isolated. Persisted
-generation metadata and readiness source summaries describe this split.
+Structured planning runs use `Workout.profile_id`. The active persisted default
+may combine owned runs with null-owned legacy runs. Non-default and inactive
+profiles receive only owned runs; settings-only planning receives only legacy
+runs. Access is recalculated from current default/active state, so changing or
+deactivating the default never exposes a former default's owned runs. Apple
+`workout_id` is the provider natural identity and primary key. Exact identity
+collisions resolve to the existing row without reassignment; distinct UUIDs on
+the same date remain distinct, regardless of matching distance or activity
+name.
+
+Plan generation, strength-test generation, managed episode rollover, Sunday
+rollover, CLI `plan`/`lets-begin`, API/browser plan jobs, scheduled weekly
+automation, morning training guidance, and coach-state run-load reporting use
+the scoped running boundary after resolving their authoritative profile. An
+episode or persisted plan owner wins over a newly changed default. Scoped
+running failure uses empty/insufficient history and never falls back to the
+unrestricted workout query.
+
+The standalone `GET /recent_workouts` compatibility report and
+`scripts/run_ready.sql` operator diagnostic remain unrestricted because they are
+legacy inventory views, not coaching-decision inputs. They are the only trusted
+global structured-workout consumers. Wger logs and exports remain separate and
+global. Adherence, exercise difficulty, catalogue data, and Wger/strength volume
+also remain deliberately global. The resulting coaching context is hybrid, not
+fully profile-isolated. Persisted generation metadata and unified-planner traces
+describe this split.
+
 The mixed `daily_summary` and `body_age_daily` tables and their refresh routines
 remain trusted legacy analytics surfaces because they combine those global
 facts. Profile-facing health instead derives directly from authorized source

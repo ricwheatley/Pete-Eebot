@@ -239,6 +239,21 @@ def test_strength_evidence_schema_is_profile_scoped_and_legacy_compatible() -> N
     assert "DROP TABLE" not in migration
 
 
+def test_structured_running_schema_adds_only_nullable_source_ownership() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260906_profile_scope_structured_running"
+    ).path.read_text(encoding="utf-8")
+
+    assert 'ALTER TABLE "Workout"' in migration
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE RESTRICT" in migration
+    assert "ix_workout_profile_start_time" in migration
+    assert "UPDATE \"Workout\"" not in migration
+    assert "DROP TABLE" not in migration
+
+
 _EXPECTED_DAILY_SUMMARY_COLUMNS = {
     "muscle_pct",
     "water_pct",

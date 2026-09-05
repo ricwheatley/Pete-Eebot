@@ -10,6 +10,7 @@ import pytest
 
 from pete_e.infrastructure import apple_health_ingestor, log_utils
 from pete_e.infrastructure.apple_health_ingestor import AppleHealthDropboxIngestor
+from pete_e.domain.profile import UserProfile
 
 
 UTC = timezone.utc
@@ -209,6 +210,40 @@ def _ingestor(scenario: _Scenario) -> AppleHealthDropboxIngestor:
         parser=_Parser(scenario),  # type: ignore[arg-type]
         writer_factory=_WriterFactory(scenario),  # type: ignore[arg-type]
     )
+
+
+@pytest.mark.parametrize("profile_id", [41, None])
+def test_explicit_ingestion_profile_is_handed_to_the_writer_once(
+    profile_id: int | None,
+) -> None:
+    scenario = _Scenario(listings={"/metrics": [], "/workouts": []})
+
+    class RecordingFactory:
+        def __init__(self) -> None:
+            self.profile_ids: list[int | None] = []
+
+        def __call__(self, connection, *, profile_id: int | None):
+            self.profile_ids.append(profile_id)
+            return _Writer(connection, scenario)
+
+    factory = RecordingFactory()
+    ingestor = AppleHealthDropboxIngestor(
+        dal=_Dal(scenario),  # type: ignore[arg-type]
+        client=_Client(scenario),  # type: ignore[arg-type]
+        parser=_Parser(scenario),  # type: ignore[arg-type]
+        writer_factory=factory,  # type: ignore[arg-type]
+    )
+
+    result = ingestor.ingest(
+        resolved_profile=UserProfile(
+            id=profile_id,
+            slug="settings" if profile_id is None else "persisted",
+            display_name="Athlete",
+        )
+    )
+
+    assert result.success is True
+    assert factory.profile_ids == [profile_id]
 
 
 @pytest.mark.parametrize(

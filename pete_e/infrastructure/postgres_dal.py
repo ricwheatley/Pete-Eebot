@@ -3383,6 +3383,98 @@ class PostgresDal(PlanRepository):
             cur.execute(sql, (resolved_start, resolved_end))
             return cur.fetchall()
 
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int = 180,
+        end_date: date | None = None,
+    ) -> List[Dict[str, Any]]:
+        """Return Apple running sessions from one authorized ownership scope.
+
+        The active persisted default may combine its owned rows with NULL-owned
+        legacy rows. Other persisted profiles receive only their rows, while a
+        settings-only identity receives only the legacy lane. Apple workout UUID
+        is the source natural identity, so distinct same-day sessions remain
+        distinct and an exact identity can be returned at most once.
+        """
+
+        resolved_end = end_date or date.today()
+        resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
+        sql = """
+            WITH access AS (
+                SELECT
+                    %(profile_id)s::bigint AS profile_id,
+                    (
+                        %(profile_id)s::bigint IS NULL
+                        OR EXISTS (
+                            SELECT 1
+                            FROM user_profiles AS requested_profile
+                            WHERE requested_profile.id = %(profile_id)s::bigint
+                              AND requested_profile.is_default = true
+                              AND requested_profile.is_active = true
+                        )
+                    ) AS may_read_legacy
+            ),
+            authorized_workouts AS (
+                SELECT
+                    w.*,
+                    row_number() OVER (
+                        PARTITION BY w.workout_id
+                        ORDER BY (w.profile_id IS NOT NULL) DESC
+                    ) AS ownership_rank
+                FROM "Workout" AS w, access
+                WHERE w.start_time::date BETWEEN %(start_date)s AND %(end_date)s
+                  AND (
+                      w.profile_id = access.profile_id
+                      OR (access.may_read_legacy AND w.profile_id IS NULL)
+                  )
+            )
+            SELECT
+                w.workout_id,
+                w.start_time::date AS workout_date,
+                w.start_time,
+                wt.name AS workout_type,
+                w.duration_sec,
+                w.total_distance_km,
+                CASE
+                    WHEN w.total_distance_km > 0
+                    THEN ROUND((w.duration_sec / 60.0 / w.total_distance_km)::numeric, 2)
+                    ELSE NULL
+                END AS pace_min_per_km,
+                ROUND(avg(hr.hr_avg)::numeric, 1) AS avg_hr,
+                max(hr.hr_max) AS max_hr,
+                ROUND(w.elevation_gain_m::numeric, 1) AS elevation_gain_m
+            FROM authorized_workouts AS w
+            JOIN "WorkoutType" AS wt ON wt.type_id = w.type_id
+            LEFT JOIN "WorkoutHeartRate" AS hr ON hr.workout_id = w.workout_id
+            WHERE w.ownership_rank = 1
+              AND w.total_distance_km IS NOT NULL
+              AND w.total_distance_km > 0
+              AND (
+                  lower(wt.name) LIKE '%%run%%'
+                  OR lower(wt.name) LIKE '%%jog%%'
+              )
+            GROUP BY
+                w.workout_id,
+                w.start_time,
+                wt.name,
+                w.duration_sec,
+                w.total_distance_km,
+                w.elevation_gain_m
+            ORDER BY w.start_time DESC;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql,
+                {
+                    "profile_id": profile_id,
+                    "start_date": resolved_start,
+                    "end_date": resolved_end,
+                },
+            )
+            return cur.fetchall()
+
     def get_recent_strength_workouts(
         self,
         *,

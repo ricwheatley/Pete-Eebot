@@ -45,7 +45,7 @@ class StubDal:
 
 def _compute_budget(readiness: float, sparse: bool = False):
     dal = StubDal(readiness=readiness, sparse=sparse)
-    assembler = ContextAssembler(dal, health_source=dal)
+    assembler = ContextAssembler(dal, health_source=dal, running_source=dal)
     coordinator = UnifiedLoadCoordinator(context_assembler=assembler, stress_budget_engine=StressBudgetEngine())
     context = coordinator.assemble_context(plan_start_date=date(2026, 5, 4), week_number=1, goal_phase="build")
     budget = coordinator.compute_budget(context)
@@ -91,6 +91,7 @@ def test_hybrid_context_keeps_global_training_when_scoped_health_fails() -> None
     assembler = ContextAssembler(
         GlobalTrainingDal(readiness=0.8),
         health_source=FailingScopedHealth(),
+        running_source=GlobalTrainingDal(readiness=0.8),
     )
     coordinator = UnifiedLoadCoordinator(
         context_assembler=assembler,
@@ -106,19 +107,55 @@ def test_hybrid_context_keeps_global_training_when_scoped_health_fails() -> None
     assert context.historical_health_metrics == ()
     assert len(context.recent_running_workouts) == 2
     assert context.recent_strength_workload == 9500.0
-    assert context.training_data_scope == "global"
+    assert context.training_data_scope == (
+        "hybrid_scoped_health_running_global_strength_adherence"
+    )
     assert context.health_data_source == "profile_scoped_health_unavailable"
+    assert context.running_data_source == (
+        "profile_scoped_structured_running_observations"
+    )
     assert coordinator.decision_trace[-1].payload == {
         "readiness_score": 0.5,
         "insufficient_data_flags": ["limited_health_history"],
         "health_data_source": "profile_scoped_health_unavailable",
-        "training_data_scope": "global",
+        "running_data_source": "profile_scoped_structured_running_observations",
+        "training_data_scope": (
+            "hybrid_scoped_health_running_global_strength_adherence"
+        ),
+        "global_training_sources": [
+            "training_maxes",
+            "wger_strength",
+            "adherence",
+            "exercise_difficulty",
+            "exercise_catalogue",
+        ],
     }
+
+
+def test_scoped_running_failure_never_queries_global_running_history() -> None:
+    class GlobalDal(StubDal):
+        def get_recent_running_workouts(self, *, days: int, end_date: date):
+            raise AssertionError("global running history must not be queried")
+
+    class FailingRunning:
+        def get_recent_running_workouts(self, *, days: int, end_date: date):
+            raise OSError("scoped running unavailable")
+
+    dal = GlobalDal(readiness=0.8)
+    context = ContextAssembler(
+        dal,
+        health_source=dal,
+        running_source=FailingRunning(),
+    ).assemble(plan_start_date=date(2026, 5, 4), week_number=1)
+
+    assert context.recent_running_workouts == ()
+    assert context.running_data_source == "profile_scoped_running_unavailable"
+    assert "limited_running_history" in context.insufficient_data_flags
 
 
 def _context(readiness: float = 0.8):
     dal = StubDal(readiness=readiness, sparse=False)
-    assembler = ContextAssembler(dal, health_source=dal)
+    assembler = ContextAssembler(dal, health_source=dal, running_source=dal)
     coordinator = UnifiedLoadCoordinator(context_assembler=assembler, stress_budget_engine=StressBudgetEngine())
     context = coordinator.assemble_context(plan_start_date=date(2026, 5, 4), week_number=2, goal_phase="build")
     return coordinator, context

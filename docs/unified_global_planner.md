@@ -4,9 +4,10 @@ This document describes the unified globally aware weekly planner used by Pete E
 
 `PlanGenerationContext` is a separate, upstream application boundary documented
 in `docs/plan_generation_context.md`. It supplies the existing `PlanFactory`
-inputs used by both generation routes. Its health rows are profile-scoped while
-running and strength inputs remain global. It does not wire the coordinator's
-domain-level `ContextAssembler`.
+inputs used by both generation routes. Its health and structured-running rows
+are profile-scoped while Wger/strength, adherence, difficulty, and catalogue
+facts remain global. It does not wire the coordinator's domain-level
+`ContextAssembler`.
 
 ## 1) Architecture overview and module map
 
@@ -30,7 +31,9 @@ domain-level `ContextAssembler`.
   - planner domain model + control logic
   - `ContextAssembler`: optional DAL-backed context component; production
     `PlanFactory` does not currently supply it, so the coordinator retains its
-    existing fallback context
+    existing fallback context. When supplied, health and running arrive through
+    separate already-scoped sources; the DAL supplies only explicitly global
+    training-max, Wger-strength, and adherence facts.
   - `StressBudgetEngine`: maps context → stress budget
   - `UnifiedLoadCoordinator`: constraints + finalization + decision trace
 - `pete_e/domain/running_planner.py`
@@ -46,7 +49,6 @@ domain-level `ContextAssembler`.
 (missing methods degrade gracefully to defaults):
 
 - `get_latest_training_maxes() -> dict`
-- `get_recent_running_workouts(days: int, end_date: date) -> list[dict]`
 - `get_recent_strength_workouts(days: int, end_date: date) -> list[dict]`
 - `get_recent_adherence_signal(days: int, end_date: date) -> float | None`
 
@@ -54,9 +56,13 @@ Health is a separate `health_source` whose `get_historical_metrics(days)` method
 must already be bound to an authorized profile, normally by using
 `ProfileHealthReader`. The assembler never asks the global training DAL for
 health and does not fall back to `daily_summary` if the scoped reader is absent
-or fails. Running, training maxes, strength workload, and adherence remain
-global. `GlobalTrainingContext.health_data_source` and
-`training_data_scope="global"` expose this hybrid boundary.
+or fails. Running is a separate, already-authorized `running_source` exposing
+`get_recent_running_workouts(days, end_date)`. A missing or failing running
+source yields empty history and never calls the global DAL's unrestricted
+method. `health_data_source`, `running_data_source`, the hybrid
+`training_data_scope`, and the trace's explicit global-source list expose the
+boundary. Training maxes, Wger strength workload, adherence, difficulty, and
+catalogue facts remain global.
 
 ### Expected signal usage
 

@@ -9,6 +9,10 @@ import pytest
 
 from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
+from pete_e.infrastructure.apple_parser_types import WorkoutHeader, WorkoutHRPoint
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+)
 from pete_e.application.orchestrator import Orchestrator
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.profile_service import ProfileService
@@ -20,6 +24,7 @@ from pete_e.infrastructure.running_goal_repository import (
     PostgresRunningGoalRepository,
 )
 from pete_e.domain.running_planner import RunningGoal
+from pete_e.config import settings
 
 
 pytestmark = pytest.mark.integration
@@ -47,6 +52,19 @@ class _ScheduledSummaryDal:
 
     def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
         return []
+
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id,
+        *,
+        days,
+        end_date,
+    ):
+        return self._dal.get_recent_running_workouts_for_profile(
+            profile_id,
+            days=days,
+            end_date=end_date,
+        )
 
     def get_nutrition_daily_summary(self, target_date: date):
         self.global_reads += 1
@@ -461,6 +479,234 @@ def _parsed_profile_health_fixture(
             }
         }
     )
+
+
+def _parsed_running_workout(
+    workout_id: str,
+    *,
+    start_time: datetime,
+    distance_km: float,
+    avg_hr: float = 140.0,
+) -> dict:
+    return {
+        "daily_metric_points": [],
+        "hr_summaries": [],
+        "sleep_summaries": [],
+        "workout_headers": [
+            WorkoutHeader(
+                workout_id=workout_id,
+                type_name="Outdoor Run",
+                device_name="Profile Running Watch",
+                start_time=start_time,
+                end_time=start_time + timedelta(minutes=30),
+                duration_sec=1800.0,
+                location="outdoor",
+                total_distance_km=distance_km,
+                total_active_energy_kj=1000.0,
+                avg_intensity=None,
+                elevation_gain_m=20.0,
+                environment_temp_degc=None,
+                environment_humidity_percent=None,
+            )
+        ],
+        "workout_hr": [
+            WorkoutHRPoint(
+                workout_id=workout_id,
+                offset_sec=0,
+                hr_min=int(avg_hr - 10),
+                hr_avg=avg_hr,
+                hr_max=int(avg_hr + 10),
+            )
+        ],
+        "workout_steps": [],
+        "workout_energy": [],
+        "workout_hr_recovery": [],
+        "skipped_row_count": 0,
+    }
+
+
+def test_profile_running_ingestion_selection_and_authoritative_handoff_use_real_postgres(
+    postgres_connection,
+) -> None:
+    pool = _SingleConnectionPoolPort(postgres_connection)
+    dal = PostgresDal(pool=pool)
+    target = date(2026, 9, 4)
+    legacy_ids = (
+        "20000000-0000-0000-0000-000000000001",
+        "20000000-0000-0000-0000-000000000002",
+        "20000000-0000-0000-0000-000000000003",
+    )
+    original_default_run = "20000000-0000-0000-0000-000000000004"
+    other_run = "20000000-0000-0000-0000-000000000005"
+
+    with postgres_connection.transaction(force_rollback=True):
+        original_default_id = postgres_connection.execute(
+            "SELECT id FROM user_profiles WHERE is_default = true AND is_active = true"
+        ).fetchone()[0]
+        other_profile_id = postgres_connection.execute(
+            """
+            INSERT INTO user_profiles (slug, display_name, is_default, is_active)
+            VALUES ('running-other', 'Running Other', false, true)
+            RETURNING id
+            """
+        ).fetchone()[0]
+
+        for offset, workout_id in enumerate(legacy_ids):
+            AppleHealthWriter(postgres_connection).upsert_all(
+                _parsed_running_workout(
+                    workout_id,
+                    start_time=datetime(
+                        2026,
+                        9,
+                        4,
+                        7 + offset,
+                        tzinfo=timezone.utc,
+                    ),
+                    distance_km=5.0 + offset,
+                    avg_hr=130.0 + offset,
+                )
+            )
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=original_default_id,
+        ).upsert_all(
+            _parsed_running_workout(
+                original_default_run,
+                start_time=datetime(2026, 9, 4, 18, tzinfo=timezone.utc),
+                distance_km=10.0,
+            )
+        )
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=other_profile_id,
+        ).upsert_all(
+            _parsed_running_workout(
+                other_run,
+                start_time=datetime(2026, 9, 4, 19, tzinfo=timezone.utc),
+                distance_km=50.0,
+            )
+        )
+
+        # Re-importing an existing legacy provider UUID under a persisted
+        # profile must not guess/reassign ownership or mutate child samples.
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=original_default_id,
+        ).upsert_all(
+            _parsed_running_workout(
+                legacy_ids[0],
+                start_time=datetime(2026, 9, 4, 7, tzinfo=timezone.utc),
+                distance_km=99.0,
+                avg_hr=199.0,
+            )
+        )
+
+        default_rows = dal.get_recent_running_workouts_for_profile(
+            original_default_id,
+            days=1,
+            end_date=target,
+        )
+        other_rows = dal.get_recent_running_workouts_for_profile(
+            other_profile_id,
+            days=1,
+            end_date=target,
+        )
+        settings_rows = dal.get_recent_running_workouts_for_profile(
+            None,
+            days=1,
+            end_date=target,
+        )
+
+        assert {str(row["workout_id"]) for row in default_rows} == {
+            *legacy_ids,
+            original_default_run,
+        }
+        assert [str(row["workout_id"]) for row in other_rows] == [other_run]
+        assert {str(row["workout_id"]) for row in settings_rows} == set(legacy_ids)
+        assert len(default_rows) == 4
+        assert {row["workout_date"] for row in default_rows} == {target}
+
+        preserved = postgres_connection.execute(
+            """
+            SELECT w.profile_id, w.total_distance_km, hr.hr_avg
+            FROM "Workout" AS w
+            JOIN "WorkoutHeartRate" AS hr ON hr.workout_id = w.workout_id
+            WHERE w.workout_id = %s AND hr.offset_sec = 0
+            """,
+            (legacy_ids[0],),
+        ).fetchone()
+        assert preserved == (None, 5, 130.0)
+
+        owners = dict(
+            postgres_connection.execute(
+                'SELECT workout_id::text, profile_id FROM "Workout" '
+                "WHERE workout_id = ANY(%s::uuid[])",
+                ([*legacy_ids, original_default_run, other_run],),
+            ).fetchall()
+        )
+        assert owners == {
+            legacy_ids[0]: None,
+            legacy_ids[1]: None,
+            legacy_ids[2]: None,
+            original_default_run: original_default_id,
+            other_run: other_profile_id,
+        }
+
+        postgres_connection.execute(
+            """
+            UPDATE user_profiles
+            SET is_default = (id = %s)
+            WHERE id IN (%s, %s)
+            """,
+            (other_profile_id, original_default_id, other_profile_id),
+        )
+
+        former_default = dal.get_recent_running_workouts_for_profile(
+            original_default_id,
+            days=1,
+            end_date=target,
+        )
+        moved_default = dal.get_recent_running_workouts_for_profile(
+            other_profile_id,
+            days=1,
+            end_date=target,
+        )
+        assert [str(row["workout_id"]) for row in former_default] == [
+            original_default_run
+        ]
+        assert {str(row["workout_id"]) for row in moved_default} == {
+            *legacy_ids,
+            other_run,
+        }
+
+        assembler = LegacyPlanGenerationContextAssembler(
+            data_source=dal,
+            settings_source=settings,
+            profile_source=PostgresProfileRepository(pool=pool),
+        )
+        context = assembler.assemble_for_profile(
+            generation_date=target + timedelta(days=1),
+            profile_id=original_default_id,
+        )
+        assert [
+            str(row["workout_id"])
+            for row in context.copy_running_observations()
+        ] == [original_default_run]
+        assert context.athlete_ref.profile_id == original_default_id
+        assert context.provenance.recent_running_observations.source.value == (
+            "profile_scoped_structured_running_observations"
+        )
+
+        postgres_connection.execute(
+            "UPDATE user_profiles SET is_active = false WHERE id = %s",
+            (other_profile_id,),
+        )
+        inactive_default = dal.get_recent_running_workouts_for_profile(
+            other_profile_id,
+            days=1,
+            end_date=target,
+        )
+        assert [str(row["workout_id"]) for row in inactive_default] == [other_run]
 
 
 def test_profile_health_sources_coexist_deduplicate_and_follow_default_authorization(
