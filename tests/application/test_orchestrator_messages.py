@@ -33,6 +33,13 @@ class _SummaryDal:
     def get_nutrition_daily_summary(self, target_date: date):
         return {"meals_logged": 0}
 
+    def get_nutrition_daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+    ):
+        return self.get_nutrition_daily_summary(target_date)
+
     def get_historical_data(self, start_date: date, end_date: date):  # pragma: no cover - used in tests
         return []
         """Perform get historical data."""

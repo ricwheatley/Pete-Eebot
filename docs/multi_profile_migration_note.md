@@ -73,6 +73,32 @@ leaves null-owned history intact. Profile-scoped partial unique indexes retain
 fingerprint and client-event idempotency without allowing a duplicate lookup to
 cross an ownership lane.
 
+## Scheduled daily nutrition messages
+
+Scheduled daily-sync delivery, CLI daily-summary and morning-report commands,
+morning-report operations, summary previews, and Telegram `/summary` all use
+the resolved active default profile. The trusted `morning-orchestrator` machine
+principal resolves that profile before any nutrition aggregate is loaded. The
+resolved profile ID is then used for both the deterministic nutrition line and
+the structured coach-state nutrition context used by the voice composer.
+
+For an active persisted default, profile-owned and authorized null-owned legacy
+rows are combined once. Settings-only operation resolves a profile with
+`id=None` and reads only the null-owned lane. The DAL rechecks persisted active
+default state when it grants legacy access, so a stale, changed, or deactivated
+default selection cannot broaden that access.
+
+Profile resolution and profile-aware persistence failures fail closed for
+nutrition: the optional nutrition content may be omitted under the existing
+daily-message resilience contract, but no unrestricted global nutrition query
+is attempted as a fallback. Health, running, adherence, exercise-difficulty,
+and Wger inputs remain global or unowned and were not profile-scoped by this
+change.
+
+The unrestricted nutrition methods remain available for genuinely trusted,
+non-profile-specific legacy compatibility code. Scheduled, CLI, preview, and
+Telegram daily messages no longer use them.
+
 Assign every non-owner browser user before expecting profile-derived console or
 API reads to succeed. For example:
 
@@ -117,8 +143,11 @@ settings. Browser-session smoke tests must use a user assigned to that profile.
 
 ## Rollback
 
-Code rollback is safe because existing workflows do not depend on profile tables.
-If you need to remove the schema after rolling back the application:
+Stage 8 code rollback would restore globally aggregated nutrition messaging and
+is not safe for multi-profile output. Earlier profile-aware plan, API, browser,
+coach-state, and nutrition workflows also depend on the profile tables. Only
+after rolling the application back before those stages, and confirming that no
+profile-owned data must be preserved, can the schema be removed:
 
 ```sql
 DROP TABLE IF EXISTS auth_user_profiles CASCADE;
@@ -140,6 +169,6 @@ storing multiple independent athletes in one database, add explicit nullable
 `profile_id` columns and backfills only to the remaining global aggregates that
 need isolation, then tighten their reads and writes around a resolved profile.
 Health, running, adherence, exercise-difficulty, and Wger evidence remain global
-or unowned; trusted legacy nutrition consumers that do not accept external log
-IDs retain their old methods. Per-profile provider accounts and generation
-locks also remain future work.
+or unowned; genuinely non-profile-specific trusted legacy nutrition consumers
+retain their old methods, but profile-facing daily messaging does not use them.
+Per-profile provider accounts and generation locks also remain future work.

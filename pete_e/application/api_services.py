@@ -20,6 +20,7 @@ from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.exceptions import BadRequestError, DataAccessError, NotFoundError
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.domain.plan_generation_context import AthleteReference
+from pete_e.domain.profile import UserProfile
 from pete_e.utils import converters
 from pete_e.utils.coercion import coerce_numeric
 
@@ -273,9 +274,20 @@ class MetricsService(_DateParserMixin):
         *,
         principal: AuthenticatedPrincipal,
         profile_slug: str | None = None,
+        resolved_profile: UserProfile | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
-        profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
+        if resolved_profile is not None:
+            # Only trusted in-process machine composition may reuse an already
+            # authorized selection; browser callers must resolve normally.
+            if principal.kind != "machine" or not principal.can_read_all_profiles:
+                raise NotFoundError("Profile not found.", code="profile_not_found")
+            profile = resolved_profile
+        else:
+            profile = self._profile_service.resolve_profile(
+                profile_slug,
+                principal=principal,
+            )
         history_start = target_date - timedelta(days=34)
         try:
             rows = list(self._dal.get_historical_data(history_start, target_date) or [])
@@ -359,7 +371,7 @@ class MetricsService(_DateParserMixin):
             "plan_context": plan_context,
             "nutrition": nutrition_context,
             "profile": profile.as_public_dict(),
-            "goal_state": self.goal_state(principal=principal, profile_slug=profile.slug),
+            "goal_state": self._goal_state_for_profile(profile),
             "data_quality": data_quality,
             "missing_subjective_inputs": [
                 "pain_location_and_severity",
@@ -384,6 +396,9 @@ class MetricsService(_DateParserMixin):
         profile_slug: str | None = None,
     ) -> Dict[str, Any]:
         profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
+        return self._goal_state_for_profile(profile)
+
+    def _goal_state_for_profile(self, profile: UserProfile) -> Dict[str, Any]:
         resolved_running_goal = self._running_goal_resolver.resolve(
             AthleteReference(profile_id=profile.id, profile_slug=profile.slug)
         ).running_goal

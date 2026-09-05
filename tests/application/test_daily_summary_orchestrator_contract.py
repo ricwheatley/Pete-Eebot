@@ -52,7 +52,7 @@ def _orchestrator(
         orchestrator,
     )
     orchestrator._build_nutrition_summary_line = MethodType(
-        lambda self, target: None,
+        lambda self, target, *, profile_id: None,
         orchestrator,
     )
     orchestrator._build_daily_supplemental_lines = MethodType(
@@ -60,7 +60,7 @@ def _orchestrator(
         orchestrator,
     )
     orchestrator._load_coach_state_context = MethodType(
-        lambda self, target: {},
+        lambda self, target, *, resolved_profile=None: {},
         orchestrator,
     )
     return orchestrator
@@ -100,7 +100,7 @@ def test_draft_order_and_structured_voice_facts_are_preserved() -> None:
         orchestrator,
     )
     orchestrator._build_nutrition_summary_line = MethodType(
-        lambda self, target: "nutrition line",
+        lambda self, target, *, profile_id: "nutrition line",
         orchestrator,
     )
     orchestrator._build_daily_supplemental_lines = MethodType(
@@ -108,7 +108,7 @@ def test_draft_order_and_structured_voice_facts_are_preserved() -> None:
         orchestrator,
     )
     orchestrator._load_coach_state_context = MethodType(
-        lambda self, target: {
+        lambda self, target, *, resolved_profile=None: {
             "profile": {"display_name": "Ric", "timezone": "Europe/London"},
             "summary": {"readiness_state": "ready"},
             "coaching_notes": ["keep easy"],

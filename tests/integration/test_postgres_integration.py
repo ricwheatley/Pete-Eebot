@@ -3,11 +3,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import date
 from datetime import datetime, timezone
+from types import MethodType
 
 import pytest
 
 from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
+from pete_e.application.orchestrator import Orchestrator
+from pete_e.application.profile_service import ProfileService
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.infrastructure.running_goal_repository import (
@@ -29,6 +32,36 @@ class _SingleConnectionPoolPort:
     @contextmanager
     def connection(self):
         yield self._connection
+
+
+class _ScheduledSummaryDal:
+    def __init__(self, dal: PostgresDal) -> None:
+        self._dal = dal
+        self.global_reads = 0
+
+    def get_metrics_overview(self, target_date: date):
+        return [], []
+
+    def get_nutrition_daily_summary(self, target_date: date):
+        self.global_reads += 1
+        raise AssertionError("scheduled summaries must not query the global aggregate")
+
+    def get_nutrition_daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+    ):
+        return self._dal.get_nutrition_daily_summary_for_profile(profile_id, target_date)
+
+
+class _ScheduledNarrative:
+    def build_daily_narrative(self, payload) -> str:
+        return "Base summary"
+
+
+class _FallbackVoice:
+    def compose(self, request, *, fallback_message: str) -> str:
+        return fallback_message
 
 
 def test_nutrition_insert_uses_real_psycopg_and_rolls_back(postgres_connection) -> None:
@@ -222,6 +255,82 @@ def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_rea
                 legacy["id"],
                 {"protein_g": 55},
             )
+
+
+def test_scheduled_summary_combines_default_owned_and_legacy_but_excludes_other_profile(
+    postgres_connection,
+) -> None:
+    pool = _SingleConnectionPoolPort(postgres_connection)
+    dal = PostgresDal(pool=pool)
+    target_date = date(2026, 8, 24)
+    record = {
+        "client_event_id": "scheduled-summary-event",
+        "dedupe_fingerprint": "scheduled-summary-fingerprint",
+        "eaten_at": "2026-08-24T12:30:00+00:00",
+        "local_date": target_date,
+        "protein_g": 40,
+        "carbs_g": 65,
+        "fat_g": 18,
+        "alcohol_g": 0,
+        "fiber_g": 7,
+        "estimated_total_calories": 582,
+        "calories_est": 582,
+        "source": "scheduled-summary-integration",
+        "context": "post_run",
+        "confidence": "high",
+        "meal_label": "test meal",
+        "notes": None,
+        "raw_payload_json": {"lane": "scheduled-summary"},
+    }
+
+    with postgres_connection.transaction(force_rollback=True):
+        default_profile_id = postgres_connection.execute(
+            "SELECT id FROM user_profiles WHERE is_default = true AND is_active = true"
+        ).fetchone()[0]
+        other_profile_id = postgres_connection.execute(
+            """
+            INSERT INTO user_profiles (slug, display_name, is_default)
+            VALUES ('scheduled-other', 'Scheduled Other', false)
+            RETURNING id
+            """
+        ).fetchone()[0]
+        dal.insert_nutrition_log_for_profile(None, record)
+        dal.insert_nutrition_log_for_profile(default_profile_id, record)
+        dal.insert_nutrition_log_for_profile(other_profile_id, record)
+
+        message_dal = _ScheduledSummaryDal(dal)
+        orchestrator = object.__new__(Orchestrator)
+        orchestrator.dal = message_dal
+        orchestrator.profile_service = ProfileService(
+            PostgresProfileRepository(pool=pool)
+        )
+        orchestrator.narrative_builder = _ScheduledNarrative()
+        orchestrator.voice_service = _FallbackVoice()
+        orchestrator._build_morning_training_guidance = MethodType(
+            lambda self, **kwargs: None,
+            orchestrator,
+        )
+        orchestrator._build_daily_supplemental_lines = MethodType(
+            lambda self, target: [],
+            orchestrator,
+        )
+        coach_profiles: list[int | None] = []
+        orchestrator._load_coach_state_context = MethodType(
+            lambda self, target, *, resolved_profile: coach_profiles.append(
+                resolved_profile.id
+            )
+            or {"profile": resolved_profile.as_public_dict()},
+            orchestrator,
+        )
+
+        message = orchestrator.build_daily_summary_message(target_date)
+
+        assert message == (
+            "Base summary\n\nYesterday you logged 1164 kcal with macros at "
+            "80g protein, 130g carbs, and 36g fat."
+        )
+        assert coach_profiles == [default_profile_id]
+        assert message_dal.global_reads == 0
 
 
 def _parsed_apple_checkpoint_fixture() -> dict:

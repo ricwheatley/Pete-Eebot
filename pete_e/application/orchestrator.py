@@ -21,6 +21,7 @@ from pete_e.application.composition import (
     provide_cycle_service,
     provide_metrics_service,
     provide_narrative_builder,
+    provide_profile_service,
     provide_validation_service,
     provide_weekly_plan_message_builder,
 )
@@ -42,6 +43,7 @@ from pete_e.application.collaborator_contracts import (
 from pete_e.application.plan_generation import PlanGenerationService  # 🆕 added
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
 from pete_e.application.plan_read_model import PlanReadModel
+from pete_e.application.profile_service import ProfileService
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
@@ -61,6 +63,7 @@ from pete_e.domain.daily_sync import DailySyncService
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
 from pete_e.domain.prescription_validation import PrescriptionValidationError
+from pete_e.domain.profile import UserProfile
 from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.di_container import Container, get_container
@@ -84,6 +87,7 @@ class _DailySummaryDraft:
     action_date: date
     fallback_message: str
     metrics_payload: Dict[str, Any]
+    profile: UserProfile | None = None
     guidance: str | None = None
     nutrition_line: str | None = None
     supplemental_lines: tuple[str, ...] = ()
@@ -125,12 +129,18 @@ class Orchestrator:
         voice_service: CoachVoiceService | None = None,
         weekly_plan_message_builder: WeeklyPlanMessageBuilder | None = None,
         strength_programme_service: StrengthProgrammeEpisodeService | None = None,
+        profile_service: ProfileService | None = None,
     ):
         """Initialize orchestrator dependencies."""
         container = container or get_container()
 
         # Resolve shared dependencies
         self.dal = dal or container.resolve(PostgresDal)
+        self.profile_service = profile_service or (
+            provide_profile_service(dal=self.dal)
+            if dal is not None
+            else self._resolve_profile_service(container)
+        )
         self.wger_client = container.resolve(WgerClient)
         self.plan_service = plan_service or container.resolve(PlanService)
         self.export_service = export_service or container.resolve(WgerExportService)
@@ -212,6 +222,12 @@ class Orchestrator:
             return container.resolve(CycleService)
         except KeyError:
             return provide_cycle_service()
+
+    def _resolve_profile_service(self, container: Container) -> ProfileService:
+        try:
+            return container.resolve(ProfileService)
+        except KeyError:
+            return provide_profile_service(dal=self.dal)
 
     def _hold_plan_generation_lock(self):
         holder = getattr(self.dal, "hold_plan_generation_lock", None)
@@ -664,7 +680,12 @@ class Orchestrator:
             report_date=target,
             action_date=action_date,
         )
-        nutrition_line = self._build_nutrition_summary_line(target)
+        profile = self._resolve_daily_summary_profile(target)
+        nutrition_line = (
+            self._build_nutrition_summary_line(target, profile_id=profile.id)
+            if profile is not None
+            else None
+        )
         supplemental_lines = tuple(self._build_daily_supplemental_lines(target))
 
         combined = report.rstrip()
@@ -680,13 +701,21 @@ class Orchestrator:
             action_date=action_date,
             fallback_message=combined,
             metrics_payload=metrics_payload,
+            profile=profile,
             guidance=guidance,
             nutrition_line=nutrition_line,
             supplemental_lines=supplemental_lines,
         )
 
     def _build_daily_voice_request(self, draft: _DailySummaryDraft) -> CoachVoiceRequest:
-        coach_state = self._load_coach_state_context(draft.target)
+        coach_state = (
+            self._load_coach_state_context(
+                draft.target,
+                resolved_profile=draft.profile,
+            )
+            if draft.profile is not None
+            else {}
+        )
         profile = coach_state.get("profile") if isinstance(coach_state, dict) else {}
         if not isinstance(profile, dict):
             profile = {}
@@ -764,26 +793,60 @@ class Orchestrator:
             },
         )
 
-    def _load_coach_state_context(self, target: date) -> Dict[str, Any]:
+    def _load_coach_state_context(
+        self,
+        target: date,
+        *,
+        resolved_profile: UserProfile | None = None,
+    ) -> Dict[str, Any]:
         try:
             from pete_e.domain.auth import trusted_profile_reader
 
-            return provide_metrics_service(dal=self.dal).coach_state(
+            return provide_metrics_service(
+                dal=self.dal,
+                profile_service=getattr(self, "profile_service", None),
+            ).coach_state(
                 target.isoformat(),
                 principal=trusted_profile_reader("morning-orchestrator"),
+                resolved_profile=resolved_profile,
             )
         except Exception as exc:  # pragma: no cover - context should not block fallback
             log_utils.warn(f"Failed to load structured coach state for voice context: {exc}")
             return {}
 
 
-    def _build_nutrition_summary_line(self, target_date: date) -> str | None:
-        loader = getattr(self.dal, "get_nutrition_daily_summary", None)
+    def _resolve_daily_summary_profile(self, target_date: date) -> UserProfile | None:
+        try:
+            from pete_e.domain.auth import trusted_profile_reader
+
+            profile_service = getattr(self, "profile_service", None)
+            if profile_service is None:
+                profile_service = provide_profile_service(dal=self.dal)
+            return profile_service.resolve_profile(
+                principal=trusted_profile_reader("morning-orchestrator")
+            )
+        except Exception as exc:  # pragma: no cover - defensive guard
+            log_utils.warn(
+                f"Failed to load nutrition summary for {target_date.isoformat()}: {exc}"
+            )
+            return None
+
+    def _build_nutrition_summary_line(
+        self,
+        target_date: date,
+        *,
+        profile_id: int | None,
+    ) -> str | None:
+        loader = getattr(self.dal, "get_nutrition_daily_summary_for_profile", None)
         if not callable(loader):
+            log_utils.warn(
+                f"Failed to load nutrition summary for {target_date.isoformat()}: "
+                "Profile-aware nutrition persistence is unavailable."
+            )
             return None
 
         try:
-            summary = loader(target_date) or {}
+            summary = loader(profile_id, target_date) or {}
         except Exception as exc:  # pragma: no cover - defensive guard
             log_utils.warn(f"Failed to load nutrition summary for {target_date.isoformat()}: {exc}")
             return None

@@ -108,8 +108,30 @@ profile's IDs, and unauthorized legacy IDs all produce the same
 `404 nutrition_log_not_found` response without revealing ownership. Daily
 aggregates union the default profile's owned and legacy rows once; other
 profiles aggregate only owned rows. Existing public nutrition DTOs omit
-`profile_id`. Trusted internal null-owned nutrition methods remain for legacy
-orchestrator and messaging paths that do not accept caller-controlled log IDs.
+`profile_id`.
+
+Scheduled and CLI-driven daily nutrition messaging uses the same trusted
+machine/default-profile policy. `pete message --summary`, `pete
+morning-report`, daily-sync delivery, morning-report operations, message
+preview, and the Telegram `/summary` command all reach the authoritative daily
+summary builder. That builder resolves the active default profile once before
+loading nutrition. A persisted active default receives its owned rows plus
+authorized null-owned legacy history, with each row aggregated once. A
+settings-only profile (`id=None`) receives only null-owned rows. The same
+resolved selection is carried into structured coach-state nutrition context
+for the voice layer.
+
+If profile resolution or a profile-aware nutrition query fails, the optional
+nutrition line/context is omitted and the warning is logged. The builder never
+falls back to `get_nutrition_daily_summary` or another unrestricted aggregate.
+Required health, plan, and message-building failures retain their existing
+behavior. Health observations, running, adherence, exercise difficulty, and
+Wger data remain global in this stage.
+
+The unrestricted nutrition summary/list methods are retained only for trusted
+legacy compatibility callers that are genuinely non-profile-specific. They are
+not used to produce a scheduled, CLI, preview, or Telegram profile-facing daily
+message.
 
 ## 2. First-Time Setup
 

@@ -81,7 +81,7 @@ def _production_orchestrator(dal: object) -> Orchestrator:
         orchestrator,
     )
     orchestrator._build_nutrition_summary_line = MethodType(
-        lambda self, target: None,
+        lambda self, target, *, profile_id: None,
         orchestrator,
     )
     return orchestrator

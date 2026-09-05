@@ -215,8 +215,11 @@ def provide_user_service(*, dal: PostgresDal) -> UserService:
     return UserService(PostgresUserRepository(pool=dal.pool))
 
 
-def provide_profile_service(*, dal: PostgresDal) -> ProfileService:
-    return ProfileService(PostgresProfileRepository(pool=dal.pool))
+def provide_profile_service(*, dal: object) -> ProfileService:
+    pool = getattr(dal, "pool", None)
+    return ProfileService(
+        PostgresProfileRepository(pool=pool) if pool is not None else None
+    )
 
 
 def provide_wger_export_service(*, dal: PostgresDal, wger_client: WgerClient) -> WgerExportService:
