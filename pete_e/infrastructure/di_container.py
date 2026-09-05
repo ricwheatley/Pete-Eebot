@@ -121,6 +121,7 @@ def _register_defaults(container: Container) -> None:
         factory=lambda c: provide_apple_health_ingestor(
             dal=c.resolve(PostgresDal),
             client=c.resolve(AppleDropboxClient),
+            profile_service=c.resolve(ProfileService),
         ),
     )
     container.register(
@@ -181,6 +182,7 @@ def _register_defaults(container: Container) -> None:
             withings_source=c.resolve(WithingsClient),
             apple_ingestor=c.resolve(AppleHealthIngestor),
             wger_ingestor=c.resolve(WgerWorkoutIngestor),
+            profile_service=c.resolve(ProfileService),
         ),
     )
     container.register(ValidationService, factory=lambda c: provide_validation_service(dal=c.resolve(PostgresDal)))

@@ -1590,8 +1590,87 @@ class PostgresDal(PlanRepository):
         nerve_health_score_feet: Optional[float] = None,
         metabolic_age_years: Optional[float] = None,
     ) -> None:
+        """Persist into the NULL-owned lane for trusted legacy callers."""
+
+        self._save_withings_daily(
+            None,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg=fat_free_mass_kg,
+            fat_mass_kg=fat_mass_kg,
+            muscle_mass_kg=muscle_mass_kg,
+            water_mass_kg=water_mass_kg,
+            bone_mass_kg=bone_mass_kg,
+            visceral_fat_index=visceral_fat_index,
+            bmr_kcal_day=bmr_kcal_day,
+            nerve_health_score_feet=nerve_health_score_feet,
+            metabolic_age_years=metabolic_age_years,
+        )
+
+    def save_withings_daily_for_profile(
+        self,
+        profile_id: int | None,
+        day: date,
+        weight_kg: Optional[float],
+        body_fat_pct: Optional[float],
+        muscle_pct: Optional[float],
+        water_pct: Optional[float],
+        *,
+        fat_free_mass_kg: Optional[float] = None,
+        fat_mass_kg: Optional[float] = None,
+        muscle_mass_kg: Optional[float] = None,
+        water_mass_kg: Optional[float] = None,
+        bone_mass_kg: Optional[float] = None,
+        visceral_fat_index: Optional[float] = None,
+        bmr_kcal_day: Optional[float] = None,
+        nerve_health_score_feet: Optional[float] = None,
+        metabolic_age_years: Optional[float] = None,
+    ) -> None:
+        """Persist one Withings day into exactly the resolved ownership lane."""
+
+        self._save_withings_daily(
+            profile_id,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg=fat_free_mass_kg,
+            fat_mass_kg=fat_mass_kg,
+            muscle_mass_kg=muscle_mass_kg,
+            water_mass_kg=water_mass_kg,
+            bone_mass_kg=bone_mass_kg,
+            visceral_fat_index=visceral_fat_index,
+            bmr_kcal_day=bmr_kcal_day,
+            nerve_health_score_feet=nerve_health_score_feet,
+            metabolic_age_years=metabolic_age_years,
+        )
+
+    def _save_withings_daily(
+        self,
+        profile_id: int | None,
+        day: date,
+        weight_kg: Optional[float],
+        body_fat_pct: Optional[float],
+        muscle_pct: Optional[float],
+        water_pct: Optional[float],
+        *,
+        fat_free_mass_kg: Optional[float] = None,
+        fat_mass_kg: Optional[float] = None,
+        muscle_mass_kg: Optional[float] = None,
+        water_mass_kg: Optional[float] = None,
+        bone_mass_kg: Optional[float] = None,
+        visceral_fat_index: Optional[float] = None,
+        bmr_kcal_day: Optional[float] = None,
+        nerve_health_score_feet: Optional[float] = None,
+        metabolic_age_years: Optional[float] = None,
+    ) -> None:
         sql = """
             INSERT INTO withings_daily (
+                profile_id,
                 date,
                 weight_kg,
                 body_fat_pct,
@@ -1607,42 +1686,66 @@ class PostgresDal(PlanRepository):
                 nerve_health_score_feet,
                 metabolic_age_years
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (date) DO UPDATE SET
-                weight_kg = EXCLUDED.weight_kg,
-                body_fat_pct = EXCLUDED.body_fat_pct,
-                muscle_pct = EXCLUDED.muscle_pct,
-                water_pct = EXCLUDED.water_pct,
-                fat_free_mass_kg = EXCLUDED.fat_free_mass_kg,
-                fat_mass_kg = EXCLUDED.fat_mass_kg,
-                muscle_mass_kg = EXCLUDED.muscle_mass_kg,
-                water_mass_kg = EXCLUDED.water_mass_kg,
-                bone_mass_kg = EXCLUDED.bone_mass_kg,
-                visceral_fat_index = EXCLUDED.visceral_fat_index,
-                bmr_kcal_day = EXCLUDED.bmr_kcal_day,
-                nerve_health_score_feet = EXCLUDED.nerve_health_score_feet,
-                metabolic_age_years = EXCLUDED.metabolic_age_years;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT DO NOTHING
+            RETURNING health_record_id
         """
+        update_sql = """
+            UPDATE withings_daily
+               SET weight_kg = %s,
+                   body_fat_pct = %s,
+                   muscle_pct = %s,
+                   water_pct = %s,
+                   fat_free_mass_kg = %s,
+                   fat_mass_kg = %s,
+                   muscle_mass_kg = %s,
+                   water_mass_kg = %s,
+                   bone_mass_kg = %s,
+                   visceral_fat_index = %s,
+                   bmr_kcal_day = %s,
+                   nerve_health_score_feet = %s,
+                   metabolic_age_years = %s
+             WHERE profile_id IS NOT DISTINCT FROM %s
+               AND date = %s
+        """
+        values = (
+            profile_id,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg,
+            fat_mass_kg,
+            muscle_mass_kg,
+            water_mass_kg,
+            bone_mass_kg,
+            visceral_fat_index,
+            bmr_kcal_day,
+            nerve_health_score_feet,
+            metabolic_age_years,
+        )
+        update_values = (
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg,
+            fat_mass_kg,
+            muscle_mass_kg,
+            water_mass_kg,
+            bone_mass_kg,
+            visceral_fat_index,
+            bmr_kcal_day,
+            nerve_health_score_feet,
+            metabolic_age_years,
+            profile_id,
+            day,
+        )
         with self._get_cursor() as cur:
-            cur.execute(
-                sql,
-                (
-                    day,
-                    weight_kg,
-                    body_fat_pct,
-                    muscle_pct,
-                    water_pct,
-                    fat_free_mass_kg,
-                    fat_mass_kg,
-                    muscle_mass_kg,
-                    water_mass_kg,
-                    bone_mass_kg,
-                    visceral_fat_index,
-                    bmr_kcal_day,
-                    nerve_health_score_feet,
-                    metabolic_age_years,
-                ),
-            )
+            cur.execute(sql, values)
+            if cur.fetchone() is None:
+                cur.execute(update_sql, update_values)
         """Perform save withings daily."""
 
     @staticmethod
@@ -1661,11 +1764,38 @@ class PostgresDal(PlanRepository):
         day: date,
         measure_groups: List[Dict[str, Any]],
     ) -> None:
+        """Persist NULL-owned raw groups for trusted legacy callers."""
+
+        self._save_withings_measure_groups(None, day=day, measure_groups=measure_groups)
+
+    def save_withings_measure_groups_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: List[Dict[str, Any]],
+    ) -> None:
+        """Persist raw groups into exactly the resolved ownership lane."""
+
+        self._save_withings_measure_groups(
+            profile_id,
+            day=day,
+            measure_groups=measure_groups,
+        )
+
+    def _save_withings_measure_groups(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: List[Dict[str, Any]],
+    ) -> None:
         if not measure_groups:
             return
 
         sql_text = """
             INSERT INTO withings_measure_groups (
+                profile_id,
                 grpid,
                 day,
                 measured_at,
@@ -1681,30 +1811,37 @@ class PostgresDal(PlanRepository):
                 timezone_name,
                 raw_payload_json
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )
-            ON CONFLICT (grpid) DO UPDATE SET
-                day = EXCLUDED.day,
-                measured_at = EXCLUDED.measured_at,
-                created_at_source = EXCLUDED.created_at_source,
-                modified_at_source = EXCLUDED.modified_at_source,
-                category = EXCLUDED.category,
-                attrib = EXCLUDED.attrib,
-                comment = EXCLUDED.comment,
-                device_id = EXCLUDED.device_id,
-                hash_device_id = EXCLUDED.hash_device_id,
-                model = EXCLUDED.model,
-                model_id = EXCLUDED.model_id,
-                timezone_name = EXCLUDED.timezone_name,
-                raw_payload_json = EXCLUDED.raw_payload_json;
+            ON CONFLICT DO NOTHING;
+        """
+        update_sql = """
+            UPDATE withings_measure_groups
+               SET day = %s,
+                   measured_at = %s,
+                   created_at_source = %s,
+                   modified_at_source = %s,
+                   category = %s,
+                   attrib = %s,
+                   comment = %s,
+                   device_id = %s,
+                   hash_device_id = %s,
+                   model = %s,
+                   model_id = %s,
+                   timezone_name = %s,
+                   raw_payload_json = %s
+             WHERE profile_id IS NOT DISTINCT FROM %s
+               AND grpid = %s;
         """
         values: List[tuple[Any, ...]] = []
+        update_values: List[tuple[Any, ...]] = []
         for group in measure_groups:
             grpid = group.get("grpid")
             if grpid is None:
                 continue
             values.append(
                 (
+                    profile_id,
                     int(grpid),
                     day,
                     self._epoch_to_timestamp(group.get("date")),
@@ -1721,12 +1858,32 @@ class PostgresDal(PlanRepository):
                     Json(group),
                 )
             )
+            update_values.append(
+                (
+                    day,
+                    self._epoch_to_timestamp(group.get("date")),
+                    self._epoch_to_timestamp(group.get("created")),
+                    self._epoch_to_timestamp(group.get("modified")),
+                    group.get("category"),
+                    group.get("attrib"),
+                    group.get("comment"),
+                    group.get("deviceid"),
+                    group.get("hash_deviceid"),
+                    group.get("model"),
+                    group.get("modelid"),
+                    group.get("timezone"),
+                    Json(group),
+                    profile_id,
+                    int(grpid),
+                )
+            )
 
         if not values:
             return
 
         with self._get_cursor() as cur:
             cur.executemany(sql_text, values)
+            cur.executemany(update_sql, update_values)
         """Perform save withings measure groups."""
 
     def insert_nutrition_log(self, record: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
@@ -2647,8 +2804,294 @@ class PostgresDal(PlanRepository):
     # ----------------------------------------------
     # --- Metrics, Summaries & Views ---
     # ----------------------------------------------
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        *,
+        timezone_name: str = "Europe/London",
+    ) -> List[Dict[str, Any]]:
+        """Derive health rows from exactly one authorized ownership scope.
+
+        Natural-key duplicates across the owned and legacy lanes are ranked
+        before aggregation. Owned Apple observations win at
+        ``metric/device/timestamp``, heart-rate and sleep summaries win at
+        ``device/date``, and Withings values win independently per metric at
+        ``date`` so legacy can fill only genuinely missing values.
+        """
+
+        if start_date > end_date:
+            return []
+        sql_text = """
+            WITH access AS (
+                SELECT
+                    %(profile_id)s::bigint AS profile_id,
+                    (
+                        %(profile_id)s::bigint IS NULL
+                        OR EXISTS (
+                            SELECT 1
+                            FROM user_profiles AS requested_profile
+                            WHERE requested_profile.id = %(profile_id)s::bigint
+                              AND requested_profile.is_default = true
+                              AND requested_profile.is_active = true
+                        )
+                    ) AS may_read_legacy
+            ),
+            withings_owned AS (
+                SELECT w.*
+                FROM withings_daily AS w, access
+                WHERE access.profile_id IS NOT NULL
+                  AND w.profile_id = access.profile_id
+                  AND w.date BETWEEN %(start_date)s AND %(end_date)s
+            ),
+            withings_legacy AS (
+                SELECT w.*
+                FROM withings_daily AS w, access
+                WHERE access.may_read_legacy
+                  AND w.profile_id IS NULL
+                  AND w.date BETWEEN %(start_date)s AND %(end_date)s
+            ),
+            withings AS (
+                SELECT
+                    COALESCE(owned.date, legacy.date) AS date,
+                    COALESCE(owned.weight_kg, legacy.weight_kg) AS weight_kg,
+                    COALESCE(owned.body_fat_pct, legacy.body_fat_pct) AS body_fat_pct,
+                    COALESCE(owned.muscle_pct, legacy.muscle_pct) AS muscle_pct,
+                    COALESCE(owned.water_pct, legacy.water_pct) AS water_pct,
+                    COALESCE(owned.fat_free_mass_kg, legacy.fat_free_mass_kg)
+                        AS fat_free_mass_kg,
+                    COALESCE(owned.fat_mass_kg, legacy.fat_mass_kg) AS fat_mass_kg,
+                    COALESCE(owned.muscle_mass_kg, legacy.muscle_mass_kg)
+                        AS muscle_mass_kg,
+                    COALESCE(owned.water_mass_kg, legacy.water_mass_kg) AS water_mass_kg,
+                    COALESCE(owned.bone_mass_kg, legacy.bone_mass_kg) AS bone_mass_kg,
+                    COALESCE(owned.visceral_fat_index, legacy.visceral_fat_index)
+                        AS visceral_fat_index,
+                    COALESCE(owned.bmr_kcal_day, legacy.bmr_kcal_day) AS bmr_kcal_day,
+                    COALESCE(
+                        owned.nerve_health_score_feet,
+                        legacy.nerve_health_score_feet
+                    ) AS nerve_health_score_feet,
+                    COALESCE(owned.metabolic_age_years, legacy.metabolic_age_years)
+                        AS metabolic_age_years
+                FROM withings_owned AS owned
+                FULL JOIN withings_legacy AS legacy USING (date)
+            ),
+            apple_authorized AS (
+                SELECT
+                    dm.*,
+                    row_number() OVER (
+                        PARTITION BY dm.metric_id, dm.device_id, dm.date
+                        ORDER BY (dm.profile_id IS NOT NULL) DESC, dm.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailyMetric" AS dm, access
+                WHERE dm.date >= %(start_date)s::date
+                  AND dm.date < (%(end_date)s::date + interval '1 day')
+                  AND (
+                      dm.profile_id = access.profile_id
+                      OR (access.may_read_legacy AND dm.profile_id IS NULL)
+                  )
+            ),
+            apple_metrics AS (
+                SELECT
+                    (dm.date AT TIME ZONE %(timezone_name)s)::date AS date,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'step_count') AS steps,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'apple_exercise_time')
+                        AS exercise_minutes,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'active_energy') * 0.239006
+                        AS calories_active,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'basal_energy_burned') * 0.239006
+                        AS calories_resting,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'apple_stand_time')
+                        AS stand_minutes,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'distance_walking_running') * 1000
+                        AS distance_m,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'flights_climbed')
+                        AS flights_climbed,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'respiratory_rate')
+                        AS respiratory_rate,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'walking_heart_rate_average')
+                        AS walking_hr_avg,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'blood_oxygen_saturation')
+                        AS blood_oxygen_saturation,
+                    AVG(dm.value) FILTER (
+                        WHERE mt.name = 'apple_sleeping_wrist_temperature'
+                    ) AS wrist_temperature,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'time_in_daylight')
+                        AS time_in_daylight,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'cardio_recovery')
+                        AS cardio_recovery,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'resting_heart_rate')
+                        AS hr_resting,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'hrv_sdnn_ms') AS hrv_sdnn_ms,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'vo2_max') AS vo2_max
+                FROM apple_authorized AS dm
+                JOIN "MetricType" AS mt ON mt.metric_id = dm.metric_id
+                WHERE dm.ownership_rank = 1
+                GROUP BY (dm.date AT TIME ZONE %(timezone_name)s)::date
+            ),
+            hr_authorized AS (
+                SELECT
+                    hr.*,
+                    row_number() OVER (
+                        PARTITION BY hr.device_id, hr.date
+                        ORDER BY (hr.profile_id IS NOT NULL) DESC, hr.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailyHeartRateSummary" AS hr, access
+                WHERE hr.date BETWEEN %(start_date)s AND %(end_date)s
+                  AND (
+                      hr.profile_id = access.profile_id
+                      OR (access.may_read_legacy AND hr.profile_id IS NULL)
+                  )
+            ),
+            heart_rate AS (
+                SELECT
+                    date,
+                    MIN(hr_min) AS hr_min,
+                    AVG(hr_avg) AS hr_avg,
+                    MAX(hr_max) AS hr_max
+                FROM hr_authorized
+                WHERE ownership_rank = 1
+                GROUP BY date
+            ),
+            sleep_authorized AS (
+                SELECT
+                    sleep.*,
+                    row_number() OVER (
+                        PARTITION BY sleep.device_id, sleep.date
+                        ORDER BY
+                            (sleep.profile_id IS NOT NULL) DESC,
+                            sleep.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailySleepSummary" AS sleep, access
+                WHERE sleep.date BETWEEN %(start_date)s AND %(end_date)s
+                  AND (
+                      sleep.profile_id = access.profile_id
+                      OR (access.may_read_legacy AND sleep.profile_id IS NULL)
+                  )
+            ),
+            sleep AS (
+                SELECT DISTINCT ON (date)
+                    date,
+                    total_sleep_hrs,
+                    core_hrs,
+                    deep_hrs,
+                    rem_hrs,
+                    awake_hrs
+                FROM sleep_authorized
+                WHERE ownership_rank = 1
+                ORDER BY date, total_sleep_hrs DESC, health_record_id DESC
+            ),
+            dates AS (
+                SELECT date FROM withings
+                UNION SELECT date FROM apple_metrics
+                UNION SELECT date FROM heart_rate
+                UNION SELECT date FROM sleep
+            )
+            SELECT
+                dates.date,
+                w.weight_kg,
+                w.body_fat_pct,
+                w.muscle_pct,
+                w.water_pct,
+                w.fat_free_mass_kg,
+                w.fat_mass_kg,
+                w.muscle_mass_kg,
+                w.water_mass_kg,
+                w.bone_mass_kg,
+                w.visceral_fat_index,
+                w.bmr_kcal_day,
+                w.nerve_health_score_feet,
+                w.metabolic_age_years,
+                am.steps,
+                am.exercise_minutes,
+                am.calories_active,
+                am.calories_resting,
+                am.stand_minutes,
+                am.distance_m,
+                am.flights_climbed,
+                am.respiratory_rate,
+                am.walking_hr_avg,
+                am.blood_oxygen_saturation,
+                am.wrist_temperature,
+                am.time_in_daylight,
+                am.cardio_recovery,
+                am.hr_resting,
+                am.hrv_sdnn_ms,
+                am.vo2_max,
+                hr.hr_avg,
+                hr.hr_max,
+                hr.hr_min,
+                (sleep.total_sleep_hrs * 60)::numeric AS sleep_total_minutes,
+                ((sleep.core_hrs + sleep.deep_hrs + sleep.rem_hrs) * 60)::numeric
+                    AS sleep_asleep_minutes,
+                (sleep.rem_hrs * 60)::numeric AS sleep_rem_minutes,
+                (sleep.deep_hrs * 60)::numeric AS sleep_deep_minutes,
+                (sleep.core_hrs * 60)::numeric AS sleep_core_minutes,
+                (sleep.awake_hrs * 60)::numeric AS sleep_awake_minutes
+            FROM dates
+            LEFT JOIN withings AS w USING (date)
+            LEFT JOIN apple_metrics AS am USING (date)
+            LEFT JOIN heart_rate AS hr USING (date)
+            LEFT JOIN sleep USING (date)
+            ORDER BY dates.date ASC;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "timezone_name": timezone_name,
+                },
+            )
+            return [dict(row) for row in cur.fetchall()]
+
+    def get_global_strength_history(
+        self,
+        start_date: date,
+        end_date: date,
+    ) -> List[Dict[str, Any]]:
+        """Return only the deliberately global Wger strength-volume fact."""
+
+        sql_text = """
+            SELECT
+                date,
+                SUM(COALESCE(weight_kg, 0) * COALESCE(reps, 0)) AS strength_volume_kg
+            FROM wger_logs
+            WHERE date BETWEEN %s AND %s
+            GROUP BY date
+            ORDER BY date ASC;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql_text, (start_date, end_date))
+            return [dict(row) for row in cur.fetchall()]
+
+    def get_global_strength_metrics_overview(
+        self,
+        target_date: date,
+    ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        """Return Big Four overview rows without reading global health."""
+
+        sql_text = """
+            SELECT * FROM sp_get_exercise_volume_overview(615, %s)
+            UNION ALL
+            SELECT * FROM sp_get_exercise_volume_overview(73, %s)
+            UNION ALL
+            SELECT * FROM sp_get_exercise_volume_overview(184, %s)
+            UNION ALL
+            SELECT * FROM sp_get_exercise_volume_overview(566, %s)
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql_text, (target_date,) * 4)
+            rows = cur.fetchall()
+            columns = [desc.name for desc in cur.description] if cur.description else []
+        return columns, rows
+
     def get_daily_summary(self, target_date: date) -> Optional[Dict[str, Any]]:
-        """Return the daily_summary row for a specific date."""
+        """Return the trusted legacy global daily_summary row for a date."""
         if not isinstance(target_date, date):
             raise TypeError("target_date must be a date instance")
 
@@ -2662,6 +3105,8 @@ class PostgresDal(PlanRepository):
         return dict(row)
 
     def get_historical_data(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
+        """Return trusted legacy global daily_summary history."""
+
         sql = "SELECT * FROM daily_summary WHERE date BETWEEN %s AND %s ORDER BY date ASC;"
         with self._get_cursor() as cur:
             cur.execute(sql, (start_date, end_date))
@@ -2837,6 +3282,8 @@ class PostgresDal(PlanRepository):
         }
 
     def get_historical_metrics(self, days: int) -> List[Dict[str, Any]]:
+        """Return trusted legacy global daily_summary history."""
+
         sql = "SELECT * FROM daily_summary ORDER BY date DESC LIMIT %s;"
         with self._get_cursor() as cur:
             cur.execute(sql, (days,))

@@ -233,6 +233,7 @@ class _MetricsDal:
         self.nutrition_dal = nutrition_dal
         self.plan_reads: list[tuple[str, int]] = []
         self.trace_reads: list[tuple[int | None, int, int]] = []
+        self.health_reads: list[int | None] = []
         self.trace_owners = {
             1_001: 10,
             1_002: 10,
@@ -241,6 +242,19 @@ class _MetricsDal:
 
     def get_historical_data(self, start_date, end_date):
         return []
+
+    def get_health_history_for_profile(
+        self,
+        profile_id,
+        start_date,
+        end_date,
+        **kwargs,
+    ):
+        del start_date, kwargs
+        self.health_reads.append(profile_id)
+        weights = {10: 70.0, 20: 90.0}
+        weight = weights.get(profile_id)
+        return [{"date": end_date, "weight_kg": weight}] if weight is not None else []
 
     def get_recent_running_workouts(self, *, days, end_date):
         return []
@@ -649,6 +663,49 @@ def test_coach_state_nutrition_context_uses_the_authorized_profile_scope(
     assert alice.status_code == bob.status_code == 200
     assert alice.json()["nutrition"]["last_7d"]["protein_g_avg"] == 40.0
     assert bob.json()["nutrition"]["last_7d"]["protein_g_avg"] == 20.0
+
+
+def test_health_summary_endpoints_resolve_before_scoped_source_reads(
+    contract_context,
+) -> None:
+    ctx = contract_context
+
+    alice_summary = ctx.alice_client.get(
+        "/api/v1/daily_summary",
+        params={"date": "2026-08-22", "profile": "alice-profile"},
+    )
+    bob_overview = ctx.owner_client.get(
+        "/api/v1/metrics_overview",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+    reads_before_denial = list(ctx.metrics_dal.health_reads)
+    denied = ctx.alice_client.get(
+        "/api/v1/daily_summary",
+        params={"date": "2026-08-22", "profile": "bob-profile"},
+    )
+
+    assert alice_summary.status_code == bob_overview.status_code == 200
+    assert alice_summary.json()["metrics"]["weight_kg"]["value"] == 70.0
+    weight_row = next(
+        row for row in bob_overview.json()["rows"] if row[0] == "weight"
+    )
+    assert weight_row[1] == 90.0
+    assert _error_contract(denied) == (
+        404,
+        "profile_not_found",
+        "Profile not found.",
+    )
+    assert ctx.metrics_dal.health_reads == reads_before_denial
+
+
+def test_health_summary_openapi_documents_optional_profile_selection() -> None:
+    schema = api.app.openapi()
+    for path in ("/api/v1/metrics_overview", "/api/v1/daily_summary"):
+        parameters = {
+            item["name"]: item
+            for item in schema["paths"][path]["get"]["parameters"]
+        }
+        assert parameters["profile"]["required"] is False
 
 
 def test_nutrition_openapi_documents_optional_profile_selection() -> None:

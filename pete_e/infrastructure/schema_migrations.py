@@ -36,6 +36,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260902_profile_scope_strength_evidence",
     "20260903_profile_scope_training_plans",
     "20260904_profile_scope_nutrition_logs",
+    "20260905_profile_scope_health_sources",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -530,6 +531,23 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
            AND to_regclass(
                    'public.ux_nutrition_log_client_event_id'
                ) IS NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260905_profile_scope_health_sources",
+        "profile-owned health source observations",
+        """
+        SELECT count(*) = 5
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND column_name = 'profile_id'
+          AND table_name IN (
+              'withings_daily',
+              'withings_measure_groups',
+              'DailyMetric',
+              'DailyHeartRateSummary',
+              'DailySleepSummary'
+          )
         """,
     ),
 )

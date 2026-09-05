@@ -43,6 +43,27 @@ class _SummaryDal:
     def get_historical_data(self, start_date: date, end_date: date):  # pragma: no cover - used in tests
         return []
         """Perform get historical data."""
+
+    def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+        self.overview_requests.append(end_date)
+        historical = self.get_historical_data(start_date, end_date)
+        if historical:
+            return historical
+        field_names = {
+            "weight": "weight_kg",
+            "resting_heart_rate": "hr_resting",
+            "strength_volume": "strength_volume_kg",
+        }
+        current: dict[str, object] = {"date": end_date}
+        previous: dict[str, object] = {"date": end_date - timedelta(days=1)}
+        for overview in self.overview_rows:
+            field = field_names.get(
+                str(overview.get("metric_name")),
+                str(overview.get("metric_name")),
+            )
+            current[field] = overview.get("yesterday_value")
+            previous[field] = overview.get("day_before_value")
+        return [previous, current]
     """Represent SummaryDal."""
 
 
@@ -189,11 +210,13 @@ def _orchestrator_for(
         export_service=export_service or SimpleNamespace(export_plan_week=lambda **_: {}),
         extra_overrides={TelegramClient: lambda _c: telegram_client or _StubTelegram()},
     )
-    return Orchestrator(
+    orchestrator = Orchestrator(
         container=container,
         narrative_builder=narrative_builder,
         voice_service=voice_service,
     )
+    orchestrator._build_daily_supplemental_lines = lambda target, **kwargs: []
+    return orchestrator
     """Perform orchestrator for."""
 
 

@@ -46,6 +46,31 @@ class DataAccessLayer(ABC):
         """Persist raw Withings measure groups for future-proof analysis."""
         pass
 
+    def save_withings_daily_for_profile(
+        self,
+        profile_id: int | None,
+        day: date,
+        weight_kg: Optional[float],
+        body_fat_pct: Optional[float],
+        muscle_pct: Optional[float],
+        water_pct: Optional[float],
+        **body_composition: Optional[float],
+    ) -> None:
+        """Persist one health day into an explicit ownership lane."""
+
+        raise NotImplementedError("profile-aware Withings persistence is unavailable")
+
+    def save_withings_measure_groups_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: List[Dict[str, Any]],
+    ) -> None:
+        """Persist provider observations into an explicit ownership lane."""
+
+        raise NotImplementedError("profile-aware Withings persistence is unavailable")
+
     @abstractmethod
     def save_wger_log(self, day: date, exercise_id: int, set_number: int,
                       reps: int, weight_kg: Optional[float], rir: Optional[float]) -> None:
@@ -79,6 +104,27 @@ class DataAccessLayer(ABC):
     def get_historical_data(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
         pass
         """Perform get historical data."""
+
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        *,
+        timezone_name: str = "Europe/London",
+    ) -> List[Dict[str, Any]]:
+        """Return health observations from exactly one authorized profile scope."""
+
+        raise NotImplementedError("profile-aware health persistence is unavailable")
+
+    def get_global_strength_history(
+        self,
+        start_date: date,
+        end_date: date,
+    ) -> List[Dict[str, Any]]:
+        """Return the deliberately global Wger strength-volume context."""
+
+        return []
 
     def get_recent_running_workouts(
         self,

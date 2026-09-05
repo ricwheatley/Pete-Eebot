@@ -207,6 +207,14 @@ class _MetricsService:
             "data_quality": {"status": "complete"},
         }
 
+    def daily_summary_for_profile(self, iso_date: str, *, principal):
+        del principal
+        return self.daily_summary(iso_date)
+
+    def health_history_for_profile(self, start_date, end_date, *, principal):
+        del principal
+        return self._dal.get_historical_data(start_date, end_date)
+
     def plan_context(self, iso_date: str, *, profile_id: int | None = None):
         assert profile_id in {None, 41}
         return {

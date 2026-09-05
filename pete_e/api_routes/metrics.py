@@ -15,10 +15,19 @@ router = fastapi.APIRouter()
 
 
 @router.get("/metrics_overview")
-def metrics_overview(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def metrics_overview(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().overview(date)
+        return get_metrics_service().overview_for_profile(
+            date,
+            principal=principal,
+            profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -26,10 +35,19 @@ def metrics_overview(request: Request, date: str = Query(...), x_api_key: str = 
 
 
 @router.get("/daily_summary")
-def daily_summary(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def daily_summary(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().daily_summary(date)
+        return get_metrics_service().daily_summary_for_profile(
+            date,
+            principal=principal,
+            profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:

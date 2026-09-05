@@ -22,7 +22,7 @@ def normalize_role(role: str) -> RoleName:
     candidate = str(role or "").strip().lower()
     if candidate not in VALID_ROLES:
         raise ValueError(f"Unknown role: {role!r}")
-    return candidate  # type: ignore[return-value]
+    return candidate
 
 
 def normalize_roles(roles: Iterable[str] | None) -> tuple[RoleName, ...]:

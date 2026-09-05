@@ -254,7 +254,8 @@ class TestPostgresDal(unittest.TestCase):
         mock_cur.execute.assert_called_once()
         sql_text, params = mock_cur.execute.call_args.args
         self.assertIn("metabolic_age_years", sql_text)
-        self.assertEqual(len(params), 14)
+        self.assertEqual(len(params), 15)
+        self.assertIsNone(params[0])
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_save_withings_measure_groups(self, mock_get_pool):
@@ -288,12 +289,13 @@ class TestPostgresDal(unittest.TestCase):
             ],
         )
 
-        mock_cur.executemany.assert_called_once()
-        sql_text = mock_cur.executemany.call_args.args[0]
+        self.assertEqual(mock_cur.executemany.call_count, 2)
+        sql_text = mock_cur.executemany.call_args_list[0].args[0]
         self.assertIn("INSERT INTO withings_measure_groups", sql_text)
-        values = mock_cur.executemany.call_args.args[1]
+        values = mock_cur.executemany.call_args_list[0].args[1]
         self.assertEqual(len(values), 1)
-        self.assertEqual(values[0][0], 7614618991)
+        self.assertIsNone(values[0][0])
+        self.assertEqual(values[0][1], 7614618991)
         """Perform test save withings measure groups."""
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')

@@ -50,6 +50,11 @@ class _TrendDal:
     def get_metrics_overview(self, _target_date: date):
         return ["metric_name", "yesterday_value"], [("weight", 82.0)]
 
+    def get_health_history_for_profile(
+        self, profile_id, start_date, end_date, **kwargs
+    ):
+        return self.get_historical_data(start_date, end_date)
+
     def get_nutrition_daily_summary(self, _target_date: date):
         return {"meals_logged": 0}
 
@@ -98,7 +103,8 @@ def test_application_orchestrator_keeps_exact_trend_paragraph() -> None:
         target_date=TARGET
     )
 
-    assert summary == f"Base application summary\n{TREND_PARAGRAPH}"
+    assert summary.startswith("Base application summary\nBody Age: ")
+    assert summary.endswith(TREND_PARAGRAPH)
 
 
 def test_weekly_narrative_keeps_metric_order_and_exact_trend_lines(

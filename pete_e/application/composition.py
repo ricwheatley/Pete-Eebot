@@ -110,8 +110,17 @@ def provide_message_preview_service(
     )
 
 
-def provide_apple_health_ingestor(*, dal: PostgresDal, client: AppleDropboxClient) -> AppleHealthIngestor:
-    return AppleHealthDropboxIngestor(dal=dal, client=client)
+def provide_apple_health_ingestor(
+    *,
+    dal: PostgresDal,
+    client: AppleDropboxClient,
+    profile_service: ProfileService | None = None,
+) -> AppleHealthIngestor:
+    return AppleHealthDropboxIngestor(
+        dal=dal,
+        client=client,
+        profile_service=profile_service or provide_profile_service(dal=dal),
+    )
 
 
 def provide_plan_generation_context_assembler(
@@ -243,12 +252,14 @@ def provide_daily_sync_service(
     withings_source: WithingsClient,
     apple_ingestor: AppleHealthIngestor,
     wger_ingestor: WgerWorkoutIngestor,
+    profile_service: ProfileService | None = None,
 ) -> DailySyncService:
     return DailySyncService(
         repository=repository,
         withings_source=withings_source,
         apple_ingestor=apple_ingestor,
         wger_ingestor=wger_ingestor,
+        profile_service=profile_service or provide_profile_service(dal=repository),
     )
 
 

@@ -198,7 +198,7 @@ def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20260904_profile_scope_nutrition_logs"
+    assert upgraded.current_revision == "20260905_profile_scope_health_sources"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT profile_id FROM nutrition_log WHERE id = %s",

@@ -14,8 +14,9 @@ from pete_e.infrastructure import log_utils
 class AppleHealthWriter:
     """Persists parsed Apple Health data into Postgres using efficient bulk upserts."""
 
-    def __init__(self, conn: psycopg.Connection):
+    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None):
         self.conn = conn
+        self.profile_id = profile_id
         self._device_cache: Dict[str, int] = {}
         self._metric_type_cache: Dict[str, int] = {}
         self._workout_type_cache: Dict[str, int] = {}
@@ -101,7 +102,15 @@ class AppleHealthWriter:
         log_utils.info(f"Saved new import checkpoint with timestamp: {latest_file_timestamp}")
 
 
-    def _execute_many_upsert(self, table: str, conflict_keys: List[str], update_keys: List[str], data: List[dict]):
+    def _execute_many_upsert(
+        self,
+        table: str,
+        conflict_keys: List[str],
+        update_keys: List[str],
+        data: List[dict],
+        *,
+        conflict_predicate: str | None = None,
+    ):
         """A generic, high-performance bulk upsert function."""
         if not data:
             return
@@ -118,15 +127,21 @@ class AppleHealthWriter:
         else:
             conflict_action = sql.SQL("DO NOTHING")
 
+        conflict_target = sql.SQL("({conflict_keys})").format(
+            conflict_keys=sql.SQL(",").join(map(sql.Identifier, conflict_keys)),
+        )
+        if conflict_predicate:
+            conflict_target += sql.SQL(" WHERE ") + sql.SQL(conflict_predicate)
+
         stmt = sql.SQL("""
             INSERT INTO {table} ({cols})
             VALUES ({placeholders})
-            ON CONFLICT ({conflict_keys}) {conflict_action}
+            ON CONFLICT {conflict_target} {conflict_action}
         """).format(
             table=sql.Identifier(table),
             cols=sql.SQL(",").join(map(sql.Identifier, cols)),
             placeholders=placeholders,
-            conflict_keys=sql.SQL(",").join(map(sql.Identifier, conflict_keys)),
+            conflict_target=conflict_target,
             conflict_action=conflict_action,
         )
         
@@ -165,6 +180,7 @@ class AppleHealthWriter:
 
         daily_metrics_data = [
           {
+              "profile_id": self.profile_id,
               "metric_id": self._metric_type_cache[p.metric_name],
               "device_id": self._device_cache[p.device_name],
               "date": p.date, 
@@ -172,20 +188,38 @@ class AppleHealthWriter:
           }
           for p in parsed_data["daily_metric_points"]
         ]
-        self._execute_many_upsert("DailyMetric", ["metric_id", "device_id", "date"], ["value"], daily_metrics_data)
+        health_owner_key = ["profile_id"] if self.profile_id is not None else []
+        health_predicate = (
+            "profile_id IS NOT NULL" if self.profile_id is not None else "profile_id IS NULL"
+        )
+        self._execute_many_upsert(
+            "DailyMetric",
+            health_owner_key + ["metric_id", "device_id", "date"],
+            ["value"],
+            daily_metrics_data,
+            conflict_predicate=health_predicate,
+        )
 
         hr_summary_data = [
             {
+                "profile_id": self.profile_id,
                 "device_id": self._device_cache[s.device_name],
                 "date": s.date.date(),
                 "hr_min": s.hr_min, "hr_avg": s.hr_avg, "hr_max": s.hr_max
             }
             for s in parsed_data["hr_summaries"]
         ]
-        self._execute_many_upsert("DailyHeartRateSummary", ["device_id", "date"], ["hr_min", "hr_avg", "hr_max"], hr_summary_data)
+        self._execute_many_upsert(
+            "DailyHeartRateSummary",
+            health_owner_key + ["device_id", "date"],
+            ["hr_min", "hr_avg", "hr_max"],
+            hr_summary_data,
+            conflict_predicate=health_predicate,
+        )
 
         sleep_summary_data = [
             {
+                "profile_id": self.profile_id,
                 "device_id": self._device_cache[s.device_name],
                 "date": s.date.date(),
                 "sleep_start": self._utc_to_naive(s.sleep_start),
@@ -198,7 +232,13 @@ class AppleHealthWriter:
             for s in parsed_data["sleep_summaries"]
         ]
         update_cols = ["sleep_start", "sleep_end", "in_bed_start", "in_bed_end", "total_sleep_hrs", "core_hrs", "deep_hrs", "rem_hrs", "awake_hrs"]
-        self._execute_many_upsert("DailySleepSummary", ["device_id", "date"], update_cols, sleep_summary_data)
+        self._execute_many_upsert(
+            "DailySleepSummary",
+            health_owner_key + ["device_id", "date"],
+            update_cols,
+            sleep_summary_data,
+            conflict_predicate=health_predicate,
+        )
 
         workout_header_data = [
             {
@@ -259,6 +299,7 @@ class AppleHealthWriter:
                     JOIN "MetricType" AS mt ON dm.metric_id = mt.metric_id
                     WHERE
                         mt.name = 'distance_walking_running'
+                        AND dm.profile_id IS NOT DISTINCT FROM %s
                         AND w_sub.workout_id = ANY(%s)
                     GROUP BY
                         w_sub.workout_id
@@ -266,5 +307,5 @@ class AppleHealthWriter:
                 WHERE
                     w.workout_id = sub.workout_id AND w.total_distance_km IS NULL;
             """)
-            cur.execute(update_distance_stmt, (workout_ids_in_batch,))
+            cur.execute(update_distance_stmt, (self.profile_id, workout_ids_in_batch))
             log_utils.info(f"Updated total distance for {cur.rowcount} workout(s).")

@@ -58,6 +58,17 @@ class _ScopedNutritionDal:
     def get_metrics_overview(self, target_date: date):
         return ["metric_name", "yesterday_value"], [("weight", 82.0)]
 
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        *,
+        timezone_name: str,
+    ):
+        self.events.append(("health", profile_id, start_date, end_date, timezone_name))
+        return []
+
     def get_nutrition_daily_summary(self, target_date: date):
         self.global_reads += 1
         raise AssertionError("global nutrition must not be queried")
@@ -139,6 +150,9 @@ class _LegacyOnlyDal:
 
     def get_metrics_overview(self, target_date: date):
         return [], []
+
+    def get_health_history_for_profile(self, *args, **kwargs):
+        return []
 
     def get_nutrition_daily_summary(self, target_date: date):
         self.global_reads += 1
@@ -229,7 +243,7 @@ def _orchestrator(
         orchestrator,
     )
     orchestrator._build_daily_supplemental_lines = MethodType(
-        lambda self, target: [],
+        lambda self, target, **_kwargs: [],
         orchestrator,
     )
     return orchestrator
@@ -377,7 +391,8 @@ def test_profile_resolution_failure_omits_nutrition_without_any_persistence_read
     assert dal.context_reads == []
     assert dal.global_reads == 0
     assert warnings == [
-        "Failed to load nutrition summary for 2026-08-23: profile database offline"
+        "Failed to resolve the health and nutrition profile for 2026-08-23: "
+        "profile database offline"
     ]
 
 

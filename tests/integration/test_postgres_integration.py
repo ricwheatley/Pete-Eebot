@@ -11,6 +11,8 @@ from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
 from pete_e.application.orchestrator import Orchestrator
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.domain.profile import UserProfile
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.infrastructure.running_goal_repository import (
@@ -41,6 +43,9 @@ class _ScheduledSummaryDal:
 
     def get_metrics_overview(self, target_date: date):
         return [], []
+
+    def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+        return []
 
     def get_nutrition_daily_summary(self, target_date: date):
         self.global_reads += 1
@@ -311,12 +316,12 @@ def test_scheduled_summary_combines_default_owned_and_legacy_but_excludes_other_
             orchestrator,
         )
         orchestrator._build_daily_supplemental_lines = MethodType(
-            lambda self, target: [],
+            lambda self, target, **_kwargs: [],
             orchestrator,
         )
         coach_profiles: list[int | None] = []
         orchestrator._load_coach_state_context = MethodType(
-            lambda self, target, *, resolved_profile: coach_profiles.append(
+            lambda self, target, *, resolved_profile, health_reader=None: coach_profiles.append(
                 resolved_profile.id
             )
             or {"profile": resolved_profile.as_public_dict()},
@@ -383,6 +388,272 @@ def test_apple_checkpoint_persistence_and_replay_use_real_postgres(
                 ("checkpoint_integration_metric", "Checkpoint Integration Watch"),
             )
             assert cursor.fetchone() == (1,)
+
+
+def _parsed_profile_health_fixture(
+    *,
+    steps_at_eight: float,
+    steps_at_nine: float | None = None,
+    resting_hr: int = 60,
+    sleep_hours: float = 7.0,
+) -> dict:
+    step_rows = [
+        {
+            "date": "2026-09-04 08:00:00 +0100",
+            "source": "Profile Health Watch",
+            "qty": steps_at_eight,
+        }
+    ]
+    if steps_at_nine is not None:
+        step_rows.append(
+            {
+                "date": "2026-09-04 09:00:00 +0100",
+                "source": "Profile Health Watch",
+                "qty": steps_at_nine,
+            }
+        )
+    return AppleHealthParser().parse(
+        {
+            "data": {
+                "metrics": [
+                    {"name": "step_count", "units": "count", "data": step_rows},
+                    {
+                        "name": "resting_heart_rate",
+                        "units": "count/min",
+                        "data": [
+                            {
+                                "date": "2026-09-04 08:00:00 +0100",
+                                "source": "Profile Health Watch",
+                                "qty": resting_hr,
+                            }
+                        ],
+                    },
+                    {
+                        "name": "heart_rate",
+                        "data": [
+                            {
+                                "date": "2026-09-04 08:00:00 +0100",
+                                "source": "Profile Health Watch",
+                                "Min": resting_hr - 10,
+                                "Avg": resting_hr,
+                                "Max": resting_hr + 10,
+                            }
+                        ],
+                    },
+                    {
+                        "name": "sleep_analysis",
+                        "data": [
+                            {
+                                "date": "2026-09-04 00:00:00 +0100",
+                                "source": "Profile Health Watch",
+                                "sleepStart": "2026-09-03 22:00:00 +0100",
+                                "sleepEnd": "2026-09-04 06:00:00 +0100",
+                                "totalSleep": sleep_hours,
+                            }
+                        ],
+                    },
+                ],
+                "workouts": [],
+            }
+        }
+    )
+
+
+def test_profile_health_sources_coexist_deduplicate_and_follow_default_authorization(
+    postgres_connection,
+) -> None:
+    pool = _SingleConnectionPoolPort(postgres_connection)
+    dal = PostgresDal(pool=pool)
+    target = date(2026, 9, 4)
+
+    with postgres_connection.transaction(force_rollback=True):
+        default_profile_id = postgres_connection.execute(
+            "SELECT id FROM user_profiles WHERE is_default = true AND is_active = true"
+        ).fetchone()[0]
+        other_profile_id = postgres_connection.execute(
+            """
+            INSERT INTO user_profiles (
+                slug, display_name, date_of_birth, is_default, is_active
+            ) VALUES ('health-other', 'Health Other', DATE '1988-01-02', false, true)
+            RETURNING id
+            """
+        ).fetchone()[0]
+
+        dal.save_withings_daily_for_profile(
+            None,
+            target,
+            90.0,
+            20.0,
+            40.0,
+            50.0,
+        )
+        dal.save_withings_daily_for_profile(
+            default_profile_id,
+            target,
+            80.0,
+            None,
+            45.0,
+            55.0,
+        )
+        raw_group = [{"grpid": 4242, "date": 1788480000, "comment": "owned-lane-test"}]
+        for owner in (None, default_profile_id, other_profile_id, default_profile_id):
+            dal.save_withings_measure_groups_for_profile(
+                owner,
+                day=target,
+                measure_groups=raw_group,
+            )
+        dal.save_withings_daily_for_profile(
+            other_profile_id,
+            target,
+            200.0,
+            30.0,
+            60.0,
+            65.0,
+        )
+        dal.save_withings_daily_for_profile(
+            default_profile_id,
+            target,
+            80.0,
+            None,
+            45.0,
+            55.0,
+        )
+
+        legacy_apple = _parsed_profile_health_fixture(
+            steps_at_eight=100,
+            steps_at_nine=30,
+            resting_hr=60,
+            sleep_hours=7.0,
+        )
+        default_apple = _parsed_profile_health_fixture(
+            steps_at_eight=120,
+            resting_hr=50,
+            sleep_hours=8.0,
+        )
+        other_apple = _parsed_profile_health_fixture(
+            steps_at_eight=900,
+            resting_hr=90,
+            sleep_hours=9.0,
+        )
+        AppleHealthWriter(postgres_connection).upsert_all(legacy_apple)
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=default_profile_id,
+        ).upsert_all(default_apple)
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=other_profile_id,
+        ).upsert_all(other_apple)
+        AppleHealthWriter(
+            postgres_connection,
+            profile_id=default_profile_id,
+        ).upsert_all(default_apple)
+
+        default_row = dal.get_health_history_for_profile(
+            default_profile_id,
+            target,
+            target,
+        )[0]
+        other_row = dal.get_health_history_for_profile(
+            other_profile_id,
+            target,
+            target,
+        )[0]
+        settings_row = dal.get_health_history_for_profile(None, target, target)[0]
+
+        assert default_row["weight_kg"] == 80
+        assert default_row["body_fat_pct"] == 20
+        assert default_row["steps"] == 150
+        assert default_row["hr_resting"] == 50
+        assert default_row["hr_avg"] == 50
+        assert default_row["sleep_total_minutes"] == 480
+        assert other_row["weight_kg"] == 200
+        assert other_row["steps"] == 900
+        assert other_row["hr_resting"] == 90
+        assert other_row["hr_avg"] == 90
+        assert other_row["sleep_total_minutes"] == 540
+        assert settings_row["weight_kg"] == 90
+        assert settings_row["steps"] == 130
+        assert settings_row["hr_resting"] == 60
+        assert settings_row["hr_avg"] == 60
+        assert settings_row["sleep_total_minutes"] == 420
+
+        assert postgres_connection.execute(
+            "SELECT count(*) FROM withings_daily WHERE date = %s",
+            (target,),
+        ).fetchone() == (3,)
+        assert postgres_connection.execute(
+            "SELECT count(*) FROM withings_measure_groups WHERE grpid = 4242"
+        ).fetchone() == (3,)
+        assert postgres_connection.execute(
+            'SELECT count(*) FROM "DailyHeartRateSummary" WHERE date = %s',
+            (target,),
+        ).fetchone() == (3,)
+        assert postgres_connection.execute(
+            'SELECT count(*) FROM "DailySleepSummary" WHERE date = %s',
+            (target,),
+        ).fetchone() == (3,)
+        assert postgres_connection.execute(
+            """
+            SELECT count(*)
+            FROM "DailyMetric" AS dm
+            JOIN "MetricType" AS mt ON mt.metric_id = dm.metric_id
+            WHERE mt.name = 'step_count'
+              AND dm.date = TIMESTAMPTZ '2026-09-04 08:00:00 +0100'
+            """
+        ).fetchone() == (3,)
+
+        postgres_connection.execute(
+            """
+            UPDATE user_profiles
+            SET is_default = (id = %s)
+            WHERE id IN (%s, %s)
+            """,
+            (other_profile_id, default_profile_id, other_profile_id),
+        )
+        former_default = dal.get_health_history_for_profile(
+            default_profile_id,
+            target,
+            target,
+        )[0]
+        moved_default = dal.get_health_history_for_profile(
+            other_profile_id,
+            target,
+            target,
+        )[0]
+        assert former_default["weight_kg"] == 80
+        assert former_default["body_fat_pct"] is None
+        assert former_default["steps"] == 120
+        assert moved_default["weight_kg"] == 200
+        assert moved_default["steps"] == 930
+
+        postgres_connection.execute(
+            "UPDATE user_profiles SET is_active = false WHERE id = %s",
+            (other_profile_id,),
+        )
+        inactive_default = dal.get_health_history_for_profile(
+            other_profile_id,
+            target,
+            target,
+        )[0]
+        assert inactive_default["steps"] == 900
+
+        scoped_profile = UserProfile(
+            id=default_profile_id,
+            slug="default",
+            display_name="Default",
+            date_of_birth=date(1988, 1, 2),
+            timezone="Europe/London",
+            is_default=False,
+        )
+        derived = ProfileHealthReader(
+            dal,
+            scoped_profile,
+            target_date=target,
+        ).get_daily_summary(target)
+        assert derived is not None
+        assert derived["weight_kg"] == 80
+        assert derived["body_age_years"] is not None
 
 
 def test_apple_checkpoint_failure_rolls_back_health_write_in_real_postgres(

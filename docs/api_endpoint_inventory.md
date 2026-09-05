@@ -14,10 +14,10 @@ Classification definitions:
 | --- | --- | --- | --- | --- | --- |
 | GET | `/` | Read | None | `pete_e/api_routes/root.py` | Root health/banner response. |
 | POST | `/` | Read | None | `pete_e/api_routes/root.py` | Backward-compatible no-op root response; does not mutate state. |
-| GET | `/metrics_overview?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Metrics dashboard overview for a date. |
-| GET | `/daily_summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Daily health/training summary. |
+| GET | `/metrics_overview?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Profile-authorized health metrics plus intentionally global Big Four strength rows. |
+| GET | `/daily_summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Profile-authorized health plus intentionally global training/strength facts. |
 | GET | `/recent_workouts?days=N&end_date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent workout history. |
-| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context/readiness state, including profile-scoped nutrition trends. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
+| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context with profile-scoped health and nutrition trends plus intentionally global workout/strength facts. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
 | GET | `/goal_state?profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Current goal metadata. Omitted profile selection is principal-aware; missing and unassigned profiles share the same 404 contract. |
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
 | GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |

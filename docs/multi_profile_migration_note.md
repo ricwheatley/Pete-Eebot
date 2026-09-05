@@ -7,19 +7,21 @@ athlete/person whose training, health, and nutrition context is being viewed.
 ## Compatibility
 
 - Existing single-user behavior remains the default.
-- `training_plans.profile_id` and `nutrition_log.profile_id` now store nullable
+- `training_plans.profile_id` and `nutrition_log.profile_id` store nullable
   ownership at their aggregate roots. Plan weeks and workouts inherit plan
-  ownership and do not duplicate the column. Health observations, Wger logs,
-  and the general health summary remain global or unowned.
+  ownership and do not duplicate the column. The health source tables needed
+  by daily messaging also carry nullable ownership. Wger logs, workout history,
+  and the mixed legacy `daily_summary`/`body_age_daily` models remain global.
 - If no database profile is configured, application services resolve the default
   profile from the existing `USER_DATE_OF_BIRTH`, `USER_HEIGHT_CM`,
   `USER_GOAL_WEIGHT_KG`, and `USER_TIMEZONE` settings.
 - The migration inserts a `default` profile shell. Any missing database profile
   fields continue to fall back to the existing environment settings.
-- Optional API profile selection is available on goal/coach state, plan
-  day/week, plan-context, explicit decision-trace reads, nutrition create and
-  explicit-ID update, and nutrition daily summary through the `profile` query
-  parameter. Omitted selection remains principal-aware.
+- Optional API profile selection is available on metrics overview, daily
+  summary, goal/coach state, plan day/week, plan-context, explicit
+  decision-trace reads, nutrition create and explicit-ID update, and nutrition
+  daily summary through the `profile` query parameter. Omitted selection
+  remains principal-aware.
 
 ## Authorization semantics
 
@@ -73,14 +75,14 @@ leaves null-owned history intact. Profile-scoped partial unique indexes retain
 fingerprint and client-event idempotency without allowing a duplicate lookup to
 cross an ownership lane.
 
-## Scheduled daily nutrition messages
+## Scheduled daily nutrition and health messages
 
 Scheduled daily-sync delivery, CLI daily-summary and morning-report commands,
 morning-report operations, summary previews, and Telegram `/summary` all use
 the resolved active default profile. The trusted `morning-orchestrator` machine
 principal resolves that profile before any nutrition aggregate is loaded. The
-resolved profile ID is then used for both the deterministic nutrition line and
-the structured coach-state nutrition context used by the voice composer.
+resolved profile ID is then used for nutrition, health, and structured
+coach-state context used by the voice composer.
 
 For an active persisted default, profile-owned and authorized null-owned legacy
 rows are combined once. Settings-only operation resolves a profile with
@@ -88,16 +90,55 @@ rows are combined once. Settings-only operation resolves a profile with
 default state when it grants legacy access, so a stale, changed, or deactivated
 default selection cannot broaden that access.
 
-Profile resolution and profile-aware persistence failures fail closed for
-nutrition: the optional nutrition content may be omitted under the existing
-daily-message resilience contract, but no unrestricted global nutrition query
-is attempted as a fallback. Health, running, adherence, exercise-difficulty,
-and Wger inputs remain global or unowned and were not profile-scoped by this
-change.
+Health ownership follows the same nullable compatibility policy. Existing rows
+remain null-owned because device IDs, provider labels, Telegram identity,
+display names, source strings, and request metadata are not ownership evidence.
+Scheduled Withings and Apple Health ingestion resolves the effective default
+before writing: a persisted default writes its ID, while settings-only operation
+writes null. A resolution or scoped persistence failure does not retry in a
+global or null lane.
 
-The unrestricted nutrition methods remain available for genuinely trusted,
-non-profile-specific legacy compatibility code. Scheduled, CLI, preview, and
-Telegram daily messages no longer use them.
+The active persisted default reads its owned health rows plus authorized legacy
+rows. A different persisted profile reads owned rows only, and a settings-only
+profile reads null-owned rows only. Current `is_active` and `is_default` state is
+rechecked in the health query. Changing or deactivating the default therefore
+cannot reveal the former default's owned rows.
+
+Deduplication happens before aggregation. The natural keys are date for
+`withings_daily`, Withings group ID for `withings_measure_groups`,
+metric/device/timestamp for Apple `DailyMetric`, and device/date for Apple
+heart-rate and sleep summaries. For an identical key the owned row wins;
+legacy data can fill a metric that is genuinely missing from the owned row.
+Distinct authorized observations keep the existing sum/average semantics.
+Partial unique indexes preserve idempotent upserts separately in the owned and
+null lanes while allowing both lanes to contain the same natural key.
+
+The scoped source history supplies deterministic health wording, supplemental
+recovery and body-age lines, voice required facts, recent coach-state context,
+historical health trends, `GET /metrics_overview`, and `GET /daily_summary`.
+Body age is calculated from scoped source history. Those consumers do not read
+the globally mixed `daily_summary` or `body_age_daily` rows.
+
+Profile resolution and profile-aware persistence/read failures fail closed:
+optional nutrition or health content may be omitted under the existing
+daily-message resilience contract, but no unrestricted global query is
+attempted as a fallback. Required health sync, plan, and messaging failures are
+not weakened.
+
+The unrestricted nutrition methods and `get_daily_summary`,
+`get_historical_data`, `get_historical_metrics`, and `get_metrics_overview`
+remain available only for genuinely trusted, non-profile-specific legacy
+analytics, calibration, and plan-generation code. The legacy
+`sp_refresh_daily_summary` and body-age refresh likewise remain global because
+their rows include global Wger/strength or are consumed by those legacy flows.
+Scheduled, CLI, preview, Telegram, coach-state, and profile-aware API output do
+not use those mixed rows.
+
+Running/workout history, adherence, exercise difficulty, calibration, plan
+generation, and Wger/strength facts remain global. Daily messages therefore do
+not imply full message isolation. Per-profile provider credentials and the
+prescription-correctness work described in
+`docs/wger_prescription_correctness_roadmap.md` remain future work.
 
 Assign every non-owner browser user before expecting profile-derived console or
 API reads to succeed. For example:
@@ -143,8 +184,8 @@ settings. Browser-session smoke tests must use a user assigned to that profile.
 
 ## Rollback
 
-Stage 8 code rollback would restore globally aggregated nutrition messaging and
-is not safe for multi-profile output. Earlier profile-aware plan, API, browser,
+Stage 9 code rollback would restore globally aggregated health messaging and is
+not safe for multi-profile output. Earlier profile-aware plan, API, browser,
 coach-state, and nutrition workflows also depend on the profile tables. Only
 after rolling the application back before those stages, and confirming that no
 profile-owned data must be preserved, can the schema be removed:
@@ -164,11 +205,8 @@ psql "$DATABASE_URL" -c "\copy auth_user_profiles TO 'auth_user_profiles_backup.
 
 ## Future Profile-Scoped Data
 
-Plan and nutrition ownership are now isolated at their aggregate roots. Before
-storing multiple independent athletes in one database, add explicit nullable
-`profile_id` columns and backfills only to the remaining global aggregates that
-need isolation, then tighten their reads and writes around a resolved profile.
-Health, running, adherence, exercise-difficulty, and Wger evidence remain global
-or unowned; genuinely non-profile-specific trusted legacy nutrition consumers
-retain their old methods, but profile-facing daily messaging does not use them.
-Per-profile provider accounts and generation locks also remain future work.
+Plan, nutrition, and the health observations used for daily coaching output now
+have an isolated profile-facing path. Running, workout history, adherence,
+exercise difficulty, calibration, plan generation, Wger evidence, and the
+legacy mixed summary models remain global. Per-profile provider accounts,
+generation locks, and the staged Wger prescription work remain future work.

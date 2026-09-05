@@ -50,6 +50,15 @@ class CoachDal:
         return rows
         """Perform get historical data."""
 
+    def get_health_history_for_profile(
+        self,
+        profile_id,
+        start_date,
+        end_date,
+        **kwargs,
+    ):
+        return self.get_historical_data(start_date, end_date)
+
     def get_recent_running_workouts(self, *, days, end_date):
         return [
             {
@@ -153,6 +162,56 @@ def test_daily_summary_adds_units_sources_and_quality():
     assert payload["metrics"]["body_fat_pct"]["trust_level"] == "low"
     assert payload["data_quality"]["status"] == "complete"
     """Perform test daily summary adds units sources and quality."""
+
+
+def test_profile_daily_summary_and_overview_use_scoped_health_boundary():
+    class ScopedDal(CoachDal):
+        def __init__(self):
+            super().__init__()
+            self.profile_reads: list[int | None] = []
+            self.global_reads = 0
+
+        def get_health_history_for_profile(
+            self,
+            profile_id,
+            start_date,
+            end_date,
+            **kwargs,
+        ):
+            self.profile_reads.append(profile_id)
+            return super().get_health_history_for_profile(
+                profile_id,
+                start_date,
+                end_date,
+                **kwargs,
+            )
+
+        def get_daily_summary(self, target_date):
+            self.global_reads += 1
+            raise AssertionError("global daily summary must not be read")
+
+        def get_metrics_overview(self, target_date):
+            self.global_reads += 1
+            raise AssertionError("global overview must not be read")
+
+    dal = ScopedDal()
+    service = MetricsService(dal, profile_service=ProfileService(ProfileRepo()))
+
+    daily = service.daily_summary_for_profile(
+        "2024-01-08",
+        principal=_principal(),
+        profile_slug="athlete",
+    )
+    overview = service.overview_for_profile(
+        "2024-01-08",
+        principal=_principal(),
+        profile_slug="athlete",
+    )
+
+    assert daily["metrics"]["weight_kg"]["value"] == 90.0
+    assert overview["rows"]
+    assert dal.profile_reads == [2, 2]
+    assert dal.global_reads == 0
 
 
 def test_coach_state_exposes_derived_flags_and_context():

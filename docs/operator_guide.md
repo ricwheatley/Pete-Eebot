@@ -110,28 +110,59 @@ aggregates union the default profile's owned and legacy rows once; other
 profiles aggregate only owned rows. Existing public nutrition DTOs omit
 `profile_id`.
 
-Scheduled and CLI-driven daily nutrition messaging uses the same trusted
-machine/default-profile policy. `pete message --summary`, `pete
+Scheduled and CLI-driven daily nutrition and health messaging uses the same
+trusted machine/default-profile policy. `pete message --summary`, `pete
 morning-report`, daily-sync delivery, morning-report operations, message
 preview, and the Telegram `/summary` command all reach the authoritative daily
 summary builder. That builder resolves the active default profile once before
-loading nutrition. A persisted active default receives its owned rows plus
-authorized null-owned legacy history, with each row aggregated once. A
-settings-only profile (`id=None`) receives only null-owned rows. The same
-resolved selection is carried into structured coach-state nutrition context
-for the voice layer.
+loading nutrition or health. It reuses that selection for the deterministic
+summary, supplemental recovery/body-age lines, voice-model required facts, and
+recent and historical coach-state health context.
 
-If profile resolution or a profile-aware nutrition query fails, the optional
-nutrition line/context is omitted and the warning is logged. The builder never
-falls back to `get_nutrition_daily_summary` or another unrestricted aggregate.
-Required health, plan, and message-building failures retain their existing
-behavior. Health observations, running, adherence, exercise difficulty, and
-Wger data remain global in this stage.
+Scheduled Withings and Apple Health ingestion uses the same resolved default.
+It writes `profile_id` when the profile is persisted and writes the null-owned
+compatibility lane only in settings-only operation. A resolution or scoped
+write failure stops the health ingest; it does not retry in a global or
+null-owned lane.
 
-The unrestricted nutrition summary/list methods are retained only for trusted
-legacy compatibility callers that are genuinely non-profile-specific. They are
-not used to produce a scheduled, CLI, preview, or Telegram profile-facing daily
-message.
+For an active persisted default, health reads combine its owned observations
+with authorized null-owned legacy history. An owned observation wins over a
+legacy observation at the same natural key; legacy fields fill only genuinely
+missing owned metrics. Settings-only operation (`id=None`) reads only the
+null-owned lane, and a non-default profile reads only its owned lane. The DAL
+rechecks current persisted active/default state before granting legacy access,
+so changing or deactivating the default cannot grant the new default the
+former default's rows.
+
+The health natural keys are date for `withings_daily`, Withings group ID for
+`withings_measure_groups`, metric/device/timestamp for Apple `DailyMetric`, and
+device/date for Apple heart-rate and sleep summaries. Separate partial unique
+indexes make ingestion idempotent within each ownership lane while allowing an
+owned row and a legacy row to coexist. Distinct authorized observations retain
+their prior aggregate semantics; identical natural keys are counted once with
+owned precedence.
+
+If profile resolution or a profile-aware nutrition or optional health query
+fails, the affected optional content is omitted under the existing resilience
+contract and a warning is logged. The builder never falls back to an
+unrestricted nutrition or health aggregate. Required sync, plan, and
+message-building failures retain their existing behavior.
+
+Running/workout history, adherence, exercise difficulty, calibration, plan
+generation, and Wger/strength volume remain deliberately global. Consequently,
+the daily message is health- and nutrition-isolated, not fully profile-isolated.
+The mixed `daily_summary` and `body_age_daily` tables and their refresh routines
+remain trusted legacy analytics surfaces because they combine those global
+facts. Profile-facing health instead derives directly from authorized source
+rows and computes body age from that scoped history; it never wraps or reads a
+globally mixed derived row.
+
+The unrestricted nutrition and health summary/history methods are retained
+only for trusted legacy compatibility callers that are genuinely
+non-profile-specific, including legacy reporting, calibration, and plan
+generation. They are not used to produce scheduled, CLI, preview, Telegram, or
+profile-aware API health output. The deferred Wger prescription work is tracked
+in `docs/wger_prescription_correctness_roadmap.md`.
 
 ## 2. First-Time Setup
 

@@ -440,7 +440,10 @@ class WebConsoleReadModel:
             {"summary": {}, "derived": {}, "baselines": {}, "data_quality": {"status": "unavailable"}},
         )
         daily_summary = _safe_load(
-            lambda: self._metrics_service.daily_summary(target_date.isoformat()),
+            lambda: self._metrics_service.daily_summary_for_profile(
+                target_date.isoformat(),
+                principal=principal,
+            ),
             {"metrics": {}, "data_quality": {"status": "unavailable"}},
         )
 
@@ -495,7 +498,11 @@ class WebConsoleReadModel:
         trend_rows = _safe_load(
             lambda: {
                 "rows": list(
-                    getattr(self._metrics_service, "_dal").get_historical_data(target_date - timedelta(days=365), target_date)
+                    self._metrics_service.health_history_for_profile(
+                        target_date - timedelta(days=365),
+                        target_date,
+                        principal=principal,
+                    )
                     or []
                 )
             },

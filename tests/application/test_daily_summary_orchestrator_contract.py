@@ -22,6 +22,11 @@ class _Dal:
     def get_nutrition_daily_summary(self, target_date: date):
         return {"meals_logged": 0}
 
+    def get_health_history_for_profile(
+        self, profile_id, start_date, end_date, **kwargs
+    ):
+        return [{"date": target, "weight_kg": 82.0} for target in [end_date]]
+
 
 class _Narrative:
     def build_daily_narrative(self, payload: dict[str, object]) -> str:
@@ -56,11 +61,11 @@ def _orchestrator(
         orchestrator,
     )
     orchestrator._build_daily_supplemental_lines = MethodType(
-        lambda self, target: [],
+        lambda self, target, **_kwargs: [],
         orchestrator,
     )
     orchestrator._load_coach_state_context = MethodType(
-        lambda self, target, *, resolved_profile=None: {},
+        lambda self, target, *, resolved_profile=None, health_reader=None: {},
         orchestrator,
     )
     return orchestrator
@@ -104,11 +109,11 @@ def test_draft_order_and_structured_voice_facts_are_preserved() -> None:
         orchestrator,
     )
     orchestrator._build_daily_supplemental_lines = MethodType(
-        lambda self, target: ["body age", "muscle", "hrv", "trends"],
+        lambda self, target, **_kwargs: ["body age", "muscle", "hrv", "trends"],
         orchestrator,
     )
     orchestrator._load_coach_state_context = MethodType(
-        lambda self, target, *, resolved_profile=None: {
+        lambda self, target, *, resolved_profile=None, health_reader=None: {
             "profile": {"display_name": "Ric", "timezone": "Europe/London"},
             "summary": {"readiness_state": "ready"},
             "coaching_notes": ["keep easy"],
@@ -169,7 +174,7 @@ def test_metrics_application_error_is_reraised_unchanged() -> None:
     error = ApplicationError("owned failure")
 
     class _FailingDal:
-        def get_metrics_overview(self, target_date: date):
+        def get_health_history_for_profile(self, *args, **kwargs):
             raise error
 
     with pytest.raises(ApplicationError) as caught:
@@ -184,7 +189,7 @@ def test_metrics_unknown_error_is_logged_and_wrapped(
     logs: list[str] = []
 
     class _FailingDal:
-        def get_metrics_overview(self, target_date: date):
+        def get_health_history_for_profile(self, *args, **kwargs):
             raise OSError("database offline")
 
     monkeypatch.setattr(

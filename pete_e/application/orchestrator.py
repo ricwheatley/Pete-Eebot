@@ -44,6 +44,7 @@ from pete_e.application.plan_generation import PlanGenerationService  # 🆕 add
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
@@ -88,6 +89,7 @@ class _DailySummaryDraft:
     fallback_message: str
     metrics_payload: Dict[str, Any]
     profile: UserProfile | None = None
+    health_reader: ProfileHealthReader | None = None
     guidance: str | None = None
     nutrition_line: str | None = None
     supplemental_lines: tuple[str, ...] = ()
@@ -648,9 +650,23 @@ class Orchestrator:
         """Build deterministic daily summary content and structured context."""
 
         target = target_date or (date.today() - timedelta(days=1))
+        profile = self._resolve_daily_summary_profile(target)
+        health_reader = (
+            ProfileHealthReader(self.dal, profile, target_date=target)
+            if profile is not None
+            else None
+        )
 
         try:
-            columns, rows = self.dal.get_metrics_overview(target)
+            if health_reader is not None:
+                columns, rows = health_reader.get_metrics_overview(target)
+            else:
+                strength_loader = getattr(
+                    self.dal,
+                    "get_global_strength_metrics_overview",
+                    None,
+                )
+                columns, rows = strength_loader(target) if callable(strength_loader) else ([], [])
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -680,13 +696,17 @@ class Orchestrator:
             report_date=target,
             action_date=action_date,
         )
-        profile = self._resolve_daily_summary_profile(target)
         nutrition_line = (
             self._build_nutrition_summary_line(target, profile_id=profile.id)
             if profile is not None
             else None
         )
-        supplemental_lines = tuple(self._build_daily_supplemental_lines(target))
+        supplemental_lines = tuple(
+            self._build_daily_supplemental_lines(
+                target,
+                health_source=health_reader,
+            )
+        )
 
         combined = report.rstrip()
         if guidance:
@@ -702,6 +722,7 @@ class Orchestrator:
             fallback_message=combined,
             metrics_payload=metrics_payload,
             profile=profile,
+            health_reader=health_reader,
             guidance=guidance,
             nutrition_line=nutrition_line,
             supplemental_lines=supplemental_lines,
@@ -712,6 +733,7 @@ class Orchestrator:
             self._load_coach_state_context(
                 draft.target,
                 resolved_profile=draft.profile,
+                health_reader=draft.health_reader,
             )
             if draft.profile is not None
             else {}
@@ -798,6 +820,7 @@ class Orchestrator:
         target: date,
         *,
         resolved_profile: UserProfile | None = None,
+        health_reader: ProfileHealthReader | None = None,
     ) -> Dict[str, Any]:
         try:
             from pete_e.domain.auth import trusted_profile_reader
@@ -809,6 +832,7 @@ class Orchestrator:
                 target.isoformat(),
                 principal=trusted_profile_reader("morning-orchestrator"),
                 resolved_profile=resolved_profile,
+                health_reader=health_reader,
             )
         except Exception as exc:  # pragma: no cover - context should not block fallback
             log_utils.warn(f"Failed to load structured coach state for voice context: {exc}")
@@ -827,7 +851,8 @@ class Orchestrator:
             )
         except Exception as exc:  # pragma: no cover - defensive guard
             log_utils.warn(
-                f"Failed to load nutrition summary for {target_date.isoformat()}: {exc}"
+                "Failed to resolve the health and nutrition profile for "
+                f"{target_date.isoformat()}: {exc}"
             )
             return None
 
@@ -869,14 +894,24 @@ class Orchestrator:
             f"{carbs:.0f}g carbs, and {fat:.0f}g fat."
         )
 
-    def _build_daily_supplemental_lines(self, target: date) -> List[str]:
-        return list(self._daily_summary_supplemental_builder().build_lines(target))
+    def _build_daily_supplemental_lines(
+        self,
+        target: date,
+        *,
+        health_source: object | None = None,
+    ) -> List[str]:
+        if health_source is None:
+            return []
+        return list(
+            self._daily_summary_supplemental_builder(health_source).build_lines(target)
+        )
 
     def _daily_summary_supplemental_builder(
         self,
+        source: object | None = None,
     ) -> DailySummarySupplementalBuilder:
         return DailySummarySupplementalBuilder(
-            getattr(self, "dal", None),
+            getattr(self, "dal", None) if source is None else source,
             profile=DailySummaryRenderProfile.PRODUCTION,
             warning_sink=log_utils.warn,
         )

@@ -187,6 +187,12 @@
       "filename": "20260904_profile_scope_nutrition_logs.sql",
       "sha256": "6c38276d8d7cd9d3e3bd28073660ee7c81c56f564512a6f6a4bc733d305e3767",
       "transactional": true
+    },
+    {
+      "revision": "20260905_profile_scope_health_sources",
+      "filename": "20260905_profile_scope_health_sources.sql",
+      "sha256": "cfd90d5be4f1686e3e7d704e3bc584a061ef37dbed2d2ba0dd4b038112dedb72",
+      "transactional": true
     }
   ]
 }

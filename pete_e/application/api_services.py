@@ -8,12 +8,13 @@ from decimal import Decimal
 import re
 import threading
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Mapping
 
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
@@ -203,6 +204,8 @@ class MetricsService(_DateParserMixin):
         """Initialize this object."""
 
     def overview(self, iso_date: str) -> Dict[str, Any]:
+        """Return the trusted legacy global metrics overview."""
+
         target_date = self._parse_iso_date(iso_date, "date")
         try:
             columns, rows = self._dal.get_metrics_overview(target_date)
@@ -211,12 +214,93 @@ class MetricsService(_DateParserMixin):
         return {"columns": columns, "rows": rows}
         """Perform overview."""
 
+    def overview_for_profile(
+        self,
+        iso_date: str,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> Dict[str, Any]:
+        """Return metrics derived from the authorized profile health scope."""
+
+        target_date = self._parse_iso_date(iso_date, "date")
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
+        try:
+            columns, rows = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+            ).get_metrics_overview(target_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile metrics overview.") from exc
+        return {"columns": columns, "rows": rows}
+
     def daily_summary(self, iso_date: str) -> Dict[str, Any]:
+        """Return the trusted legacy global daily-summary row."""
+
         target_date = self._parse_iso_date(iso_date, "date")
         try:
             row = self._dal.get_daily_summary(target_date)
         except Exception as exc:
             raise DataAccessError("Failed to load daily summary.") from exc
+        return self._shape_daily_summary(row, target_date=target_date)
+
+    def daily_summary_for_profile(
+        self,
+        iso_date: str,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> Dict[str, Any]:
+        """Return one daily row from the authorized profile health scope."""
+
+        target_date = self._parse_iso_date(iso_date, "date")
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
+        try:
+            row = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+            ).get_daily_summary(target_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile daily summary.") from exc
+        return self._shape_daily_summary(row, target_date=target_date)
+
+    def health_history_for_profile(
+        self,
+        start_date: date,
+        end_date: date,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return profile-authorized health history for an internal consumer."""
+
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
+        try:
+            return ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=end_date,
+            ).get_historical_data(start_date, end_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile health history.") from exc
+
+    @staticmethod
+    def _shape_daily_summary(
+        row: Mapping[str, Any] | None,
+        *,
+        target_date: date,
+    ) -> Dict[str, Any]:
         if not row:
             return {
                 "date": target_date.isoformat(),
@@ -238,7 +322,7 @@ class MetricsService(_DateParserMixin):
                 missing.append(key)
             metrics[key] = metric_entry
 
-        completeness = self._completeness_pct([row], _PRIMARY_FIELDS)
+        completeness = MetricsService._completeness_pct([dict(row)], _PRIMARY_FIELDS)
         return {
             "date": target_date.isoformat(),
             "metrics": metrics,
@@ -275,6 +359,7 @@ class MetricsService(_DateParserMixin):
         principal: AuthenticatedPrincipal,
         profile_slug: str | None = None,
         resolved_profile: UserProfile | None = None,
+        health_reader: ProfileHealthReader | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
         if resolved_profile is not None:
@@ -290,7 +375,14 @@ class MetricsService(_DateParserMixin):
             )
         history_start = target_date - timedelta(days=34)
         try:
-            rows = list(self._dal.get_historical_data(history_start, target_date) or [])
+            scoped_reader = health_reader or ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+            )
+            if health_reader is not None and health_reader.profile != profile:
+                raise NotFoundError("Profile not found.", code="profile_not_found")
+            rows = list(scoped_reader.get_historical_data(history_start, target_date) or [])
         except Exception as exc:
             raise DataAccessError("Failed to load coaching history.") from exc
         last_7 = _window_rows(rows, target_date - timedelta(days=6), target_date)

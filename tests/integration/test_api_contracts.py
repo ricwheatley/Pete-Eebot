@@ -21,6 +21,9 @@ class _MetricsServiceFake:
     def overview(self, date: str):
         return {"columns": ["date", "value"], "rows": [[date, 42]]}
 
+    def overview_for_profile(self, date: str, **kwargs):
+        return self.overview(date)
+
 
 class _PlanServiceFake:
     def for_day(self, date: str, *, profile_id: int | None = None):
