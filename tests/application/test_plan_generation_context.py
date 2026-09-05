@@ -80,9 +80,23 @@ class ReadOnlyDataSource:
         self.calls.append(("training_maxes",))
         return self.training_maxes
 
-    def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
-        self.calls.append(("health", days))
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        *,
+        timezone_name: str,
+    ) -> list[dict[str, Any]]:
+        self.calls.append(
+            ("profile_health", profile_id, start_date, end_date, timezone_name)
+        )
         return self.health
+
+    def get_historical_metrics(
+        self, _days: int
+    ) -> list[dict[str, Any]]:  # pragma: no cover - guard
+        raise AssertionError("profile-aware planning must not query global health")
 
     def get_recent_running_workouts(
         self,
@@ -103,6 +117,11 @@ class PersistedProfileSource:
 
     def get_default_profile(self) -> UserProfile:
         self.calls += 1
+        return self.get_profile_by_id(41)  # type: ignore[return-value]
+
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+        if profile_id != 41:
+            return None
         return UserProfile(
             id=41,
             slug="persisted-athlete",
@@ -138,7 +157,13 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     assert context.copy_running_observations() == source.running
     assert source.calls == [
         ("training_maxes",),
-        ("health", 180),
+        (
+            "profile_health",
+            41,
+            date(2026, 3, 5),
+            date(2026, 9, 6),
+            "Europe/London",
+        ),
         ("running", 180, date(2026, 9, 6)),
     ]
     assert profile_source.calls == 1
@@ -154,7 +179,7 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     assert provenance.training_maxes.record_count == 4
     assert (
         provenance.recent_health_observations.source
-        is PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS
+        is PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
     )
     assert provenance.recent_health_observations.record_count == 1
     assert provenance.recent_running_observations.record_count == 1
@@ -240,8 +265,7 @@ def test_profile_assembly_resolves_profile_then_merges_tms_with_lift_provenance(
         profile_source=ProfileSource(),
     ).assemble_for_profile(generation_date=GENERATION_DATE, profile_id=41)
 
-    assert events[:3] == [
-        ("profile", 41),
+    assert events[:2] == [
         ("profile_tms", 41),
         ("tm_sources", 41),
     ]
@@ -261,6 +285,117 @@ def test_profile_assembly_resolves_profile_then_merges_tms_with_lift_provenance(
         context.provenance.training_max_lift_sources["bench"] = (  # type: ignore[index]
             PlanGenerationSource.PERSISTED_TRAINING_MAXES
         )
+
+
+def test_managed_assembly_keeps_episode_owner_when_another_profile_is_default() -> None:
+    events: list[tuple[Any, ...]] = []
+
+    class ExactProfileSource:
+        def get_default_profile(self) -> UserProfile:
+            events.append(("unexpected_default", 99))
+            return UserProfile(id=99, slug="new-default", display_name="New default")
+
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            events.append(("profile", profile_id))
+            if profile_id != 41:
+                return None
+            return UserProfile(
+                id=41,
+                slug="episode-owner",
+                display_name="Episode owner",
+                timezone="Europe/London",
+                is_default=False,
+            )
+
+    class ExactDataSource(ReadOnlyDataSource):
+        def get_latest_training_maxes_for_profile(self, profile_id: int):
+            events.append(("training_maxes", profile_id))
+            return dict(TRAINING_MAXES)
+
+        def get_latest_training_max_sources_for_profile(self, profile_id: int):
+            return {lift: "profile" for lift in TRAINING_MAXES}
+
+        def get_health_history_for_profile(
+            self,
+            profile_id: int | None,
+            start_date: date,
+            end_date: date,
+            *,
+            timezone_name: str,
+        ) -> list[dict[str, Any]]:
+            events.append(("health", profile_id))
+            return [
+                {
+                    "date": end_date,
+                    "sleep_total_minutes": 410.0,
+                    "health_owner": profile_id,
+                }
+            ]
+
+        def get_recent_running_workouts(self, *, days: int, end_date: date):
+            events.append(("running", None))
+            return [{"date": end_date, "distance_km": 8.0, "scope": "global"}]
+
+    class GoalRepository:
+        def get_for_profile(self, profile_id: int) -> RunningGoal:
+            events.append(("goal", profile_id))
+            return RunningGoal(target_race="10k")
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=ExactDataSource(),
+        settings_source=_settings(),
+        profile_source=ExactProfileSource(),
+        running_goal_resolver=RunningGoalResolver(
+            settings_source=_settings(),
+            repository=GoalRepository(),
+        ),
+    ).assemble_for_profile(generation_date=GENERATION_DATE, profile_id=41)
+
+    assert context.athlete_ref.profile_id == 41
+    assert context.copy_health_observations()[0]["health_owner"] == 41
+    assert context.copy_running_observations()[0]["scope"] == "global"
+    assert ("unexpected_default", 99) not in events
+    assert events.index(("profile", 41)) < events.index(("health", 41))
+    assert ("training_maxes", 41) in events
+    assert ("goal", 41) in events
+
+
+def test_settings_only_assembly_reads_only_the_null_owned_health_lane() -> None:
+    source = ReadOnlyDataSource()
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+    ).assemble(generation_date=GENERATION_DATE)
+
+    health_call = next(call for call in source.calls if call[0] == "profile_health")
+    assert health_call[1] is None
+    assert context.athlete_ref.profile_id is None
+    assert (
+        context.provenance.recent_health_observations.source
+        is PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
+    )
+
+
+def test_optional_scoped_health_failure_never_uses_global_summary_history() -> None:
+    warnings: list[str] = []
+
+    class FailingHealthSource(ReadOnlyDataSource):
+        def get_health_history_for_profile(self, *args: Any, **kwargs: Any):
+            raise OSError("scoped health unavailable")
+
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=FailingHealthSource(),
+        settings_source=_settings(),
+        warning_sink=warnings.append,
+    ).assemble(generation_date=GENERATION_DATE)
+
+    assert context.copy_health_observations() == []
+    assert (
+        context.provenance.recent_health_observations.source
+        is PlanGenerationSource.MISSING_UNAVAILABLE
+    )
+    assert warnings and "profile-scoped health" in warnings[0]
 
 
 def test_profile_assembly_rejects_settings_only_identity() -> None:
@@ -349,6 +484,12 @@ def _test_context() -> PlanGenerationContext:
         detail="test",
         record_count=1,
     )
+    health = PlanGenerationInputProvenance(
+        source=PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
+        available=True,
+        detail="authorized source rows",
+        record_count=1,
+    )
     return PlanGenerationContext(
         athlete_ref=AthleteReference(profile_id=9, profile_slug="athlete-9"),
         generation_date=GENERATION_DATE,
@@ -361,7 +502,7 @@ def _test_context() -> PlanGenerationContext:
             generation_date=present,
             running_goal=present,
             training_maxes=present,
-            recent_health_observations=present,
+            recent_health_observations=health,
             recent_running_observations=present,
         ),
     )
@@ -445,6 +586,18 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
         "running_goal": RunningGoal(target_race="10k"),
         "health_metrics": [{"date": date(2026, 9, 6)}],
         "recent_runs": [{"date": date(2026, 9, 5), "distance_km": 5.0}],
+    }
+    assert dal.saved is not None
+    metadata = dal.saved["metadata"]["plan_generation_context"]
+    assert metadata["sources"]["health"]["source"] == (
+        "profile_scoped_health_observations"
+    )
+    assert metadata["scope"] == {
+        "health_recovery": "profile_scoped_authorized_source_rows",
+        "running_workouts": "global",
+        "wger_strength": "global",
+        "adherence": "global",
+        "exercise_difficulty": "global",
     }
 
 

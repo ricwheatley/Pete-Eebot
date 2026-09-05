@@ -79,6 +79,10 @@ class ContextAssembler:
             generation_date=generation_date,
         )
 
+    def assemble_for_profile(self, *, generation_date: date, profile_id: int):
+        assert profile_id == self.profile_id
+        return self.assemble(generation_date=generation_date)
+
 
 class FakePlanService:
     def __init__(self, store: ActivePlanStore) -> None:

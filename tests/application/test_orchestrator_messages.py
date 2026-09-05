@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pete_e.application.orchestrator import Orchestrator
+from pete_e.domain.profile import UserProfile
 from pete_e.infrastructure.telegram_client import TelegramClient
 from tests.di_utils import build_stub_container
 
@@ -236,7 +237,7 @@ def test_get_daily_summary_uses_builder():
     result = orch.get_daily_summary(target_date=date(2024, 5, 2))
 
     assert result == "rendered-narrative"
-    assert dal.overview_requests == [date(2024, 5, 2)]
+    assert dal.overview_requests == [date(2024, 5, 2), date(2024, 5, 1)]
     assert builder.calls and "metrics" in builder.calls[0]
     """Perform test get daily summary uses builder."""
 
@@ -346,6 +347,87 @@ def test_get_daily_summary_does_not_label_strength_plan_as_run_adjustment():
     assert "I've sent the updates to Wger for you." in result
     assert export_service.calls[0]["daily_adjustment"].adjust_strength is True
     """Perform test get daily summary does not label strength plan as run adjustment."""
+
+
+def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    action_date = date(2026, 9, 7)
+
+    class OwnedPlanDal(_RunGuidanceDal):
+        def __init__(self) -> None:
+            super().__init__([], action_date=action_date)
+            self.health_profile_ids: list[int | None] = []
+
+        def get_active_plan(self):
+            return {
+                "id": 700,
+                "profile_id": 41,
+                "start_date": action_date,
+                "weeks": 4,
+                "is_active": True,
+            }
+
+        def get_health_history_for_profile(
+            self,
+            profile_id,
+            start_date,
+            end_date,
+            **kwargs,
+        ):
+            self.health_profile_ids.append(profile_id)
+            return [
+                {
+                    "date": end_date,
+                    "hr_resting": 50.0,
+                    "health_owner": profile_id,
+                }
+            ]
+
+        def get_historical_data(self, start_date, end_date):  # pragma: no cover
+            raise AssertionError("morning readiness must not query global health")
+
+    class ProfileRepository:
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            if profile_id != 41:
+                return None
+            return UserProfile(
+                id=41,
+                slug="plan-owner",
+                display_name="Plan owner",
+                is_default=False,
+            )
+
+    captured: dict[str, object] = {}
+
+    def capture_adjustment(**kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(
+        "pete_e.application.orchestrator.build_morning_training_adjustment",
+        capture_adjustment,
+    )
+    dal = OwnedPlanDal()
+    orchestrator = object.__new__(Orchestrator)
+    orchestrator.dal = dal
+    orchestrator.profile_service = SimpleNamespace(repository=ProfileRepository())
+
+    result = orchestrator._build_morning_training_guidance(
+        report_date=action_date,
+        action_date=action_date,
+        resolved_profile=UserProfile(
+            id=99,
+            slug="new-default",
+            display_name="New default",
+            is_default=True,
+        ),
+    )
+
+    assert result is None
+    assert dal.health_profile_ids == [41]
+    assert captured["health_metrics"][0]["health_owner"] == 41  # type: ignore[index]
+    assert captured["recent_runs"]
 
 
 @pytest.mark.parametrize(

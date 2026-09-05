@@ -50,6 +50,7 @@ from pete_e.application.strength_programme import StrengthProgrammeEpisodeServic
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
 from pete_e.application.weekly_plan_message import WeeklyPlanMessageBuilder
+from pete_e.config import settings
 from pete_e.application.workflows import (
     CycleRolloverWorkflow,
     DailySyncWorkflow,
@@ -64,7 +65,7 @@ from pete_e.domain.daily_sync import DailySyncService
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
 from pete_e.domain.prescription_validation import PrescriptionValidationError
-from pete_e.domain.profile import UserProfile
+from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.di_container import Container, get_container
@@ -305,14 +306,25 @@ class Orchestrator:
             log_utils.error(message, "ERROR")
             raise DataAccessError(message) from exc
 
+        selected_profile_id = managed_profile_id
+        if selected_profile_id is None and isinstance(active_plan, Mapping):
+            raw_profile_id = active_plan.get("profile_id")
+            if raw_profile_id is not None:
+                if isinstance(raw_profile_id, bool):
+                    raise DataAccessError("Active plan ownership is invalid.")
+                try:
+                    selected_profile_id = int(raw_profile_id)
+                except (TypeError, ValueError) as exc:
+                    raise DataAccessError("Active plan ownership is invalid.") from exc
+
         # Calibrate against the same ownership-explicit plan used for rollover
         # and export decisions.
         calibration_result = (
             self.run_weekly_calibration(review_anchor)
-            if managed_profile_id is None
+            if selected_profile_id is None
             else self.run_weekly_calibration(
                 review_anchor,
-                profile_id=managed_profile_id,
+                profile_id=selected_profile_id,
             )
         )
         validation_decision = calibration_result.validation
@@ -695,6 +707,7 @@ class Orchestrator:
         guidance = self._build_morning_training_guidance(
             report_date=target,
             action_date=action_date,
+            resolved_profile=profile,
         )
         nutrition_line = (
             self._build_nutrition_summary_line(target, profile_id=profile.id)
@@ -1026,6 +1039,7 @@ class Orchestrator:
         *,
         report_date: date,
         action_date: date,
+        resolved_profile: UserProfile | None = None,
     ) -> str | None:
         """Return session-specific coaching advice for the morning report."""
 
@@ -1033,15 +1047,33 @@ class Orchestrator:
         if dal is None:
             return None
 
+        export_context = self._resolve_daily_export_context(action_date)
+        owner_profile_id = (
+            export_context.get("profile_id")
+            if export_context is not None
+            else (resolved_profile.id if resolved_profile is not None else None)
+        )
+        health_profile = self._resolve_plan_health_profile(
+            owner_profile_id,
+            resolved_profile=resolved_profile,
+        )
+        if health_profile is None:
+            return None
+
         try:
-            history_loader = getattr(dal, "get_historical_data", None)
-            if not callable(history_loader):
-                return None
             history_start = action_date - timedelta(days=180)
             history_end = min(report_date, action_date - timedelta(days=1))
-            historical_rows = history_loader(history_start, history_end)
+            historical_rows = ProfileHealthReader(
+                dal,
+                health_profile,
+                target_date=history_end,
+                include_global_strength=False,
+            ).get_historical_data(history_start, history_end)
         except Exception as exc:  # pragma: no cover - defensive guard
-            log_utils.warn(f"Failed to load running readiness history: {exc}")
+            log_utils.warn(
+                "Failed to load profile-scoped readiness history; "
+                f"training guidance is unavailable ({type(exc).__name__})."
+            )
             return None
 
         try:
@@ -1055,7 +1087,6 @@ class Orchestrator:
             log_utils.warn(f"Failed to load recent running workouts: {exc}")
             recent_runs = []
 
-        export_context = self._resolve_daily_export_context(action_date)
         plan_rows = self._load_daily_plan_rows(action_date, export_context=export_context)
 
         adjustment = build_morning_training_adjustment(
@@ -1090,6 +1121,34 @@ class Orchestrator:
             else:
                 message = f"{message} Wger update failed; apply this manually today."
         return message
+
+    def _resolve_plan_health_profile(
+        self,
+        profile_id: object,
+        *,
+        resolved_profile: UserProfile | None,
+    ) -> UserProfile | None:
+        """Resolve health identity from a selected plan owner, never a new default."""
+
+        if profile_id is None:
+            return profile_from_settings(settings)
+        if isinstance(profile_id, bool):
+            return None
+        try:
+            resolved_id = int(profile_id)
+        except (TypeError, ValueError):
+            return None
+        if resolved_profile is not None and resolved_profile.id == resolved_id:
+            return resolved_profile
+        repository = getattr(getattr(self, "profile_service", None), "repository", None)
+        loader = getattr(repository, "get_profile_by_id", None)
+        if not callable(loader):
+            return None
+        try:
+            profile = loader(resolved_id)
+        except Exception:
+            return None
+        return profile if profile is not None and profile.id == resolved_id else None
 
     def _load_daily_plan_rows(
         self,
@@ -1158,6 +1217,7 @@ class Orchestrator:
 
         return {
             "plan_id": int(plan_id),
+            "profile_id": active_plan.get("profile_id"),
             "week_number": week_number,
             "week_start": plan_start + timedelta(days=(week_number - 1) * 7),
         }

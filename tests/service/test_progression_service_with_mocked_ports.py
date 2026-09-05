@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, Dict, List
 
 import pytest
 
 from pete_e.application.progression_service import ProgressionService
 from pete_e.domain.progression import PlanProgressionDecision, WorkoutProgression
+from pete_e.domain.profile import UserProfile
 
 
 @dataclass
@@ -139,3 +141,89 @@ def test_calibrate_plan_week_can_skip_persistence(monkeypatch: pytest.MonkeyPatc
     assert not dal.updated_targets
     assert dal.refresh_calls == 0
     """Perform test calibrate plan week can skip persistence."""
+
+
+def test_profile_owned_calibration_uses_plan_owner_health_and_global_lift_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    week_start = date(2026, 9, 7)
+    plan_rows = [
+        {
+            **_make_plan_rows()[0],
+            "plan_profile_id": 41,
+            "week_start": week_start,
+        }
+    ]
+
+    class ScopedDal(StubDal):
+        def __post_init__(self) -> None:
+            super().__post_init__()
+            self.health_calls: list[tuple[int | None, date, date]] = []
+
+        def get_historical_metrics(self, days: int):  # pragma: no cover - guard
+            raise AssertionError("profile calibration must not query global health")
+
+        def get_health_history_for_profile(
+            self,
+            profile_id: int | None,
+            start_date: date,
+            end_date: date,
+            **kwargs: Any,
+        ) -> list[dict[str, Any]]:
+            self.health_calls.append((profile_id, start_date, end_date))
+            return [
+                {
+                    "date": end_date - timedelta(days=offset),
+                    "hr_resting": 50.0,
+                    "sleep_asleep_minutes": 420.0,
+                    "health_owner": profile_id,
+                }
+                for offset in range(28)
+                if start_date <= end_date - timedelta(days=offset)
+            ]
+
+    class ProfileSource:
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            if profile_id != 41:
+                return None
+            return UserProfile(
+                id=41,
+                slug="plan-owner",
+                display_name="Plan owner",
+                is_default=False,
+            )
+
+    dal = ScopedDal(
+        plan_rows,
+        {"501": [{"weight": 100.0, "rir": 1.0}]},
+        [],
+        [],
+    )
+    captured: Dict[str, Any] = {}
+
+    def fake_calibrate(rows, *, lift_history, recent_metrics, baseline_metrics):
+        captured.update(
+            {
+                "lift_history": lift_history,
+                "recent_metrics": recent_metrics,
+                "baseline_metrics": baseline_metrics,
+            }
+        )
+        return PlanProgressionDecision(notes=[], updates=[], persisted=False)
+
+    monkeypatch.setattr(
+        "pete_e.application.progression_service.calibrate_plan_week",
+        fake_calibrate,
+    )
+
+    ProgressionService(dal, profile_source=ProfileSource()).calibrate_plan_week(
+        plan_id=10,
+        week_number=1,
+        persist=False,
+    )
+
+    assert captured["lift_history"] == dal.lift_history
+    assert {row["health_owner"] for row in captured["recent_metrics"]} == {41}
+    assert {row["health_owner"] for row in captured["baseline_metrics"]} == {41}
+    assert dal.health_calls
+    assert {call[0] for call in dal.health_calls} == {41}

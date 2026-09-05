@@ -332,6 +332,9 @@ def test_managed_block_uses_fresh_profile_tms_after_assessment() -> None:
                 is_default=True,
             )
 
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            return self.get_default_profile() if profile_id == 41 else None
+
     dal = StrengthTestDal()
     assembler = LegacyPlanGenerationContextAssembler(
         data_source=dal,
@@ -384,6 +387,9 @@ def test_managed_block_without_logs_keeps_effective_profile_tms(
                 is_default=True,
             )
 
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            return self.get_default_profile() if profile_id == 41 else None
+
     dal = MissingEvidenceDal()
     assembler = LegacyPlanGenerationContextAssembler(
         data_source=dal,
@@ -427,6 +433,9 @@ def test_managed_block_with_no_effective_tms_keeps_existing_failure_behavior() -
                 display_name="Profile 41",
                 is_default=True,
             )
+
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            return self.get_default_profile() if profile_id == 41 else None
 
     dal = NoEvidenceDal()
     assembler = LegacyPlanGenerationContextAssembler(

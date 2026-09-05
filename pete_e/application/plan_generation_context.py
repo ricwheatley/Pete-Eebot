@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any, Callable, Mapping, Protocol
 
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.domain.plan_generation_context import (
     AthleteReference,
     PlanGenerationContext,
@@ -13,7 +15,6 @@ from pete_e.domain.plan_generation_context import (
     PlanGenerationSource,
 )
 from pete_e.domain.profile import UserProfile, profile_from_settings
-from pete_e.application.running_goal import RunningGoalResolver
 
 
 class PlanGenerationContextAssembler(Protocol):
@@ -36,9 +37,11 @@ class PlanGenerationDataSource(Protocol):
 
 
 class DefaultProfileSource(Protocol):
-    """Read-only source for the current application's default athlete profile."""
+    """Read-only source for default and aggregate-owned athlete profiles."""
 
     def get_default_profile(self) -> UserProfile | None: ...
+
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None: ...
 
 
 class LegacyPlanGenerationContextAssembler:
@@ -65,13 +68,16 @@ class LegacyPlanGenerationContextAssembler:
         self._warning_sink = warning_sink or (lambda _message: None)
 
     def assemble(self, *, generation_date: date) -> PlanGenerationContext:
+        profile, athlete_ref, athlete_provenance = self._resolve_athlete_profile()
         training_maxes = dict(self._data_source.get_latest_training_maxes())
-        health, health_provenance = self._load_health_observations()
         running_end_date = generation_date - timedelta(days=1)
+        health, health_provenance = self._load_health_observations(
+            profile,
+            end_date=running_end_date,
+        )
         running, running_provenance = self._load_running_observations(
             end_date=running_end_date
         )
-        athlete_ref, athlete_provenance = self._resolve_athlete_ref()
         resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
 
         return PlanGenerationContext(
@@ -120,20 +126,20 @@ class LegacyPlanGenerationContextAssembler:
     ) -> PlanGenerationContext:
         """Assemble managed inputs for one already-persisted episode profile."""
 
-        athlete_ref, athlete_provenance = self._resolve_athlete_ref()
-        if (
-            athlete_provenance.source is not PlanGenerationSource.PERSISTED_PROFILE
-            or athlete_ref.profile_id is None
-            or int(athlete_ref.profile_id) != profile_id
-        ):
+        profile, athlete_ref, athlete_provenance = self._resolve_exact_profile(
+            profile_id
+        )
+        if athlete_ref.profile_id is None:
             raise ValueError(
-                "managed strength generation requires the requested persisted profile "
-                "to be the active profile context"
+                "managed strength generation requires an available persisted profile"
             )
 
         training_maxes, lift_sources = self._load_profile_training_maxes(profile_id)
-        health, health_provenance = self._load_health_observations()
         running_end_date = generation_date - timedelta(days=1)
+        health, health_provenance = self._load_health_observations(
+            profile,
+            end_date=running_end_date,
+        )
         running, running_provenance = self._load_running_observations(
             end_date=running_end_date
         )
@@ -221,21 +227,36 @@ class LegacyPlanGenerationContextAssembler:
 
     def _load_health_observations(
         self,
+        profile: UserProfile,
+        *,
+        end_date: date,
     ) -> tuple[list[dict[str, Any]], PlanGenerationInputProvenance]:
-        loader = getattr(self._data_source, "get_historical_metrics", None)
-        if not callable(loader):
+        if not callable(
+            getattr(self._data_source, "get_health_history_for_profile", None)
+        ):
             return [], self._missing_provenance("health observation reader unavailable")
         try:
-            observations = list(loader(self.HEALTH_HISTORY_ROWS) or [])
+            observations = ProfileHealthReader(
+                self._data_source,
+                profile,
+                target_date=end_date,
+                include_global_strength=False,
+            ).get_historical_metrics(self.HEALTH_HISTORY_ROWS)
         except Exception as exc:  # pragma: no cover - environment specific
-            self._warning_sink(f"Running planner could not load health metrics: {exc}")
+            self._warning_sink(
+                "Running planner could not load profile-scoped health metrics "
+                f"({type(exc).__name__})."
+            )
             return [], self._missing_provenance(
                 f"health observation read failed: {type(exc).__name__}"
             )
         return observations, PlanGenerationInputProvenance(
-            source=PlanGenerationSource.PERSISTED_PROVIDER_OBSERVATIONS,
+            source=PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
             available=bool(observations),
-            detail=f"latest {self.HEALTH_HISTORY_ROWS} persisted daily-summary rows",
+            detail=(
+                f"authorized source-level health rows from the {self.HEALTH_HISTORY_ROWS}-day "
+                f"window ending {end_date.isoformat()}"
+            ),
             record_count=len(observations),
         )
 
@@ -270,9 +291,9 @@ class LegacyPlanGenerationContextAssembler:
             record_count=len(observations),
         )
 
-    def _resolve_athlete_ref(
+    def _resolve_athlete_profile(
         self,
-    ) -> tuple[AthleteReference, PlanGenerationInputProvenance]:
+    ) -> tuple[UserProfile, AthleteReference, PlanGenerationInputProvenance]:
         if self._profile_source is not None:
             try:
                 profile = self._profile_source.get_default_profile()
@@ -284,6 +305,7 @@ class LegacyPlanGenerationContextAssembler:
             else:
                 if profile is not None:
                     return (
+                        profile,
                         AthleteReference(
                             profile_id=profile.id,
                             profile_slug=profile.slug,
@@ -298,11 +320,46 @@ class LegacyPlanGenerationContextAssembler:
 
         fallback = profile_from_settings(self._settings)
         return (
+            fallback,
             AthleteReference(profile_id=fallback.id, profile_slug=fallback.slug),
             PlanGenerationInputProvenance(
                 source=PlanGenerationSource.LEGACY_SETTINGS,
                 available=True,
                 detail="legacy default profile settings fallback",
+                record_count=1,
+            ),
+        )
+
+    def _resolve_exact_profile(
+        self,
+        profile_id: int,
+    ) -> tuple[UserProfile, AthleteReference, PlanGenerationInputProvenance]:
+        if self._profile_source is None:
+            raise ValueError(
+                "managed strength generation requires an available persisted profile"
+            )
+        loader = getattr(self._profile_source, "get_profile_by_id", None)
+        if not callable(loader):
+            raise ValueError(
+                "managed strength generation requires exact profile lookup"
+            )
+        try:
+            profile = loader(profile_id)
+        except Exception as exc:  # pragma: no cover - environment specific
+            raise ValueError(
+                "managed strength generation could not resolve its persisted profile"
+            ) from exc
+        if profile is None or profile.id != profile_id:
+            raise ValueError(
+                "managed strength generation could not resolve its persisted profile"
+            )
+        return (
+            profile,
+            AthleteReference(profile_id=profile.id, profile_slug=profile.slug),
+            PlanGenerationInputProvenance(
+                source=PlanGenerationSource.PERSISTED_PROFILE,
+                available=True,
+                detail="persisted profile inherited from the managed aggregate",
                 record_count=1,
             ),
         )

@@ -9,18 +9,17 @@ health history, and running history independently. Both generation routes now
 request one immutable snapshot from `PlanGenerationContextAssembler`, then
 adapt that snapshot to the existing `PlanFactory` signatures.
 
-## Current flow (Stage 4)
+## Current flow (Stage 10)
 
 ```text
-persisted default profile ----> profile-scoped running-goal repository
-          |                                  |
-          |                                  | missing row
-          |                                  v
-          |                         legacy running-goal settings
-          |                                  |
-          +-------------------------> RunningGoalResolver
+effective default or aggregate-owned profile
+          |
+          +----> profile-scoped running goal / training maxes
+          |
+          +----> ProfileHealthReader ----> authorized source health rows
+          |
+          +----> global running/workout repositories
                                              |
-current training/observation reads ----------+
                                              v
                          LegacyPlanGenerationContextAssembler
                                              |
@@ -28,15 +27,13 @@ current training/observation reads ----------+
                               PlanGenerationContext
                                              |
                                              v
-                                     PlanService
-                                             |
-                                             v
-                         existing PlanFactory and RunningPlanner interfaces
+                         existing PlanFactory / Wger export
 ```
 
 The production dependency container supplies the assembler to `PlanService`.
-Direct `PlanService(dal)` construction uses the same legacy assembler for
-backward compatibility.
+Direct `PlanService(dal)` construction also composes the profile and running-goal
+repositories when the DAL exposes a PostgreSQL pool. Test and genuinely legacy
+adapters without that capability retain their existing compatibility behavior.
 
 ## Current contract
 
@@ -51,8 +48,8 @@ The context contains:
 - `training_maxes`: for managed strength episodes, the latest profile-owned
   value per lift with per-lift fallback to null-profile legacy history; for
   unmanaged generation, the latest null-profile legacy value per lift;
-- `recent_health_observations`: the latest 180 `daily_summary` rows requested by
-  the legacy generation flow;
+- `recent_health_observations`: up to 180 days of source-level Apple/Withings
+  observations selected through the resolved profile's Stage 9 health scope;
 - `recent_running_observations`: the existing 180-day running-workout query,
   ending on the day before `generation_date`;
 - `provenance`: fixed, lightweight source and availability information for each
@@ -62,9 +59,10 @@ The context recursively freezes mappings and collections. `PlanService` asks it
 for mutable copies only when adapting values to the unchanged legacy planner
 interfaces.
 
-## Source ownership after Stage 4
+## Source ownership after Stage 10
 
-Stage 1 centralized reads. Stage 2 migrates only running-goal ownership:
+Earlier stages centralized the reads and added running-goal, training-max, and
+plan ownership. Stage 10 changes only the health/recovery source:
 
 | Context input | Current source |
 | --- | --- |
@@ -72,11 +70,13 @@ Stage 1 centralized reads. Stage 2 migrates only running-goal ownership:
 | Generation date | Required plan start-date argument supplied by the caller |
 | Running goal | Complete `profile_running_goals` row for the stable profile ID; complete global settings goal when the row is absent or the legacy path has no persisted profile/repository |
 | Training maxes | Managed episode profile history over null-profile legacy fallback per lift; null-profile legacy history for unmanaged callers |
-| Health observations | Existing `get_historical_metrics(180)` read |
-| Running observations | Existing `get_recent_running_workouts(days=180, end_date=generation_date - 1 day)` read |
+| Health observations | `ProfileHealthReader` over `get_health_history_for_profile`, ending the day before generation |
+| Running observations | Global `get_recent_running_workouts(days=180, end_date=generation_date - 1 day)` read |
 
-Empty, unavailable, and fallback sources are recorded explicitly. Provenance is
-diagnostic only and does not influence coaching decisions or generated plans.
+Empty, unavailable, and fallback sources are recorded explicitly. Generation
+persists a diagnostic `metadata.plan_generation_context` snapshot naming the
+profile-scoped health source and the deliberately global training sources;
+metadata does not establish ownership or alter the generated prescription.
 `persisted_running_goal` identifies an authoritative persisted row even when
 one or all of its goal fields are null. `legacy_settings` identifies the
 compatibility fallback and its detail states whether the row, profile ID, or
@@ -94,16 +94,32 @@ as profile ownership. `persisted_profile_training_max` and
 per lift; mixed sources therefore remain visible without introducing a general
 decision-record model.
 
+Health uses the same authoritative identity. Unmanaged generation resolves the
+effective default once before loading any health or running-goal input. Managed
+strength generation receives the episode owner and looks up that exact profile,
+even if another profile is now default or the owner has since been deactivated.
+A null-owned legacy plan is not assigned to a persisted profile. The active
+persisted default may combine its owned health with authorized null-owned
+history; a non-default or inactive profile gets only its owned rows; and a
+settings-only profile (`id=None`) gets only null-owned rows. Owned observations
+retain source-level precedence and legacy values fill only missing owned
+metrics.
+
+Health is optional to the current plan algorithm. A scoped read failure records
+`missing_unavailable` and preserves the established sparse-input result. It
+never retries through `get_historical_metrics`, `get_historical_data`,
+`get_daily_summary`, or `daily_summary`.
+
 Context assembly and resolution are read-only. They never insert, update,
-bootstrap, merge, or repair a goal row. The schema migration also creates no
-goal rows. See `docs/profile_running_goal_migration.md` for the deliberate
-operator bootstrap situation.
+bootstrap, merge, or repair a goal row. Stage 10 needs no schema migration. See
+`docs/profile_running_goal_migration.md` for the deliberate operator bootstrap
+situation.
 
 ## Deliberate limits
 
 `PlanGenerationContext` and the current four-field `RunningGoal` remain
 transitional representations, not the final Goal Portfolio, Athlete Model,
-Athlete State, or `CoachingContextSnapshot`. Stage 5 does not introduce or
+Athlete State, or `CoachingContextSnapshot`. Stage 10 does not introduce or
 change:
 
 - readiness, recovery, progression, or load-coordination policy;
@@ -113,13 +129,16 @@ change:
 - Wger export behavior;
 - persistence for other context inputs or unrelated configuration precedence.
 
-Managed plans now persist the context's profile ID and are selected exactly for
-lifecycle and calibration. Profile-facing readers prefer that profile-owned
-plan and otherwise use the null-profile legacy plan as a whole. Health/running
-observations, actual adherence, Wger provider state, and exercise difficulty
-remain global. Capability freshness and a generalized decision/effective-
-prescription architecture are not implemented.
+Managed plans persist the context's profile ID and are selected exactly for
+lifecycle, readiness, and calibration. Profile-facing readers prefer that
+profile-owned plan and otherwise use the null-profile legacy plan as a whole.
+The context is deliberately hybrid: health/recovery is profile-scoped, while
+running/workout history, actual adherence, Wger/strength state, exercise
+difficulty, and catalogue data remain global. Capability freshness and a
+generalized decision/effective-prescription architecture are not implemented.
 
 It is also distinct from `ContextAssembler` in
-`domain/unified_load_coordinator.py`. This seam does not wire or change that
-coordinator component.
+`domain/unified_load_coordinator.py`. That optional component now accepts an
+already profile-scoped health reader separately from its global training DAL;
+production `PlanFactory` still uses its established neutral fallback because it
+does not wire that component.

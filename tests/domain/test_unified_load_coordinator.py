@@ -44,7 +44,8 @@ class StubDal:
 
 
 def _compute_budget(readiness: float, sparse: bool = False):
-    assembler = ContextAssembler(StubDal(readiness=readiness, sparse=sparse))
+    dal = StubDal(readiness=readiness, sparse=sparse)
+    assembler = ContextAssembler(dal, health_source=dal)
     coordinator = UnifiedLoadCoordinator(context_assembler=assembler, stress_budget_engine=StressBudgetEngine())
     context = coordinator.assemble_context(plan_start_date=date(2026, 5, 4), week_number=1, goal_phase="build")
     budget = coordinator.compute_budget(context)
@@ -78,8 +79,46 @@ def test_sparse_data_mode_sets_flags_and_lower_confidence() -> None:
     assert budget.confidence < 0.8
 
 
+def test_hybrid_context_keeps_global_training_when_scoped_health_fails() -> None:
+    class GlobalTrainingDal(StubDal):
+        def get_historical_metrics(self, days: int):  # pragma: no cover - guard
+            raise AssertionError("global planner health must not be queried")
+
+    class FailingScopedHealth:
+        def get_historical_metrics(self, days: int):
+            raise OSError("scoped health unavailable")
+
+    assembler = ContextAssembler(
+        GlobalTrainingDal(readiness=0.8),
+        health_source=FailingScopedHealth(),
+    )
+    coordinator = UnifiedLoadCoordinator(
+        context_assembler=assembler,
+        stress_budget_engine=StressBudgetEngine(),
+    )
+
+    context = coordinator.assemble_context(
+        plan_start_date=date(2026, 5, 4),
+        week_number=1,
+    )
+
+    assert context.readiness_score == 0.5
+    assert context.historical_health_metrics == ()
+    assert len(context.recent_running_workouts) == 2
+    assert context.recent_strength_workload == 9500.0
+    assert context.training_data_scope == "global"
+    assert context.health_data_source == "profile_scoped_health_unavailable"
+    assert coordinator.decision_trace[-1].payload == {
+        "readiness_score": 0.5,
+        "insufficient_data_flags": ["limited_health_history"],
+        "health_data_source": "profile_scoped_health_unavailable",
+        "training_data_scope": "global",
+    }
+
+
 def _context(readiness: float = 0.8):
-    assembler = ContextAssembler(StubDal(readiness=readiness, sparse=False))
+    dal = StubDal(readiness=readiness, sparse=False)
+    assembler = ContextAssembler(dal, health_source=dal)
     coordinator = UnifiedLoadCoordinator(context_assembler=assembler, stress_budget_engine=StressBudgetEngine())
     context = coordinator.assemble_context(plan_start_date=date(2026, 5, 4), week_number=2, goal_phase="build")
     return coordinator, context

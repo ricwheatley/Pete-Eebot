@@ -6,8 +6,12 @@ import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
+from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import (
+    MAX_BASELINE_WINDOW_DAYS,
     PlanContext,
     READINESS_ADJUSTMENT_POLICY_VERSION,
     ValidationDecision,
@@ -31,10 +35,20 @@ class ValidationService:
         plan_service: Optional[ApplicationPlanService] = None,
         *,
         policy_version: str = READINESS_ADJUSTMENT_POLICY_VERSION,
+        profile_source: object | None = None,
+        settings_source: object = settings,
     ) -> None:
         self._dal = dal
         self._plan_service = plan_service or ApplicationPlanService(dal)
         self._policy_version = policy_version
+        if profile_source is None and getattr(dal, "pool", None) is not None:
+            from pete_e.infrastructure.profile_repository import (
+                PostgresProfileRepository,
+            )
+
+            profile_source = PostgresProfileRepository(pool=getattr(dal, "pool"))
+        self._profile_source = profile_source
+        self._settings = settings_source
         """Initialize this object."""
 
     @staticmethod
@@ -106,7 +120,13 @@ class ValidationService:
         except Exception:
             return base
 
-        return self._normalize_validation_payload(payload, base=base)
+        normalized = self._normalize_validation_payload(payload, base=base)
+        return self._with_profile_scoped_health(
+            normalized,
+            profile_id=None,
+            week_start=week_start,
+            required=False,
+        )
 
     def _load_validation_payload_for_profile(
         self,
@@ -120,7 +140,7 @@ class ValidationService:
             payload = loader(profile_id, week_start)
         except Exception as exc:
             raise DataAccessError("Failed to load profile-owned validation data.") from exc
-        return self._normalize_validation_payload(
+        normalized = self._normalize_validation_payload(
             payload,
             base={
                 "plan": None,
@@ -129,6 +149,68 @@ class ValidationService:
                 "actual_rows": [],
             },
         )
+        return self._with_profile_scoped_health(
+            normalized,
+            profile_id=profile_id,
+            week_start=week_start,
+            required=True,
+        )
+
+    def _with_profile_scoped_health(
+        self,
+        payload: Dict[str, object],
+        *,
+        profile_id: int | None,
+        week_start: date,
+        required: bool,
+    ) -> Dict[str, object]:
+        """Replace mixed summary history when source-level health is available."""
+
+        if self._profile_source is None or not callable(
+            getattr(self._dal, "get_health_history_for_profile", None)
+        ):
+            payload["_health_source"] = "trusted_legacy_validation_adapter"
+            return payload
+
+        try:
+            profile = self._resolve_health_profile(profile_id)
+            observation_end = week_start - timedelta(days=1)
+            baseline_start = observation_end - timedelta(
+                days=MAX_BASELINE_WINDOW_DAYS - 1
+            )
+            rows = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=observation_end,
+                include_global_strength=False,
+            ).get_historical_data(baseline_start, observation_end)
+        except Exception as exc:
+            if required:
+                raise DataAccessError(
+                    "Failed to load profile-scoped readiness health data."
+                ) from exc
+            log_utils.log_message(
+                "Profile-scoped readiness health data was unavailable; "
+                "continuing with the established insufficient-data behavior.",
+                "WARN",
+            )
+            rows = []
+            payload["_health_source"] = "profile_scoped_health_unavailable"
+        else:
+            payload["_health_source"] = "profile_scoped_health_sources"
+        payload["historical_rows"] = rows
+        return payload
+
+    def _resolve_health_profile(self, profile_id: int | None) -> UserProfile:
+        if profile_id is None:
+            return profile_from_settings(self._settings)
+        loader = getattr(self._profile_source, "get_profile_by_id", None)
+        if not callable(loader):
+            raise DataAccessError("Exact readiness profile lookup is unavailable.")
+        profile = loader(profile_id)
+        if profile is None or profile.id != profile_id:
+            raise DataAccessError("Exact readiness profile lookup failed.")
+        return profile
 
     @staticmethod
     def _normalize_validation_payload(
@@ -234,6 +316,72 @@ class ValidationService:
             plan_context=plan_context,
         )
 
+    def assess_plan_for_plan(
+        self,
+        plan_id: int,
+        week_start: date,
+    ) -> ValidationDecision:
+        """Assess using the owner attached to an explicit persisted plan."""
+
+        owner_loader = getattr(self._dal, "get_plan_owner", None)
+        if not callable(owner_loader):
+            return self.assess_plan(week_start)
+        try:
+            owner = owner_loader(plan_id)
+        except Exception as exc:
+            raise DataAccessError("Failed to resolve readiness plan ownership.") from exc
+        if not isinstance(owner, dict):
+            raise DataAccessError("Failed to resolve readiness plan ownership.")
+        profile_id = owner.get("profile_id")
+        if isinstance(profile_id, bool):
+            raise DataAccessError("Failed to resolve readiness plan ownership.")
+        try:
+            resolved_id = int(profile_id) if profile_id is not None else None
+        except (TypeError, ValueError) as exc:
+            raise DataAccessError("Failed to resolve readiness plan ownership.") from exc
+
+        payload_loader = getattr(
+            self._dal,
+            "get_data_for_validation_for_plan",
+            None,
+        )
+        if not callable(payload_loader):
+            return (
+                self.assess_plan_for_profile(resolved_id, week_start)
+                if resolved_id is not None
+                else self.assess_plan(week_start)
+            )
+        try:
+            payload = payload_loader(plan_id, week_start)
+        except Exception as exc:
+            raise DataAccessError("Failed to load plan readiness data.") from exc
+        normalized = self._normalize_validation_payload(
+            payload,
+            base={
+                "plan": None,
+                "historical_rows": [],
+                "planned_rows": [],
+                "actual_rows": [],
+            },
+        )
+        normalized = self._with_profile_scoped_health(
+            normalized,
+            profile_id=resolved_id,
+            week_start=week_start,
+            required=resolved_id is not None,
+        )
+        plan_context = resolve_plan_context(
+            normalized.get("plan"),
+            default_start=week_start,
+        )
+        if plan_context is None or plan_context.plan_id != plan_id:
+            raise DataAccessError("Failed to load plan readiness data.")
+        return self._assess_payload(
+            week_start,
+            payload=normalized,
+            plan_context=plan_context,
+        )
+
     def _assess_payload(
         self,
         week_start: date,
@@ -266,6 +414,7 @@ class ValidationService:
             if isinstance(row, dict) and row.get("date") is not None
         ]
         source_summary = {
+            "health_source": payload.get("_health_source", "unknown"),
             "historical_row_count": len(historical_rows),
             "observation_start": min(observation_dates) if observation_dates else None,
             "observation_end": max(observation_dates) if observation_dates else None,

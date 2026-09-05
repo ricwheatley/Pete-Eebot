@@ -6,13 +6,16 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
+from pete_e.application.exceptions import DataAccessError
 from pete_e.application.validation_service import ValidationService
+from pete_e.domain.profile import UserProfile
 from pete_e.domain.validation import (
     BackoffRecommendation,
     MAX_BASELINE_WINDOW_DAYS,
     PlanContext,
     ReadinessSummary,
     ValidationDecision,
+    assess_plan_adjustment,
     calculate_effective_prescription,
 )
 from tests.mock_dal import MockableDal
@@ -229,6 +232,170 @@ def test_profile_validation_selects_only_the_requested_plan_context(
     assert captured["plan_context"].plan_id == 41_005
     assert decision.plan_id == applied.plan_id == 41_005
     assert dal.adjustment_calls[0]["plan_id"] == 41_005
+
+
+class ScopedPlanValidationDal:
+    def __init__(
+        self,
+        *,
+        profile_id: int | None = 41,
+        health_error: Exception | None = None,
+    ) -> None:
+        self.profile_id = profile_id
+        self.health_error = health_error
+        self.events: list[tuple[Any, ...]] = []
+
+    def get_plan_owner(self, plan_id: int) -> Dict[str, Any]:
+        self.events.append(("plan_owner", plan_id))
+        return {"profile_id": self.profile_id}
+
+    def get_data_for_validation_for_plan(
+        self,
+        plan_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        self.events.append(("training_context", plan_id))
+        return {
+            "plan": {
+                "plan_id": plan_id,
+                "start_date": week_start - timedelta(days=14),
+            },
+            "historical_rows": [
+                {
+                    "date": week_start - timedelta(days=1),
+                    "hr_resting": 999.0,
+                    "source": "mixed-global-must-be-replaced",
+                }
+            ],
+            "planned_rows": [
+                {"muscle_id": 1, "target_volume_kg": 100.0, "scope": "global"}
+            ],
+            "actual_rows": [
+                {
+                    "muscle_id": 1,
+                    "actual_volume_kg": 95.0,
+                    "scope": "global",
+                }
+            ],
+        }
+
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        **kwargs: Any,
+    ) -> List[Dict[str, Any]]:
+        self.events.append(("health", profile_id, start_date, end_date))
+        if self.health_error is not None:
+            raise self.health_error
+        return [
+            {
+                "date": end_date - timedelta(days=offset),
+                "hr_resting": 50.0,
+                "sleep_total_minutes": 420.0,
+                "health_owner": profile_id,
+            }
+            for offset in range(MAX_BASELINE_WINDOW_DAYS)
+        ]
+
+    def get_plan_week_rows(self, plan_id: int, week_number: int):
+        return []
+
+    def get_historical_metrics(self, days: int):  # pragma: no cover - guard
+        raise AssertionError("readiness must not query global health history")
+
+    def get_historical_data(self, start_date: date, end_date: date):  # pragma: no cover
+        raise AssertionError("readiness must not query global daily_summary")
+
+    def get_daily_summary(self, target_date: date):  # pragma: no cover - guard
+        raise AssertionError("readiness must not query global daily_summary")
+
+
+class ExactProfileSource:
+    def get_default_profile(self) -> UserProfile:  # pragma: no cover - guard
+        raise AssertionError("an explicit plan owner must not re-resolve the default")
+
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+        if profile_id != 41:
+            return None
+        return UserProfile(
+            id=41,
+            slug="original-owner",
+            display_name="Original owner",
+            is_default=False,
+        )
+
+
+def test_explicit_plan_readiness_reuses_owner_and_scoped_health(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    week_start = date(2026, 9, 7)
+    dal = ScopedPlanValidationDal()
+    captured: Dict[str, Any] = {}
+
+    def capture_assessment(historical_rows, target_week, **kwargs):
+        captured["historical_rows"] = historical_rows
+        captured.update(kwargs)
+        return assess_plan_adjustment(historical_rows, target_week, **kwargs)
+
+    monkeypatch.setattr(
+        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        capture_assessment,
+    )
+
+    decision = ValidationService(
+        dal,  # type: ignore[arg-type]
+        profile_source=ExactProfileSource(),
+    ).assess_plan_for_plan(700, week_start)
+
+    assert dal.events[0:2] == [("plan_owner", 700), ("training_context", 700)]
+    assert dal.events[2][0:2] == ("health", 41)
+    assert {row["health_owner"] for row in captured["historical_rows"]} == {41}
+    assert captured["adherence_snapshot"]["planned_total"] == 100.0
+    assert captured["adherence_snapshot"]["actual_total"] == 95.0
+    assert decision.plan_id == 700
+    assert decision.recommendation.metrics["avg_rhr_7d"] == 50.0
+    assert decision.source_summary["health_source"] == (
+        "profile_scoped_health_sources"
+    )
+
+
+def test_owned_plan_health_failure_keeps_required_error_and_never_falls_back() -> None:
+    dal = ScopedPlanValidationDal(health_error=OSError("scoped unavailable"))
+
+    with pytest.raises(
+        DataAccessError,
+        match="profile-scoped readiness health data",
+    ):
+        ValidationService(
+            dal,  # type: ignore[arg-type]
+            profile_source=ExactProfileSource(),
+        ).assess_plan_for_plan(700, date(2026, 9, 7))
+
+    assert [event[0] for event in dal.events] == [
+        "plan_owner",
+        "training_context",
+        "health",
+    ]
+
+
+def test_null_owned_plan_health_failure_retains_insufficient_data_behavior() -> None:
+    dal = ScopedPlanValidationDal(
+        profile_id=None,
+        health_error=OSError("scoped unavailable"),
+    )
+
+    decision = ValidationService(
+        dal,  # type: ignore[arg-type]
+        profile_source=ExactProfileSource(),
+    ).assess_plan_for_plan(701, date(2026, 9, 7))
+
+    assert decision.plan_id == 701
+    assert decision.recommendation.metrics["avg_rhr_7d"] is None
+    assert decision.source_summary["health_source"] == (
+        "profile_scoped_health_unavailable"
+    )
 
 
 class ComprehensiveDal(MockableDal):

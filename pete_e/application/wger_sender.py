@@ -9,6 +9,7 @@ from pete_e.application.validation_service import ValidationService
 from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.data_access import DataAccessLayer
 from pete_e.infrastructure.wger_client import WgerClient
+from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.application.services import WgerExportService
 from pete_e.infrastructure import log_utils
 
@@ -99,8 +100,22 @@ def push_week(
 ) -> Dict[str, Any]:
     """Push a single plan week to Wger with idempotency guards."""
 
-    validation_service = ValidationService(dal)
-    decision: ValidationDecision = validation_service.assess_plan(start_date)
+    profile_source = (
+        PostgresProfileRepository(pool=dal.pool)
+        if getattr(dal, "pool", None) is not None
+        else None
+    )
+    validation_service = (
+        ValidationService(dal, profile_source=profile_source)
+        if profile_source is not None
+        else ValidationService(dal)
+    )
+    assess_for_plan = getattr(validation_service, "assess_plan_for_plan", None)
+    decision: ValidationDecision = (
+        assess_for_plan(plan_id, start_date)
+        if callable(assess_for_plan)
+        else validation_service.assess_plan(start_date)
+    )
     decision = validation_service.apply_adjustment(
         decision,
         plan_id=plan_id,

@@ -189,6 +189,51 @@ def test_export_dry_run_assesses_without_applying() -> None:
     validation_service.apply_adjustment.assert_not_called()
 
 
+def test_export_readiness_uses_the_explicit_plan_owner_route() -> None:
+    decision = replace(
+        _make_backoff_decision(),
+        source_data_hash="source-v1",
+        baseline_prescription_hash="baseline-v1",
+        plan_id=10,
+        week_number=1,
+        week_start=date(2024, 6, 3),
+    )
+
+    class StubDal:
+        def was_week_exported(self, plan_id: int, week_number: int) -> bool:
+            return False
+
+        def get_plan_week_rows(self, plan_id: int, week_number: int):
+            return []
+
+    validation_service = SimpleNamespace(
+        assess_plan_for_plan=MagicMock(return_value=decision),
+        assess_plan=MagicMock(
+            side_effect=AssertionError("explicit export must not reselect a default plan")
+        ),
+        apply_adjustment=MagicMock(),
+    )
+    service = WgerExportService(
+        dal=StubDal(),
+        wger_client=SimpleNamespace(),
+        validation_service=validation_service,
+    )
+
+    result = service.export_plan_week(
+        plan_id=10,
+        week_number=1,
+        start_date=date(2024, 6, 3),
+        dry_run=True,
+    )
+
+    assert result["status"] == "dry-run"
+    validation_service.assess_plan_for_plan.assert_called_once_with(
+        10,
+        date(2024, 6, 3),
+    )
+    validation_service.assess_plan.assert_not_called()
+
+
 def test_force_overwrite_reassesses_but_keeps_effective_prescription_stable() -> None:
     class StatefulDal:
         def __init__(self) -> None:

@@ -100,15 +100,24 @@ class ProfileHealthReader:
     """Expose legacy-shaped summary methods over an exact profile health scope.
 
     Health is loaded only through ``get_health_history_for_profile``. Global
-    strength is deliberately joined through its own narrow Wger-only query so
-    the legacy running and strength behaviour remains explicit without ever
-    touching the unrestricted ``daily_summary`` aggregate.
+    strength can be deliberately joined through its own narrow Wger-only query
+    for messaging consumers. Planning consumers disable that join and load
+    global training facts independently, without touching the unrestricted
+    ``daily_summary`` aggregate.
     """
 
-    def __init__(self, dal: object, profile: UserProfile, *, target_date: date) -> None:
+    def __init__(
+        self,
+        dal: object,
+        profile: UserProfile,
+        *,
+        target_date: date,
+        include_global_strength: bool = True,
+    ) -> None:
         self._dal = dal
         self._profile = profile
         self._target_date = target_date
+        self._include_global_strength = include_global_strength
         self._cache_start: date | None = None
         self._cache_end: date | None = None
         self._cache_rows: list[dict[str, Any]] = []
@@ -190,7 +199,7 @@ class ProfileHealthReader:
         ]
 
         strength_loader = getattr(self._dal, "get_global_strength_metrics_overview", None)
-        if callable(strength_loader):
+        if self._include_global_strength and callable(strength_loader):
             strength_columns, strength_rows = strength_loader(reference_date)
             if tuple(strength_columns or ()) != _OVERVIEW_COLUMNS:
                 raise ProfileHealthReadError(
@@ -235,7 +244,7 @@ class ProfileHealthReader:
             if isinstance(row.get("date"), date) and row["date"] >= start_date
         }
         strength_loader = getattr(self._dal, "get_global_strength_history", None)
-        if callable(strength_loader):
+        if self._include_global_strength and callable(strength_loader):
             strength_rows = strength_loader(start_date, end_date) or ()
             for raw_row in cast(Iterable[Mapping[str, Any]], strength_rows):
                 row = dict(raw_row)

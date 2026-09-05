@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from datetime import datetime, timezone
 from types import MethodType
 
@@ -10,6 +10,7 @@ import pytest
 from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
 from pete_e.application.orchestrator import Orchestrator
+from pete_e.application.validation_service import ValidationService
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.domain.profile import UserProfile
@@ -396,10 +397,13 @@ def _parsed_profile_health_fixture(
     steps_at_nine: float | None = None,
     resting_hr: int = 60,
     sleep_hours: float = 7.0,
+    observation_date: date = date(2026, 9, 4),
 ) -> dict:
+    day = observation_date.isoformat()
+    previous_day = (observation_date - timedelta(days=1)).isoformat()
     step_rows = [
         {
-            "date": "2026-09-04 08:00:00 +0100",
+            "date": f"{day} 08:00:00 +0100",
             "source": "Profile Health Watch",
             "qty": steps_at_eight,
         }
@@ -407,7 +411,7 @@ def _parsed_profile_health_fixture(
     if steps_at_nine is not None:
         step_rows.append(
             {
-                "date": "2026-09-04 09:00:00 +0100",
+                "date": f"{day} 09:00:00 +0100",
                 "source": "Profile Health Watch",
                 "qty": steps_at_nine,
             }
@@ -422,7 +426,7 @@ def _parsed_profile_health_fixture(
                         "units": "count/min",
                         "data": [
                             {
-                                "date": "2026-09-04 08:00:00 +0100",
+                                "date": f"{day} 08:00:00 +0100",
                                 "source": "Profile Health Watch",
                                 "qty": resting_hr,
                             }
@@ -432,7 +436,7 @@ def _parsed_profile_health_fixture(
                         "name": "heart_rate",
                         "data": [
                             {
-                                "date": "2026-09-04 08:00:00 +0100",
+                                "date": f"{day} 08:00:00 +0100",
                                 "source": "Profile Health Watch",
                                 "Min": resting_hr - 10,
                                 "Avg": resting_hr,
@@ -444,10 +448,10 @@ def _parsed_profile_health_fixture(
                         "name": "sleep_analysis",
                         "data": [
                             {
-                                "date": "2026-09-04 00:00:00 +0100",
+                                "date": f"{day} 00:00:00 +0100",
                                 "source": "Profile Health Watch",
-                                "sleepStart": "2026-09-03 22:00:00 +0100",
-                                "sleepEnd": "2026-09-04 06:00:00 +0100",
+                                "sleepStart": f"{previous_day} 22:00:00 +0100",
+                                "sleepEnd": f"{day} 06:00:00 +0100",
                                 "totalSleep": sleep_hours,
                             }
                         ],
@@ -654,6 +658,109 @@ def test_profile_health_sources_coexist_deduplicate_and_follow_default_authoriza
         assert derived is not None
         assert derived["weight_kg"] == 80
         assert derived["body_age_years"] is not None
+
+
+def test_explicit_plan_readiness_uses_its_owner_after_default_changes(
+    postgres_connection,
+) -> None:
+    pool = _SingleConnectionPoolPort(postgres_connection)
+    dal = PostgresDal(pool=pool)
+    week_start = date(2026, 9, 7)
+
+    with postgres_connection.transaction(force_rollback=True):
+        original_default_id = postgres_connection.execute(
+            "SELECT id FROM user_profiles WHERE is_default = true AND is_active = true"
+        ).fetchone()[0]
+        new_default_id = postgres_connection.execute(
+            """
+            INSERT INTO user_profiles (
+                slug, display_name, date_of_birth, is_default, is_active
+            ) VALUES ('readiness-new-default', 'New default', DATE '1990-01-02', false, true)
+            RETURNING id
+            """
+        ).fetchone()[0]
+        plan_id = postgres_connection.execute(
+            """
+            INSERT INTO training_plans (profile_id, start_date, weeks, is_active)
+            VALUES (%s, %s, 1, true)
+            RETURNING id
+            """,
+            (original_default_id, week_start),
+        ).fetchone()[0]
+        postgres_connection.execute(
+            """
+            INSERT INTO training_plan_weeks (plan_id, week_number, is_test)
+            VALUES (%s, 1, false)
+            """,
+            (plan_id,),
+        )
+
+        for offset in range(4):
+            observation_date = date(2026, 9, 4) - timedelta(days=offset)
+            AppleHealthWriter(postgres_connection).upsert_all(
+                _parsed_profile_health_fixture(
+                    steps_at_eight=100,
+                    resting_hr=60,
+                    sleep_hours=7.0,
+                    observation_date=observation_date,
+                )
+            )
+            AppleHealthWriter(
+                postgres_connection,
+                profile_id=original_default_id,
+            ).upsert_all(
+                _parsed_profile_health_fixture(
+                    steps_at_eight=200,
+                    resting_hr=50,
+                    sleep_hours=8.0,
+                    observation_date=observation_date,
+                )
+            )
+            AppleHealthWriter(
+                postgres_connection,
+                profile_id=new_default_id,
+            ).upsert_all(
+                _parsed_profile_health_fixture(
+                    steps_at_eight=900,
+                    resting_hr=90,
+                    sleep_hours=4.0,
+                    observation_date=observation_date,
+                )
+            )
+        postgres_connection.execute(
+            """
+            UPDATE user_profiles
+            SET is_default = (id = %s)
+            WHERE id IN (%s, %s)
+            """,
+            (new_default_id, original_default_id, new_default_id),
+        )
+
+        service = ValidationService(
+            dal,
+            profile_source=PostgresProfileRepository(pool=pool),
+        )
+        decision = service.assess_plan_for_plan(int(plan_id), week_start)
+        applied = service.apply_adjustment(decision)
+
+        persisted = postgres_connection.execute(
+            """
+            SELECT tp.profile_id, pra.source_summary
+            FROM plan_readiness_adjustments AS pra
+            JOIN training_plans AS tp ON tp.id = pra.plan_id
+            WHERE pra.id = %s
+            """,
+            (applied.adjustment_id,),
+        ).fetchone()
+
+        assert decision.recommendation.metrics["avg_rhr_7d"] == 50.0
+        assert decision.recommendation.metrics["avg_sleep_7d"] == 480.0
+        assert decision.source_summary["health_source"] == (
+            "profile_scoped_health_sources"
+        )
+        assert applied.plan_id == plan_id
+        assert persisted[0] == original_default_id
+        assert persisted[1]["health_source"] == "profile_scoped_health_sources"
 
 
 def test_apple_checkpoint_failure_rolls_back_health_write_in_real_postgres(

@@ -155,6 +155,40 @@ class PostgresProfileRepository:
                 row = cur.fetchone()
         return self._profile_from_row(row) if row else None
 
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+        """Return an exact persisted profile for aggregate-owned internal work.
+
+        Active/default state is intentionally not required: a plan or managed
+        episode owner remains authoritative after the default changes or the
+        owning profile is deactivated. The health DAL independently decides
+        whether that profile may also read null-owned legacy observations.
+        """
+
+        with self.pool.connection() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        id,
+                        slug,
+                        display_name,
+                        date_of_birth,
+                        height_cm,
+                        goal_weight_kg,
+                        timezone,
+                        is_default,
+                        is_active,
+                        created_at,
+                        updated_at
+                    FROM user_profiles
+                    WHERE id = %s
+                    LIMIT 1
+                    """,
+                    (profile_id,),
+                )
+                row = cur.fetchone()
+        return self._profile_from_row(row) if row else None
+
     def get_default_profile_for_user(self, user_id: int) -> UserProfile | None:
         """Return only an assigned profile, preferring the global default."""
 

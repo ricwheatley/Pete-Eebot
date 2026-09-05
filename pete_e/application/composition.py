@@ -231,8 +231,17 @@ def provide_profile_service(*, dal: object) -> ProfileService:
     )
 
 
-def provide_wger_export_service(*, dal: PostgresDal, wger_client: WgerClient) -> WgerExportService:
-    return WgerExportService(dal=dal, wger_client=wger_client)
+def provide_wger_export_service(
+    *,
+    dal: PostgresDal,
+    wger_client: WgerClient,
+    validation_service: ValidationService | None = None,
+) -> WgerExportService:
+    return WgerExportService(
+        dal=dal,
+        wger_client=wger_client,
+        validation_service=validation_service or provide_validation_service(dal=dal),
+    )
 
 
 def provide_wger_workout_ingestor(
@@ -264,7 +273,11 @@ def provide_daily_sync_service(
 
 
 def provide_validation_service(*, dal: PostgresDal) -> ValidationService:
-    return ValidationService(dal)
+    pool = getattr(dal, "pool", None)
+    profile_repository = (
+        PostgresProfileRepository(pool=pool) if pool is not None else None
+    )
+    return ValidationService(dal, profile_source=profile_repository)
 
 
 def provide_cycle_service() -> CycleService:

@@ -41,6 +41,8 @@ Current plan generation behaviour:
   the immutable `PlanGenerationContext` seam; a profile-scoped persisted running
   goal wins when present, otherwise the existing settings goal is unchanged
   (see `docs/plan_generation_context.md`)
+- health/recovery observations in that context come from the exact resolved
+  profile's authorized source rows. Running/workout history remains global.
 - plan generation and goal/coach-state reporting share the same read-only
   running-goal resolver. Upgrade and startup do not seed goal rows; the explicit
   operational situation is documented in `docs/profile_running_goal_migration.md`.
@@ -69,6 +71,8 @@ Planner experiments are gated by feature flags. See `docs/planner_feature_flags.
 - otherwise it re-exports the upcoming active week to wger
 - the current rollover decision is calendar-based and uses authoritative strength episode stages for managed plans; legacy plans still use active plan dates and length, and `training_cycle`/`training_blocks` are not authoritative
 - readiness assessment is non-mutating; application is transactional and derives effective sets/RIR from the stored baseline
+- managed Sunday readiness uses the episode profile, and explicit plan export
+  readiness uses the persisted plan owner even after the default changes
 
 Profile-facing plan context, day/week APIs, the browser plan page, weekly
 message, daily export context, target repair, and stored Wger-week replacement
@@ -148,9 +152,17 @@ contract and a warning is logged. The builder never falls back to an
 unrestricted nutrition or health aggregate. Required sync, plan, and
 message-building failures retain their existing behavior.
 
-Running/workout history, adherence, exercise difficulty, calibration, plan
-generation, and Wger/strength volume remain deliberately global. Consequently,
-the daily message is health- and nutrition-isolated, not fully profile-isolated.
+Health/recovery inputs used by plan generation, readiness, calibration, and
+morning adjustments follow the same scope. A managed plan/episode owner is
+authoritative; otherwise the effective default is resolved once. Null-owned
+legacy plans remain settings-only. A profile-scoped health failure never falls
+back to a global summary: optional decisions use their existing insufficient-
+data behavior and required managed decisions fail under the existing contract.
+
+Running/workout history, adherence, exercise difficulty, catalogue data, and
+Wger/strength volume remain deliberately global. Consequently, planning and
+daily messaging are hybrid contexts, not fully profile-isolated. Persisted
+generation metadata and readiness source summaries describe this split.
 The mixed `daily_summary` and `body_age_daily` tables and their refresh routines
 remain trusted legacy analytics surfaces because they combine those global
 facts. Profile-facing health instead derives directly from authorized source
@@ -158,10 +170,11 @@ rows and computes body age from that scoped history; it never wraps or reads a
 globally mixed derived row.
 
 The unrestricted nutrition and health summary/history methods are retained
-only for trusted legacy compatibility callers that are genuinely
-non-profile-specific, including legacy reporting, calibration, and plan
-generation. They are not used to produce scheduled, CLI, preview, Telegram, or
-profile-aware API health output. The deferred Wger prescription work is tracked
+only for trusted legacy compatibility adapters and offline analytics that are
+genuinely non-profile-specific. The global refresh routines still maintain
+`daily_summary` and `body_age_daily` for those contracts. They are not used to
+produce scheduled, CLI, preview, Telegram, profile-aware API, managed planning,
+calibration, or readiness health output. The deferred Wger prescription work is tracked
 in `docs/wger_prescription_correctness_roadmap.md`.
 
 ## 2. First-Time Setup

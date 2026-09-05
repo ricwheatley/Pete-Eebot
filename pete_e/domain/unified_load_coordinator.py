@@ -47,7 +47,7 @@ class SessionConstraintSet:
 
 @dataclass(frozen=True)
 class GlobalTrainingContext:
-    """Planner input context assembled before budgeting and candidate generation."""
+    """Hybrid planner context: scoped health plus global training facts."""
 
     plan_start_date: date
     week_number: int
@@ -61,19 +61,22 @@ class GlobalTrainingContext:
     recent_strength_workload: float = 0.0
     adherence_ratio: Optional[float] = None
     insufficient_data_flags: tuple[str, ...] = ()
+    health_data_source: str = "profile_scoped_health_unavailable"
+    training_data_scope: str = "global"
 
 
 class ContextAssembler:
-    """Collect all planning inputs from DAL-like collaborators."""
+    """Collect global training facts and separately supplied scoped health."""
 
-    def __init__(self, dal: Any) -> None:
+    def __init__(self, dal: Any, *, health_source: Any | None = None) -> None:
         self._dal = dal
+        self._health_source = health_source
 
     def assemble(self, *, plan_start_date: date, week_number: int, goal_phase: str = "build") -> GlobalTrainingContext:
         flags: list[str] = []
         training_maxes = self._safe_call("get_latest_training_maxes", default={})
         running = self._safe_call("get_recent_running_workouts", default=[], kwargs={"days": 14, "end_date": plan_start_date})
-        health = self._safe_call("get_historical_metrics", default=[], args=(21,))
+        health, health_data_source = self._load_profile_scoped_health()
         strength = self._safe_call("get_recent_strength_workouts", default=[], kwargs={"days": 14, "end_date": plan_start_date})
         adherence = self._safe_call("get_recent_adherence_signal", default=None, kwargs={"days": 21, "end_date": plan_start_date})
         readiness_score = self._derive_readiness_score(health)
@@ -100,7 +103,19 @@ class ContextAssembler:
             recent_strength_workload=strength_workload,
             adherence_ratio=adherence,
             insufficient_data_flags=tuple(flags),
+            health_data_source=health_data_source,
         )
+
+    def _load_profile_scoped_health(self) -> tuple[List[Dict[str, Any]], str]:
+        """Load optional health without consulting the global training DAL."""
+
+        loader = getattr(self._health_source, "get_historical_metrics", None)
+        if not callable(loader):
+            return [], "profile_scoped_health_unavailable"
+        try:
+            return list(loader(21) or []), "profile_scoped_health_sources"
+        except Exception:
+            return [], "profile_scoped_health_unavailable"
 
     def _safe_call(self, fn_name: str, *, default: Any, args: tuple[Any, ...] = (), kwargs: Optional[dict[str, Any]] = None) -> Any:
         fn = getattr(self._dal, fn_name, None)
@@ -214,7 +229,12 @@ class UnifiedLoadCoordinator:
                 stage="assemble_context",
                 reason_code=PlanDecisionReasonCode.CONTEXT_ASSEMBLED,
                 detail="Created baseline planning context.",
-                payload={"readiness_score": context.readiness_score, "insufficient_data_flags": list(context.insufficient_data_flags)},
+                payload={
+                    "readiness_score": context.readiness_score,
+                    "insufficient_data_flags": list(context.insufficient_data_flags),
+                    "health_data_source": context.health_data_source,
+                    "training_data_scope": context.training_data_scope,
+                },
             )
         )
         return context

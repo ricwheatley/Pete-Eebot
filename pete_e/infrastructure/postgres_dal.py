@@ -27,7 +27,6 @@ from pete_e.infrastructure.plan_persistence import (
 )
 from pete_e.domain import schedule_rules
 from pete_e.domain.repositories import PlanRepository
-from pete_e.domain.validation import MAX_BASELINE_WINDOW_DAYS
 from pete_e.domain.wger_workouts import WgerWorkoutSet
 
 # --- Connection Pool Management ---
@@ -670,6 +669,17 @@ class PostgresDal(PlanRepository):
             lane=f"profile {profile_id}",
         )
 
+    def get_plan_owner(self, plan_id: int) -> Dict[str, Any] | None:
+        """Return only the ownership key required by internal readiness routing."""
+
+        with self._get_cursor() as cur:
+            cur.execute(
+                "SELECT profile_id FROM training_plans WHERE id = %s LIMIT 1;",
+                (plan_id,),
+            )
+            row = cur.fetchone()
+        return {"profile_id": row.get("profile_id")} if isinstance(row, dict) else None
+
     def _get_single_active_plan(
         self,
         ownership_predicate: str,
@@ -827,9 +837,17 @@ class PostgresDal(PlanRepository):
     def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
         main_lift_ids = ", ".join(str(exercise_id) for exercise_id in schedule_rules.MAIN_LIFT_IDS)
         sql = f"""
-            SELECT tpw.*, tw.week_number, tw.is_test, ex.name AS exercise_name
+            SELECT
+                tpw.*,
+                tw.week_number,
+                tw.is_test,
+                tp.profile_id AS plan_profile_id,
+                (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date
+                    AS week_start,
+                ex.name AS exercise_name
             FROM training_plan_workouts tpw
             JOIN training_plan_weeks tw ON tw.id = tpw.week_id
+            JOIN training_plans tp ON tp.id = tw.plan_id
             LEFT JOIN wger_exercise ex ON ex.id = tpw.exercise_id
             WHERE tw.plan_id = %s
               AND tw.week_number = %s
@@ -3116,7 +3134,11 @@ class PostgresDal(PlanRepository):
     def get_data_for_validation(self, week_start: date) -> Dict[str, Any]:
         """Return validation data for the null-profile legacy plan lane."""
 
-        return self._get_data_for_validation(week_start, profile_id=None)
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=None,
+            plan_id=None,
+        )
 
     def get_data_for_validation_for_profile(
         self,
@@ -3126,21 +3148,46 @@ class PostgresDal(PlanRepository):
         """Return validation data selected from exactly one profile plan lane."""
 
         self._require_profile_id(profile_id)
-        return self._get_data_for_validation(week_start, profile_id=profile_id)
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=profile_id,
+            plan_id=None,
+        )
+
+    def get_data_for_validation_for_plan(
+        self,
+        plan_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        """Return global training facts for exactly one persisted plan."""
+
+        owner = self.get_plan_owner(plan_id)
+        if owner is None:
+            raise ValueError("plan is unavailable")
+        raw_profile_id = owner.get("profile_id")
+        profile_id = int(raw_profile_id) if raw_profile_id is not None else None
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=profile_id,
+            plan_id=plan_id,
+        )
 
     def _get_data_for_validation(
         self,
         week_start: date,
         *,
         profile_id: int | None,
+        plan_id: int | None,
     ) -> Dict[str, Any]:
-        """Load global observations against one ownership-explicit planned context."""
+        """Load global training facts against one ownership-explicit plan.
+
+        Health is deliberately absent here. ``ValidationService`` adds it from
+        the profile-scoped source boundary after the plan owner is known.
+        """
 
         if not isinstance(week_start, date):
             raise TypeError("week_start must be a date instance")
 
-        observation_end = week_start - timedelta(days=1)
-        baseline_start = observation_end - timedelta(days=MAX_BASELINE_WINDOW_DAYS - 1)
         previous_week_start = week_start - timedelta(days=7)
         previous_week_end = week_start - timedelta(days=1)
 
@@ -3148,15 +3195,19 @@ class PostgresDal(PlanRepository):
             WITH candidate_plan AS (
                 SELECT id, start_date, weeks
                 FROM training_plans
-                WHERE is_active = TRUE
-                  AND profile_id IS NOT DISTINCT FROM %(profile_id)s
+                WHERE profile_id IS NOT DISTINCT FROM %(profile_id)s
+                  AND (
+                      (%(plan_id)s IS NULL AND is_active = TRUE)
+                      OR id = %(plan_id)s
+                  )
                 ORDER BY id DESC
                 LIMIT 1
             ),
             fallback_plan AS (
                 SELECT id, start_date, weeks
                 FROM training_plans
-                WHERE %(profile_id)s IS NULL
+                WHERE %(plan_id)s IS NULL
+                  AND %(profile_id)s IS NULL
                   AND start_date = %(week_start)s
                   AND profile_id IS NULL
                 ORDER BY id DESC
@@ -3183,12 +3234,6 @@ class PostgresDal(PlanRepository):
                     %(previous_week_end)s::date AS prior_week_end
                 FROM selected_plan sp
             ),
-            historical AS (
-                SELECT ds.*
-                FROM daily_summary ds
-                WHERE ds.date BETWEEN %(baseline_start)s AND %(observation_end)s
-                ORDER BY ds.date ASC
-            ),
             planned AS (
                 SELECT pmv.*
                 FROM plan_context pc
@@ -3207,7 +3252,7 @@ class PostgresDal(PlanRepository):
                 ORDER BY amv.date, amv.muscle_id
             )
             SELECT
-                COALESCE((SELECT json_agg(h) FROM historical h), '[]'::json) AS historical_rows,
+                '[]'::json AS historical_rows,
                 COALESCE((SELECT json_agg(p) FROM planned p), '[]'::json) AS planned_rows,
                 COALESCE((SELECT json_agg(a) FROM actual a), '[]'::json) AS actual_rows,
                 (SELECT row_to_json(pc) FROM plan_context pc) AS plan
@@ -3215,9 +3260,8 @@ class PostgresDal(PlanRepository):
 
         params = {
             "profile_id": profile_id,
+            "plan_id": plan_id,
             "week_start": week_start,
-            "baseline_start": baseline_start,
-            "observation_end": observation_end,
             "previous_week_start": previous_week_start,
             "previous_week_end": previous_week_end,
         }

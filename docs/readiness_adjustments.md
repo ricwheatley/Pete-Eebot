@@ -2,8 +2,24 @@
 
 Readiness assessment and plan mutation are separate operations.
 `ValidationService.assess_plan(...)` reads health/adherence data and returns a
-decision without changing a plan. `ValidationService.apply_adjustment(...)`
+decision without changing a plan. Profile-aware weekly review uses
+`assess_plan_for_profile(...)`; explicit Wger/export paths use
+`assess_plan_for_plan(...)`, which first reads the persisted plan owner and does
+not re-resolve the current default. `ValidationService.apply_adjustment(...)`
 persists that decision for one explicit plan week.
+
+Readiness history (resting heart rate, sleep, and HRV) comes from
+`ProfileHealthReader` and the authorized source-level health rows. The active
+persisted default can use owned plus authorized null-owned legacy history;
+other persisted profiles use owned rows only; settings-only/null-plan work uses
+only null-owned rows. Owned-over-legacy precedence is applied before daily
+aggregation. Planned/actual muscle volume and adherence remain global, so this
+is a hybrid decision context rather than full profile isolation.
+
+A scoped failure for a profile-owned plan retains the required-read error
+contract. Optional settings/null-plan health failure produces the existing
+insufficient-data/default-confidence result. Neither path retries through a
+global `daily_summary` history query.
 
 ## Baseline and effective prescriptions
 
@@ -47,6 +63,12 @@ row and converges to the same baseline-derived result.
 The policy version is `READINESS_ADJUSTMENT_POLICY_VERSION` in
 `pete_e/domain/validation.py`. Bump it when adjustment policy changes in a way
 that should be distinguished in audit history.
+
+The source summary names `profile_scoped_health_sources` (or the explicit
+unavailable/legacy-adapter state), not `daily_summary`. Ownership remains at
+`training_plans.profile_id`; plan weeks and readiness ledger rows inherit it
+through their existing foreign keys, so Stage 10 adds no redundant schema
+column.
 
 ## Transactions and concurrency
 

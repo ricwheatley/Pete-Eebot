@@ -3,8 +3,9 @@
 This document describes the unified globally aware weekly planner used by Pete Eebot. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
 
 `PlanGenerationContext` is a separate, upstream application boundary documented
-in `docs/plan_generation_context.md`. It supplies the legacy `PlanFactory`
-inputs used by both generation routes. It does not wire the coordinator's
+in `docs/plan_generation_context.md`. It supplies the existing `PlanFactory`
+inputs used by both generation routes. Its health rows are profile-scoped while
+running and strength inputs remain global. It does not wire the coordinator's
 domain-level `ContextAssembler`.
 
 ## 1) Architecture overview and module map
@@ -41,13 +42,21 @@ domain-level `ContextAssembler`.
 
 ## 2) Data inputs and required DAL methods
 
-`ContextAssembler` expects a DAL-like object with these optional methods (missing methods degrade gracefully to defaults):
+`ContextAssembler` accepts a global training DAL with these optional methods
+(missing methods degrade gracefully to defaults):
 
 - `get_latest_training_maxes() -> dict`
 - `get_recent_running_workouts(days: int, end_date: date) -> list[dict]`
-- `get_historical_metrics(days: int) -> list[dict]`
 - `get_recent_strength_workouts(days: int, end_date: date) -> list[dict]`
 - `get_recent_adherence_signal(days: int, end_date: date) -> float | None`
+
+Health is a separate `health_source` whose `get_historical_metrics(days)` method
+must already be bound to an authorized profile, normally by using
+`ProfileHealthReader`. The assembler never asks the global training DAL for
+health and does not fall back to `daily_summary` if the scoped reader is absent
+or fails. Running, training maxes, strength workload, and adherence remain
+global. `GlobalTrainingContext.health_data_source` and
+`training_data_scope="global"` expose this hybrid boundary.
 
 ### Expected signal usage
 
@@ -154,6 +163,9 @@ These flags reduce budget confidence and should be surfaced in operator debug ou
 6. `finalize_week/week_finalized`
 
 Operators can read this via API/debug surfaces to identify exactly which constraints altered a week.
+The preceding `assemble_context` trace also records
+`health_data_source="profile_scoped_health_sources"` (or the explicit
+unavailable value) and `training_data_scope="global"`.
 
 ## 6) How to test and debug bad weekly outcomes
 

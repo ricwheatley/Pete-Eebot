@@ -37,6 +37,9 @@ class ProfileRepository(Protocol):
     def get_profile_by_slug(self, slug: str) -> UserProfile | None:
         ...
 
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+        ...
+
     def get_default_profile_for_user(self, user_id: int) -> UserProfile | None:
         ...
 

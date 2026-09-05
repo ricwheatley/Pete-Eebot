@@ -16,6 +16,7 @@ from pete_e.application.plan_generation_context import (
     LegacyPlanGenerationContextAssembler,
     PlanGenerationContextAssembler,
 )
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.strength_test import (
     ManagedStrengthTestContext,
@@ -41,6 +42,8 @@ from pete_e.domain.strength_programme import (
 from pete_e.config import settings
 from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
 from pete_e.infrastructure.postgres_dal import PostgresDal
+from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+from pete_e.infrastructure.running_goal_repository import PostgresRunningGoalRepository
 from pete_e.infrastructure.wger_client import WGER_ROUTINE_NAME_MAX_LENGTH, WgerClient
 from pete_e.infrastructure import log_utils
 
@@ -55,15 +58,25 @@ class PlanService:
     ):
         """Initializes the service with a data access layer."""
         self.dal = dal
-        self.context_assembler = (
-            context_assembler
-            if context_assembler is not None
-            else LegacyPlanGenerationContextAssembler(
+        if context_assembler is None:
+            pool = getattr(dal, "pool", None)
+            profile_source = (
+                PostgresProfileRepository(pool=pool) if pool is not None else None
+            )
+            goal_repository = (
+                PostgresRunningGoalRepository(pool=pool) if pool is not None else None
+            )
+            context_assembler = LegacyPlanGenerationContextAssembler(
                 data_source=dal,
                 settings_source=settings,
+                profile_source=profile_source,
+                running_goal_resolver=RunningGoalResolver(
+                    settings_source=settings,
+                    repository=goal_repository,
+                ),
                 warning_sink=log_utils.warn,
             )
-        )
+        self.context_assembler = context_assembler
         self.factory = PlanFactory(plan_repository=self.dal)
         self.plan_mapper = PlanMapper()
         self.strength_test_service = StrengthTestService(dal)
@@ -99,6 +112,7 @@ class PlanService:
             tms,
             **generation_kwargs,
         )
+        self._add_generation_context_metadata(plan_dict, context)
         self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
         self._audit_planner_feature_flag_effects(
             plan_dict,
@@ -158,6 +172,7 @@ class PlanService:
             health_metrics=context.copy_health_observations(),
             recent_runs=context.copy_running_observations(),
         )
+        self._add_generation_context_metadata(plan_dict, context)
         self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
@@ -295,6 +310,50 @@ class PlanService:
         )
 
     @staticmethod
+    def _add_generation_context_metadata(
+        plan_dict: Dict[str, Any],
+        context: PlanGenerationContext,
+    ) -> None:
+        """Persist source/scope facts without treating metadata as ownership."""
+
+        metadata = plan_dict.setdefault("metadata", {})
+        if not isinstance(metadata, dict):
+            # Preserve the mapper's established typed failure contract.
+            return
+
+        def provenance_entry(value: Any) -> Dict[str, Any]:
+            source = getattr(value, "source", None)
+            return {
+                "source": getattr(source, "value", str(source)),
+                "available": bool(getattr(value, "available", False)),
+                "detail": str(getattr(value, "detail", "")),
+                "record_count": getattr(value, "record_count", None),
+            }
+
+        provenance = context.provenance
+        metadata["plan_generation_context"] = {
+            "athlete_ref": {
+                "profile_id": context.athlete_ref.profile_id,
+                "profile_slug": context.athlete_ref.profile_slug,
+                "provenance": provenance_entry(provenance.athlete_ref),
+            },
+            "generation_date": context.generation_date.isoformat(),
+            "sources": {
+                "running_goal": provenance_entry(provenance.running_goal),
+                "training_maxes": provenance_entry(provenance.training_maxes),
+                "health": provenance_entry(provenance.recent_health_observations),
+                "running": provenance_entry(provenance.recent_running_observations),
+            },
+            "scope": {
+                "health_recovery": "profile_scoped_authorized_source_rows",
+                "running_workouts": "global",
+                "wger_strength": "global",
+                "adherence": "global",
+                "exercise_difficulty": "global",
+            },
+        }
+
+    @staticmethod
     def _add_lifecycle_metadata(
         plan_dict: Dict[str, Any],
         lifecycle_metadata: Dict[str, Any] | None,
@@ -412,7 +471,17 @@ class WgerExportService:
     ):
         self.dal = dal
         self.client = wger_client
-        self.validation_service = validation_service or ValidationService(dal)
+        if validation_service is None:
+            profile_source = (
+                PostgresProfileRepository(pool=dal.pool)
+                if getattr(dal, "pool", None) is not None
+                else None
+            )
+            validation_service = ValidationService(
+                dal,
+                profile_source=profile_source,
+            )
+        self.validation_service = validation_service
         self.plan_mapper = plan_mapper or PlanMapper()
         self.payload_mapper = payload_mapper or WgerPayloadMapper()
         """Initialize this object."""
@@ -475,10 +544,19 @@ class WgerExportService:
         # Force overwrite means reassess idempotently and resend to wger. It does
         # not mean applying another delta to the effective prescription.
         if validation_decision is None:
+            assess_for_plan = getattr(
+                self.validation_service,
+                "assess_plan_for_plan",
+                None,
+            )
             assess = getattr(self.validation_service, "assess_plan", None)
             apply = getattr(self.validation_service, "apply_adjustment", None)
-            if callable(assess):
-                decision = assess(start_date)
+            if callable(assess_for_plan) or callable(assess):
+                decision = (
+                    assess_for_plan(plan_id, start_date)
+                    if callable(assess_for_plan)
+                    else assess(start_date)
+                )
                 if not dry_run and callable(apply):
                     decision = apply(
                         decision,

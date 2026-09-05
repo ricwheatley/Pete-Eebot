@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date, timedelta
 from typing import Any
 
@@ -53,9 +54,18 @@ class CharacterizationDal(PlanRepository):
         self.input_calls.append(("training_maxes",))
         return dict(TRAINING_MAXES)
 
-    def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
-        self.input_calls.append(("health", days))
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        self.input_calls.append(("profile_health", profile_id, start_date, end_date))
         return [dict(item) for item in HEALTH_OBSERVATIONS]
+
+    def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
+        raise AssertionError("plan generation must not query global health")
 
     def get_recent_running_workouts(
         self,
@@ -100,6 +110,16 @@ def _persistence_payload(plan_dict: dict[str, Any]) -> dict[str, Any]:
     return mapper.to_persistence_payload(mapper.from_dict(plan_dict))
 
 
+def _without_context_provenance(payload: dict[str, Any]) -> dict[str, Any]:
+    comparable = deepcopy(payload)
+    metadata = comparable.get("metadata")
+    if isinstance(metadata, dict):
+        metadata.pop("plan_generation_context", None)
+        if not metadata:
+            comparable.pop("metadata")
+    return comparable
+
+
 def test_normal_generation_matches_direct_legacy_factory_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -122,10 +142,11 @@ def test_normal_generation_matches_direct_legacy_factory_output(
 
     assert actual_dal.input_calls == [
         ("training_maxes",),
-        ("health", 180),
+        ("profile_health", None, date(2025, 7, 3), date(2026, 1, 4)),
         ("running", 180, date(2026, 1, 4)),
     ]
-    assert actual_dal.saved_plan == expected
+    assert actual_dal.saved_plan is not None
+    assert _without_context_provenance(actual_dal.saved_plan) == expected
 
 
 def test_strength_test_generation_matches_direct_legacy_factory_output(
@@ -151,10 +172,11 @@ def test_strength_test_generation_matches_direct_legacy_factory_output(
 
     assert actual_dal.input_calls == [
         ("training_maxes",),
-        ("health", 180),
+        ("profile_health", None, date(2025, 7, 3), date(2026, 1, 4)),
         ("running", 180, date(2026, 1, 4)),
     ]
-    assert actual_dal.saved_plan == expected
+    assert actual_dal.saved_plan is not None
+    assert _without_context_provenance(actual_dal.saved_plan) == expected
 
 
 def test_running_phase_remains_goal_date_driven() -> None:
@@ -223,4 +245,5 @@ def test_persisted_goal_changes_only_the_factory_input_source(
         ).create_and_persist_531_block(START_DATE)
         == 73
     )
-    assert actual_dal.saved_plan == expected
+    assert actual_dal.saved_plan is not None
+    assert _without_context_provenance(actual_dal.saved_plan) == expected

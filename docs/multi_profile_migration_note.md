@@ -127,16 +127,38 @@ not weakened.
 
 The unrestricted nutrition methods and `get_daily_summary`,
 `get_historical_data`, `get_historical_metrics`, and `get_metrics_overview`
-remain available only for genuinely trusted, non-profile-specific legacy
-analytics, calibration, and plan-generation code. The legacy
-`sp_refresh_daily_summary` and body-age refresh likewise remain global because
-their rows include global Wger/strength or are consumed by those legacy flows.
-Scheduled, CLI, preview, Telegram, coach-state, and profile-aware API output do
-not use those mixed rows.
+remain only for trusted non-profile-specific compatibility adapters and legacy
+analytics. The global `sp_refresh_daily_summary` and body-age refresh remain
+because sync still maintains the old warehouse models and older offline/body-
+age analysis contracts still use them. Scheduled, CLI, preview, Telegram,
+coach-state, profile-aware API, plan-generation, managed calibration, and
+readiness output do not use those mixed rows.
 
-Running/workout history, adherence, exercise difficulty, calibration, plan
-generation, and Wger/strength facts remain global. Daily messages therefore do
-not imply full message isolation. Per-profile provider credentials and the
+## Planning, calibration, and readiness health
+
+Stage 10 carries the authoritative profile selected by a managed strength
+episode or persisted plan into health loading. An explicit profile-owned plan
+continues to use its owner after the default changes; the workflow never
+independently asks for a new default. Entry points without an owned aggregate
+resolve the effective default once. Null-owned legacy plans remain in the
+settings/null lane rather than being assigned to an arbitrary persisted
+profile.
+
+Normal and strength-test plan generation, progression calibration, managed
+Sunday review, readiness assessment, Wger export assessment, and morning
+training guidance now read health/recovery observations through
+`ProfileHealthReader`. The same default-owned, authorized-legacy, non-default,
+settings-only, and owned-over-legacy rules described above apply. Historical
+windows contain only authorized source observations. A scoped failure never
+falls back to the unrestricted summary; optional health keeps the established
+sparse/insufficient-data behavior, while required managed readiness keeps its
+error contract.
+
+Planning remains deliberately hybrid. Running/workout history, Wger logs,
+strength workload and volume, adherence, exercise difficulty, and catalogue
+data remain global and retain their existing behavior. Plan-generation
+provenance and readiness source summaries state that split and do not describe
+the result as fully profile-isolated. Per-profile provider credentials and the
 prescription-correctness work described in
 `docs/wger_prescription_correctness_roadmap.md` remain future work.
 
@@ -184,8 +206,10 @@ settings. Browser-session smoke tests must use a user assigned to that profile.
 
 ## Rollback
 
-Stage 9 code rollback would restore globally aggregated health messaging and is
-not safe for multi-profile output. Earlier profile-aware plan, API, browser,
+Stage 10 has no schema migration; rolling back its code would restore global
+planning/readiness health and is not safe for multi-profile decisions. A Stage
+9 code rollback would also restore globally aggregated health messaging.
+Earlier profile-aware plan, API, browser,
 coach-state, and nutrition workflows also depend on the profile tables. Only
 after rolling the application back before those stages, and confirming that no
 profile-owned data must be preserved, can the schema be removed:
@@ -205,8 +229,9 @@ psql "$DATABASE_URL" -c "\copy auth_user_profiles TO 'auth_user_profiles_backup.
 
 ## Future Profile-Scoped Data
 
-Plan, nutrition, and the health observations used for daily coaching output now
-have an isolated profile-facing path. Running, workout history, adherence,
-exercise difficulty, calibration, plan generation, Wger evidence, and the
-legacy mixed summary models remain global. Per-profile provider accounts,
-generation locks, and the staged Wger prescription work remain future work.
+Plan, nutrition, and health observations used for daily coaching, planning,
+calibration, and readiness now have a profile-scoped path. Running/workout
+history, adherence, exercise difficulty, Wger/strength evidence, and the legacy
+mixed summary models remain global. Per-profile training evidence is therefore
+the smallest remaining isolation boundary; provider accounts, generation
+locks, and staged Wger prescription correctness remain separate future work.

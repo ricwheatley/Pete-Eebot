@@ -398,12 +398,26 @@ class StrengthProgrammeEpisodeService:
         if stage.kind is StrengthStageKind.ASSESSMENT:
             context = assessment_context
             if context is None:
-                context, profile_id = self._context_and_profile(stage.planned_start_date)
-                if profile_id != state.episode.profile_id:
+                profile_assembler = getattr(
+                    self.context_assembler,
+                    "assemble_for_profile",
+                    None,
+                )
+                if not callable(profile_assembler):
                     raise ConflictError(
-                        "The active default profile changed during strength episode generation.",
-                        code="strength_episode_profile_conflict",
+                        "Managed assessment generation requires exact profile context assembly.",
+                        code="managed_strength_context_unavailable",
                     )
+                try:
+                    context = profile_assembler(
+                        generation_date=stage.planned_start_date,
+                        profile_id=state.episode.profile_id,
+                    )
+                except ValueError as exc:
+                    raise ConflictError(
+                        str(exc),
+                        code="strength_episode_profile_conflict",
+                    ) from exc
             plan_id = self.plan_service.create_and_persist_strength_test_week(
                 stage.planned_start_date,
                 context=context,

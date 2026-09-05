@@ -166,6 +166,7 @@ def _register_defaults(container: Container) -> None:
         factory=lambda c: provide_wger_export_service(
             dal=c.resolve(PostgresDal),
             wger_client=c.resolve(WgerClient),
+            validation_service=c.resolve(ValidationService),
         ),
     )
     container.register(
