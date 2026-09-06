@@ -25,7 +25,11 @@ from pete_e.application.github_deploy_webhook import GitHubDeliveryLedger
 from pete_e.application.message_preview import MessagePreviewService
 from pete_e.application.morning_report import MorningReportOperation
 from pete_e.application.nutrition_service import NutritionService
-from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_service import (
+    ProfileService,
+    require_global_read as require_global_read,
+    require_global_command as require_global_command,
+)
 from pete_e.application.user_service import UserService, normalize_login
 from pete_e.config import get_env, settings
 from pete_e.domain.auth import (
@@ -36,7 +40,8 @@ from pete_e.domain.auth import (
     ROLE_READ_ONLY,
     RoleName,
     normalize_role,
-    trusted_profile_reader,
+    PROFILE_READ_ALL_SCOPE,
+    GLOBAL_COMMAND_SCOPE,
 )
 from pete_e.infrastructure import log_utils
 from pete_e.logging_setup import bind_log_context, reset_log_context
@@ -555,7 +560,10 @@ def validate_api_key(
         if not _is_machine_api_key_path(request):
             raise HTTPException(status_code=403, detail="API key is not accepted for this endpoint")
         if hmac.compare_digest(key, configured_api_key()):
-            principal = trusted_profile_reader("primary-api-key", auth_scheme="api_key")
+            principal = AuthenticatedPrincipal.for_machine(
+                "primary-api-key", auth_scheme="api_key",
+                scopes=(PROFILE_READ_ALL_SCOPE, GLOBAL_COMMAND_SCOPE),
+            )
             mark_authenticated_request(request, principal)
             return principal
         raise HTTPException(status_code=401, detail="Invalid or missing API key")

@@ -1,6 +1,8 @@
 # Unified Globally Aware Planner: Technical Reference
 
-This document describes the unified globally aware weekly planner used by Pete Eebot. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
+This document describes the unified weekly coordinator used by Pete Eebot.
+"Global" here refers to coordination across modalities; it is not global-data
+authority or evidence of complete profile isolation. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
 
 `PlanGenerationContext` is a separate, upstream application boundary documented
 in `docs/plan_generation_context.md`. It supplies the existing `PlanFactory`
@@ -168,10 +170,16 @@ These flags reduce budget confidence and should be surfaced in operator debug ou
 5. `apply_constraints/constraint_applied` summary
 6. `finalize_week/week_finalized`
 
-Operators can read this via API/debug surfaces to identify exactly which constraints altered a week.
+Authorized users can read profile-owned traces via API/debug surfaces. A trace
+records candidate decisions; it does not yet prove that every change reached the
+actual workout. `volume_sets` reductions and run `quality` changes can leave the
+nested prescription unchanged. Deliverable 17b owns regression coverage and
+propagation into persisted/exported prescriptions, as well as wiring the existing
+evidence assembler; the coordinator itself already runs in production composition.
 The preceding `assemble_context` trace also records
-`health_data_source="profile_scoped_health_sources"` (or the explicit
-unavailable value) and `training_data_scope="global"`.
+health/running source availability and the hybrid training scope when an assembler
+is supplied. Production currently supplies no assembler and uses fallback context;
+those fallback values are not measured athlete evidence.
 
 ## 6) How to test and debug bad weekly outcomes
 

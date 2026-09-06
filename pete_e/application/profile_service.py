@@ -6,7 +6,7 @@ from datetime import date
 from typing import Protocol
 
 from pete_e.application.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from pete_e.domain.auth import AuthenticatedPrincipal
+from pete_e.domain.auth import AuthenticatedPrincipal, GLOBAL_COMMAND_SCOPE
 from pete_e.domain.profile import (
     UserProfile,
     merge_profile_with_fallback,
@@ -185,3 +185,15 @@ class ProfileService:
             level="INFO" if outcome == "authorized" else "WARNING",
             **fields,
         )
+
+
+def require_global_read(principal: AuthenticatedPrincipal) -> None:
+    """Authorize reports whose personal evidence has no profile boundary yet."""
+    if not principal.can_read_all_profiles:
+        raise ForbiddenError("Global read authority required.", code="global_read_required")
+
+
+def require_global_command(principal: AuthenticatedPrincipal) -> None:
+    """Gate transitional default/global workflows until durable targets in 16."""
+    if not (principal.is_owner or principal.has_scope(GLOBAL_COMMAND_SCOPE)):
+        raise ForbiddenError("Global command authority required.", code="global_command_required")

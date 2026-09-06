@@ -1,8 +1,8 @@
 # Strength programme episode lifecycle
 
 Stage 3 introduced a canonical, profile-owned lifecycle for newly started
-strength programmes. Stage 4 added profile ownership to its strength evidence,
-and Stage 5 adds ownership to the compatibility plans generated for the
+strength programmes. Stage 4 added profile ownership to assessment results and
+training maxima, and Stage 5 added ownership to the compatibility plans generated for the
 lifecycle. The immutable code-owned template is `pete-531-strength`, version
 `1`:
 
@@ -70,7 +70,7 @@ episode and plan aggregates; the stage-to-plan constraint is deferred `NO
 ACTION`, which still prevents deleting a linked plan independently while
 allowing both profile-owned branches to be deleted in one transaction.
 
-## Strength evidence ownership
+## Assessment result ownership and transitional source evidence
 
 Before every managed block generation, Pete evaluates the assessment plan
 linked by `strength_episode_stages.generated_training_plan_id` for Stage 0 of
@@ -78,6 +78,11 @@ that same episode. It does not search for the globally latest test plan and it
 does not infer ownership from diagnostic plan metadata. The evaluator verifies
 the expected plan, stage, episode, profile, one-week shape, and test-week flag
 before reading logs or writing evidence.
+
+The subsequent `load_lift_log` query still reads global Wger logs. Plan/result
+ownership therefore does not prove ownership of assessment evidence. Deliverable
+14 must scope those logs and review ambiguous already-derived results and TMs;
+15 owns derived facts and the broader null-TM fallback policy below.
 
 Successful managed evaluation upserts both `strength_test_result` and
 `training_max` with the episode's non-null `profile_id`. The existing
@@ -137,7 +142,7 @@ new assistance/core assignments. Legacy plans with no episode linkage continue
 through the legacy indefinite four-week rollover path. Manual `pete plan`
 generation is rejected while a managed episode is active.
 
-Lifecycle generation is profile-safe and retry-aware. A stage already linked to a plan is not
+Lifecycle identity and plan persistence are profile-owned and retry-aware. A stage already linked to a plan is not
 generated twice, persisted slot assignments are reused, and a plan carrying the
 expected lifecycle identity can be linked on retry after an interrupted write.
 Ambiguous active-plan, stage, template, or assignment disagreement fails with an
@@ -156,8 +161,11 @@ owned by the strength lifecycle. Its goal inputs, planner, phases, and output
 are unchanged. The old `training_cycle` and `training_blocks` tables are not
 authoritative and are retained only for later cleanup.
 
-Health and running observations, actual workout/adherence evidence, exercise
-difficulty, and Wger provider state remain global. Profile-aware readers now
+Health and structured running now have profile-scoped readers, including
+planning and readiness paths (Stages 9-11). Actual strength/adherence evidence,
+exercise difficulty and Wger provider state remain transitional global inputs.
+Deliverable 12 withholds strength from profile workout reports and gates
+unscoped browser/API commands; it does not change assessment algorithms. Profile-aware readers now
 cover lifecycle, weekly calibration, metrics/plan APIs, browser plan
 presentation, weekly messages, daily export context, active target repair, and
 stored-week replacement. Stage 5 does not add a general coaching-decision

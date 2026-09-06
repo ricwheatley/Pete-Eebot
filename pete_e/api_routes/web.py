@@ -115,16 +115,16 @@ class NavItem:
 
 
 NAV_ITEMS: tuple[NavItem, ...] = (
-    NavItem("status", "Status", "/console/status", ROLE_OPERATOR),
+    NavItem("status", "Status", "/console/status", ROLE_OWNER),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
     NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
-    NavItem("logs", "Logs", "/console/logs", ROLE_READ_ONLY),
-    NavItem("alerts", "Alerts", "/console/alerts", ROLE_OPERATOR),
-    NavItem("scheduler", "Scheduler", "/console/scheduler", ROLE_OPERATOR),
-    NavItem("jobs", "Jobs", "/console/jobs", ROLE_OPERATOR),
-    NavItem("history", "History", "/console/history", ROLE_OPERATOR),
-    NavItem("operations", "Operations", "/console/operations", ROLE_OPERATOR),
+    NavItem("logs", "Logs", "/console/logs", ROLE_OWNER),
+    NavItem("alerts", "Alerts", "/console/alerts", ROLE_OWNER),
+    NavItem("scheduler", "Scheduler", "/console/scheduler", ROLE_OWNER),
+    NavItem("jobs", "Jobs", "/console/jobs", ROLE_OWNER),
+    NavItem("history", "History", "/console/history", ROLE_OWNER),
+    NavItem("operations", "Operations", "/console/operations", ROLE_OWNER),
     NavItem("security", "Security", "/console/security", ROLE_OPERATOR),
     NavItem("admin", "Admin", "/console/admin", ROLE_OWNER),
 )
@@ -613,13 +613,17 @@ def _query_int(request: Request, key: str, default: int, *, min_value: int, max_
 
 def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
-        return require_role(request, ROLE_OPERATOR, require_csrf=True)
-    except HTTPException as exc:
+        user = require_role(request, ROLE_OPERATOR, require_csrf=True)
+        # Only these operations already carry assignment/self authority.
+        if command not in {"nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"}:
+            dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
+        return user
+    except (HTTPException, ApplicationError) as exc:
         dependencies.audit_command_event(
             request,
             command=command,
             outcome="authorization_denied",
-            summary={"status_code": exc.status_code},
+            summary={"status_code": exc.status_code if isinstance(exc, HTTPException) else exc.http_status},
             level="WARNING",
         )
         raise
@@ -826,6 +830,9 @@ def _render_console(
 
     if not _role_visible(user, min_role):
         raise HTTPException(status_code=403, detail="Insufficient role")
+
+    if page_key in {"status", "alerts", "scheduler", "logs", "jobs", "history", "operations"}:
+        dependencies.require_global_read(AuthenticatedPrincipal.for_user(user))
 
     if context_loader is not None:
         context.update(context_loader(user))
@@ -1070,7 +1077,7 @@ def console_job_detail(request: Request, job_id: str):
 
 @router.get("/console/jobs/{job_id}/status")
 def console_job_status(request: Request, job_id: str):
-    require_role(request, ROLE_OPERATOR)
+    dependencies.require_global_read(AuthenticatedPrincipal.for_user(require_role(request, ROLE_OPERATOR)))
     job = _require_job(job_id)
     return JSONResponse({"job": job.to_status_payload()})
 
@@ -1110,7 +1117,7 @@ def console_command_history(request: Request):
 
 @router.get("/console/history.json")
 def console_command_history_api(request: Request):
-    require_role(request, ROLE_OPERATOR)
+    dependencies.require_global_read(AuthenticatedPrincipal.for_user(require_role(request, ROLE_OPERATOR)))
     context = _command_history_context(request)
     entries = context["history_entries"]
     return JSONResponse(

@@ -59,11 +59,14 @@ def recent_workouts(
     request: Request,
     days: int = Query(14, ge=1, le=90),
     end_date: str | None = Query(None),
+    profile: str | None = None,
     x_api_key: str = Header(None),
 ):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().recent_workouts(days=days, iso_end_date=end_date)
+        return get_metrics_service().recent_workouts(
+            days=days, iso_end_date=end_date, principal=principal, profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -103,9 +106,11 @@ def goal_state(
 
 @router.get("/user_notes")
 def user_notes(request: Request, days: int = Query(14, ge=1, le=90), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().user_notes(days=days)
+        return get_metrics_service().user_notes(days=days, principal=principal)
+    except ApplicationError:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

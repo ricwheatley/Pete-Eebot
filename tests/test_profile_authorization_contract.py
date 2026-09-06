@@ -1091,3 +1091,111 @@ def test_denied_profile_audit_does_not_claim_a_resolved_private_profile(
     assert denied["requested_profile_slug"] == "bob-profile"
     assert denied["outcome"] == "denied"
     assert "profile_id" not in denied
+
+
+@pytest.mark.parametrize("prefix", ["", "/api/v1"])
+def test_recent_workouts_route_resolves_authority_and_hides_global_strength(contract_context, monkeypatch, prefix):
+    ctx = contract_context
+    reads = []
+
+    def scoped(profile_id, *, days, end_date):
+        reads.append(profile_id)
+        return [{"workout_id": f"run-{profile_id}", "workout_date": end_date}]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("global workout read")
+
+    monkeypatch.setattr(ctx.metrics_dal, "get_recent_running_workouts_for_profile", scoped, raising=False)
+    monkeypatch.setattr(ctx.metrics_dal, "get_recent_running_workouts", forbidden)
+    monkeypatch.setattr(ctx.metrics_dal, "get_recent_strength_workouts", forbidden)
+    path = prefix + "/recent_workouts"
+    for client, expected in ((ctx.alice_client, 10), (ctx.bob_client, 20)):
+        response = client.get(path, params={"end_date": "2026-09-06"})
+        assert response.status_code == 200
+        assert response.json()["running"][0]["workout_id"] == f"run-{expected}"
+        assert response.json()["strength"] == []
+        assert response.json()["data_quality"]["strength_status"] == "unavailable"
+    assert reads == [10, 20]
+    errors = [ctx.alice_client.get(path, params={"profile": slug}) for slug in ("bob-profile", "missing")]
+    assert _error_contract(errors[0]) == _error_contract(errors[1]) == (404, "profile_not_found", "Profile not found.")
+    assert reads == [10, 20]
+    for client, headers in ((ctx.owner_client, {}), (ctx.machine_client, {"X-API-Key": "profile-contract-key"})):
+        assert client.get(path, params={"profile": "bob-profile"}, headers=headers).status_code == 200
+    ctx.metrics_service._profile_service.repository.assignments.clear()
+    assert ctx.alice_client.get(path).status_code == 404
+    assert ctx.machine_client.get(path).status_code == 401
+
+
+@pytest.mark.parametrize("path", [
+    "/user_notes", "/logs", "/metrics", "/status", "/console/logs", "/console/alerts",
+    "/console/jobs", "/console/jobs/known/status", "/console/history.json", "/console/status",
+])
+def test_global_reports_deny_assignment_scoped_operator(contract_context, path):
+    response = contract_context.alice_client.get(path)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "global_read_required"
+
+
+@pytest.mark.parametrize("path", [
+    "/run_pete_plan_async?weeks=4&start_date=2026-09-07",
+    "/api/v1/run_pete_plan_async?weeks=4&start_date=2026-09-07",
+    "/sync", "/console/operations/generate-plan", "/console/operations/lets-begin",
+    "/console/operations/run-sync", "/console/operations/run-withings-sync",
+    "/console/operations/ingest-apple", "/console/operations/replace-wger-week",
+    "/console/operations/run-sunday-review", "/console/operations/preview-message",
+    "/console/operations/resend-message", "/console/operations/morning-report-preview",
+    "/console/operations/morning-report-send",
+])
+def test_global_commands_deny_operator_before_creating_work(contract_context, monkeypatch, path):
+    def forbidden(*args, **kwargs):
+        pytest.fail("denied command must not create a job")
+    from types import SimpleNamespace
+    jobs = SimpleNamespace(enqueue_subprocess=forbidden, enqueue_callback=forbidden, run_callback=forbidden)
+    monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
+    monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
+    client = contract_context.alice_client
+    response = client.post(path, headers=_csrf_headers(client))
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "global_command_required"
+
+
+def test_plan_command_owner_and_machine_keep_global_compatibility(contract_context, monkeypatch):
+    from types import SimpleNamespace
+    calls = []
+    jobs = SimpleNamespace(enqueue_subprocess=lambda **kw: calls.append(kw))
+    monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
+    monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
+    monkeypatch.setattr(plan, "enforce_command_rate_limit", lambda *a: None)
+    for client, headers in (
+        (contract_context.owner_client, {}),
+        (contract_context.machine_client, {"X-API-Key": "profile-contract-key"}),
+    ):
+        if not headers:
+            headers = _csrf_headers(client)
+        response = client.post("/api/v1/run_pete_plan_async?weeks=4&start_date=2026-09-07", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["status"] == "queued"
+    assert len(calls) == 2
+    assert all(call["command"][-5:] == ["plan", "--weeks", "4", "--start-date", "2026-09-07"] for call in calls)
+
+
+@pytest.mark.parametrize("method", ["overview_for_profile", "daily_summary_for_profile", "health_history_for_profile", "coach_state"])
+def test_public_profile_reports_never_join_global_strength(contract_context, monkeypatch, method):
+    ctx = contract_context
+    def forbidden(*args, **kwargs):
+        pytest.fail("public profile report must not load global strength")
+    for name in ("get_global_strength_history", "get_global_strength_metrics_overview", "get_recent_strength_workouts"):
+        monkeypatch.setattr(ctx.metrics_dal, name, forbidden, raising=False)
+    principal = AuthenticatedPrincipal.for_user(ctx.alice)
+    args = (date(2026, 8, 1), date(2026, 9, 6)) if method == "health_history_for_profile" else ("2026-09-06",)
+    getattr(ctx.metrics_service, method)(*args, principal=principal)
+
+
+def test_browser_cannot_inject_health_reader_into_coach_state(contract_context):
+    ctx = contract_context
+    from pete_e.application.profile_health import ProfileHealthReader
+    principal = AuthenticatedPrincipal.for_user(ctx.alice)
+    profile = ctx.metrics_service._profile_service.resolve_profile(principal=principal)
+    reader = ProfileHealthReader(ctx.metrics_dal, profile, target_date=date(2026, 9, 6))
+    with pytest.raises(NotFoundError):
+        ctx.metrics_service.coach_state("2026-09-06", principal=principal, health_reader=reader)

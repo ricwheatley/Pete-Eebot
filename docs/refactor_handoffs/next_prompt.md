@@ -1,67 +1,38 @@
-# Opening prompt: deliverable 12
+Implement **W01: Characterize Wger payload and outcome behaviour** from
+`docs/refactor_delivery_plan.md` in this repository. Stop after W01.
 
-Implement deliverable **12: Close exposed reads and define authority contracts**
-from `docs/refactor_delivery_plan.md` in this repository.
+Read applicable AGENTS.md instructions, the full working plan,
+`docs/refactor_handoffs/README.md`, `docs/refactor_handoffs/12.md`,
+`docs/profile_authority_contracts.md`, and
+`docs/wger_prescription_correctness_roadmap.md` first. Inspect Git state and
+actual callers; preserve unrelated work. Deliverable 12 closed exposed workout
+reads and restricted global commands/reports. Keep those authority gates and
+explicitly unavailable profile strength responses intact.
 
-Read applicable AGENTS.md instructions, the full working delivery plan, and
-`docs/refactor_handoffs/README.md` first. Inspect the current Git state and code;
-the reviewed baseline was `ea33ac3`, and this is the first implementation
-deliverable in the new plan. Preserve unrelated work. Treat this as an
-implementation request, not another planning-only review.
+Characterize the supported Wger API/version for exercise identity, routines,
+sets, units, rest, logging and imported outcomes. Inspect
+`pete_e/infrastructure/wger_client.py`, `wger_workout_ingestor.py`,
+`pete_e/domain/wger_workouts.py`, `pete_e/application/services.py`,
+`wger_sender.py`, `wger_week_replacement.py`, relevant DAL reconciliation/export
+methods, and existing tests/fixtures. Search for all consumers.
 
-Complete this bounded scope:
+Add meaningful fixtures and contract tests establishing current payload and
+outcome behaviour, remote-ID uniqueness boundaries, import omissions and export
+mismatches. Record evidence needed by W02 performance metadata and 13a/13b/14
+connection/export/evidence ownership. Identify the supported API/version from
+evidence; explicitly record anything unverified. Distinguish provider-documented,
+locally tested and live-verified behaviour. Do not change provider output,
+coaching algorithms, implement ownership migrations, enable multi-account Wger,
+or mutate live provider accounts. The coordinator already runs; evidence wiring
+and prescription propagation remain in 17b.
 
-1. Make `/recent_workouts` use an explicitly authenticated principal and resolved
-   authorized profile at the application boundary. Reuse established structured
-   running ownership and legacy-access rules. Cover direct application calls as
-   well as HTTP calls, including missing/unassigned-profile behaviour.
-2. Prevent that profile-facing response from exposing global strength history.
-   The current `_recent_workouts_for_profile` helper still joins global strength,
-   so merely calling it is insufficient. Until scoped strength arrives in 14/15,
-   represent strength as explicitly unavailable while preserving useful response
-   compatibility. Do not implement Wger evidence ownership in this deliverable.
-3. Give any retained unrestricted diagnostic an explicit global-read authority or
-   keep it trusted/local-only. Assignment-scoped operators must not gain global
-   profile access merely because they have the operator role.
-4. Audit command-target authorization and other global report consumers. In
-   particular, `/run_pete_plan_async` currently checks operator role but enqueues
-   a CLI command without authorizing a profile target. Close immediate unauthorized
-   access under an explicit policy, record residuals with owning deliverable IDs,
-   and leave the full durable profile-job implementation to 16.
-5. Record the initial authority, legacy-access, connection-identity and staged
-   rollout contracts required by the plan. Mark unresolved product choices
-   explicitly; do not invent historical ownership or silently weaken acceptance.
-6. Correct stale descriptions in the multi-profile migration note, unified planner
-   reference and strength episode documentation. Health and structured running
-   have scoped paths; global strength remains transitional. The coordinator
-   already runs, while its evidence assembler is unwired. Its prescription
-   propagation issue belongs to 17b unless a separately recorded scope change is
-   justified by a dependency.
+Run meaningful checks under `docs/testing.md`; use disposable PostgreSQL if
+persistence behaviour changes. Review the final diff, update domain references
+and the working plan, write `docs/refactor_handoffs/W01.md` with exact results,
+limits, unresolved choices and prerequisite conclusions, and update the handoff
+index. Rewrite `docs/refactor_handoffs/next_prompt.md` for W02 if W01 completes,
+or leave a W01 continuation if incomplete.
 
-Start with `pete_e/api_routes/metrics.py`, `dependencies.py`, `plan.py`,
-`pete_e/application/api_services.py`, `profile_service.py`, the profile running
-reader, and the corresponding authorization/API/application tests. Search for all
-callers and check actual code rather than relying on old line numbers.
-
-Run meaningful checks according to `docs/testing.md`, including authenticated
-route contracts and application-boundary tests for authorized/default/unassigned
-profiles, absence of global running/strength fallback, and the chosen command
-policy. Add PostgreSQL integration verification if the implementation changes
-persistence behaviour. State which checks actually ran and any limits. Do not
-change coaching algorithms, introduce multi-account Wger execution, or mutate
-live provider accounts as part of verification.
-
-Before closing, review the diff, update the working plan's status and decisions,
-and write `docs/refactor_handoffs/12.md` with acceptance evidence, exact test
-results, unresolved risks and prerequisite conclusions. Rewrite
-`docs/refactor_handoffs/next_prompt.md` with a context-aware opening prompt for
-**W01: Characterize Wger payload and outcome behaviour**, the next planned
-deliverable. If 12 is incomplete, leave a continuation prompt for 12 instead.
-
-Commit the task-owned code, tests, documentation and handoff locally. Do not push
-or deploy. In the final response, confirm the outcome, verification and limits,
-and commit hash. End with the exact copyable next prompt matching the checked-in
-file. Stop after this deliverable; the next prompt will be used in a new chat.
-
-Recommended model: GPT-6 Astra, High reasoning. This is guidance, not a requirement
-to change the current session's model or delegate to other agents.
+Commit only task-owned code, tests, documentation and handoff locally. Do not
+push or deploy. Report outcome, verification, limits and commit hash, then end
+with the exact copyable next prompt matching the checked-in file.

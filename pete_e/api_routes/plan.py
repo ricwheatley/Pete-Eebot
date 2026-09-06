@@ -6,6 +6,7 @@ from pete_e.api_routes.dependencies import (
     audit_command_event,
     enforce_command_rate_limit,
     get_job_service,
+    require_global_command,
     get_plan_service,
     get_profile_service,
     pete_cli_command,
@@ -102,7 +103,8 @@ async def run_pete_plan_async(
     x_api_key: str = Header(None),
     timeout: float = Query(DEFAULT_PROCESS_TIMEOUT_SECONDS, ge=30, le=3600),
 ):
-    validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
+    principal = validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
+    require_global_command(principal)
     enforce_command_rate_limit(request, "plan")
     weeks = validate_plan_weeks(weeks)
     job_id = prepare_job_context(request, "plan")

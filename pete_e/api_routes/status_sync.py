@@ -7,6 +7,8 @@ from pete_e.api_routes.dependencies import (
     audit_command_event,
     enforce_command_rate_limit,
     get_job_service,
+    require_global_read,
+    require_global_command,
     get_status_service,
     prepare_job_context,
     validate_api_key,
@@ -56,7 +58,7 @@ def readyz(timeout: float = Query(DEFAULT_TIMEOUT_SECONDS, ge=0.1, le=5.0)):
 
 @router.get("/metrics")
 def prometheus_metrics(request: Request, x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+    require_global_read(validate_api_key(request, x_api_key))
     body = observability.render_prometheus()
     return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
@@ -67,7 +69,7 @@ def status(
     x_api_key: str = Header(None),
     timeout: float = Query(DEFAULT_TIMEOUT_SECONDS, ge=0.1, le=10.0),
 ):
-    validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
+    require_global_read(validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR))
     enforce_command_rate_limit(request, "deep_status")
     try:
         status_service = get_status_service()
@@ -93,7 +95,7 @@ def sync(
     retries: int = Query(3, ge=0),
     timeout: float = Query(DEFAULT_SYNC_TIMEOUT_SECONDS, ge=1, le=900),
 ):
-    validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
+    require_global_command(validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR))
     enforce_command_rate_limit(request, "sync")
     job_id = prepare_job_context(request, "sync")
     summary = {"days": days, "retries": retries}

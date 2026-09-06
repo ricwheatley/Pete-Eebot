@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 12.** No implementation deliverable in this plan is complete.
+- **Next deliverable: W01.** Deliverable [12](refactor_handoffs/12.md) is complete.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -114,7 +114,8 @@ statements as documentation debt, not authority to restore global reads.
 
 ## Cross-cutting contracts
 
-Deliverable 12 must record the initial decisions for these contracts. Subsequent
+Deliverable 12 records the initial decisions in
+[authority contracts and consumer audit](profile_authority_contracts.md). Subsequent
 deliverables implement and refine them with evidence.
 
 - **Authority:** distinguish authenticated requester, coached profile, owning
@@ -157,7 +158,7 @@ it does not require parallel agents.
 
 | Order | ID | Deliverable | Prerequisites | Status | Quality-first model / reasoning | Record |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | planned | GPT-6 Astra / High | - |
+| 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | complete | GPT-6 Astra / High | [12](refactor_handoffs/12.md) |
 | 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | planned | Astra / High | - |
 | 3 | W02 | Exercise performance metadata and validation | W01 | planned | Astra / High | - |
 | 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | planned | Astra / XHigh design, High implementation | - |
@@ -417,6 +418,8 @@ items instead of assuming 17a implements them implicitly.
 | --- | --- | --- |
 | 2026-09-06 | Established the working register, delivery protocol and initial Stage 12 prompt. | Persist the reviewed sequence and make each chat's results inform the next. |
 | 2026-09-06 | Place W01/W02 before connection/evidence implementation; include ambiguous previously-derived strength evidence in 14. | Provider semantics and existing provenance affect safe ownership migration. |
+| 2026-09-06 | Deliverable 12 uses explicit global-command authority for unscoped API/browser workflows; restricts global diagnostic reports and removes public global strength joins. | Assignment or operator role cannot authorize a default that a job resolves later; 16 retains durable target propagation. No new job system or persistence change. |
+| 2026-09-06 | Record initial authority/legacy/source contracts and owner IDs for residuals; retain 17b prescription propagation and W01 next. | Close immediate exposure without changing coaching algorithms, guessing evidence ownership or enabling another Wger account. |
 
 ## Related references
 

@@ -4,7 +4,11 @@ The [working delivery plan](../refactor_delivery_plan.md) owns status, order and
 acceptance criteria. [next_prompt.md](next_prompt.md) is the current copyable opening
 prompt; overwrite it at each closeout and use Git history for earlier versions.
 
-No implementation handoff records exist yet. Deliverable 12 is next.
+| Deliverable | Status | Record |
+| --- | --- | --- |
+| 12: Close exposed reads and define authority contracts | complete | [12.md](12.md) |
+
+W01 is next; use [the current prompt](next_prompt.md).
 
 Create one record per deliverable as `<ID>.md` (for example `12.md`, `13a.md`, or
 `W01.md`) and link it from the plan's register and an index here, replacing the

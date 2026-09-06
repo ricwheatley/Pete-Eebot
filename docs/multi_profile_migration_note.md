@@ -22,7 +22,7 @@ athlete/person whose training, health, and nutrition context is being viewed.
 - The migration inserts a `default` profile shell. Any missing database profile
   fields continue to fall back to the existing environment settings.
 - Optional API profile selection is available on metrics overview, daily
-  summary, goal/coach state, plan day/week, plan-context, explicit
+  summary, recent workouts, goal/coach state, plan day/week, plan-context, explicit
   decision-trace reads, nutrition create and explicit-ID update, and nutrition
   daily summary through the `profile` query parameter. Omitted selection
   remains principal-aware.
@@ -41,7 +41,8 @@ the application-service boundary:
 - an explicit missing slug and an existing but unassigned slug return the same
   `404 profile_not_found` response so the API does not disclose profile existence;
 - the configured `PETEEEBOT_API_KEY` is a trusted machine client with the explicit
-  `profiles:read:any` scope, preserving its existing access to all active profiles;
+  `profiles:read:any` scope and `commands:execute:global`, preserving its trusted
+  global read/command access;
 - trusted local CLI and orchestrator reads use named machine principals with the
   same read scope. They do not obtain access through a missing browser user.
 
@@ -191,8 +192,9 @@ workout refresh or derived running model is needed by scoped planning.
 
 Planning remains deliberately hybrid. Health and structured running are
 profile-scoped; Wger logs, strength workload and volume, lift history,
-adherence, exercise difficulty, catalogue data, plan prescription, and Wger
-export remain global. Plan-generation provenance and unified-planner traces
+adherence, exercise difficulty and Wger export remain transitional global
+facts/state. Shared exercise catalogue metadata remains shared. Prescriptions inherit persisted
+plan ownership. Plan-generation provenance and unified-planner traces
 state that split and do not describe the result as fully profile-isolated.
 Per-profile provider credentials and the prescription-correctness work in
 `docs/wger_prescription_correctness_roadmap.md` remain future work.
@@ -267,8 +269,23 @@ psql "$DATABASE_URL" -c "\copy auth_user_profiles TO 'auth_user_profiles_backup.
 ## Future Profile-Scoped Data
 
 Plan, nutrition, and health observations used for daily coaching, planning,
-calibration, and readiness now have a profile-scoped path. Running/workout
-history, adherence, exercise difficulty, Wger/strength evidence, and the legacy
-mixed summary models remain global. Per-profile training evidence is therefore
+calibration, and readiness now have a profile-scoped path. Structured running
+also has a profile-scoped path. Adherence, exercise
+difficulty, Wger/strength evidence, and the legacy mixed summary models remain
+transitional global inputs. Per-profile training evidence is therefore
 the smallest remaining isolation boundary; provider accounts, generation
 locks, and staged Wger prescription correctness remain separate future work.
+
+
+## Deliverable 12 access restrictions
+
+See [initial authority contracts and consumer audit](profile_authority_contracts.md).
+Recent workouts now require an authenticated, authorized profile and return
+scoped running plus explicitly unavailable strength, including for owners and
+machine keys. Public profile health reports also omit the global strength join.
+Global operational reports require global-read authority; unscoped commands and
+previews require owner/global-command authority. Assignment-scoped operators
+retain profile reads and nutrition operations, but cannot enqueue global plan or
+provider/message workflows. Existing global CLI/scheduled compatibility remains
+transitional until 14/15/16. There is no schema change in 12; reverting its code
+reopens these access gaps and is not an acceptable multi-profile rollback.
