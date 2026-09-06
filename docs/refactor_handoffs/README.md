@@ -1,0 +1,76 @@
+# Refactor handoff records
+
+The [working delivery plan](../refactor_delivery_plan.md) owns status, order and
+acceptance criteria. [next_prompt.md](next_prompt.md) is the current copyable opening
+prompt; overwrite it at each closeout and use Git history for earlier versions.
+
+No implementation handoff records exist yet. Deliverable 12 is next.
+
+Create one record per deliverable as `<ID>.md` (for example `12.md`, `13a.md`, or
+`W01.md`) and link it from the plan's register and an index here, replacing the
+initial no-records statement above. If resuming a partial deliverable,
+append a dated update rather than erasing its earlier evidence. If a completed
+decision changes later, explain that in the new deliverable's record and update
+the working plan rather than rewriting historical results as if they were always
+true.
+
+Use this template, scaled to the work. Include exact commands and observed results;
+do not copy the prior review's test counts as fresh verification.
+
+```markdown
+# <ID>: <deliverable title>
+
+Date:
+Status: planned | in_progress | blocked | complete
+Starting commit:
+Prerequisite records:
+
+## Outcome
+
+Concrete behaviour before and after, with links to the relevant implementation.
+
+## Accepted decisions
+
+Ownership, compatibility, schema, algorithm or rollout decisions, and why.
+Distinguish settled decisions from questions the next deliverable must resolve.
+
+## Acceptance evidence
+
+| Criterion | Result | Evidence |
+| --- | --- | --- |
+| ... | met / unmet / not applicable with reason | Test, code or documented result |
+
+## Verification
+
+| Command or check | Observed result | Limits |
+| --- | --- | --- |
+| ... | ... | Mocked boundary, disposable PostgreSQL, or live provider, as applicable |
+
+Required checks not run, failures and blockers must be explicit.
+
+## Migration and operation
+
+Schema changes, retained data, rollout gates, configuration changes and rollback.
+State whether deployment or live-provider verification actually occurred.
+
+## Remaining work and risks
+
+Concrete follow-ups with owning deliverable IDs; no implicit completion claims.
+
+## Next delivery
+
+Recommended ID and why its prerequisites are satisfied, or why this deliverable
+must continue. List relevant files and decisions the next prompt must carry.
+Note changes to the working plan's scope or order.
+
+## Commit reference
+
+This record is included in the deliverable commit. Resolve it with:
+git log -1 --format="%h %s" -- docs/refactor_handoffs/<ID>.md
+
+If implementation was committed separately, list those existing hashes here.
+```
+
+Do not create an extra amend loop to embed a commit's own hash inside itself.
+Report the final actual commit hash in the chat's final response. Keep the next
+prompt and this record in the same task's commit so the next chat gets both.

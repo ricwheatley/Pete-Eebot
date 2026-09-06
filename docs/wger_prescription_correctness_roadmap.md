@@ -1,5 +1,9 @@
 # Deferred Wger Prescription-Correctness Roadmap
 
+Delivery IDs W01-W06, status, integration dependencies and chat handoffs are
+tracked in the [working refactor delivery plan](refactor_delivery_plan.md). The
+requirements below remain the product specification for those deliverables.
+
 This roadmap records future implementation stages. Stage 9 does not change the
 Wger schema, algorithms, exporter payloads, or settings.
 

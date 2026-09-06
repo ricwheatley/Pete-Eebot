@@ -29,6 +29,10 @@ tests/               Unit, application, integration, and CLI coverage
 
 The domain layer owns policy. The application layer coordinates workflows. Infrastructure isolates IO and external services. CLI and API surfaces call into the application layer.
 
+The ongoing profile-isolation and coaching refactor is tracked in the
+[working delivery plan](docs/refactor_delivery_plan.md), including deliverable
+status, acceptance criteria and the [next-chat opening prompt](docs/refactor_handoffs/next_prompt.md).
+
 ## Current Deployment Model
 
 Supported today:

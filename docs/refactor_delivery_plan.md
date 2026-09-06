@@ -1,0 +1,428 @@
+# Profile isolation and coaching refactor: working delivery plan
+
+This is the working execution reference for the refactor after Stage 11. Each
+delivery chat completes one bounded deliverable, records the verified result in
+the repository, and leaves an opening prompt for the next chat. Conversation
+history is supplementary; the code, this plan, and checked-in handoffs carry the
+continuity.
+
+Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
+
+## Start here
+
+- **Next deliverable: 12.** No implementation deliverable in this plan is complete.
+- Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
+  next delivery chat.
+- Consult the [handoff records and template](refactor_handoffs/README.md) for
+  completed results and the closeout format.
+- This document owns delivery order, status, dependencies, and acceptance gates.
+  Domain documents own detailed behaviour and must be updated alongside changes.
+- Stage numbers after 11 are working identifiers introduced by this plan, not
+  evidence that corresponding code already exists.
+
+## Delivery protocol
+
+### Opening a delivery chat
+
+1. Read applicable `AGENTS.md` instructions, this plan, the current opening
+   prompt, and the preceding handoff records relevant to the deliverable.
+2. Inspect `git status`, the current commit, and the actual implementation. Check
+   whether work landed after the handoff. Do not overwrite unrelated changes or
+   repeat completed work just because an older prompt asks for it.
+3. Confirm prerequisites from code and recorded verification. State the bounded
+   scope and any discrepancy briefly, then proceed with authorized work.
+4. Use the acceptance criteria below to guide implementation and meaningful
+   verification. Follow [testing.md](testing.md) and
+   [schema_management.md](schema_management.md) for applicable checks.
+5. Keep this plan current when discoveries change dependencies or scope. Record
+   why a change was made; do not silently lower an acceptance criterion.
+
+### Closing a delivery chat
+
+Before the final response:
+
+1. Review the final diff and verify the deliverable against its acceptance
+   criteria. Report passed, failed, and unrun checks separately. A mocked provider
+   contract is not a live-provider test; SQL inspection is not PostgreSQL proof.
+2. Update relevant domain/operator documentation, this plan's status table and
+   next-deliverable pointer, and the handoff index. Add a handoff record using the
+   linked template, including decisions, evidence, remaining risks, and the next
+   deliverable recommendation.
+3. Rewrite `refactor_handoffs/next_prompt.md` as a concrete, self-contained opening
+   prompt based on the resulting code and records. Name the next deliverable,
+   prerequisites, relevant files, accepted decisions, acceptance criteria, checks,
+   and closeout requirements. Do not merely say "continue the roadmap".
+4. Commit the task's implementation, tests, documentation, and handoff together
+   when using this workflow. Stage only task-owned changes. The workflow's
+   standard opening prompt explicitly requests this commit. Do not push, deploy,
+   send coaching messages, or mutate live provider accounts merely to close out a
+   deliverable; those actions require applicable session authorization.
+5. In the final response, state what changed, verification and its limits, the
+   commit hash, and any outstanding issues. End with the exact copyable next
+   opening prompt, matching the checked-in file. Do not start the next deliverable
+   automatically in the same chat.
+
+If necessary information prevents completion, record `blocked` or `in_progress`,
+explain the specific blocker, and leave a continuation prompt for the same
+deliverable. Do not mark it complete or skip to dependent work. Optional external
+verification can be deferred only when it is not a required acceptance gate and
+the limitation is explicit.
+
+### Status and changes to the plan
+
+Use `planned`, `in_progress`, `blocked`, or `complete`. Each completed row links
+to its handoff record. If a deliverable is too large for a coherent implementation
+and review, split it into stable child IDs (for example `14.1`, `14.2`), with
+separate acceptance criteria and dependencies. The parent completes only when all
+required children complete. Do not renumber completed work.
+
+Routine implementation choices and evidence-backed refinements should proceed
+without repeated permission requests. A material change to product scope or an
+unresolved policy choice must be surfaced explicitly. Preserve previous handoff
+records; record superseding decisions in the new record and update this plan.
+
+## Baseline findings: recheck against current code
+
+Stages 1-11 provide substantial ownership and application boundaries for plans,
+nutrition, health, running goals, managed strength episodes/results, and
+structured running. They do not establish full multi-profile coaching isolation.
+
+| Finding at the reviewed baseline | Evidence / implication |
+| --- | --- |
+| `/recent_workouts` accepts normal read sessions and returns unrestricted running and strength history. | `api_routes/metrics.py`; `application/api_services.py`. The existing profile helper still includes global strength. Reporting is an authorization boundary too. |
+| Managed assessment verifies plan ownership but reads global lift logs. | `application/strength_test.py`; `infrastructure/postgres_dal.py::load_lift_log`. A profile-owned result does not prove ownership of its source evidence. |
+| Managed training maxima fall back per lift to null-owned history. | `get_latest_training_maxes_for_profile`. This policy differs from the default-only legacy health/running policy. |
+| Wger reconciliation deletes the entire requested date window. | `postgres_dal.py::reconcile_wger_logs`. Both deletion and insertion need source/owner isolation. |
+| Wger export uses one account and a routine name based on week date. | `application/services.py`; `infrastructure/wger_client.py`. Export, replacement, remote IDs, and retries need connection ownership. |
+| Apple ingestion uses HealthAutoExport files through Dropbox. | `infrastructure/apple_dropbox_client.py`. Account, folder and ingestion-state ownership matter; this is not an Apple OAuth integration. |
+| Profile-facing reporting/readiness still combines global strength facts. | `application/profile_health.py`; validation's `actual_muscle_volume` reads; coach-state strength reporting. Audit all consumers, not just plan assembly. |
+| API plan jobs check operator role but enqueue a command without an authorized profile target. | `api_routes/plan.py::run_pete_plan_async`. Requester ownership and athlete-target authority are separate. |
+| Telegram and several time/date defaults remain global. | `infrastructure/telegram_client.py`; workflow and ingestion settings. Explicit-profile automation must route recipients and local dates correctly. |
+| The unified coordinator already runs, but its evidence assembler is not supplied. | `domain/plan_factory.py`; `domain/unified_load_coordinator.py`. The production context currently falls back to baseline values. |
+| Some coordinator changes do not reach the underlying prescription. | Constraints change candidate `volume_sets` or run `quality`; PlanFactory retains/projects the nested workout. A review reproduction changed candidate sets 6 to 4 while the workout retained 6, and moderate candidate quality retained the original quality-run wording. |
+| Non-repetition Wger logs are currently skipped. | `infrastructure/wger_workout_ingestor.py`. Performance semantics affect imported outcomes and derived facts as well as exports. |
+
+The 2026-09-06 review ran 67 relevant tests successfully across profile running,
+health, context, authorization, coordinator fixtures, strength assessment, Wger
+ingestion, and export. That review did not run live PostgreSQL or provider tests,
+and the count is not an acceptance result for any future deliverable. Its small
+planner reproduction was an investigative probe, not a committed regression test.
+
+Stale statements were found in `multi_profile_migration_note.md`,
+`unified_global_planner.md`, and `strength_programme_episodes.md`. Treat those
+statements as documentation debt, not authority to restore global reads.
+
+## Cross-cutting contracts
+
+Deliverable 12 must record the initial decisions for these contracts. Subsequent
+deliverables implement and refine them with evidence.
+
+- **Authority:** distinguish authenticated requester, coached profile, owning
+  aggregate, provider connection/account, and delivery recipient. An ID or
+  diagnostic metadata is not proof of authorization.
+- **Stable ownership:** resolve the target at the appropriate boundary and carry
+  it through retries and downstream work. A changed default must not redirect an
+  established connection, queued operation, or aggregate-owned workflow.
+- **Legacy access:** explicitly define permitted null-owned lanes per data family.
+  Do not copy another subsystem's fallback policy without considering its data.
+  Do not infer historical ownership from dates, names, devices, or current default.
+  Required compatibility must not be mistaken for complete isolation.
+- **Connection identity:** distinguish durable provider account/source identity
+  from credentials that can rotate. Define the supported account-to-profile
+  cardinality; reject unsupported sharing or rebinding explicitly. Namespace
+  remote IDs, checkpoints and idempotency by their actual provider uniqueness
+  boundary. Reconnection must not silently reparent old data.
+- **Evidence:** scope selection before aggregation. Record provenance, observation
+  windows, and unavailable/unsupported inputs. Missing evidence is not zero work.
+- **Coordination:** retain protection until the affected records and external
+  resources are separated. Some account, token-refresh or warehouse operations
+  may correctly require shared locks.
+- **Prescription truth:** candidate decisions, persisted effective prescriptions,
+  previews, traces and Wger output must agree. A changed diagnostic field alone
+  does not implement a changed workout.
+
+For applicable changes, verify overlapping dates across two profiles, wrong-owner
+IDs, changed/deactivated defaults, null-owned history, retries and partial
+failures. Database changes need disposable PostgreSQL proof of retained data,
+constraints, idempotency, and ownership-safe writes/deletes. Extend tests with each
+deliverable instead of deferring them to the final integration stage.
+
+## Delivery register and default order
+
+The original 12-18 sequence comprises seven workstreams, several of which need
+multiple deliverables. This register separates the known large boundaries.
+`W01` and `W02` move early because provider characterization and performance
+metadata inform connection and evidence design. This is sequential chat delivery;
+it does not require parallel agents.
+
+| Order | ID | Deliverable | Prerequisites | Status | Quality-first model / reasoning | Record |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | planned | GPT-6 Astra / High | - |
+| 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | planned | Astra / High | - |
+| 3 | W02 | Exercise performance metadata and validation | W01 | planned | Astra / High | - |
+| 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | planned | Astra / XHigh design, High implementation | - |
+| 5 | 13b | Connection-owned Wger export and replacement | 13a | planned | Astra / XHigh | - |
+| 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | planned | Astra / XHigh | - |
+| 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | planned | Astra / High | - |
+| 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | planned | Astra / XHigh | - |
+| 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | planned | Astra / XHigh design, High implementation | - |
+| 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | planned | Astra / XHigh | - |
+| 11 | 18 | Retire compatibility decision paths | 16, 17b | planned | Astra / High; XHigh final review | - |
+| 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | planned | Astra / High | - |
+| 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | planned | Astra / XHigh | - |
+| 14 | W05 | Profile rest policies | W03, W04 | planned | Astra / Medium | - |
+| 15 | W06 | Complete integrated PostgreSQL/provider contract coverage | W04, W05 | planned | Astra / High | - |
+
+The table specifies the default execution order, not an immutable technical DAG.
+W03/W05 and the bounded prescription-propagation fix may move earlier if their
+contracts are settled. Record any reorder and update the current opening prompt.
+The 13a-14 sequence is one coordinated rollout boundary: **do not enable a second
+Wger connection until reconciliation, remote-ID handling, exports and consumers
+are ready for it**. A schema foundation is not permission to activate an unsafe
+multi-account path.
+
+Model settings are planning recommendations dated 2026-09-06, not tested optima or
+account-availability guarantees. For cost balance, GPT-5.6 Sol / High can implement
+bounded tasks after contract agreement, with Astra / XHigh reviewing ownership,
+migration and concurrency. Documentation-only edits need Sol / Medium. Reserve
+Max for specific unresolved problems. Recheck available models when needed:
+[Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) and
+[Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
+
+## Core deliverables
+
+### 12: Close exposed reads and define authority contracts
+
+Scope: authorize `/recent_workouts` at the application boundary, close global
+strength disclosure in that response, audit user-facing commands and reports,
+record the cross-cutting contracts, and correct stale migration/planner docs.
+
+Acceptance:
+
+- Running follows the established principal/profile authorization and legacy
+  eligibility rules, including direct application calls and indistinguishable
+  missing/unauthorized profile errors.
+- No profile-facing workout response uses global strength as a substitute for
+  scoped evidence. Until 14/15 provide that evidence, use an explicit unavailable
+  representation preserving useful response compatibility.
+- Any retained unrestricted diagnostic has an explicit global-data permission or
+  is a trusted local-only diagnostic. Ordinary operator role alone is not treated
+  as assignment-independent profile authority.
+- Inventory command-target gaps and other global report consumers. Close immediate
+  unauthorized access with a documented policy; carry full job target propagation
+  into 16. Do not implement a second, temporary job system.
+- Record initial authority, legacy, connection and rollout decisions, including
+  unresolved choices and which deliverable owns them. Confirm plan numbering and
+  documentation reflect scoped health/running and still-global strength facts.
+
+Start with `api_routes/metrics.py`, `api_routes/dependencies.py`,
+`application/api_services.py`, `api_routes/plan.py`, `application/profile_service.py`,
+and the profile authorization/structured-running tests. This stage does not
+implement Wger evidence ownership or change coaching algorithms.
+
+### 13a: Profile-owned connections and ingestion sources
+
+Scope: explicit connection/source ownership and client construction for Withings,
+Dropbox HealthAutoExport and Wger; credential lifecycle and ingestion-state scope.
+
+Acceptance:
+
+- Existing configured sources receive an explicit supported binding without
+  guessed historical ownership. New ingestion derives its target from that binding.
+- Withings token rotation/storage and Dropbox source folders/checkpoints cannot
+  cross connections or follow a changed default. Wger client construction selects
+  the correct account; unsupported multi-account execution remains gated until 14.
+- Profile authorization, account cardinality, disconnect/reconnect behaviour,
+  secret handling and source identity are documented and tested.
+- Existing single-user operation has a tested transition path. Scoped failures
+  never retry with unrelated global credentials or a different/null owner.
+
+Start with `application/composition.py`, `domain/daily_sync.py`, provider clients,
+token storage, Apple ingestion coordination, and migration contracts.
+
+### 13b: Connection-owned Wger export and replacement
+
+Scope: use plan ownership to select the export connection; persist authoritative
+remote mappings and isolate replacement, cleanup, export ledgers and retries.
+
+Acceptance:
+
+- Two profiles exporting the same week cannot reuse or delete each other's remote
+  routine. Names and dates alone do not establish remote-object authority.
+- Idempotency and export-state checks include the correct connection identity.
+  A recorded routine ID cannot silently refer to a different server/account.
+- Staging, verification, promotion and cleanup preserve ownership across failures;
+  retries reconcile recorded partial outcomes without unsafe deletion.
+- Existing supported export/replacement behaviour remains covered by contracts.
+
+Start with `application/services.py::WgerExportService`, `wger_week_replacement.py`,
+`wger_sender.py`, `infrastructure/wger_client.py`, and export persistence/tests.
+
+### 14: Profile-owned Wger evidence and assessment inputs
+
+Scope: source-owned logs/session evidence, keys, reconciliation and lift-history
+reads; carry authoritative evidence into managed assessment and calibration.
+
+Acceptance:
+
+- Reconciliation only replaces its authorized connection/source window, including
+  empty imports. Other profiles, sources and legacy rows remain intact.
+- Remote-ID uniqueness follows the provider contract established in W01/13a;
+  overlapping dates, exercises, set numbers and provider IDs are tested.
+- Managed assessment reads only authorized evidence before writing profile-owned
+  results/TMs. Known IDs, dates or plan metadata cannot grant evidence ownership.
+- Historical ambiguous rows are not reparented by inference. Audit already-derived
+  managed results/TMs for ambiguous source provenance and define a safe retention,
+  invalidation or recomputation policy; fixing future reads alone is insufficient.
+- PostgreSQL migration/retry coverage proves constraints and retained data.
+  Account activation remains gated until all required read/write paths are safe.
+
+Start with `domain/wger_workouts.py`, `wger_workout_ingestor.py`,
+`postgres_dal.py::reconcile_wger_logs`, `load_lift_log`, `application/strength_test.py`,
+and profile-strength integration tests. Preserve W02 semantics when designing keys
+and outcomes; do not claim timed/lateral outcome support before W04 implements it.
+
+### 15: Scoped derived training facts and legacy TM policy
+
+Scope: workload, actual/planned volume comparisons, adherence, difficulty unlock
+state and all consumers; resolve TM fallback before claiming decision isolation.
+
+Acceptance:
+
+- Filter evidence by authority before aggregation. Profile plans and actuals use
+  compatible ownership and observation windows; coincident dates are not linkage.
+- Readiness, progression, calibration, context assembly, coach state, health-shaped
+  reports and messaging consume scoped strength facts without global fallback.
+- Personal exercise difficulty/unlock state is scoped; shared exercise catalogue
+  metadata remains shared where appropriate.
+- Null-owned TM eligibility is explicit and tested, including a new non-default
+  profile with no owned maximum. Identify and settle any other compatibility path
+  that still permits another athlete's personal facts into decisions.
+- Unknown, stale and unsupported outcomes are distinguishable from no activity;
+  do not silently count skipped timed logs as non-adherence.
+
+Start with `postgres_dal.py`, `actual_muscle_volume`, `application/profile_health.py`,
+`validation_service.py`, progression/calibration services, and difficulty queries.
+
+### 16: Explicit-profile jobs, delivery and coordination
+
+Scope: authenticated command targets, durable jobs/retries, scheduled enumeration,
+recipient routing, profile-local dates and locks protecting actual resources.
+
+Acceptance:
+
+- Authorize the target before enqueueing and persist enough identity to avoid
+  default re-resolution. Define execution-time handling for revoked authorization,
+  inactive profiles or disconnected sources; never redirect the work.
+- CLI, browser/API, scheduled and Telegram paths obey the same target contract.
+  Job visibility/requester identity does not substitute for target authority.
+- Delivery maps to explicit authorized recipients and profile time zones. Test
+  changed defaults and retry/deduplication across local-date boundaries.
+- Independent profile operations can proceed where resources allow; same-aggregate
+  or same-connection conflicts remain protected across workers/processes.
+- Retain any correctly shared provider, token, warehouse or schema locks and
+  document why. Prove failure/retry behaviour with applicable durable-job tests.
+
+### 17a: Versioned coaching context
+
+Scope: evolve the existing immutable seam into a versioned snapshot consumed
+through clear application/domain contracts. Avoid an unnecessary wholesale rewrite.
+
+Acceptance:
+
+- Identity, observation cutoff/time zone, ownership/source provenance, freshness,
+  availability/capability and confidence have explicit semantics and tests.
+- Snapshot construction uses authorized evidence and coherent time windows. It
+  distinguishes unavailable inputs from measured zero and discloses compatibility.
+- Versioned serialization and diagnostics support reproducible interpretation;
+  diagnostic metadata cannot become a second ownership authority.
+- Existing generation routes have an explicit migration adapter or use the new
+  contract directly. No second competing context-discovery policy is introduced.
+- Record which broader architecture concepts remain deferred; a snapshot alone
+  does not implement Goal Portfolio, Athlete Model/State, a general Session
+  aggregate, or complete prescription/outcome linkage.
+
+Start with both plan-generation context modules, `application/services.py`,
+`domain/unified_load_coordinator.py`, and production composition.
+
+### 17b: Prescription propagation and coordinator evidence wiring
+
+Scope: make coordinator decisions reach real workouts and supply its existing
+production execution path with authoritative context.
+
+Acceptance:
+
+- Turn the baseline candidate/workout mismatch into meaningful regression coverage.
+  Actual persisted/exported prescriptions reflect supported set/intensity changes;
+  traces never claim prescription changes that only altered internal scores.
+- Verify run and strength candidate conversion, session counting, observation
+  cutoffs, phase handling and required-session preservation using real factory
+  output, not only coordinator dictionaries. Explain retained approximations.
+- The production composition path receives the snapshot; no undocumented fallback
+  readiness/load values masquerade as measured evidence.
+- Cover sparse/stale inputs and two-profile inputs end to end through generation,
+  persistence and export contracts. Make rollout/rollback behaviour explicit.
+
+This is a behavioural change as well as wiring. Do not assume the existing
+`test_unified_planner_e2e.py` fixtures prove production prescription semantics.
+
+### 18: Retire compatibility decision paths
+
+Scope: remove obsolete unrestricted decision adapters and mixed aggregate
+dependencies after replacement consumers and migration policy are proven.
+
+Acceptance:
+
+- Maintain a consumer inventory: remove, replace, or explicitly retain each legacy
+  adapter, null-owned lane, summary/view, old cycle table and refresh operation.
+  Shared catalogue and legitimate operator analytics need not become personal data.
+- Verify all supported multi-profile coaching entry points cannot consume another
+  athlete's personal evidence. Any retained exception prevents an unqualified
+  isolation-complete claim and must be named with its scope.
+- Prove upgrade from retained historical data and document the migration window,
+  supported rollback and preservation/export policy before destructive retirement.
+- Distinguish locally verified completion from production migration/deployment.
+  Record remaining Wger product-correctness and broader architecture work explicitly.
+
+## Wger correctness deliverables
+
+The detailed product requirements remain in
+[wger_prescription_correctness_roadmap.md](wger_prescription_correctness_roadmap.md).
+This plan owns their IDs, integration order and handoffs.
+
+| ID | Scope and acceptance |
+| --- | --- |
+| W01 | Characterize exercise, set, logging, unit, rest and routine contracts against the supported Wger API/version. Identify remote-ID boundaries, import omissions and export mismatches. Use fixtures/contract tests; distinguish documented, locally tested and live-verified behaviour. Establish evidence for 13a/14, without changing provider output. |
+| W02 | Define explicit performance kind, canonical units, laterality and rep interpretation, linked by stable exercise identity rather than display name. Add validation and compatibility behaviour without changing provider output. Document how unsupported outcomes are represented so 14/15 do not mistake them for zero work. |
+| W03 | Add profile-owned inventory for bars, plate quantities/symmetry, fixed or adjustable dumbbells and machine increments. Deterministically normalize or reject achievable loads with a documented rounding/tie policy. Retain calculated and prescribed targets for audit; prove the roadmap's impossible-load example and non-barbell cases. |
+| W04 | Implement supported laterality, repetition, duration, body-weight and weighted-hold semantics across persistence, local output, import, export and derived facts. Test left/right logging without double-counting, 30/60-second holds, and zero-external-load exercise. Revisit 14/15 contracts when introducing new outcome kinds. |
+| W05 | Add profile rest policies with exercise override > profile group > application default precedence. Distinguish warm-up, main lift, assistance and core. The same effective rest must appear in preview, persistence and export. |
+| W06 | Complete integrated PostgreSQL and Wger contract scenarios across ownership, semantics, achievable loads, rest and partial-failure retries. Inventory coverage delivered earlier, fill remaining gaps, and identify any unverified live-provider behaviour precisely. Do not replace earlier per-stage tests with this final gate. |
+
+## Deferred scope and definition of completion
+
+Core ownership completion means supported coaching workflows select, derive,
+persist and deliver personal data under the correct authority. Wger product
+correctness completion additionally requires W03-W06. Neither milestone alone
+means the entire final coaching architecture has been implemented.
+
+The Goal Portfolio, broader Athlete Model/State, generalized session and
+prescription/outcome aggregates, and replacing calendar-only lifecycle progression
+need their own scoped decisions if required. Preserve them as explicit backlog
+items instead of assuming 17a implements them implicitly.
+
+## Plan changes
+
+| Date | Change | Reason |
+| --- | --- | --- |
+| 2026-09-06 | Established the working register, delivery protocol and initial Stage 12 prompt. | Persist the reviewed sequence and make each chat's results inform the next. |
+| 2026-09-06 | Place W01/W02 before connection/evidence implementation; include ambiguous previously-derived strength evidence in 14. | Provider semantics and existing provenance affect safe ownership migration. |
+
+## Related references
+
+- [Multi-profile migration behaviour](multi_profile_migration_note.md)
+- [Current plan-generation context](plan_generation_context.md)
+- [Strength programme episodes](strength_programme_episodes.md)
+- [Unified planner](unified_global_planner.md)
+- [Readiness adjustments](readiness_adjustments.md)
+- [Testing](testing.md) and [schema management](schema_management.md)

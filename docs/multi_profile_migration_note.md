@@ -1,5 +1,9 @@
 # Optional Multi-Profile Migration Note
 
+For the remaining implementation sequence, acceptance criteria and chat handoffs,
+see the [working refactor delivery plan](refactor_delivery_plan.md). This note
+describes migration behaviour; the working plan tracks future delivery status.
+
 Phase 5.3 adds an optional coached-person profile abstraction. Browser `auth_users`
 still represent people who can access the UI; `user_profiles` represent the
 athlete/person whose training, health, and nutrition context is being viewed.
