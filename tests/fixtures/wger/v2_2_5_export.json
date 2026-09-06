@@ -1,0 +1,21 @@
+{
+  "payload": {
+    "plan_id": 17,
+    "week_number": 2,
+    "days": [{"day_of_week": 1, "exercises": [
+      {"exercise": 615, "sets": 3, "reps": 5, "target_weight_kg": 33.0, "rir": 2.0, "rest_seconds": 165, "entry_type": "warmup", "comment": "Warm-up"},
+      {"exercise": 999, "sets": 3, "reps": 30, "target_weight_kg": 0, "rest_seconds": 60, "comment": "Hold for 30 seconds", "details": {"duration_seconds": 30}},
+      {"exercise": 998, "sets": 3, "reps": 10, "target_weight_kg": 12, "rest_seconds": 90, "comment": "Each side", "details": {"side": "per_side"}}
+    ]}]
+  },
+  "expected_entries": [
+    {"slot": 102, "exercise": 615, "order": 1, "type": "warmup", "comment": "Warm-up"},
+    {"slot": 104, "exercise": 999, "order": 1, "comment": "Hold for 30 seconds"},
+    {"slot": 106, "exercise": 998, "order": 1, "comment": "Each side"}
+  ],
+  "expected_configs": [
+    ["/weight-config/", 103, "33.0"], ["/sets-config/", 103, 3], ["/repetitions-config/", 103, "5"], ["/rir-config/", 103, "2.0"], ["/rest-config/", 103, 165],
+    ["/weight-config/", 105, "0"], ["/sets-config/", 105, 3], ["/repetitions-config/", 105, "30"], ["/rest-config/", 105, 60],
+    ["/weight-config/", 107, "12"], ["/sets-config/", 107, 3], ["/repetitions-config/", 107, "10"], ["/rest-config/", 107, 90]
+  ]
+}

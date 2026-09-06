@@ -4,6 +4,14 @@ Delivery IDs W01-W06, status, integration dependencies and chat handoffs are
 tracked in the [working refactor delivery plan](refactor_delivery_plan.md). The
 requirements below remain the product specification for those deliverables.
 
+W01 is complete: [payload and outcome contracts](wger_payload_outcome_contracts.md)
+record the supported local API v2 / 2.5.0 schema baseline, pinned upstream 2.5
+evidence, synthetic contracts and unverified deployed behavior. W02 is next.
+Timed/distance logs are currently skipped, targets/rest/session context are lost,
+and duration/side comments do not implement provider semantics. Keep the
+single-account gate and deliverable 12's unavailable profile strength responses.
+No provider output or coaching algorithm changed in W01.
+
 This roadmap records future implementation stages. Stage 9 does not change the
 Wger schema, algorithms, exporter payloads, or settings.
 

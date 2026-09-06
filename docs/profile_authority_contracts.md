@@ -104,8 +104,13 @@ binding; default resolution on each ingestion is not a durable binding. Dropbox
 is the HealthAutoExport source (account plus folder/checkpoint identity), not an
 Apple OAuth integration. Withings token rotation must preserve connection identity.
 Wger remote object IDs and export/reconciliation state must carry server/account
-identity; W01 must establish actual uniqueness boundaries and supported versions
-before keys are finalized. Secrets must not become identity or appear in audit.
+identity. [W01's evidence baseline](wger_payload_outcome_contracts.md) identifies
+API v2 / the 2.5.0 snapshot and upstream 2.5 source, integer resource IDs scoped
+to installation/table, and exercise UUID identity across installations. The
+deployed release remains unverified. Routine listing can include public objects;
+the current first name/date match is not owner authority. Finalize connection
+keys and reconnect policy in 13a, authoritative remote mappings in 13b, and log
+keys/reconciliation in 14. Secrets must not become identity or appear in audit.
 
 Supported rollout starts with one configured account/source bound to one profile.
 Shared accounts, source sharing and automatic rebinding are unsupported until

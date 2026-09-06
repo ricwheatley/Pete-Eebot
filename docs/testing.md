@@ -57,6 +57,15 @@ Generic message preview/resend has the same installed-framework coverage in
 `tests/test_message_preview_fastapi_contract.py`, including deferred preview
 callbacks and the exact durable `pete message --<type> --send` subprocess.
 
+Wger's offline payload/outcome characterization is in
+`tests/infrastructure/test_wger_payload_outcome_contract.py`, using authored
+fixtures in `tests/fixtures/wger` and the checked-in OpenAPI snapshot. It runs
+real local client/service/DAL methods with replaced application-owned HTTP/SQL
+ports. These contracts do not certify live provider acceptance, computed
+prescriptions, account ownership or PostgreSQL constraints. See
+[the W01 evidence baseline](wger_payload_outcome_contracts.md) before updating
+fixtures; never refresh them from configured live credentials.
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

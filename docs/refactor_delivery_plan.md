@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: W01.** Deliverable [12](refactor_handoffs/12.md) is complete.
+- **Next deliverable: W02.** Deliverable [W01](refactor_handoffs/W01.md) is complete.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -159,7 +159,7 @@ it does not require parallel agents.
 | Order | ID | Deliverable | Prerequisites | Status | Quality-first model / reasoning | Record |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | complete | GPT-6 Astra / High | [12](refactor_handoffs/12.md) |
-| 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | planned | Astra / High | - |
+| 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | complete | Astra / High | [W01](refactor_handoffs/W01.md) |
 | 3 | W02 | Exercise performance metadata and validation | W01 | planned | Astra / High | - |
 | 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | planned | Astra / XHigh design, High implementation | - |
 | 5 | 13b | Connection-owned Wger export and replacement | 13a | planned | Astra / XHigh | - |
@@ -391,6 +391,17 @@ The detailed product requirements remain in
 [wger_prescription_correctness_roadmap.md](wger_prescription_correctness_roadmap.md).
 This plan owns their IDs, integration order and handoffs.
 
+W01 established the [payload/outcome evidence baseline](wger_payload_outcome_contracts.md):
+API v2 with the checked-in 2.5.0 schema and pinned upstream 2.5 source. The actual
+deployed release and computed provider behavior remain unverified. Integer
+resource IDs are installation/table scoped; exercise UUIDs support cross-server
+catalog identity. Name/date routine matching is not ownership (public routines
+may be returned). Empty/all-skipped imports still reconcile globally, and equal
+export payloads can retain stale routine mappings. W02 can proceed with metadata
+and compatibility validation; 13a/13b/14 retain connection, export and evidence
+ownership work and the second-account gate. 17b retains coordinator wiring and
+effective prescription propagation.
+
 | ID | Scope and acceptance |
 | --- | --- |
 | W01 | Characterize exercise, set, logging, unit, rest and routine contracts against the supported Wger API/version. Identify remote-ID boundaries, import omissions and export mismatches. Use fixtures/contract tests; distinguish documented, locally tested and live-verified behaviour. Establish evidence for 13a/14, without changing provider output. |
@@ -420,6 +431,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-06 | Place W01/W02 before connection/evidence implementation; include ambiguous previously-derived strength evidence in 14. | Provider semantics and existing provenance affect safe ownership migration. |
 | 2026-09-06 | Deliverable 12 uses explicit global-command authority for unscoped API/browser workflows; restricts global diagnostic reports and removes public global strength joins. | Assignment or operator role cannot authorize a default that a job resolves later; 16 retains durable target propagation. No new job system or persistence change. |
 | 2026-09-06 | Record initial authority/legacy/source contracts and owner IDs for residuals; retain 17b prescription propagation and W01 next. | Close immediate exposure without changing coaching algorithms, guessing evidence ownership or enabling another Wger account. |
+| 2026-09-06 | Complete W01 with synthetic payload/outcome contracts, pinned 2.5 provider source and explicit live-verification limits; W02 next. | Establish metadata/identity prerequisites, import losses, public routine lookup and export-state risks without changing runtime behavior or delivery order. |
 
 ## Related references
 
