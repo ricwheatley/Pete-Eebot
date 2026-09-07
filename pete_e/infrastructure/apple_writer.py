@@ -14,9 +14,14 @@ from pete_e.infrastructure import log_utils
 class AppleHealthWriter:
     """Persists parsed Apple Health data into Postgres using efficient bulk upserts."""
 
-    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None):
+    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None, connection_id=None):
         self.conn = conn
         self.profile_id = profile_id
+        self.connection_id = connection_id
+        if connection_id is not None:
+            row = conn.execute("SELECT profile_id FROM provider_connections WHERE id=%s AND provider='dropbox' AND connected", (connection_id,)).fetchone()
+            if not row or row[0] != profile_id:
+                raise ValueError("Apple checkpoint/source owner mismatch")
         self._device_cache: Dict[str, int] = {}
         self._metric_type_cache: Dict[str, int] = {}
         self._workout_type_cache: Dict[str, int] = {}
@@ -76,6 +81,11 @@ class AppleHealthWriter:
         Returns None if no imports have occurred yet. The returned datetime is
         guaranteed to be timezone-aware (UTC).
         """
+        if self.connection_id is not None:
+            row = self.conn.execute("SELECT last_file_processed_at FROM provider_source_checkpoints WHERE connection_id=%s", (self.connection_id,)).fetchone()
+            if row is None:
+                raise ValueError("Bound Apple source checkpoint is missing")
+            return row[0]
         with self.conn.cursor() as cur:
             cur.execute("""
                 SELECT last_file_processed_at FROM "ImportLog"
@@ -95,6 +105,9 @@ class AppleHealthWriter:
 
     def save_last_import_timestamp(self, latest_file_timestamp: datetime) -> None:
         """Saves a record of this import run, logging the timestamp of the newest file."""
+        if self.connection_id is not None:
+            self.conn.execute("INSERT INTO provider_source_checkpoints (connection_id, last_file_processed_at) VALUES (%s, %s) ON CONFLICT (connection_id) DO UPDATE SET last_file_processed_at=GREATEST(provider_source_checkpoints.last_file_processed_at, EXCLUDED.last_file_processed_at)", (self.connection_id, latest_file_timestamp))
+            return
         with self.conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO "ImportLog" (last_file_processed_at) VALUES (%s)
@@ -287,6 +300,8 @@ class AppleHealthWriter:
                     (workout_ids_in_batch, self.profile_id),
                 )
                 allowed_workout_ids = {str(row[0]) for row in cur.fetchall()}
+                if self.connection_id is not None and allowed_workout_ids != {str(value) for value in workout_ids_in_batch}:
+                    raise ValueError("Apple workout UUID is reserved to another or legacy owner")
 
         self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"] if p.workout_id in allowed_workout_ids])
         self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"] if p.workout_id in allowed_workout_ids])

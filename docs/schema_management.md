@@ -53,6 +53,19 @@ boundary, canonical units, constraints and compatibility limits. The additive
 table is compatible with the previous binary; no schema downgrade is required
 for a binary rollback (normal startup schema-version gates still apply).
 
+The 13a migration `20260907_profile_provider_connections` creates an empty immutable
+provider/profile registry and source-keyed Dropbox checkpoints. It copies no
+credentials, historical ownership or `ImportLog` state. Database constraints reserve
+one lifetime source per provider/profile and one owner per account/Dropbox namespace;
+a trigger prevents identity updates/deletion, including after disconnect. Existing
+health/Workout/Wger/plan/catalog rows and previous SQL checksums are unchanged.
+Bootstrap with the explicit local `pete connections bind-configured` transition in
+[provider connection contracts](provider_connection_contracts.md), never by startup
+or migration guesses. Only the immutable Wger legacy slot is executable. The
+additive schema retains old data, but binary rollback must respect ledger gates
+and must not restore default-following ingestion in a multi-profile installation.
+No downgrade or production rollback was performed.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

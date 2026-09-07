@@ -289,3 +289,14 @@ retain profile reads and nutrition operations, but cannot enqueue global plan or
 provider/message workflows. Existing global CLI/scheduled compatibility remains
 transitional until 14/15/16. There is no schema change in 12; reverting its code
 reopens these access gaps and is not an acceptable multi-profile rollback.
+
+
+## 13a source transition
+
+[Provider connection contracts](provider_connection_contracts.md) now own explicit
+Withings/Dropbox/Wger binding, credential rotation, source checkpoints and lifecycle
+policy. New ingestion follows its immutable binding rather than the current
+default. Migration does not attribute existing records or adopt global checkpoints.
+One lifetime connection per provider/profile is supported; additional Wger execution
+remains disabled through 13b/14. Existing health/running legacy-read eligibility,
+12 authority gates and explicitly unavailable public strength remain unchanged.

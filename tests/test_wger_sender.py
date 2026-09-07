@@ -90,7 +90,7 @@ def test_push_week_forwards_to_export_service(monkeypatch):
             """Perform export plan week."""
         """Represent StubExportService."""
 
-    monkeypatch.setattr(wger_sender, "WgerClient", lambda: SimpleNamespace())
+    monkeypatch.setattr(wger_sender, "provide_wger_client", lambda: SimpleNamespace())
     monkeypatch.setattr(wger_sender, "WgerExportService", StubExportService)
     monkeypatch.setattr(
         wger_sender.log_utils,
@@ -128,7 +128,7 @@ def test_push_week_logs_skip_when_exported(monkeypatch):
             """Perform export plan week."""
         """Represent StubExportService."""
 
-    monkeypatch.setattr(wger_sender, "WgerClient", lambda: SimpleNamespace())
+    monkeypatch.setattr(wger_sender, "provide_wger_client", lambda: SimpleNamespace())
     monkeypatch.setattr(wger_sender, "WgerExportService", StubExportService)
     monkeypatch.setattr(
         wger_sender.log_utils,
@@ -192,7 +192,7 @@ def test_push_week_applies_once_and_passes_decision_to_export(monkeypatch) -> No
 
     monkeypatch.setattr(wger_sender, "ValidationService", RecordingValidationService)
     monkeypatch.setattr(wger_sender, "WgerExportService", RecordingExportService)
-    monkeypatch.setattr(wger_sender, "WgerClient", lambda: SimpleNamespace())
+    monkeypatch.setattr(wger_sender, "provide_wger_client", lambda: SimpleNamespace())
     monkeypatch.setattr(wger_sender.log_utils, "log_message", lambda *args, **kwargs: None)
 
     result = wger_sender.push_week(

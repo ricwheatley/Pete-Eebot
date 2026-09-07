@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 13a.** Deliverable [W02](refactor_handoffs/W02.md) is complete.
+- **Next deliverable: 13b.** Deliverable [13a](refactor_handoffs/13a.md) is complete.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -161,7 +161,7 @@ it does not require parallel agents.
 | 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | complete | GPT-6 Astra / High | [12](refactor_handoffs/12.md) |
 | 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | complete | Astra / High | [W01](refactor_handoffs/W01.md) |
 | 3 | W02 | Exercise performance metadata and validation | W01 | complete | Astra / High | [W02](refactor_handoffs/W02.md) |
-| 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | planned | Astra / XHigh design, High implementation | - |
+| 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | complete | Astra / XHigh design, High implementation | [13a](refactor_handoffs/13a.md) |
 | 5 | 13b | Connection-owned Wger export and replacement | 13a | planned | Astra / XHigh | - |
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | planned | Astra / XHigh | - |
 | 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | planned | Astra / High | - |
@@ -240,6 +240,13 @@ Acceptance:
 
 Start with `application/composition.py`, `domain/daily_sync.py`, provider clients,
 token storage, Apple ingestion coordination, and migration contracts.
+
+13a implementation and supported transition are recorded in
+[provider connection contracts](provider_connection_contracts.md). The immutable
+legacy Wger slot is the only executable account; registration of additional
+connections does not activate them. Account identity is operator-attested for
+Wger, while Dropbox verifies account/namespace/folder IDs and Withings retains
+OAuth userid. One lifetime connection per provider/profile is supported.
 
 ### 13b: Connection-owned Wger export and replacement
 
@@ -436,6 +443,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-06 | Record initial authority/legacy/source contracts and owner IDs for residuals; retain 17b prescription propagation and W01 next. | Close immediate exposure without changing coaching algorithms, guessing evidence ownership or enabling another Wger account. |
 | 2026-09-06 | Complete W01 with synthetic payload/outcome contracts, pinned 2.5 provider source and explicit live-verification limits; W02 next. | Establish metadata/identity prerequisites, import losses, public routine lookup and export-state risks without changing runtime behavior or delivery order. |
 | 2026-09-07 | Complete W02 with UUID-keyed catalog metadata, canonical target validation, unknown-only seeding and transient omission coverage; 13a next. | Existing integer-ID/name seeds cannot prove performance rules. Preserve legacy plan/provider output; W04 owns adoption, 14/15 own durable omission/evidence propagation. Disposable PostgreSQL verified retained data and repeatable seeding. No scope/order or activation-gate change. |
+| 2026-09-07 | Complete 13a with immutable provider/profile identity, explicit configured-source binding, protected rotating credentials and source checkpoints; 13b next. | No historical attribution or default-following ingest. One lifetime connection per provider/profile; immutable Wger legacy execution slot; additional Wger execution remains disabled. Wger account discovery is operator-attested because the checked-in user-profile schema lacks immutable account identity. Remote export/evidence/derived ownership remain in 13b/14/15. |
 
 ## Related references
 
@@ -445,4 +453,5 @@ items instead of assuming 17a implements them implicitly.
 - [Unified planner](unified_global_planner.md)
 - [Readiness adjustments](readiness_adjustments.md)
 - [Exercise performance contracts](exercise_performance_contracts.md)
+- [Provider connection contracts](provider_connection_contracts.md)
 - [Testing](testing.md) and [schema management](schema_management.md)

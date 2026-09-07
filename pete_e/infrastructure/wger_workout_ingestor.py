@@ -9,6 +9,7 @@ from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from pete_e.config import settings
+from pete_e.infrastructure.connection_credentials import connection_operation
 from pete_e.domain.wger_workouts import (
     WgerOutcomeOmissionReason,
     WgerWorkoutOmission,
@@ -41,6 +42,12 @@ class WgerWorkoutLogIngestor:
     ) -> None:
         self._repository = repository
         self._client = client
+        self._connection_access = getattr(client, "_connection_access", None)
+        self.binding = self._connection_access.binding if self._connection_access else None
+        if self.binding:
+            if timezone_name is not None and timezone_name != self.binding.timezone_name:
+                raise ValueError("Wger source timezone mismatch")
+            timezone_name = self.binding.timezone_name
         self._timezone_name = timezone_name or str(
             getattr(settings, "USER_TIMEZONE", "Europe/London")
         )
@@ -72,6 +79,7 @@ class WgerWorkoutLogIngestor:
                 error=message,
             )
 
+    @connection_operation
     def _run_ingest(
         self,
         *,

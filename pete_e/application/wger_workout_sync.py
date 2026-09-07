@@ -7,7 +7,7 @@ from datetime import date
 from pete_e.domain.wger_workouts import WgerWorkoutIngestResult, WgerWorkoutIngestor
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.postgres_dal import PostgresDal
-from pete_e.infrastructure.wger_client import WgerClient
+from pete_e.application.composition import provide_wger_client
 from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
 
 
@@ -25,7 +25,7 @@ def run_wger_workout_sync(
     resolved_repository = repository or PostgresDal()
     resolved_ingestor = ingestor or WgerWorkoutLogIngestor(
         repository=resolved_repository,
-        client=WgerClient(),
+        client=provide_wger_client(),
     )
 
     try:

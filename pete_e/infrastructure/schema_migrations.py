@@ -39,6 +39,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260905_profile_scope_health_sources",
     "20260906_profile_scope_structured_running",
     "20260906_w02_exercise_performance",
+    "20260907_profile_provider_connections",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -584,6 +585,17 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
                WHERE conrelid = to_regclass('public.exercise_performance_metadata')
                  AND conname = 'exercise_performance_shape'
            )
+        """,
+    ),
+    SchemaProbe(
+        "20260907_profile_provider_connections",
+        "Immutable profile provider identities and source checkpoints",
+        """
+        SELECT to_regclass('public.provider_source_checkpoints') IS NOT NULL
+           AND to_regclass('public.ux_provider_connection_legacy') IS NOT NULL
+           AND EXISTS (SELECT 1 FROM pg_trigger
+                       WHERE tgrelid=to_regclass('public.provider_connections')
+                         AND tgname='provider_connection_identity_immutable')
         """,
     ),
 )

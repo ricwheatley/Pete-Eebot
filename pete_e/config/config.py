@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     WITHINGS_REDIRECT_URI: str
     WITHINGS_REFRESH_TOKEN: SecretStr
     WITHINGS_TOKEN_FILE: Path | None = None
+    PETEEEBOT_CONNECTION_SECRETS_DIR: Path = Path.home() / ".config" / "pete_eebot" / "connections"
     WGER_API_KEY: SecretStr
     WGER_BASE_URL: str = "https://wger.de/api/v2"
     WGER_USERNAME: str | None = None

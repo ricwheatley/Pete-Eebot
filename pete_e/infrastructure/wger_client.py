@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 import requests
 
 from pete_e.config import settings
+from pete_e.infrastructure.connection_credentials import connection_operation
+from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.decorators import retry_on_network_error
 from pete_e.infrastructure.wger_url_policy import (
@@ -54,18 +56,21 @@ class WgerClient:
     DEFAULT_CUSTOM_EXERCISE_CATEGORY = 9
     DEFAULT_CUSTOM_EXERCISE_LANGUAGE = 2
 
-    def __init__(self, *, timeout: float | None = None):
+    def __init__(self, *, timeout: float | None = None, connection_access=None, credentials=None):
+        self._connection_access = connection_access
+        self.binding = connection_access.binding if connection_access else None
+        self._timezone_name = self.binding.timezone_name if self.binding else str(getattr(settings, "USER_TIMEZONE", "Europe/London"))
         try:
-            self._url_policy = WgerUrlPolicy.from_base(settings.WGER_BASE_URL)
+            self._url_policy = WgerUrlPolicy.from_base(self.binding.server_url if self.binding else settings.WGER_BASE_URL)
         except WgerUrlPolicyError as exc:
             raise WgerError(str(exc)) from None
 
         self.base_url = self._url_policy.base_url
         self.api_root = self._url_policy.api_root
 
-        self.api_key = settings.WGER_API_KEY
-        self.username = getattr(settings, "WGER_USERNAME", None)
-        self.password = getattr(settings, "WGER_PASSWORD", None)
+        self.api_key = credentials.get("api_key") if credentials is not None else settings.WGER_API_KEY
+        self.username = credentials.get("username") if credentials is not None else getattr(settings, "WGER_USERNAME", None)
+        self.password = credentials.get("password") if credentials is not None else getattr(settings, "WGER_PASSWORD", None)
 
         self.timeout = timeout or getattr(settings, "WGER_TIMEOUT", 10.0)
         self.max_retries = getattr(settings, "WGER_MAX_RETRIES", 3)
@@ -100,7 +105,18 @@ class WgerClient:
         return self._access_token
         """Perform get jwt token."""
 
+    @connection_operation
     def _headers(self) -> Dict[str, str]:
+        if self._connection_access:
+            credentials = self._connection_access.read_tokens()
+            if any(str(credentials.get(k, "")) != str(getattr(self.binding, k))
+                   for k in ("account_id", "installation_id", "server_url")):
+                raise ConnectionUnavailable("Wger credential identity mismatch")
+            if (self.username, self.password) != (credentials.get("username"), credentials.get("password")):
+                self._access_token = None
+            self.api_key = credentials.get("api_key")
+            self.username = credentials.get("username")
+            self.password = credentials.get("password")
         headers: Dict[str, str] = {
             "Accept": "application/json",
             "Content-Type": "application/json",
@@ -129,6 +145,7 @@ class WgerClient:
         return status in (408, 429, 500, 502, 503, 504)
         """Perform should retry."""
 
+    @connection_operation
     def _request(self, method: str, path: str, **kwargs) -> Any:
         """Validate a request target before authentication, logging, or retries."""
         url = self._url(path)
@@ -295,7 +312,7 @@ class WgerClient:
         if start_date > end_date:
             raise ValueError("start_date must be on or before end_date")
 
-        local_timezone = ZoneInfo(str(getattr(settings, "USER_TIMEZONE", "Europe/London")))
+        local_timezone = ZoneInfo(self._timezone_name)
         start_at = datetime.combine(start_date, time.min, tzinfo=local_timezone).astimezone(
             timezone.utc
         )

@@ -486,6 +486,16 @@ class WgerExportService:
         self.payload_mapper = payload_mapper or WgerPayloadMapper()
         """Initialize this object."""
 
+    def _check_connection_target(self, plan_id):
+        from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
+        binding = getattr(self.client, "binding", None)
+        if isinstance(binding, ProviderConnection):
+            owner = self.dal.get_plan_owner(plan_id)
+            if owner is None or owner.get("profile_id") not in (None, binding.profile_id):
+                raise ConnectionUnavailable("Plan owner does not match the selected Wger connection")
+            # Null plans remain the existing single-account compatibility lane.
+            # 13b owns authoritative export mappings; this does not adopt the plan.
+
     def export_plan_week(
         self,
         plan_id: int,
@@ -500,6 +510,7 @@ class WgerExportService:
         Validates, prepares, and pushes a single training week to wger.
         (Logic migrated from wger_sender.py and wger_exporter.py)
         """
+        self._check_connection_target(plan_id)
         log_utils.info(f"Starting export for plan {plan_id}, week {week_number}...")
         correlation = {
             "workflow": "wger_export",
@@ -683,6 +694,7 @@ class WgerExportService:
         are the sole source for the replacement payload.
         """
 
+        self._check_connection_target(plan_id)
         correlation = {
             "workflow": "wger_week_replace",
             "plan_id": plan_id,

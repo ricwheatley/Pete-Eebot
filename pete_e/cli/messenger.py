@@ -79,6 +79,7 @@ from typer import Argument, Option
 
 from pete_e.infrastructure.db_conn import get_database_url
 
+from pete_e.application.composition import provide_withings_client
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.exceptions import (
     ApplicationError,
@@ -117,7 +118,8 @@ from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.user_repository import PostgresUserRepository
 from pete_e.infrastructure import withings_oauth_helper
 from pete_e.infrastructure.apple_health_ingestor import AppleIngestError
-from pete_e.infrastructure.withings_client import WithingsClient, configured_withings_token_file
+from pete_e.infrastructure.withings_client import configured_withings_token_file
+from pete_e.cli.connections import app as connections_app
 from pete_e.cli.telegram import telegram as telegram_command
 from pete_e.config import settings
 
@@ -429,6 +431,8 @@ app = typer.Typer(
     help="CLI for Pete-Eebot, your personal health and fitness orchestrator.",
     add_completion=False,
 )
+
+app.add_typer(connections_app, name="connections")
 
 @app.command("bootstrap-owner")
 def bootstrap_owner(
@@ -947,10 +951,10 @@ def refresh_withings_tokens() -> None:
     Force a Withings token refresh and save the new tokens to disk.
     """
     try:
-        client = WithingsClient()
+        client = provide_withings_client()
         client._refresh_access_token()
         typer.echo("[OK] Withings tokens refreshed.")
-        typer.echo(f"Tokens were saved to {configured_withings_token_file()} and are not displayed.")
+        typer.echo("Connection tokens were saved securely and are not displayed.")
     except Exception as e:
         log_utils.log_message(f"Failed to refresh Withings tokens: {e}", "ERROR")
         raise typer.Exit(code=1)
@@ -981,9 +985,7 @@ def withings_exchange_code(
     try:
         if not code:
             code = typer.prompt("Withings authorization code", hide_input=True)
-        tokens = withings_oauth_helper.exchange_code_for_tokens(code)
-        client = WithingsClient()
-        client._save_tokens(tokens)
+        withings_oauth_helper.exchange_code_for_tokens(code)
 
         typer.echo("[OK] Successfully exchanged code for tokens.")
         typer.echo(f"Tokens were saved to {configured_withings_token_file()} and are not displayed.")

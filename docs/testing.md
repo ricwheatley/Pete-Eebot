@@ -76,6 +76,15 @@ with real PostgreSQL. These checks do not implement or certify timed/side export
 or durable source-owned omission evidence; see
 [the performance contract](exercise_performance_contracts.md).
 
+13a's offline identity/credential/authority contracts are in
+`tests/application/test_provider_connections.py`. Real source transition, retained
+upgrade, constraints, overlapping health ingestion, lifecycle/default changes,
+credential refresh concurrency and source retry/checkpoint cases are in
+`tests/integration/test_provider_connections_integration.py`. Use the guarded
+PostgreSQL lane below; provider HTTP/SDK boundaries remain synthetic. Wger
+operator-attested identity is not live verification, and the second-account gate
+must remain closed. See [provider connection contracts](provider_connection_contracts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

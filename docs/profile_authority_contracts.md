@@ -93,13 +93,14 @@ outputs do not prove their source evidence was owned.
 | API logs/status/Prometheus; browser status/logs/alerts/scheduler/jobs/history | Global read authority before loading. Job requester metadata does not authorize all job output. Owner navigation reflects restriction. | 16 job visibility and connection-aware operation reports; 18 retained diagnostics inventory |
 | `/sse`, `/healthz`, `/readyz` | Clock-only stream, liveness and coarse readiness remain unchanged; no athlete data | No personal-data target |
 | `plan.py`, `status_sync.py`, browser operations | Global command gate before execution; API key remains explicit trusted global actor | 16 durable targets, execution-time authority, recipient/time-zone/lock policies |
-| Provider ingestion/export/reconciliation | Still one configured source/account; no multi-account execution introduced | 13a connections; 13b exports; 14 reconcile isolation |
+| Provider ingestion/export/reconciliation | 13a durably binds source/profile/client selection; additional Wger execution remains gated | 13b exports; 14 reconcile isolation; 15 derived decisions |
 | `ContextAssembler` and coordinator | Coordinator already executes; optional evidence assembler is unwired. No algorithm or prescription change in 12. | 17a context; 17b wiring and actual prescription propagation |
 
 ## Connection identity and staged rollout
 
-13a must introduce durable source/connection identity separate from rotating
-credentials. Existing configured sources need an explicit operator-supported
+13a implements durable source/connection identity separate from rotating
+credentials; see [provider connection contracts](provider_connection_contracts.md)
+for the supported explicit transition and operational policy. Existing configured sources need an explicit operator-supported
 binding; default resolution on each ingestion is not a durable binding. Dropbox
 is the HealthAutoExport source (account plus folder/checkpoint identity), not an
 Apple OAuth integration. Withings token rotation must preserve connection identity.
@@ -118,13 +119,25 @@ Unknown-only seeding and transient omission reasons preserve that distinction.
 14/15 must retain and scope unavailable/unsupported evidence before aggregation;
 an empty repetition import does not prove no activity. No authority gate changes.
 
-Supported rollout starts with one configured account/source bound to one profile.
-Shared accounts, source sharing and automatic rebinding are unsupported until
-explicitly designed and tested; reject them rather than mixing evidence. The
-future number of connections per profile, handling of a reconnected account,
-transfer/disconnect retention rules and manual historical attribution are
-**unresolved product choices owned by 13a** (with W01 provider evidence). A
-reconnection must never silently reparent old data, remote mappings or checkpoints.
+13a settles cardinality as one lifetime connection per provider/profile and one
+owner per provider account (Dropbox namespace and immutable folder pair included).
+Disconnect retains identity, credentials, checkpoints and data; same-identity
+reconnect never reparents them. Sharing, transfer, folder/server replacement,
+identity/timezone rebinding and hard deletion are unsupported without a reviewed
+migration. Historical attribution is not performed. Withings keeps OAuth userid;
+Dropbox verifies account/namespace/folder IDs; Wger requires operator-attested
+numeric account ID plus installation UUID/canonical URL. Source timezone is fixed
+at bind time, independent of later profile defaults/timezone changes.
+
+The existing configured source is explicitly bound into an immutable legacy slot;
+only that Wger slot can execute. There is no dynamic fallback after disconnect,
+failed credentials or a changed/deactivated default. Additional health sources
+support explicit manual selection; source-specific scheduling/jobs remain in 16.
+13b owns authoritative export/replacement state and 14/15 still own Wger evidence
+and derived facts. Null plans remain the existing single-account export lane,
+not historically adopted plans. These policies supersede 12's unresolved 13a
+choices; erasure/transfer/source-replacement and historical attribution still
+require separately scoped review.
 
 Do not enable a second Wger connection until 13a/13b/14 have safe selection,
 remote IDs, export replacement, reconciliation (including empty windows), retries

@@ -47,10 +47,9 @@ from pete_e.infrastructure.strength_programme_repository import (
 from pete_e.infrastructure.telegram_client import TelegramClient
 from pete_e.infrastructure.telegram_notification_channel import TelegramNotificationChannel
 from pete_e.infrastructure.user_repository import PostgresUserRepository
-from pete_e.infrastructure.token_storage import JsonFileTokenStorage
 from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
-from pete_e.infrastructure.withings_client import WithingsClient, configured_withings_token_file
+from pete_e.infrastructure.withings_client import WithingsClient
 
 if TYPE_CHECKING:
     from pete_e.application.api_services import MetricsService
@@ -60,16 +59,19 @@ def provide_postgres_dal() -> PostgresDal:
     return PostgresDal()
 
 
-def provide_wger_client() -> WgerClient:
-    return WgerClient()
+def provide_wger_client(*, profile_id=None, connection_id=None, timeout=None) -> WgerClient:
+    from pete_e.application.provider_connections import bound_client
+    return bound_client("wger", profile_id=profile_id, connection_id=connection_id, timeout=timeout)
 
 
-def provide_apple_dropbox_client() -> AppleDropboxClient:
-    return AppleDropboxClient()
+def provide_apple_dropbox_client(*, profile_id=None, connection_id=None, request_timeout=None) -> AppleDropboxClient:
+    from pete_e.application.provider_connections import bound_client
+    return bound_client("dropbox", profile_id=profile_id, connection_id=connection_id, timeout=request_timeout)
 
 
-def provide_withings_client() -> WithingsClient:
-    return WithingsClient(token_storage=JsonFileTokenStorage(configured_withings_token_file()))
+def provide_withings_client(*, profile_id=None, connection_id=None, request_timeout=None) -> WithingsClient:
+    from pete_e.application.provider_connections import bound_client
+    return bound_client("withings", profile_id=profile_id, connection_id=connection_id, timeout=request_timeout)
 
 
 def provide_telegram_client() -> TelegramClient:

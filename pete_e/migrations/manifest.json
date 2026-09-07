@@ -205,6 +205,12 @@
       "filename": "20260906_w02_exercise_performance.sql",
       "sha256": "97f22381016a90f5bfd0cf3b7695e809772fa1af722b766c1a7e9f1573116e0e",
       "transactional": true
+    },
+    {
+      "revision": "20260907_profile_provider_connections",
+      "filename": "20260907_profile_provider_connections.sql",
+      "sha256": "278b7a912a322e9d0433ed5fe3fed95a151ad1f889d2c8ec1a40208b19fe9744",
+      "transactional": true
     }
   ]
 }

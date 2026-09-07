@@ -1,0 +1,224 @@
+# Profile-owned provider connections (13a)
+
+The [delivery plan](refactor_delivery_plan.md) owns sequence and activation gates.
+13a supplies durable selection and source lifecycle; it does not establish Wger
+remote-object or evidence ownership. [12's authority restrictions](profile_authority_contracts.md),
+[W01's provider baseline](wger_payload_outcome_contracts.md) and
+[W02's performance contracts](exercise_performance_contracts.md) remain in force.
+
+## Identity and cardinality
+
+`provider_connections` reserves an immutable connection UUID, persisted profile
+ID, provider identity, source configuration and timezone. Credentials are separate
+protected files. The UUID is deterministically generated from provider, canonical
+server URL and account ID during the explicit configured-source transition;
+it is neither a credential hash nor authorization. `ProviderConnection.identity()`
+is the exact envelope checked when credentials are loaded.
+
+Supported cardinality is **one lifetime connection per provider per profile**.
+A provider account cannot belong to two profiles, including after disconnect.
+Dropbox has one immutable pair of HealthAutoExport folders per account/profile;
+its namespace is also reserved to one connection. Multiple independent Withings
+or Dropbox accounts can target different profiles. Combining accounts or folder
+pairs within a profile, account transfers, source sharing, source replacement,
+folder moves/replacements and profile reparenting are unsupported. They require
+a separately reviewed migration/product change, not an update of this registry.
+This conservative limit fits the existing health uniqueness keys; it does not
+pretend those tables already distinguish multiple same-provider sources per owner.
+
+The database enforces account/profile cardinality, provider shape, the retained
+legacy slot, Dropbox namespace uniqueness, and checkpoint-provider foreign keys.
+A trigger rejects changing identity fields or deleting a binding. Profile deletion
+is restricted. Disconnect only changes `connected`; it never releases uniqueness.
+Application registration also rejects a different installation UUID at an already
+registered Wger server URL. All registration uses a shared database advisory lock.
+
+| Provider | Authoritative/attested identity and discovery | Limits |
+| --- | --- | --- |
+| Withings | `userid` from an explicitly obtained OAuth token response, retained in the credential file and checked again on every refresh response | A pre-existing refresh-token-only file/env variable cannot identify a person. Obtain a new OAuth response before binding; do not infer from measurements or the current default. The operator supplies the authentic OAuth response; importing a JSON file is not a live verification. |
+| Dropbox | SDK `users_get_current_account()` account ID and root namespace; `files_get_metadata()` immutable IDs for both configured folders | Uses the explicit namespace through `PathRoot.root`. Paths are normalized and pinned alongside IDs. Shared folders are rejected; changed/missing folder IDs or newly shared folders fail before ingestion. This is Dropbox HealthAutoExport, not Apple OAuth. |
+| Wger | Operator-attested numeric account ID, operator-assigned installation UUID, and canonical API-root URL | The checked-in 2.5.0 `Userprofile` schema supplies no immutable account ID. Names, email, dates, translations, public routines and visibility cannot supply it. No automated account discovery or live credential/account verification is claimed. Rotation requires the same attested identity fields. Replacing/restoring an installation or changing its URL requires provenance review; integer IDs are not portable. |
+
+Withings documents `userid` in its [OAuth response](https://developer.withings.com/developer-guide/v3/integration-guide/public-health-data-api/get-access/access-and-refresh-tokens-no-recover/).
+Dropbox documents [account IDs](https://www.dropbox.com/developers/reference/migration-guide)
+and [namespace rooting](https://developers.dropbox.com/en-us/dbx-team-files-guide).
+These public references were consulted on 2026-09-07; no configured provider was
+contacted during implementation. Wger remains API v2 / checked-in 2.5.0 / pinned
+upstream 2.5, with deployed release and computed behavior unverified.
+
+## Explicit transition and operator commands
+
+Upgrade with the [authoritative migration runner](schema_management.md). Migration
+and startup create **no bindings**, copy no credentials, and adopt no historical
+records or global Apple checkpoints. Choose an existing active persisted profile
+ID explicitly; a settings-only/null profile cannot own a connection. The trusted
+local CLI has profile-management authority. Application lifecycle/ingest methods
+require an explicit owner or `profiles:manage:any` principal; ordinary assigned
+operators/readers cannot bind, rotate, disconnect or invoke this new manual lane.
+There is no new browser/API connection-management endpoint. Existing exposed
+global command/report gates are unchanged.
+
+Prepare the configured credentials for the intended account, then run, replacing
+the example profile, account, installation UUID and cutoff with reviewed values:
+
+```bash
+pete connections bind-configured withings --profile-id 1 --timezone UTC --legacy-default
+pete connections bind-configured dropbox --profile-id 1 --timezone Europe/London --start-after 2026-09-07T00:00:00+00:00 --legacy-default
+pete connections bind-configured wger --profile-id 1 --timezone Europe/London --account-id 123 --installation-id 00000000-0000-4000-8000-000000000001 --legacy-default
+```
+
+`--legacy-default` means the **durably reserved existing configured-source slot**
+used by current scheduled/CLI callers. It is unrelated to `user_profiles.is_default`.
+It is unique per provider and immutable, including while disconnected. Use this
+only for the existing configured source, not to activate a new Wger account.
+Additional health bindings omit the flag and use explicit connection selection.
+Repeating an identical successful bind preserves already-rotated secrets. A failed
+initial credential installation leaves a disconnected reservation; retry the same
+binding or install matching credentials explicitly. No failure selects another slot.
+
+Withings binding copies the OAuth JSON from `WITHINGS_TOKEN_FILE` (or the existing
+helper default) plus the configured application ID/secret. If `userid` is absent,
+`pete withings-auth` / `pete withings-code` remain the explicit bootstrap OAuth
+helper. `withings-code` only writes that candidate file; it does not overwrite a
+bound connection. `refresh-withings` now refreshes the bound legacy connection.
+Bootstrap helper output is not an instruction to rebind an existing source.
+
+Dropbox binding performs authenticated **read-only** account/folder discovery.
+`--start-after` is required and timezone-aware. It creates a new connection
+checkpoint in the same transaction as registration, rather than copying the old
+global `ImportLog`. Choose the cutoff for this source deliberately. Files strictly
+newer than it will be read under the new explicit source authority, even if those
+files contain older observation dates. Existing database rows are not attributed
+by this operation; colliding Apple workout UUIDs in another/null ownership lane
+fail the bound import without advancing its checkpoint.
+
+The bind result prints the connection UUID, never credentials. Lifecycle and
+manual source execution use that ID:
+
+```bash
+pete connections disconnect withings CONNECTION_UUID
+pete connections reconnect withings CONNECTION_UUID --credentials-file /protected/candidate.json
+pete connections rotate wger CONNECTION_UUID --credentials-file /protected/candidate.json
+pete connections ingest withings CONNECTION_UUID --days 8
+pete connections ingest dropbox CONNECTION_UUID
+pete connections ingest wger CONNECTION_UUID --start 2026-09-01 --end 2026-09-07
+```
+
+`rotate` and `reconnect` install the same-account candidate and set connected=true;
+the runtime still refuses inactive profiles. They retain IDs, timezone, folder
+identity and checkpoints. Candidate JSON is a credential object (not a credential
+store envelope), kept in a protected file, never a command-line token argument:
+
+- Withings: `userid`, `client_id`, `client_secret`, `refresh_token`, optionally
+  `access_token`/`expires_at`. The OAuth helper's token-only output needs the matching
+  application fields explicitly supplied before reconnect; global config is not
+  consulted by rotation.
+- Dropbox: `app_key`, `app_secret`, `refresh_token`; account, namespace and both
+  folder IDs are verified again with read-only provider calls.
+- Wger: `account_id`, `installation_id`, `server_url` exactly matching the binding,
+  plus `api_key` or `username`/`password`. Supplying those identity fields is the
+  operator's same-account attestation; the client cannot independently prove it.
+
+## Runtime selection, dates and retries
+
+`application/provider_connections.py` owns lifecycle and trusted factory selection;
+`connection_repository.py` uses the existing DAL pool. Composition providers accept
+an explicit profile and/or connection ID; if both are given, both must match.
+An omitted ID selects only the durable legacy slot. Missing/disconnected/inactive
+bindings, missing/corrupt/swapped credential envelopes, unavailable storage and
+provider identity mismatches fail closed. No scoped client reads environment
+credentials as a retry, changes its owner, or writes to a null owner.
+
+Production DI, standalone catalog/plan generation, sender, stored replacement,
+workout sync, status, Withings refresh and Apple `build_ingestor` use these factories.
+Manual `connections ingest` carries its ID throughout its operation. Existing
+scheduled orchestration still invokes the one retained slot per provider; schedule
+enumeration and durable profile job/delivery targets remain in 16. Low-level
+unbound client constructors remain for explicit injected contracts and the trusted
+`scripts/inspect_withings_response.py` diagnostic, which imports no observations.
+They are not operational default factories or a scoped-failure fallback.
+
+Daily sync derives Withings writes from its Withings binding and lets Apple use
+its own binding, even when those providers target different profiles. Bound Apple
+writers validate the connection/profile pair. Wger client query windows and the
+ingestor's normalization use the same immutable source timezone; daily sync uses
+that timezone for the default Wger window. Withings uses the bound timezone for
+day boundaries (including DST). **Use UTC to preserve its old daily-bucket policy**;
+choosing another zone deliberately affects new reads, not existing records.
+Later profile/global timezone/default changes do not alter these source policies.
+
+Apple retains HealthAutoExport's timestamp offsets and pre-aggregated daily labels;
+it does not reinterpret an exported daily total into a different timezone. Its
+bound timezone records the configured export convention. Workouts retain UTC
+instants; current profile readers may render them in the profile timezone. Folder,
+timezone and initial-cutoff changes require a separately reviewed source policy,
+not an in-place rebind. This does not implement 16's job-local date propagation.
+
+Each bound operation takes a PostgreSQL row lease and checks persisted profile
+activity. Withings daily writes, Apple ingest transactions and Wger reconciliation
+hold the lease across the operation; client HTTP/token calls reuse it. Disconnect
+waits for work already holding the lease. Subsequent work refuses the disconnected
+binding. Separate sources can proceed; same-source refresh/ingest/lifecycle work
+serializes across processes. Profile deactivation waits for an active lease too.
+Existing global provider/warehouse locks remain; this is not 16's concurrency
+redesign. PostgreSQL `NO KEY UPDATE` permits checkpoint foreign-key checks while
+serializing lifecycle writes. Operations need pool capacity for the lease plus
+their existing data transaction.
+
+Bound Apple imports always scan their pinned folders from the committed source
+watermark; speculative in-memory Dropbox cursors cannot skip a failed replay.
+The existing conservative timestamp-group coordinator remains unchanged. Data
+and checkpoint writes commit together, and checkpoints advance monotonically.
+One failed source never advances another's checkpoint. The watermark still uses
+the retained per-source row; a missing row fails closed rather than replaying from
+the legacy epoch. It selects files using
+strictly newer **client modification timestamps**, not an exhaustive file/revision
+ledger: late uploads with older/equal timestamps need an explicit replay policy.
+13a does not claim lossless historical discovery or solve that existing limitation.
+
+## Credentials, retention and rollout limits
+
+`PETEEEBOT_CONNECTION_SECRETS_DIR` defaults to `~/.config/pete_eebot/connections`.
+Files are named by connection UUID, contain the immutable identity envelope, and
+are replaced atomically after flush/fsync. POSIX temp files are mode 0600 and the
+new directory is 0700; reads reject group/other file access. Windows relies on a
+protected directory ACL, which the operator must configure. No custom encryption
+or external vault was added. Protect filesystem and database backups and deploy
+all workers with the same credential directory and database. Moving the directory
+without preserving the exact files causes failure, not legacy fallback.
+
+Withings reads the latest file while holding its database lease, verifies refresh
+`userid`, and persists rotated access/refresh tokens before reporting success.
+Write failures propagate. Existing clients reload changed credentials; Wger drops
+cached JWTs when login credentials change, and Dropbox rebuilds its SDK session
+after rechecking changed credentials. A lost refresh response, disk failure after
+provider rotation, or crash between file replacement and DB lifecycle commit is
+not a distributed transaction: same-source retry/reconnect may be needed. Identity
+never changes and another account's secrets are never tried. Atomic file/DB crash
+fault injection and Windows ACL administration were not live-tested.
+
+Disconnect is local execution suspension, not provider revocation. Credentials,
+connection identity, checkpoints, existing observations and remote resources are
+retained; there is no automatic purge or provider deletion. Revoke at the provider
+separately when intended. Hard deletion, erasure, transfers, source replacement,
+historical attribution and installation restore reconciliation require a separate
+reviewed policy. 14 owns ambiguous historical Wger evidence/derived-result review;
+18 owns compatibility retirement. No historical ownership is inferred here.
+
+Only the immutable Wger legacy slot can construct an operational client.
+Additional registered Wger connections are **execution-disabled**, even after the
+legacy source disconnects or profile defaults change. Registration/credential
+storage is not activation. Export entry points reject an explicitly different
+stored plan owner before readiness or remote work; null plans retain the existing
+single-account compatibility lane without being adopted. **13b still owns plan-to-
+connection export selection, authoritative remote mappings, replacement/cleanup
+and retry ledgers.** Names/dates/public routine visibility remain insufficient.
+
+14 still owns source-scoped Wger log keys, empty-window reconciliation and
+assessment evidence; 15 owns scoped derived facts and the legacy TM policy.
+Reconciliation still uses the legacy global Wger tables, which is why another
+account cannot execute. W02 UUID rules remain unknown-only production seeds;
+omissions/window coverage remain transient and never prove zero activity.
+Public strength remains explicitly unavailable. Provider payloads/coaching
+algorithms, W03/W04/W05, and 17b coordinator wiring/prescription propagation are
+unchanged. See [13a's handoff](refactor_handoffs/13a.md) for exact verification.

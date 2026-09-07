@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from contextlib import nullcontext
+from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Mapping, Protocol, Sequence, cast
 
@@ -194,7 +196,11 @@ class DailySyncService:
         self._apple = apple_ingestor
         self._wger = wger_ingestor
         self._profile_service = profile_service
-        self._clock = clock or date.today
+        wger_binding = getattr(wger_ingestor, "binding", None)
+        self._clock = clock or (
+            (lambda: datetime.now(ZoneInfo(wger_binding.timezone_name)).date())
+            if wger_binding else date.today
+        )
         self._wger_window_days = wger_window_days
         """Initialize this object."""
 
@@ -290,7 +296,17 @@ class DailySyncService:
             )
         return self._combine(parts)
 
-    def _sync_withings(
+    def _sync_withings(self, *, days: int, profile: UserProfile) -> DailySyncSourceResult:
+        access = getattr(self._withings, "_connection_access", None)
+        try:
+            with access.lease() if access is not None else nullcontext():
+                if access is not None and profile.id != access.binding.profile_id:
+                    raise ValueError("Withings source owner mismatch")
+                return self._write_withings(days=days, profile=profile)
+        except Exception:
+            return DailySyncSourceResult(success=False, failures=("Withings",), statuses={"Withings": "failed"})
+
+    def _write_withings(
         self,
         *,
         days: int,
@@ -377,6 +393,8 @@ class DailySyncService:
 
     def _ingest_apple(self, *, profile: UserProfile) -> AppleHealthIngestResult:
         try:
+            if getattr(self._apple, "binding", None) is not None:
+                return self._apple.ingest()
             return self._apple.ingest(resolved_profile=profile)
         except Exception:
             return AppleHealthIngestResult(
@@ -389,6 +407,9 @@ class DailySyncService:
         """Perform ingest apple."""
 
     def _resolve_health_profile(self) -> UserProfile:
+        binding = getattr(self._withings, "binding", None)
+        if binding is not None:
+            return UserProfile(id=binding.profile_id, slug="bound-source", display_name="Bound source", timezone=binding.timezone_name)
         resolver = getattr(self._profile_service, "resolve_profile", None)
         if not callable(resolver):
             raise RuntimeError("Profile resolution is unavailable for health sync.")

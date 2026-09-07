@@ -11,6 +11,9 @@ import requests
 from datetime import datetime, timedelta, timezone
 
 from pydantic import SecretStr
+from zoneinfo import ZoneInfo
+from pete_e.infrastructure.connection_credentials import connection_operation
+from pete_e.domain.provider_connection import ConnectionUnavailable
 
 from pete_e.config import get_env, settings
 from pete_e.infrastructure.log_utils import log_message
@@ -62,10 +65,13 @@ class WithingsClient:
     DEFAULT_TOKEN_FILE = CONFIG_DIR / ".withings_tokens.json"
     TOKEN_FILE = DEFAULT_TOKEN_FILE
 
-    def __init__(self, request_timeout: float = 30.0, *, token_storage: Optional[TokenStorage] = None):
+    def __init__(self, request_timeout: float = 30.0, *, token_storage: Optional[TokenStorage] = None, connection_access=None, credentials=None):
         """Initializes the client with credentials from settings or token file."""
-        self.client_id = settings.WITHINGS_CLIENT_ID
-        self.client_secret = _unwrap_secret(settings.WITHINGS_CLIENT_SECRET)
+        self._connection_access = connection_access
+        self.binding = connection_access.binding if connection_access else None
+        self._timezone = ZoneInfo(self.binding.timezone_name) if self.binding else timezone.utc
+        self.client_id = credentials.get("client_id") if credentials is not None else settings.WITHINGS_CLIENT_ID
+        self.client_secret = credentials.get("client_secret") if credentials is not None else _unwrap_secret(settings.WITHINGS_CLIENT_SECRET)
         self.redirect_uri = settings.WITHINGS_REDIRECT_URI
         self._request_timeout = request_timeout
 
@@ -81,7 +87,7 @@ class WithingsClient:
             log_message("Loaded Withings tokens from storage.", "INFO")
 
         # Fallback to .env if no token file
-        if not self.refresh_token:
+        if not self.refresh_token and self._connection_access is None and credentials is None:
             self.refresh_token = _unwrap_secret(settings.WITHINGS_REFRESH_TOKEN)
             log_message("Using refresh token from .env", "INFO")
 
@@ -102,14 +108,19 @@ class WithingsClient:
         try:
             self._token_storage.save_tokens(tokens_to_save)
         except Exception as exc:  # pragma: no cover - defensive logging
+            if self._connection_access is not None:
+                raise ConnectionUnavailable("Withings credential storage failed") from None
             log_message(f"Failed to save Withings tokens: {exc}", "WARN")
             return
 
         self._cached_tokens = tokens_to_save
         log_message("Saved Withings tokens via token storage.", "INFO")
 
+    @connection_operation
     def ensure_fresh_token(self) -> None:
         """Ensure access token is present and not expired, refresh if needed."""
+        if self._connection_access is not None:
+            self._load_tokens_from_storage()
         if not self.access_token or not self.refresh_token:
             log_message("No access/refresh token loaded, attempting refresh.", "WARN")
             self._refresh_access_token()
@@ -137,6 +148,7 @@ class WithingsClient:
         """Returns the current understanding of the refresh token state."""
         return self._token_state
     
+    @connection_operation
     def ping(self) -> str:
         """Performs a lightweight Withings API call to confirm connectivity (user.metrics scope)."""
         # Make sure tokens are loaded and fresh
@@ -215,8 +227,11 @@ class WithingsClient:
         raise RuntimeError(f"Withings ping failed: {reason}")
 
 
+    @connection_operation
     def _refresh_access_token(self) -> dict:
         """Exchanges the refresh token for a new access token and persists it."""
+        if self._connection_access is not None:
+            self._load_tokens_from_storage()
         log_message("Refreshing Withings access token.", "INFO")
         data = {
             "action": "requesttoken",
@@ -237,6 +252,8 @@ class WithingsClient:
             raise WithingsReauthRequired(f"Refresh failed: {payload}")
 
         body = payload.get("body", {})
+        if self.binding and str(body.get("userid", "")) != self.binding.account_id:
+            raise ConnectionUnavailable("Withings refresh account identity mismatch")
         self.access_token = body.get("access_token")
         self.refresh_token = body.get("refresh_token")
 
@@ -249,6 +266,8 @@ class WithingsClient:
             "refresh_token": self.refresh_token,
             "expires_in": body.get("expires_in", 3600),
         }
+        if self.binding:
+            body_to_save["userid"] = body["userid"]
         self._save_tokens(body_to_save)
 
         self._token_state = WithingsTokenState(
@@ -265,15 +284,22 @@ class WithingsClient:
         try:
             tokens = self._token_storage.read_tokens()
         except Exception as exc:  # pragma: no cover - defensive logging
+            if self._connection_access is not None:
+                raise ConnectionUnavailable("Withings credential storage failed") from None
             log_message(f"Failed to load tokens from storage: {exc}", "WARN")
             return {}
 
+        if self.binding:
+            if not tokens or str(tokens.get("userid", "")) != self.binding.account_id or not tokens.get("refresh_token"):
+                raise ConnectionUnavailable("Withings credential account identity is missing or mismatched")
+            self.client_id = tokens["client_id"]
+            self.client_secret = tokens["client_secret"]
         if not tokens:
             return {}
 
         self._cached_tokens = dict(tokens)
-        self.refresh_token = tokens.get("refresh_token") or self.refresh_token
-        self.access_token = tokens.get("access_token") or self.access_token
+        self.refresh_token = tokens.get("refresh_token") if self.binding else tokens.get("refresh_token") or self.refresh_token
+        self.access_token = tokens.get("access_token") if self.binding else tokens.get("access_token") or self.access_token
         return self._cached_tokens
 
     def _parse_json(self, response: requests.Response, *, context: str) -> dict:
@@ -461,6 +487,7 @@ class WithingsClient:
                 values[measure_type] = scaled_value
         return values
 
+    @connection_operation
     def get_summary(self, days_back: int = 1) -> dict:
         """
         Returns a summary dict for a given day.
@@ -469,7 +496,7 @@ class WithingsClient:
         # Ensure tokens are valid before fetching measures
         self.ensure_fresh_token()
 
-        tz = timezone.utc
+        tz = self._timezone
         today = datetime.now(tz).date()
         target_date = today - timedelta(days=days_back)
         start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=tz)

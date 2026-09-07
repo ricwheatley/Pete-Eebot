@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from pete_e.application.validation_service import ValidationService
 from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.data_access import DataAccessLayer
-from pete_e.infrastructure.wger_client import WgerClient
+from pete_e.application.composition import provide_wger_client
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.application.services import WgerExportService
 from pete_e.infrastructure import log_utils
@@ -140,7 +140,7 @@ def push_week(
     )
 
     # Instantiate the Wger client and the export service
-    wger_client = WgerClient()
+    wger_client = provide_wger_client()
     export_service = WgerExportService(dal, wger_client)
 
     try:

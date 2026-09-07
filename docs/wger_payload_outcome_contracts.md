@@ -13,6 +13,13 @@ global reconciliation and derived refresh behavior remain unchanged. This W01
 record describes the original characterization; it is not a claim that W02
 implemented timed/side import/export or durable evidence ownership.
 
+13a now supersedes the global client-construction gap described in this historical
+evidence baseline: [provider connection contracts](provider_connection_contracts.md)
+record immutable profile/account/server selection, timezone binding and the
+execution gate. Wger account identity remains operator-attested, not discovered
+from names or the user-profile response. Export mappings/replacement and global
+reconciliation remain 13b/14 work; W01 wire semantics are unchanged.
+
 ## Supported contract and evidence levels
 
 The evidenced local compatibility target is **Wger REST API v2, the checked-in

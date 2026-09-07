@@ -20,7 +20,7 @@ def test_refresh_withings_does_not_print_token_material(monkeypatch, tmp_path):
         def _refresh_access_token(self):
             return tokens
 
-    monkeypatch.setattr(messenger, "WithingsClient", FakeClient)
+    monkeypatch.setattr(messenger, "provide_withings_client", FakeClient)
     monkeypatch.setattr(messenger, "configured_withings_token_file", lambda: tmp_path / "tokens.json")
 
     result = runner.invoke(messenger.app, ["refresh-withings"])
@@ -39,7 +39,7 @@ def test_withings_code_does_not_print_token_material(monkeypatch, tmp_path):
             assert supplied_tokens == tokens
 
     monkeypatch.setattr(messenger.withings_oauth_helper, "exchange_code_for_tokens", lambda _code: tokens)
-    monkeypatch.setattr(messenger, "WithingsClient", FakeClient)
+    monkeypatch.setattr(messenger, "provide_withings_client", FakeClient)
     monkeypatch.setattr(messenger, "configured_withings_token_file", lambda: tmp_path / "tokens.json")
 
     result = runner.invoke(messenger.app, ["withings-code", "scanner-fixture-code"])

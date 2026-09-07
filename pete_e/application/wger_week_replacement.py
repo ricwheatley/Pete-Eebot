@@ -8,6 +8,7 @@ from typing import Any, Callable, Protocol, cast
 
 from pete_e.application.exceptions import ConflictError, NotFoundError, ValidationError
 from pete_e.application.services import WgerExportService
+from pete_e.application.provider_connections import bound_client
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.wger_client import WgerClient
 
@@ -171,7 +172,7 @@ def run_wger_week_replacement(
     try:
         service = WgerWeekReplacementService(
             dal=dal,
-            wger_client=(wger_client_factory or WgerClient)(),
+            wger_client=(wger_client_factory or (lambda: bound_client("wger", profile_id=profile_id)))(),
             profile_id=profile_id,
         )
         return service.replace_week(week_start)

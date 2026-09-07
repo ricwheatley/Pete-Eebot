@@ -40,8 +40,10 @@ protected integer IDs; W02 does not certify that filter across installations.
 
 Current lookup remains single-installation. A UUID match makes a catalog rule
 portable; it does not authorize a server switch or make numeric plan/log IDs
-portable. 13a must provide the server/account mapping before any multi-account
-execution, and 13b/14 must isolate remote writes and evidence.
+portable. 13a now provides the [durable server/account binding](provider_connection_contracts.md)
+and restricts execution to the immutable legacy Wger slot. Numeric catalog tables
+remain single-installation; 13b/14 must isolate remote writes and evidence before
+additional-account execution. UUID rules confer no account authority.
 
 ## Canonical performance and interpretation
 

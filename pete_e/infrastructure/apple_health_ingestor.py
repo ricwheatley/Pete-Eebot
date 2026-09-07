@@ -19,6 +19,7 @@ from pete_e.application.profile_service import ProfileService
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.domain.profile import UserProfile
 from pete_e.infrastructure import log_utils
+from pete_e.infrastructure.connection_credentials import connection_operation
 from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
 from pete_e.infrastructure.apple_ingest_coordinator import (
     AppleFileOutcome,
@@ -107,6 +108,10 @@ class AppleHealthDropboxIngestor(AppleHealthIngestor):
     ) -> None:
         self._dal = dal
         self._client = client
+        self._connection_access = getattr(client, "_connection_access", None)
+        self.binding = (
+            self._connection_access.binding if self._connection_access else None
+        )
         self._parser = parser or AppleHealthParser()
         self._writer_factory = writer_factory or AppleHealthWriter
         pool = getattr(dal, "pool", None)
@@ -115,10 +120,24 @@ class AppleHealthDropboxIngestor(AppleHealthIngestor):
         )
         """Initialize this object."""
 
+    @connection_operation
     def ingest(
         self, *, resolved_profile: UserProfile | None = None
     ) -> AppleHealthIngestResult:
         try:
+            if self.binding:
+                if (
+                    resolved_profile is not None
+                    and resolved_profile.id != self.binding.profile_id
+                ):
+                    raise ValueError("Apple source owner mismatch")
+                profile = UserProfile(
+                    id=self.binding.profile_id,
+                    slug="bound-source",
+                    display_name="Bound source",
+                    timezone=self.binding.timezone_name,
+                )
+                return self._run_ingest(profile)
             profile = resolved_profile or self._profile_service.resolve_profile(
                 principal=trusted_profile_reader("apple-health-ingest")
             )
@@ -136,10 +155,15 @@ class AppleHealthDropboxIngestor(AppleHealthIngestor):
             return self._failed_result(failure)
         """Perform ingest."""
 
+    @connection_operation
     def get_last_import_timestamp(self) -> datetime | None:
         try:
             with self._dal.connection() as conn:
-                writer = self._writer_factory(conn)
+                writer = (
+                    self._create_writer(conn, profile_id=self.binding.profile_id)
+                    if self.binding
+                    else self._writer_factory(conn)
+                )
                 timestamp = writer.get_last_import_timestamp()
         except Exception as exc:
             raise AppleIngestError(stage="checkpoint", reason=str(exc)) from exc
@@ -175,6 +199,10 @@ class AppleHealthDropboxIngestor(AppleHealthIngestor):
 
     def _create_writer(self, conn, *, profile_id: int | None) -> AppleHealthWriter:
         try:
+            if self.binding:
+                return self._writer_factory(
+                    conn, profile_id=profile_id, connection_id=self.binding.id
+                )
             try:
                 return self._writer_factory(conn, profile_id=profile_id)
             except TypeError:
@@ -425,9 +453,11 @@ def build_ingestor(
 ) -> AppleHealthDropboxIngestor:
     """Convenience helper used by the DI container."""
 
+    from pete_e.application.composition import provide_apple_dropbox_client
+
     return AppleHealthDropboxIngestor(
         dal=dal or PostgresDal(),
-        client=client or AppleDropboxClient(),
+        client=client or provide_apple_dropbox_client(),
         parser=parser,
         writer_factory=writer_factory,
         profile_service=profile_service,
