@@ -8,7 +8,6 @@ from typing import Any, Callable, Protocol, cast
 
 from pete_e.application.exceptions import ConflictError, NotFoundError, ValidationError
 from pete_e.application.services import WgerExportService
-from pete_e.application.provider_connections import bound_client
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.wger_client import WgerClient
 
@@ -28,14 +27,7 @@ class StoredPlanWeekReader(Protocol):
 
     def get_plan_decision_trace(self, plan_id: int, week_number: int) -> list[dict[str, Any]]: ...
 
-    def record_wger_export(
-        self,
-        plan_id: int,
-        week_number: int,
-        payload: dict[str, Any],
-        response: dict[str, Any] | None = None,
-        routine_id: int | None = None,
-    ) -> None: ...
+    def get_plan_owner(self, plan_id: int) -> dict[str, Any] | None: ...
 
 
 @dataclass(frozen=True)
@@ -65,7 +57,7 @@ class WgerWeekReplacementService:
         self,
         *,
         dal: StoredPlanWeekReader,
-        wger_client: WgerClient,
+        wger_client: WgerClient | None = None,
         export_service: WgerExportService | None = None,
         profile_id: int | None = None,
     ) -> None:
@@ -83,7 +75,7 @@ class WgerWeekReplacementService:
         self._profile_id = profile_id
 
     def replace_week(self, week_start: date) -> WgerWeekReplacementResult:
-        """Resend the exact stored week after deleting matching wger days, if any."""
+        """Verify or replace the exact stored week through its owned export intent."""
 
         if not isinstance(week_start, date) or week_start.weekday() != 0:
             raise ValidationError(
@@ -133,6 +125,14 @@ class WgerWeekReplacementService:
                 code="invalid_stored_plan_week",
             )
 
+        if self._profile_id is not None:
+            owner = self._dal.get_plan_owner(plan_id)
+            if not owner or owner.get('profile_id') != self._profile_id:
+                raise ConflictError(
+                    'The stored plan does not belong to the selected profile; nothing was changed in wger.',
+                    code='stored_plan_owner_mismatch',
+                )
+
         export = self._export_service.replace_stored_plan_week(
             plan_id=plan_id,
             week_number=week_number,
@@ -172,7 +172,7 @@ def run_wger_week_replacement(
     try:
         service = WgerWeekReplacementService(
             dal=dal,
-            wger_client=(wger_client_factory or (lambda: bound_client("wger", profile_id=profile_id)))(),
+            wger_client=wger_client_factory() if wger_client_factory else None,
             profile_id=profile_id,
         )
         return service.replace_week(week_start)

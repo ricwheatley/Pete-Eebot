@@ -389,22 +389,8 @@ def test_empty_reconciliation_sql_has_date_boundary_but_no_owner_or_source(monke
     cursor.executemany.assert_not_called()  # SQL capture, not PostgreSQL execution.
 
 
-def test_export_ledger_checksum_ignores_remote_routine_and_connection(monkeypatch):
-    pool = MagicMock()
-    monkeypatch.setattr("pete_e.infrastructure.postgres_dal.get_pool", lambda: pool)
-    dal, cursor = PostgresDal(), MagicMock()
-    context = MagicMock()
-    context.__enter__.return_value = cursor
-    monkeypatch.setattr(dal, "_get_cursor", lambda **kw: context)
-    payload = fixture("v2_2_5_export.json")["payload"]
-    dal.record_wger_export(17, 2, payload, routine_id=31)
-    dal.record_wger_export(17, 2, payload, routine_id=32)
-    first, second = cursor.execute.call_args_list
-    assert first.args[1][4] == second.args[1][4]
-    assert first.args[1][5] != second.args[1][5]
-    assert "ON CONFLICT (plan_id, week_number, checksum) DO NOTHING" in first.args[0]
-    dal.was_week_exported(17, 2)
-    assert cursor.execute.call_args.args == (
-        "SELECT 1 FROM wger_export_log WHERE plan_id = %s AND week_number = %s LIMIT 1;",
-        (17, 2),
-    )
+def test_unscoped_export_ledger_ports_are_retired():
+    # W01 characterized the old checksum bug. 13b retains those rows as history,
+    # with authoritative state and equal-payload replacement tested on real PG.
+    assert not hasattr(PostgresDal, 'record_wger_export')
+    assert not hasattr(PostgresDal, 'was_week_exported')

@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 13b.** Deliverable [13a](refactor_handoffs/13a.md) is complete.
+- **Next deliverable: 14.** Deliverable [13b](refactor_handoffs/13b.md) is complete.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -162,7 +162,7 @@ it does not require parallel agents.
 | 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | complete | Astra / High | [W01](refactor_handoffs/W01.md) |
 | 3 | W02 | Exercise performance metadata and validation | W01 | complete | Astra / High | [W02](refactor_handoffs/W02.md) |
 | 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | complete | Astra / XHigh design, High implementation | [13a](refactor_handoffs/13a.md) |
-| 5 | 13b | Connection-owned Wger export and replacement | 13a | planned | Astra / XHigh | - |
+| 5 | 13b | Connection-owned Wger export and replacement | 13a | complete | Astra / XHigh | [13b](refactor_handoffs/13b.md) |
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | planned | Astra / XHigh | - |
 | 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | planned | Astra / High | - |
 | 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | planned | Astra / XHigh | - |
@@ -265,6 +265,15 @@ Acceptance:
 
 Start with `application/services.py::WgerExportService`, `wger_week_replacement.py`,
 `wger_sender.py`, `infrastructure/wger_client.py`, and export persistence/tests.
+
+13b implementation and transition are recorded in
+[connection-owned export contracts](wger_export_contracts.md). Persisted plan
+ownership selects the immutable source; null plans are export-ineligible and old
+export rows are retained without remote authority. Durable intents, single-attempt
+write journals, UUID catalog checks, acknowledged installation/table-scoped IDs,
+verified promotion and owned cleanup replace name-based reuse. Unknown root create
+outcomes remain blocked for provenance review; exact-ID staging abort is supported.
+The second-account execution gate stays closed; 14/15 retain evidence/consumer work.
 
 ### 14: Profile-owned Wger evidence and assessment inputs
 
@@ -403,8 +412,9 @@ API v2 with the checked-in 2.5.0 schema and pinned upstream 2.5 source. The actu
 deployed release and computed provider behavior remain unverified. Integer
 resource IDs are installation/table scoped; exercise UUIDs support cross-server
 catalog identity. Name/date routine matching is not ownership (public routines
-may be returned). Empty/all-skipped imports still reconcile globally, and equal
-export payloads can retain stale routine mappings. W02 has completed UUID catalog
+may be returned). Empty/all-skipped imports still reconcile globally. 13b now
+replaces the characterized stale equal-payload export mappings with durable
+connection-owned intent/pointer state and exact-ID verification. W02 has completed UUID catalog
 metadata and canonical target validation with explicit unknown defaults and
 transient per-row omission reasons; see [performance contracts](exercise_performance_contracts.md).
 Legacy plans/provider output remain repetition-shaped. No known-kind production
@@ -444,6 +454,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-06 | Complete W01 with synthetic payload/outcome contracts, pinned 2.5 provider source and explicit live-verification limits; W02 next. | Establish metadata/identity prerequisites, import losses, public routine lookup and export-state risks without changing runtime behavior or delivery order. |
 | 2026-09-07 | Complete W02 with UUID-keyed catalog metadata, canonical target validation, unknown-only seeding and transient omission coverage; 13a next. | Existing integer-ID/name seeds cannot prove performance rules. Preserve legacy plan/provider output; W04 owns adoption, 14/15 own durable omission/evidence propagation. Disposable PostgreSQL verified retained data and repeatable seeding. No scope/order or activation-gate change. |
 | 2026-09-07 | Complete 13a with immutable provider/profile identity, explicit configured-source binding, protected rotating credentials and source checkpoints; 13b next. | No historical attribution or default-following ingest. One lifetime connection per provider/profile; immutable Wger legacy execution slot; additional Wger execution remains disabled. Wger account discovery is operator-attested because the checked-in user-profile schema lacks immutable account identity. Remote export/evidence/derived ownership remain in 13b/14/15. |
+| 2026-09-07 | Complete 13b with owner-selected export, durable source/intent/request/object state, UUID readback, verified promotion and owned cleanup; 14 next. | Null plans are export-ineligible and old export rows remain historical. No name-based authority or unsafe POST retry; unknown root outcomes require provenance review. Equal-payload replacements update pointers. Disposable PG and synthetic provider contracts cover failures/lifecycle/isolation. Additional-account execution remains disabled; evidence/derived ownership and 17b stay deferred. |
 
 ## Related references
 
@@ -454,4 +465,5 @@ items instead of assuming 17a implements them implicitly.
 - [Readiness adjustments](readiness_adjustments.md)
 - [Exercise performance contracts](exercise_performance_contracts.md)
 - [Provider connection contracts](provider_connection_contracts.md)
+- [Wger export contracts](wger_export_contracts.md)
 - [Testing](testing.md) and [schema management](schema_management.md)

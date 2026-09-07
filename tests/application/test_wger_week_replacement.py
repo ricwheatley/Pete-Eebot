@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -8,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pete_e.application.exceptions import ConflictError, NotFoundError, ValidationError
-from pete_e.application.services import WgerExportService
+from tests.payload_export_harness import PayloadExportHarness as WgerExportService
 from pete_e.application.wger_week_replacement import WgerWeekReplacementService
 from pete_e.domain import schedule_rules
 
@@ -25,6 +24,9 @@ class _StoredWeekDal:
     def get_plan_week_reference(self, week_start: date):
         self.reference_calls.append(week_start)
         return self.reference
+
+    def get_plan_owner(self, plan_id):
+        return {'profile_id': 41}
 
     def get_plan_week_reference_for_profile(self, profile_id: int, week_start: date):
         self.profile_reference_calls.append((profile_id, week_start))
@@ -150,84 +152,6 @@ def _service(
     )
 
 
-def test_replacement_stages_then_promotes_unchanged_stored_rows() -> None:
-    week_start = date(2026, 8, 24)
-    rows = [_stored_row()]
-    original_rows = deepcopy(rows)
-    dal = _StoredWeekDal(
-        reference={"plan_id": 17, "week_number": 2, "week_start": week_start},
-        rows=rows,
-    )
-    client = _WgerClient(existing=True)
-
-    result = _service(dal=dal, client=client).replace_week(week_start)
-
-    assert result.plan_id == 17
-    assert result.week_number == 2
-    assert result.deleted_existing is True
-    assert result.days_sent == 1
-    assert rows == original_rows
-    assert dal.reference_calls == [week_start]
-    assert dal.row_calls == [(17, 2)]
-    assert dal.recorded[0]["routine_id"] == 43
-    assert dal.recorded[0]["response"]["replacement"] is True
-    assert dal.recorded[0]["response"]["deleted_existing"] is True
-    assert client.calls[0][0] == "find_routine"
-    assert client.calls[1][0] == "create_routine"
-    staging_name = client.calls[1][1]["name"]
-    assert len(staging_name) == 25
-    assert staging_name.startswith("PE 2026-08-24 S")
-    assert any(call[0] == "create_day" for call in client.calls)
-    assert ("delete_routine", 42) in client.calls
-    assert any(
-        call[0] == "update_routine"
-        and call[1] == 43
-        and call[2]["name"] == "Pete-E Week 2026-08-24"
-        for call in client.calls
-    )
-    assert not any(call[0] == "find_or_create_routine" for call in client.calls)
-
-
-def test_replacement_creates_and_sends_when_wger_week_is_absent_without_deleting() -> None:
-    week_start = date(2026, 8, 24)
-    dal = _StoredWeekDal(
-        reference={"plan_id": 17, "week_number": 2, "week_start": week_start},
-        rows=[_stored_row()],
-    )
-    client = _WgerClient(existing=False)
-
-    result = _service(dal=dal, client=client).replace_week(week_start)
-
-    assert result.deleted_existing is False
-    assert result.routine_id == 43
-    assert any(call[0] == "create_routine" for call in client.calls)
-    assert any(call[0] == "update_routine" for call in client.calls)
-    assert not any(call == ("delete_routine", 42) for call in client.calls)
-
-
-def test_replacement_preserves_existing_routine_when_staging_write_fails() -> None:
-    week_start = date(2026, 8, 24)
-    dal = _StoredWeekDal(
-        reference={"plan_id": 17, "week_number": 2, "week_start": week_start},
-        rows=[_stored_row()],
-    )
-    client = _WgerClient(existing=True)
-
-    def _fail_staging_write(routine_id: int, order: int, name: str):
-        client.calls.append(("create_day", routine_id, order, name))
-        raise RuntimeError("wger staging write failed")
-
-    client.create_day = _fail_staging_write  # type: ignore[method-assign]
-
-    with pytest.raises(RuntimeError, match="staging write failed"):
-        _service(dal=dal, client=client).replace_week(week_start)
-
-    assert ("delete_routine", 43) in client.calls
-    assert ("delete_routine", 42) not in client.calls
-    assert not any(call[0] == "update_routine" for call in client.calls)
-    assert dal.recorded == []
-
-
 def test_replacement_refuses_to_touch_wger_without_an_exact_stored_week() -> None:
     week_start = date(2026, 8, 24)
     dal = _StoredWeekDal(reference=None)
@@ -279,3 +203,14 @@ def test_profile_replacement_uses_only_the_profile_aware_week_reference() -> Non
     assert result.plan_id == 41_017
     assert dal.profile_reference_calls == [(41, week_start)]
     assert dal.reference_calls == []
+
+
+def test_explicit_profile_rejects_wrong_owned_or_null_plan_reference():
+    week_start = date(2026, 8, 24)
+    for owner in (None, {'profile_id':None}, {'profile_id':42}):
+        dal = _StoredWeekDal(reference={'plan_id':41_017,'week_number':2,'week_start':week_start},rows=[_stored_row()])
+        dal.get_plan_owner = lambda _: owner
+        client = _WgerClient(existing=True)
+        with pytest.raises(ConflictError, match='selected profile'):
+            _service(dal=dal, client=client, profile_id=41).replace_week(week_start)
+        assert client.calls == []

@@ -85,6 +85,17 @@ PostgreSQL lane below; provider HTTP/SDK boundaries remain synthetic. Wger
 operator-attested identity is not live verification, and the second-account gate
 must remain closed. See [provider connection contracts](provider_connection_contracts.md).
 
+13b's public service/transport contracts are in
+`tests/application/test_wger_export_authority.py`. The real PostgreSQL export
+state machine, retained upgrade, constraints, equal-payload pointer replacement,
+UUID identity, overlapping sources/installations, lifecycle/rotation and injected
+provider/ledger failures are in `tests/integration/test_wger_exports_integration.py`.
+`tests/wger_export_support.py` is synthetic transport, not a provider emulator or
+live verification. Tests executing two offline state machines do not open the
+production second-account gate. Older readiness/payload-only fixtures explicitly
+use `tests/payload_export_harness.py` to replace the coordinator; they are not
+ownership or remote-lifecycle evidence. See [export contracts](wger_export_contracts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

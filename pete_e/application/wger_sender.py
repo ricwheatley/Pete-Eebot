@@ -5,11 +5,7 @@ import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
-from pete_e.application.validation_service import ValidationService
-from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.data_access import DataAccessLayer
-from pete_e.application.composition import provide_wger_client
-from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.application.services import WgerExportService
 from pete_e.infrastructure import log_utils
 
@@ -100,48 +96,7 @@ def push_week(
 ) -> Dict[str, Any]:
     """Push a single plan week to Wger with idempotency guards."""
 
-    profile_source = (
-        PostgresProfileRepository(pool=dal.pool)
-        if getattr(dal, "pool", None) is not None
-        else None
-    )
-    validation_service = (
-        ValidationService(dal, profile_source=profile_source)
-        if profile_source is not None
-        else ValidationService(dal)
-    )
-    assess_for_plan = getattr(validation_service, "assess_plan_for_plan", None)
-    decision: ValidationDecision = (
-        assess_for_plan(plan_id, start_date)
-        if callable(assess_for_plan)
-        else validation_service.assess_plan(start_date)
-    )
-    decision = validation_service.apply_adjustment(
-        decision,
-        plan_id=plan_id,
-        week_number=week,
-        week_start=start_date,
-    )
-    adherence_snapshot = validation_service.get_adherence_snapshot(start_date)
-    adherence_summary = _summarize_adherence(adherence_snapshot)
-    log_entries = getattr(decision, "log_entries", None) or []
-    adjustment_text = ", ".join(log_entries) if log_entries else "none"
-    recovery_text = getattr(decision, "explanation", "")
-    recovery_clause = ""
-    if recovery_text:
-        recovery_clause = f" Recovery: {recovery_text}.{adherence_summary}"
-    elif adherence_summary:
-        recovery_clause = adherence_summary
-
-    log_utils.log_message(
-        f"Preparing to export plan {plan_id}, week {week}.{recovery_clause} "
-        f"Adjustments: {adjustment_text}.",
-        "INFO",
-    )
-
-    # Instantiate the Wger client and the export service
-    wger_client = provide_wger_client()
-    export_service = WgerExportService(dal, wger_client)
+    export_service = WgerExportService(dal)
 
     try:
         # Use the service to perform the export
@@ -150,7 +105,6 @@ def push_week(
             week_number=week,
             start_date=start_date,
             force_overwrite=True,
-            validation_decision=decision,
         )
 
         if result.get("status") == "skipped":

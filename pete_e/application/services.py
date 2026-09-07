@@ -5,11 +5,12 @@ This layer is responsible for coordinating tasks like plan creation and export.
 """
 
 from __future__ import annotations
+from contextlib import contextmanager
+from copy import copy
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping
 import json
 import math
-import uuid
 
 from pete_e.application.exceptions import ConflictError
 from pete_e.application.plan_generation_context import (
@@ -44,7 +45,7 @@ from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.infrastructure.running_goal_repository import PostgresRunningGoalRepository
-from pete_e.infrastructure.wger_client import WGER_ROUTINE_NAME_MAX_LENGTH, WgerClient
+from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure import log_utils
 
 class PlanService:
@@ -464,13 +465,17 @@ class WgerExportService:
     def __init__(
         self,
         dal: PostgresDal,
-        wger_client: WgerClient,
+        wger_client: WgerClient | None = None,
         validation_service: ValidationService | None = None,
         plan_mapper: PlanMapper | None = None,
         payload_mapper: WgerPayloadMapper | None = None,
+        export_repository=None,
+        client_factory=None,
     ):
         self.dal = dal
         self.client = wger_client
+        self.export_repository = export_repository
+        self.client_factory = client_factory
         if validation_service is None:
             profile_source = (
                 PostgresProfileRepository(pool=dal.pool)
@@ -486,17 +491,105 @@ class WgerExportService:
         self.payload_mapper = payload_mapper or WgerPayloadMapper()
         """Initialize this object."""
 
-    def _check_connection_target(self, plan_id):
-        from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
-        binding = getattr(self.client, "binding", None)
-        if isinstance(binding, ProviderConnection):
-            owner = self.dal.get_plan_owner(plan_id)
-            if owner is None or owner.get("profile_id") not in (None, binding.profile_id):
-                raise ConnectionUnavailable("Plan owner does not match the selected Wger connection")
-            # Null plans remain the existing single-account compatibility lane.
-            # 13b owns authoritative export mappings; this does not adopt the plan.
+    @contextmanager
+    def _owned_export(self, plan_id):
+        from pete_e.domain.provider_connection import (
+            ConnectionUnavailable,
+            ProviderConnection,
+        )
+        from pete_e.application.provider_connections import bound_client
+        from pete_e.application.wger_export_state import WgerExportCoordinator
+        from pete_e.infrastructure.wger_export_repository import (
+            PostgresWgerExportRepository,
+        )
+
+        owner = self.dal.get_plan_owner(plan_id)
+        if not owner or owner.get("profile_id") is None:
+            raise ConnectionUnavailable(
+                "Export requires an owned plan; null plans and historical export logs cannot select an account"
+            )
+        client = self.client
+        if client is None:
+            factory = self.client_factory or (lambda **kw: bound_client("wger", **kw))
+            client = factory(profile_id=owner["profile_id"])
+        binding = getattr(client, "binding", None)
+        if (
+            not isinstance(binding, ProviderConnection)
+            or binding.provider != "wger"
+            or binding.profile_id != owner["profile_id"]
+        ):
+            raise ConnectionUnavailable(
+                "Plan owner does not match the selected Wger connection"
+            )
+        if not binding.legacy_default:
+            raise ConnectionUnavailable(
+                "Additional Wger execution is disabled until export, reconciliation and consumer gates pass"
+            )
+        repository = self.export_repository or PostgresWgerExportRepository(
+            self.dal.pool
+        )
+        # A per-call service keeps shared DI instances from changing each other's client.
+        worker = copy(self)
+        worker.client = client
+        with client._connection_access.lease(), repository.plan_lease(binding, plan_id):
+            repository.source(binding)
+            worker.export_state = WgerExportCoordinator(repository, client, worker)
+            yield worker
 
     def export_plan_week(
+        self,
+        plan_id,
+        week_number,
+        start_date,
+        force_overwrite=False,
+        dry_run=False,
+        validation_decision=None,
+        daily_adjustment=None,
+        request_key=None,
+    ):
+        with self._owned_export(plan_id) as worker:
+            return worker._export_plan_week(
+                plan_id,
+                week_number,
+                start_date,
+                force_overwrite,
+                dry_run,
+                validation_decision,
+                daily_adjustment,
+                request_key,
+            )
+
+    def replace_stored_plan_week(
+        self, *, plan_id, week_number, start_date, request_key=None
+    ):
+        with self._owned_export(plan_id) as worker:
+            return worker._replace_stored_plan_week(
+                plan_id=plan_id,
+                week_number=week_number,
+                start_date=start_date,
+                request_key=request_key,
+            )
+
+    def abort_staged_export(self, *, plan_id, week_number, start_date, intent_id):
+        with self._owned_export(plan_id) as worker:
+            intent = worker.export_state.repository.get(
+                worker.client.binding, intent_id
+            )
+            if (intent["plan_id"], intent["week_number"], intent["week_start"]) != (
+                plan_id,
+                week_number,
+                start_date,
+            ):
+                from pete_e.domain.provider_connection import ConnectionUnavailable
+
+                raise ConnectionUnavailable(
+                    "No matching export for this plan/connection/week"
+                )
+            if intent["phase"] == "aborted":
+                return
+            worker.export_state.abort_staging(intent)
+
+    def _export_plan_week(
         self,
         plan_id: int,
         week_number: int,
@@ -505,12 +598,15 @@ class WgerExportService:
         dry_run: bool = False,
         validation_decision: ValidationDecision | None = None,
         daily_adjustment: DailyWgerAdjustment | None = None,
+        request_key: str | None = None,
     ) -> Dict[str, Any]:
         """
         Validates, prepares, and pushes a single training week to wger.
         (Logic migrated from wger_sender.py and wger_exporter.py)
         """
-        self._check_connection_target(plan_id)
+        pending = self.export_state.pending(plan_id, week_number, start_date, request_key)
+        if pending is not None and not dry_run:
+            return self.export_state.execute(pending)
         log_utils.info(f"Starting export for plan {plan_id}, week {week_number}...")
         correlation = {
             "workflow": "wger_export",
@@ -527,7 +623,7 @@ class WgerExportService:
 
         # A normal retry must not run unrelated readiness work once export state
         # already says there is nothing to send.
-        if not force_overwrite and self.dal.was_week_exported(plan_id, week_number):
+        if not force_overwrite and request_key is None and self.export_state.exported(plan_id, week_number, start_date):
             log_utils.warn(f"Skipping export: plan {plan_id}, week {week_number} already exported.")
             log_utils.log_checkpoint(
                 checkpoint="export",
@@ -641,161 +737,29 @@ class WgerExportService:
             )
             return {"status": "dry-run", "payload": payload}
 
-        # 4. Resolve export IDs and submit payload via staged API pipeline
-        self._resolve_export_ids(payload)
-        routine_id, api_trace = self._submit_payload_to_api(
-            payload=payload,
-            start_date=start_date,
-            force_overwrite=force_overwrite,
-        )
+        return self.export_state.submit(plan_id=plan_id, week_number=week_number,
+                                        start=start_date, payload=payload, request_key=request_key)
 
-        created_days = len(api_trace)
-        created_slots = sum(len(day.get("slots", [])) for day in api_trace)
-        created_entries = sum(
-            1
-            for day in api_trace
-            for slot in day.get("slots", [])
-            if slot.get("entry_id") is not None
-        )
-
-        # 5. Log the export result
-        self.dal.record_wger_export(
-            plan_id,
-            week_number,
-            payload,
-            response={"routine_id": routine_id, "days": api_trace},
-            routine_id=routine_id,
-        )
-        log_utils.info(
-            "Successfully exported plan "
-            f"{plan_id}, week {week_number} to wger routine {routine_id} "
-            f"on {getattr(self.client, 'base_url', 'unknown-host')} "
-            f"(days={created_days}, slots={created_slots}, slot_entries={created_entries})."
-        )
-        log_utils.log_checkpoint(
-            checkpoint="export",
-            outcome="completed",
-            correlation={**correlation, "routine_id": routine_id},
-            summary={"days": created_days, "slots": created_slots, "slot_entries": created_entries},
-        )
-        return {"status": "exported", "routine_id": routine_id}
-
-    def replace_stored_plan_week(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        start_date: date,
-    ) -> Dict[str, Any]:
-        """Delete a matching wger week if present and resend stored plan rows.
-
-        This repair path deliberately bypasses readiness assessment and every
-        plan-writing service. The effective rows already stored for the week
-        are the sole source for the replacement payload.
-        """
-
-        self._check_connection_target(plan_id)
-        correlation = {
-            "workflow": "wger_week_replace",
-            "plan_id": plan_id,
-            "week_number": week_number,
-            "start_date": start_date.isoformat(),
-        }
-        log_utils.log_checkpoint(
-            checkpoint="replace",
-            outcome="started",
-            correlation=correlation,
-            summary={"source": "stored_plan_rows"},
-        )
-
+    def _replace_stored_plan_week(self, *, plan_id, week_number, start_date, request_key=None):
+        """Resend stored effective rows without readiness or plan writes."""
+        pending = self.export_state.pending(plan_id, week_number, start_date, request_key)
+        if pending is not None:
+            return self.export_state.execute(pending)
         week_rows = self.dal.get_plan_week_rows(plan_id, week_number)
         if not week_rows:
-            raise ConflictError(
-                (
-                    f"Stored plan {plan_id} week {week_number} has no workout rows; "
-                    "refusing to delete anything in wger."
-                ),
-                code="empty_stored_plan_week",
-            )
-
-        normalized_rows = self._normalize_week_rows(week_rows, week_number=week_number)
-        payload = self._assemble_payload(
-            plan_id=plan_id,
-            week_number=week_number,
-            rows=normalized_rows,
-            plan_start_date=start_date,
-        )
-        self._annotate_and_enrich_payload(
-            payload=payload,
-            plan_id=plan_id,
-            week_number=week_number,
-            rows=normalized_rows,
-            decision=None,
-            daily_adjustment=None,
-        )
+            raise ConflictError('Stored plan week has no workout rows; nothing was changed in Wger.',
+                                code='empty_stored_plan_week')
+        rows = self._normalize_week_rows(week_rows, week_number=week_number)
+        payload = self._assemble_payload(plan_id=plan_id, week_number=week_number,
+                                         rows=rows, plan_start_date=start_date)
+        self._annotate_and_enrich_payload(payload=payload, plan_id=plan_id, week_number=week_number,
+                                          rows=rows, decision=None, daily_adjustment=None)
         validate_wger_payload_prescriptions(payload)
-        self._resolve_export_ids(payload)
-
-        routine_id, api_trace, replaced_existing = self._replace_payload_in_api(
-            payload=payload,
-            start_date=start_date,
-        )
-        self.dal.record_wger_export(
-            plan_id,
-            week_number,
-            payload,
-            response={
-                "routine_id": routine_id,
-                "days": api_trace,
-                "replacement": True,
-                "deleted_existing": replaced_existing,
-            },
-            routine_id=routine_id,
-        )
-        log_utils.log_checkpoint(
-            checkpoint="replace",
-            outcome="completed",
-            correlation={**correlation, "routine_id": routine_id},
-            summary={
-                "days": len(api_trace),
-                "deleted_existing": replaced_existing,
-                "source": "stored_plan_rows",
-            },
-        )
-        return {
-            "status": "replaced" if replaced_existing else "exported",
-            "routine_id": routine_id,
-            "deleted_existing": replaced_existing,
-            "days": len(api_trace),
-        }
-
-    @staticmethod
-    def _fallback_routine_name(base_name: str) -> str:
-        return WgerExportService._transient_routine_name(base_name, marker="R")
-        """Perform fallback routine name."""
-
-    @staticmethod
-    def _staging_routine_name(base_name: str) -> str:
-        return WgerExportService._transient_routine_name(base_name, marker="S")
-
-    @staticmethod
-    def _transient_routine_name(base_name: str, *, marker: str) -> str:
-        """Build a unique operator-readable name within Wger's 25-char limit."""
-
-        token = uuid.uuid4().hex[:10]
-        date_text = str(base_name).rsplit(" ", 1)[-1]
-        try:
-            date.fromisoformat(date_text)
-        except ValueError:
-            suffix = f" {marker}{token}"
-            prefix = str(base_name).strip()[: WGER_ROUTINE_NAME_MAX_LENGTH - len(suffix)].rstrip()
-            candidate = f"{prefix}{suffix}" if prefix else f"{marker}{token}"
-        else:
-            candidate = f"PE {date_text} {marker}{token}"
-
-        if len(candidate) > WGER_ROUTINE_NAME_MAX_LENGTH:  # pragma: no cover - invariant guard
-            raise ValueError("Generated Wger routine name exceeds the upstream limit.")
-        return candidate
+        result = self.export_state.submit(plan_id=plan_id, week_number=week_number,
+                                           start=start_date, payload=payload, request_key=request_key)
+        if result['deleted_existing']:
+            result['status'] = 'replaced'
+        return result
 
     def _apply_running_backoff_to_payload(
         self,
@@ -1084,194 +1048,6 @@ class WgerExportService:
                 if exercise_payload.get("exercise") is None:
                     exercise_payload["exercise"] = self._resolve_export_exercise_id(exercise_payload)
 
-    def _submit_payload_to_api(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-        force_overwrite: bool,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        routine_name = f"Pete-E Week {start_date.strftime('%Y-%m-%d')}"
-        description = f"Automated plan for week starting {start_date.isoformat()}"
-        if force_overwrite and self._supports_staged_routine_publish():
-            existing = self.client.find_routine(routine_name, start_date)
-            return self._publish_payload_staged(
-                payload=payload,
-                start_date=start_date,
-                routine_name=routine_name,
-                description=description,
-                existing_routine=existing,
-            )
-
-        routine = self.client.find_or_create_routine(
-            name=routine_name,
-            description=description,
-            start=start_date,
-            end=start_date + timedelta(days=6),
-        )
-        routine_id = routine["id"]
-
-        if force_overwrite:
-            try:
-                self.client.delete_all_days_in_routine(routine_id)
-            except Exception as exc:
-                fallback_name = self._fallback_routine_name(routine_name)
-                log_utils.warn(
-                    "Failed to clean existing wger routine "
-                    f"{routine_id} for {start_date.isoformat()}: {exc}. "
-                    f"Creating fallback routine {fallback_name!r}."
-                )
-                routine = self.client.find_or_create_routine(
-                    name=fallback_name,
-                    description=(
-                        "Automated plan for week starting "
-                        f"{start_date.isoformat()} after cleanup fallback"
-                    ),
-                    start=start_date,
-                    end=start_date + timedelta(days=6),
-                )
-                routine_id = routine["id"]
-
-        api_trace = self._write_payload_days(
-            payload=payload,
-            start_date=start_date,
-            routine_id=routine_id,
-        )
-        return routine_id, api_trace
-
-    def _replace_payload_in_api(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-    ) -> tuple[int, list[dict[str, Any]], bool]:
-        """Strictly replace the exact weekly routine, without fallback copies."""
-
-        routine_name = f"Pete-E Week {start_date.strftime('%Y-%m-%d')}"
-        finder = getattr(self.client, "find_routine", None)
-        if not callable(finder):
-            raise RuntimeError(
-                "The configured wger client cannot safely find an exact routine for replacement."
-            )
-
-        routine = finder(routine_name, start_date)
-        replaced_existing = routine is not None
-        description = f"Automated plan for week starting {start_date.isoformat()}"
-        if self._supports_staged_routine_publish():
-            routine_id, api_trace = self._publish_payload_staged(
-                payload=payload,
-                start_date=start_date,
-                routine_name=routine_name,
-                description=description,
-                existing_routine=routine,
-            )
-            return routine_id, api_trace, replaced_existing
-
-        if routine is None:
-            routine = self.client.find_or_create_routine(
-                name=routine_name,
-                description=description,
-                start=start_date,
-                end=start_date + timedelta(days=6),
-            )
-
-        routine_id = int(routine["id"])
-        if replaced_existing:
-            # Unlike the general force-overwrite path, repair must not create a
-            # fallback copy when cleanup fails. A retry can safely finish
-            # deleting any remaining days before the resend begins.
-            self.client.delete_all_days_in_routine(routine_id)
-
-        api_trace = self._write_payload_days(
-            payload=payload,
-            start_date=start_date,
-            routine_id=routine_id,
-        )
-        return routine_id, api_trace, replaced_existing
-
-    def _supports_staged_routine_publish(self) -> bool:
-        return all(
-            callable(getattr(self.client, method, None))
-            for method in (
-                "find_routine",
-                "create_routine",
-                "update_routine",
-                "delete_routine",
-            )
-        )
-
-    def _publish_payload_staged(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-        routine_name: str,
-        description: str,
-        existing_routine: Dict[str, Any] | None,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        """Write and verify a candidate routine before retiring the live one."""
-
-        staging_name = self._staging_routine_name(routine_name)
-        staging = self.client.create_routine(
-            name=staging_name,
-            description=f"{description} (staging)",
-            start=start_date,
-            end=start_date + timedelta(days=6),
-        )
-        staging_id = int(staging["id"])
-        try:
-            api_trace = self._write_payload_days(
-                payload=payload,
-                start_date=start_date,
-                routine_id=staging_id,
-            )
-            self._verify_written_payload(payload=payload, api_trace=api_trace)
-        except Exception:
-            try:
-                self.client.delete_routine(staging_id)
-            except Exception as cleanup_exc:  # pragma: no cover - remote cleanup guard
-                log_utils.warn(
-                    f"Failed to remove incomplete Wger staging routine {staging_id}: {cleanup_exc}"
-                )
-            raise
-
-        existing_id = None
-        if existing_routine is not None:
-            existing_id = int(existing_routine["id"])
-            try:
-                self.client.delete_routine(existing_id)
-            except Exception:
-                try:
-                    self.client.delete_routine(staging_id)
-                except Exception as cleanup_exc:  # pragma: no cover - remote cleanup guard
-                    log_utils.warn(
-                        f"Failed to remove Wger staging routine {staging_id}: {cleanup_exc}"
-                    )
-                raise
-
-        try:
-            self.client.update_routine(
-                staging_id,
-                name=routine_name,
-                description=description,
-                start=start_date,
-                end=start_date + timedelta(days=6),
-            )
-        except Exception as exc:
-            # The fully-written staging routine deliberately remains available.
-            # If the old routine was already retired, deleting staging here would
-            # recreate the original partial/empty-week failure mode.
-            log_utils.error(
-                "Wger staging routine was written but could not be promoted: "
-                f"staging_id={staging_id}, replaced_routine_id={existing_id}, error={exc}",
-                "ERROR",
-            )
-            raise RuntimeError(
-                f"Wger routine promotion failed; complete staging routine {staging_id} was retained"
-            ) from exc
-
-        return staging_id, api_trace
-
     @staticmethod
     def _verify_written_payload(
         *,
@@ -1313,10 +1089,7 @@ class WgerExportService:
             for attr in ("create_day", "create_slot", "create_slot_entry", "set_config")
         )
         if not supports_full_export:
-            log_utils.warn(
-                "Wger client stub missing export endpoints; skipping API push but recording payload."
-            )
-            return api_trace
+            raise RuntimeError('Wger client lacks required export endpoints; no export can be recorded')
 
         for order, day_payload in enumerate(payload.get("days", []), start=1):
             day_number_raw = day_payload.get("day_of_week")

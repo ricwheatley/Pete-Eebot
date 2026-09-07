@@ -17,8 +17,16 @@ implemented timed/side import/export or durable evidence ownership.
 evidence baseline: [provider connection contracts](provider_connection_contracts.md)
 record immutable profile/account/server selection, timezone binding and the
 execution gate. Wger account identity remains operator-attested, not discovered
-from names or the user-profile response. Export mappings/replacement and global
-reconciliation remain 13b/14 work; W01 wire semantics are unchanged.
+from names or the user-profile response. At that stage, export mappings/replacement
+and global reconciliation remained 13b/14 work; W01 wire semantics are unchanged.
+
+13b supersedes the export findings below: [connection-owned export contracts](wger_export_contracts.md)
+now define plan-owner selection, immutable intent/request/object state, UUID catalog
+readback, verified promotion and owned cleanup. Null plans cannot export and the old
+unscoped DAL export ports are retired; their rows remain historical. No name/date
+lookup or automatic POST retry is used by operational export. Raw-resource verification
+is synthetic-tested, not deployed/computed provider certification. The remaining
+sections preserve W01's original characterization; global reconciliation remains 14.
 
 ## Supported contract and evidence levels
 

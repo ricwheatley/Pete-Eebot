@@ -211,6 +211,12 @@
       "filename": "20260907_profile_provider_connections.sql",
       "sha256": "278b7a912a322e9d0433ed5fe3fed95a151ad1f889d2c8ec1a40208b19fe9744",
       "transactional": true
+    },
+    {
+      "revision": "20260907_wger_connection_exports",
+      "filename": "20260907_wger_connection_exports.sql",
+      "sha256": "59d39804a6a8c85174573a97adca4d11348d92bce6e1eff1b09ffbe8ac25a080",
+      "transactional": true
     }
   ]
 }

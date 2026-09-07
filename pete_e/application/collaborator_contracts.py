@@ -58,7 +58,8 @@ class ExportContract(Protocol):
         force_overwrite: bool,
         validation_decision: Any | None = None,
         daily_adjustment: Any | None = None,
-    ) -> None: ...
+        request_key: str | None = None,
+    ) -> Dict[str, Any]: ...
 
     def replace_stored_plan_week(
         self,
@@ -66,6 +67,7 @@ class ExportContract(Protocol):
         plan_id: int,
         week_number: int,
         start_date: date,
+        request_key: str | None = None,
     ) -> Dict[str, Any]: ...
 
 

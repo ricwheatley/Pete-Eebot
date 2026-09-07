@@ -23,14 +23,13 @@ class PlanGenerationService:
         wger_client_factory: Callable[[], WgerClient] | None = None,
     ) -> None:
         self._dal_factory = dal_factory or PostgresDal
-        from pete_e.application.provider_connections import bound_client
-        self._wger_client_factory = wger_client_factory or (lambda: bound_client("wger"))
+        self._wger_client_factory = wger_client_factory
         """Initialize this object."""
 
     def run(self, start_date: dt.date, dry_run: bool = False) -> int:
         """Create a 5/3/1 block starting at ``start_date`` and export week one."""
         dal = self._dal_factory()
-        wger_client = self._wger_client_factory()
+        wger_client = self._wger_client_factory() if self._wger_client_factory else None
         try:
             plan_service = PlanService(dal)
             export_service = WgerExportService(dal, wger_client)

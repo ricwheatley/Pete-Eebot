@@ -5,6 +5,8 @@ both API key and username/password authentication flows.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -58,6 +60,7 @@ class WgerClient:
 
     def __init__(self, *, timeout: float | None = None, connection_access=None, credentials=None):
         self._connection_access = connection_access
+        self._export_journal = ContextVar('wger_export_journal', default=None)
         self.binding = connection_access.binding if connection_access else None
         self._timezone_name = self.binding.timezone_name if self.binding else str(getattr(settings, "USER_TIMEZONE", "Europe/London"))
         try:
@@ -149,12 +152,42 @@ class WgerClient:
     def _request(self, method: str, path: str, **kwargs) -> Any:
         """Validate a request target before authentication, logging, or retries."""
         url = self._url(path)
+        journal = self._export_journal.get()
+        if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            if journal is not None:
+                return journal.request(method.upper(), path, kwargs.get("json", {}))
+            if self.binding is not None:
+                raise ConnectionUnavailable(
+                    "Bound Wger writes require a durable export intent"
+                )
+            return self._request_once(method, url, **kwargs)
         return self._request_validated(method, url, **kwargs)
 
-    @retry_on_network_error(lambda self, status: self._should_retry(status), exception_types=(WgerError,))
-    def _request_validated(self, method: str, path: str, **kwargs) -> Any:
-        """Send an already-validated same-origin request with retry logic."""
+    @contextmanager
+    def export_requests(self, journal):
+        token = self._export_journal.set(journal)
+        try:
+            yield
+        finally:
+            self._export_journal.reset(token)
 
+    def _export_request(self, method, path, **kwargs):
+        """Journal-owned transport. Only reads have automatic transport retries."""
+        url = self._url(path)
+        if method == "GET":
+            return self._request_validated(method, url, **kwargs)
+        if self._export_journal.get() is None:
+            raise ConnectionUnavailable('Export mutations require an active journal')
+        return self._request_once(method, url, **kwargs)
+
+    @retry_on_network_error(
+        lambda self, status: self._should_retry(status), exception_types=(WgerError,)
+    )
+    def _request_validated(self, method: str, path: str, **kwargs) -> Any:
+        """Retry an already-validated read. Never retry a provider mutation here."""
+        return self._request_once(method, path, **kwargs)
+
+    def _request_once(self, method: str, path: str, **kwargs) -> Any:
         if self.debug_api:
             log_utils.debug(f"[wger.api] {method} {path} kwargs={kwargs}")
 
@@ -265,7 +298,7 @@ class WgerClient:
         resolved_category = category_id or self.DEFAULT_CUSTOM_EXERCISE_CATEGORY
         resolved_language = language_id or self.DEFAULT_CUSTOM_EXERCISE_LANGUAGE
 
-        translation = self.find_exercise_translation(
+        translation = None if self._export_journal.get() is not None else self.find_exercise_translation(
             name=name,
             language_id=resolved_language,
         )

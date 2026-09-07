@@ -1,8 +1,9 @@
-# Profile-owned provider connections (13a)
+# Profile-owned provider connections (13a/13b)
 
 The [delivery plan](refactor_delivery_plan.md) owns sequence and activation gates.
-13a supplies durable selection and source lifecycle; it does not establish Wger
-remote-object or evidence ownership. [12's authority restrictions](profile_authority_contracts.md),
+13a supplies durable selection and source lifecycle.
+[13b supplies connection-owned exports](wger_export_contracts.md); evidence ownership
+remains in 14. [12's authority restrictions](profile_authority_contracts.md),
 [W01's provider baseline](wger_payload_outcome_contracts.md) and
 [W02's performance contracts](exercise_performance_contracts.md) remain in force.
 
@@ -208,11 +209,13 @@ reviewed policy. 14 owns ambiguous historical Wger evidence/derived-result revie
 Only the immutable Wger legacy slot can construct an operational client.
 Additional registered Wger connections are **execution-disabled**, even after the
 legacy source disconnects or profile defaults change. Registration/credential
-storage is not activation. Export entry points reject an explicitly different
-stored plan owner before readiness or remote work; null plans retain the existing
-single-account compatibility lane without being adopted. **13b still owns plan-to-
-connection export selection, authoritative remote mappings, replacement/cleanup
-and retry ledgers.** Names/dates/public routine visibility remain insufficient.
+storage is not activation. 13b selects exports from the persisted plan owner,
+requires a matching immutable binding and retains the same second-account gate.
+Null-owned plans are now export-ineligible; old export history is retained without
+adoption. New exports journal writes and acknowledged IDs, verify staging before
+promotion, and retire only the recorded predecessor. Names/dates/public visibility
+confer no authority. See [the export contract](wger_export_contracts.md) for the
+explicit transition, UUID catalog check, retry keys, lost responses and recovery.
 
 14 still owns source-scoped Wger log keys, empty-window reconciliation and
 assessment evidence; 15 owns scoped derived facts and the legacy TM policy.

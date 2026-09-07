@@ -66,6 +66,18 @@ additive schema retains old data, but binary rollback must respect ledger gates
 and must not restore default-following ingestion in a multi-profile installation.
 No downgrade or production rollback was performed.
 
+The additive 13b revision `20260907_wger_connection_exports` creates empty export
+installation/source, intent, operation, object and current-week tables. It retains
+`wger_export_log` and all historical plan/evidence rows unchanged. Composite keys
+bind plans, profiles, immutable sources, installation/table-scoped resource IDs and
+current routines to their originating intent. Triggers retain immutable provenance,
+forward phases and retired mappings; one unfinished intent per connection/week and
+one routine per intent are enforced. A plan with export provenance cannot be
+reparented/deleted. Null plans cannot export; migration/startup never attribute them.
+See [export contracts](wger_export_contracts.md) for same-identity recovery, explicit
+unknown-outcome limits and rollback. Use the runner; do not erase the ledger or
+manually stamp through an unknown provider outcome.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

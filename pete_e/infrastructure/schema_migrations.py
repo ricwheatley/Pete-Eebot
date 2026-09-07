@@ -40,6 +40,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260906_profile_scope_structured_running",
     "20260906_w02_exercise_performance",
     "20260907_profile_provider_connections",
+    "20260907_wger_connection_exports",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -596,6 +597,18 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
            AND EXISTS (SELECT 1 FROM pg_trigger
                        WHERE tgrelid=to_regclass('public.provider_connections')
                          AND tgname='provider_connection_identity_immutable')
+        """,
+    ),
+    SchemaProbe(
+        "20260907_wger_connection_exports",
+        "Connection-owned Wger intents, operations and routine pointers",
+        """
+        SELECT to_regclass('public.wger_export_sources') IS NOT NULL
+          AND to_regclass('public.wger_export_weeks') IS NOT NULL
+          AND to_regclass('public.ux_wger_export_pending_week') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger
+                      WHERE tgrelid=to_regclass('public.wger_export_operations')
+                        AND tgname='wger_export_operation_immutable')
         """,
     ),
 )

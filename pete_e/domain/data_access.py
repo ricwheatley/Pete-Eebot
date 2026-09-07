@@ -396,20 +396,3 @@ class DataAccessLayer(ABC):
     def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
         pass
         """Perform save validation log."""
-
-    @abstractmethod
-    def was_week_exported(self, plan_id: int, week_number: int) -> bool:
-        pass
-        """Perform was week exported."""
-
-    @abstractmethod
-    def record_wger_export(
-        self,
-        plan_id: int,
-        week_number: int,
-        payload: Dict[str, Any],
-        response: Optional[Dict[str, Any]] = None,
-        routine_id: Optional[int] = None,
-    ) -> None:
-        pass
-        """Perform record wger export."""

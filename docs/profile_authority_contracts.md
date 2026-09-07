@@ -93,7 +93,7 @@ outputs do not prove their source evidence was owned.
 | API logs/status/Prometheus; browser status/logs/alerts/scheduler/jobs/history | Global read authority before loading. Job requester metadata does not authorize all job output. Owner navigation reflects restriction. | 16 job visibility and connection-aware operation reports; 18 retained diagnostics inventory |
 | `/sse`, `/healthz`, `/readyz` | Clock-only stream, liveness and coarse readiness remain unchanged; no athlete data | No personal-data target |
 | `plan.py`, `status_sync.py`, browser operations | Global command gate before execution; API key remains explicit trusted global actor | 16 durable targets, execution-time authority, recipient/time-zone/lock policies |
-| Provider ingestion/export/reconciliation | 13a durably binds source/profile/client selection; additional Wger execution remains gated | 13b exports; 14 reconcile isolation; 15 derived decisions |
+| Provider ingestion/export/reconciliation | 13a durably binds source/profile/client selection; additional Wger execution remains gated | 13b export state implemented; 14 reconcile isolation; 15 derived decisions |
 | `ContextAssembler` and coordinator | Coordinator already executes; optional evidence assembler is unwired. No algorithm or prescription change in 12. | 17a context; 17b wiring and actual prescription propagation |
 
 ## Connection identity and staged rollout
@@ -133,10 +133,11 @@ The existing configured source is explicitly bound into an immutable legacy slot
 only that Wger slot can execute. There is no dynamic fallback after disconnect,
 failed credentials or a changed/deactivated default. Additional health sources
 support explicit manual selection; source-specific scheduling/jobs remain in 16.
-13b owns authoritative export/replacement state and 14/15 still own Wger evidence
-and derived facts. Null plans remain the existing single-account export lane,
-not historically adopted plans. These policies supersede 12's unresolved 13a
-choices; erasure/transfer/source-replacement and historical attribution still
+13b implements [authoritative export/replacement state](wger_export_contracts.md);
+14/15 still own Wger evidence and derived facts. Null plans are now export-ineligible,
+and historical export rows never authorize remote reuse/deletion. New exports
+require a persisted owner and retain their immutable connection across retries.
+These policies supersede 12's unresolved 13a choices; erasure/transfer/source-replacement and historical attribution still
 require separately scoped review.
 
 Do not enable a second Wger connection until 13a/13b/14 have safe selection,

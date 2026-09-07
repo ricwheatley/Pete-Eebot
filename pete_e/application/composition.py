@@ -241,7 +241,6 @@ def provide_wger_export_service(
 ) -> WgerExportService:
     return WgerExportService(
         dal=dal,
-        wger_client=wger_client,
         validation_service=validation_service or provide_validation_service(dal=dal),
     )
 

@@ -207,7 +207,6 @@ class Orchestrator:
         try:
             self.plan_generation_service = PlanGenerationService(
                 dal_factory=lambda: self.dal,
-                wger_client_factory=lambda: self.wger_client,
             )
             log_utils.info("PlanGenerationService initialized successfully.")
         except Exception as exc:  # defensive guard

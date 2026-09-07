@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from pete_e.application.services import WgerExportService
+from tests.payload_export_harness import PayloadExportHarness as WgerExportService
 
 
 class StubValidationService:
@@ -78,7 +78,7 @@ def test_export_service_builds_payload_and_records(monkeypatch: pytest.MonkeyPat
 
     assert result["status"] == "exported"
     assert dal.was_week_exported_calls == []  # force overwrite bypasses idempotency check
-    assert client.calls == ["routine:Pete-E Week 2024-06-03", "delete:11"]
+    assert client.calls == []  # Payload seam never performs routine lookup/deletion.
     assert dal.export_logs and dal.export_logs[0]["payload"]["days"][0]["exercises"][0]["sets"] == 3
     """Perform test export service builds payload and records."""
 

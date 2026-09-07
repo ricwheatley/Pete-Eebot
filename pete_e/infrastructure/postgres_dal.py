@@ -3665,21 +3665,8 @@ class PostgresDal(PlanRepository):
     # ----------------------------------------------
     # --- Export & Validation Logging ---
     # ----------------------------------------------
-    def was_week_exported(self, plan_id: int, week_number: int) -> bool:
-        sql = "SELECT 1 FROM wger_export_log WHERE plan_id = %s AND week_number = %s LIMIT 1;"
-        with self._get_cursor(use_dict_row=False) as cur:
-            cur.execute(sql, (plan_id, week_number))
-            return cur.fetchone() is not None
-        """Perform was week exported."""
-
-    def record_wger_export(self, plan_id: int, week_number: int, payload: Dict[str, Any], response: Optional[Dict[str, Any]] = None, routine_id: Optional[int] = None):
-        body = json.dumps(payload, sort_keys=True)
-        checksum = hashlib.sha1(f"{plan_id}:{week_number}:{body}".encode("utf-8")).hexdigest()
-        sql = "INSERT INTO wger_export_log(plan_id, week_number, payload_json, response_json, checksum, routine_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (plan_id, week_number, checksum) DO NOTHING;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id, week_number, Json(payload), Json(response or {}), checksum, routine_id))
-        """Perform record wger export."""
-    
+    # Historical wger_export_log rows are retained by migration only. Operational
+    # exports use PostgresWgerExportRepository; unscoped skip/write ports are retired.
     def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
         # This was just a log message, so we'll keep it that way.
         log_utils.info(f"[VALIDATION] {tag}: {adjustments}")
