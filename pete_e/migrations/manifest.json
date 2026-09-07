@@ -199,6 +199,12 @@
       "filename": "20260906_profile_scope_structured_running.sql",
       "sha256": "d6148883e89ba223f8960164e5f4579e3f353b5e73e9cd7c7439d5aeda1ea1f3",
       "transactional": true
+    },
+    {
+      "revision": "20260906_w02_exercise_performance",
+      "filename": "20260906_w02_exercise_performance.sql",
+      "sha256": "97f22381016a90f5bfd0cf3b7695e809772fa1af722b766c1a7e9f1573116e0e",
+      "transactional": true
     }
   ]
 }

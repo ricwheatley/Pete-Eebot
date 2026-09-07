@@ -26,6 +26,7 @@ from pete_e.infrastructure.plan_persistence import (
     write_full_plan_for_profile,
 )
 from pete_e.domain import schedule_rules
+from pete_e.domain.exercise_performance import ExercisePerformance
 from pete_e.domain.repositories import PlanRepository
 from pete_e.domain.wger_workouts import WgerWorkoutSet
 
@@ -2538,6 +2539,72 @@ class PostgresDal(PlanRepository):
     # ----------------------------------------------
     # --- Wger Catalog & Seeding ---
     # ----------------------------------------------
+    def seed_exercise_performance_metadata(self) -> None:
+        """Seed unknown UUID rules, preserving every existing reviewed value."""
+        with self._get_cursor() as cur:
+            cur.execute("""
+                INSERT INTO exercise_performance_metadata (exercise_uuid)
+                SELECT uuid FROM wger_exercise
+                ON CONFLICT (exercise_uuid) DO NOTHING
+            """)
+
+    def save_exercise_performance_metadata(self, metadata: ExercisePerformance) -> None:
+        """Store explicitly supplied catalog rules; never infer them from names.
+
+        This trusted DAL boundary is not a public edit API or ownership binding.
+        UUID rules may be curated before the exercise is present locally.
+        """
+        with self._get_cursor() as cur:
+            cur.execute("""
+                INSERT INTO exercise_performance_metadata (
+                    exercise_uuid, kind, performance_unit, load_unit, laterality,
+                    repetition_interpretation, metadata_source
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (exercise_uuid) DO UPDATE SET
+                    kind = EXCLUDED.kind,
+                    performance_unit = EXCLUDED.performance_unit,
+                    load_unit = EXCLUDED.load_unit,
+                    laterality = EXCLUDED.laterality,
+                    repetition_interpretation = EXCLUDED.repetition_interpretation,
+                    metadata_source = EXCLUDED.metadata_source
+            """, (
+                metadata.exercise_uuid, metadata.kind.value,
+                metadata.performance_unit.value, metadata.load_unit.value,
+                metadata.laterality.value, metadata.repetition_interpretation.value,
+                metadata.metadata_source,
+            ))
+
+    def get_exercise_performance_metadata(
+        self, exercise_ids: Sequence[int]
+    ) -> Dict[int, ExercisePerformance]:
+        """Resolve current single-installation IDs through UUID, never by name.
+
+        Missing catalog IDs are absent from the result. A known catalog exercise
+        without rules gets explicit unknown metadata. DB failures propagate.
+        This lookup does not retrofit metadata onto historical plans or outcomes.
+        """
+        if not exercise_ids:
+            return {}
+        with self._get_cursor() as cur:
+            cur.execute("""
+                SELECT e.id, e.uuid, m.kind, m.performance_unit, m.load_unit,
+                       m.laterality, m.repetition_interpretation, m.metadata_source
+                FROM wger_exercise e
+                LEFT JOIN exercise_performance_metadata m ON m.exercise_uuid = e.uuid
+                WHERE e.id = ANY(%s)
+            """, (list(exercise_ids),))
+            rows = cur.fetchall()
+        return {
+            row["id"]: ExercisePerformance(
+                exercise_uuid=row["uuid"],
+                **({key: row[key] for key in (
+                    "kind", "performance_unit", "load_unit", "laterality",
+                    "repetition_interpretation", "metadata_source",
+                )} if row["kind"] is not None else {}),
+            )
+            for row in rows
+        }
+
     def upsert_wger_categories(self, categories: List[Dict[str, Any]]) -> None:
         rows = [
             {"id": item["id"], "name": item.get("name") or ""}

@@ -92,6 +92,7 @@ class CatalogSyncService:
             dal.upsert_wger_equipment(equipment)
             dal.upsert_wger_muscles(muscles)
             dal.upsert_wger_exercises_and_relations(processed_exercises)
+            dal.seed_exercise_performance_metadata()
 
             dal.seed_main_lifts(schedule_rules.MAIN_LIFT_IDS)
             dal.seed_default_exercise_programming_metadata(

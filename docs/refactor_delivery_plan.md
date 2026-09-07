@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: W02.** Deliverable [W01](refactor_handoffs/W01.md) is complete.
+- **Next deliverable: 13a.** Deliverable [W02](refactor_handoffs/W02.md) is complete.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -160,7 +160,7 @@ it does not require parallel agents.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 12 | Close exposed reads and define authority contracts | Stage 11 baseline | complete | GPT-6 Astra / High | [12](refactor_handoffs/12.md) |
 | 2 | W01 | Characterize Wger payload and outcome behaviour | 12 | complete | Astra / High | [W01](refactor_handoffs/W01.md) |
-| 3 | W02 | Exercise performance metadata and validation | W01 | planned | Astra / High | - |
+| 3 | W02 | Exercise performance metadata and validation | W01 | complete | Astra / High | [W02](refactor_handoffs/W02.md) |
 | 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | planned | Astra / XHigh design, High implementation | - |
 | 5 | 13b | Connection-owned Wger export and replacement | 13a | planned | Astra / XHigh | - |
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | planned | Astra / XHigh | - |
@@ -397,8 +397,11 @@ deployed release and computed provider behavior remain unverified. Integer
 resource IDs are installation/table scoped; exercise UUIDs support cross-server
 catalog identity. Name/date routine matching is not ownership (public routines
 may be returned). Empty/all-skipped imports still reconcile globally, and equal
-export payloads can retain stale routine mappings. W02 can proceed with metadata
-and compatibility validation; 13a/13b/14 retain connection, export and evidence
+export payloads can retain stale routine mappings. W02 has completed UUID catalog
+metadata and canonical target validation with explicit unknown defaults and
+transient per-row omission reasons; see [performance contracts](exercise_performance_contracts.md).
+Legacy plans/provider output remain repetition-shaped. No known-kind production
+rules or historical duration/side evidence were inferred. 13a/13b/14 retain connection, export and evidence
 ownership work and the second-account gate. 17b retains coordinator wiring and
 effective prescription propagation.
 
@@ -432,6 +435,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-06 | Deliverable 12 uses explicit global-command authority for unscoped API/browser workflows; restricts global diagnostic reports and removes public global strength joins. | Assignment or operator role cannot authorize a default that a job resolves later; 16 retains durable target propagation. No new job system or persistence change. |
 | 2026-09-06 | Record initial authority/legacy/source contracts and owner IDs for residuals; retain 17b prescription propagation and W01 next. | Close immediate exposure without changing coaching algorithms, guessing evidence ownership or enabling another Wger account. |
 | 2026-09-06 | Complete W01 with synthetic payload/outcome contracts, pinned 2.5 provider source and explicit live-verification limits; W02 next. | Establish metadata/identity prerequisites, import losses, public routine lookup and export-state risks without changing runtime behavior or delivery order. |
+| 2026-09-07 | Complete W02 with UUID-keyed catalog metadata, canonical target validation, unknown-only seeding and transient omission coverage; 13a next. | Existing integer-ID/name seeds cannot prove performance rules. Preserve legacy plan/provider output; W04 owns adoption, 14/15 own durable omission/evidence propagation. Disposable PostgreSQL verified retained data and repeatable seeding. No scope/order or activation-gate change. |
 
 ## Related references
 
@@ -440,4 +444,5 @@ items instead of assuming 17a implements them implicitly.
 - [Strength programme episodes](strength_programme_episodes.md)
 - [Unified planner](unified_global_planner.md)
 - [Readiness adjustments](readiness_adjustments.md)
+- [Exercise performance contracts](exercise_performance_contracts.md)
 - [Testing](testing.md) and [schema management](schema_management.md)

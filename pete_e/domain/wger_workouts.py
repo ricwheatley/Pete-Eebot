@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Mapping, Protocol, Sequence
 
 
@@ -23,6 +24,41 @@ class WgerWorkoutSet:
     rir: float | None
 
 
+class WgerOutcomeOmissionReason(StrEnum):
+    TIME_UNSUPPORTED = "time_unsupported"
+    DISTANCE_UNSUPPORTED = "distance_unsupported"
+    REPETITIONS_MISSING = "repetitions_missing"
+    REPETITIONS_NONPOSITIVE = "repetitions_nonpositive"
+    OUTSIDE_WINDOW = "outside_window"
+
+
+@dataclass(frozen=True)
+class WgerWorkoutOmission:
+    """An unrepresented provider row, not a zero-valued performed set.
+
+    Identity is still installation scoped and is not owner authority. These
+    diagnostics are transient until 14 persists source-owned evidence. No raw
+    duration, target, side or owner is reconstructed here.
+    """
+
+    source_id: str
+    exercise_id: int
+    performed_at: datetime
+    day: date
+    reason: WgerOutcomeOmissionReason
+
+    @property
+    def status(self) -> str:
+        if self.reason == WgerOutcomeOmissionReason.OUTSIDE_WINDOW:
+            return "excluded"
+        if self.reason in {
+            WgerOutcomeOmissionReason.TIME_UNSUPPORTED,
+            WgerOutcomeOmissionReason.DISTANCE_UNSUPPORTED,
+        }:
+            return "unsupported"
+        return "unavailable"
+
+
 @dataclass(frozen=True)
 class WgerWorkoutImportSummary:
     """Counts and date bounds for one bounded wger reconciliation."""
@@ -34,6 +70,25 @@ class WgerWorkoutImportSummary:
     skipped: int
     stored: int
     dry_run: bool = False
+    omissions: tuple[WgerWorkoutOmission, ...] = ()
+
+    @property
+    def repetition_evidence_status(self) -> str:
+        """Coverage of this response's repetition lane, never all training.
+
+        Old summaries containing only skip counts cannot prove completeness.
+        Empty denotes no accepted repetition rows in a fully represented window;
+        it does not assert no activity, ownership or duration/side coverage.
+        """
+        if self.skipped != len(self.omissions):
+            return "unavailable"
+        if any(
+            self.start_date <= omission.day <= self.end_date
+            and omission.status != "excluded"
+            for omission in self.omissions
+        ):
+            return "partial" if self.accepted else "unavailable"
+        return "available" if self.accepted else "empty"
 
 
 @dataclass(frozen=True)
@@ -46,6 +101,12 @@ class WgerWorkoutIngestResult:
     statuses: Mapping[str, str] = field(default_factory=dict)
     alerts: Sequence[str] = field(default_factory=tuple)
     error: str | None = None
+
+    @property
+    def repetition_evidence_status(self) -> str:
+        if not self.success or self.summary is None:
+            return "unavailable"
+        return self.summary.repetition_evidence_status
 
     def summary_line(self) -> str:
         """Return a compact operator-facing result line."""
@@ -98,4 +159,6 @@ __all__ = [
     "WgerWorkoutIngestor",
     "WgerWorkoutRepository",
     "WgerWorkoutSet",
+    "WgerWorkoutOmission",
+    "WgerOutcomeOmissionReason",
 ]

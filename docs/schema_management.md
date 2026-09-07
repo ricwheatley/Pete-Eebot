@@ -42,6 +42,17 @@ primary key. Historical workouts are not backfilled or reassigned, and Wger
 tables are unchanged. A foreign key uses `ON DELETE RESTRICT` so deleting a
 profile cannot silently orphan or erase source workout history.
 
+The W02 exercise-performance migration creates shared catalog rules keyed by
+exercise UUID, independently of installation-scoped numeric catalog IDs. Existing
+UUIDs receive explicit unknown metadata; no kind/side/duration is inferred from
+names or programming seeds, and no historical plans/logs or ownership change.
+Catalog sync seeds only missing rules and preserves reviewed overrides. Rules
+survive catalog removal intentionally. Use the authoritative runner; see
+[performance contracts](exercise_performance_contracts.md) for the DAL curation
+boundary, canonical units, constraints and compatibility limits. The additive
+table is compatible with the previous binary; no schema downgrade is required
+for a binary rollback (normal startup schema-version gates still apply).
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

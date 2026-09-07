@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Mapping
 # ------------------------------------------------------------------------------
 # Exercise identifiers
 # ------------------------------------------------------------------------------
-# Big Four exercise IDs from the seeded wger catalogue
+# Big Four exercise IDs from the seeded wger catalogue. These installation-scoped
+# programming roles are not UUID performance rules (see exercise_performance.py).
 SQUAT_ID = 615
 BENCH_ID = 73
 DEADLIFT_ID = 184
@@ -596,7 +597,8 @@ def classify_exercise(exercise_id: int | None) -> str:
 ASSISTANCE_1 = {"sets": 3, "reps_low": 10, "reps_high": 12, "rir_cue": 2.0}
 ASSISTANCE_2 = {"sets": 3, "reps_low": 8,  "reps_high": 10, "rir_cue": 2.0}
 
-# Core prescriptions (rep or time envelope, we store reps here)
+# Legacy core repetition envelope. Counts here are not canonical hold seconds;
+# UUID performance metadata must not reinterpret these values. W04 owns mapping.
 CORE_SCHEME = {"sets": 3, "reps_low": 10, "reps_high": 15, "rir_cue": 2.0}
 
 # ------------------------------------------------------------------------------

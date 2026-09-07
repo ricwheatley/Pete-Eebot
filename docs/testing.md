@@ -66,6 +66,16 @@ prescriptions, account ownership or PostgreSQL constraints. See
 [the W01 evidence baseline](wger_payload_outcome_contracts.md) before updating
 fixtures; never refresh them from configured live credentials.
 
+W02 canonical rules/target validation are covered in
+`tests/domain/test_exercise_performance.py`. Omission coverage in
+`tests/infrastructure/test_wger_performance_omissions.py` preserves the W01 wire
+fixtures while distinguishing unsupported/missing rows from an empty repetition
+window. `tests/integration/test_exercise_performance_integration.py` proves
+retained-data upgrade, UUID lookup, metadata constraints and repeatable seeding
+with real PostgreSQL. These checks do not implement or certify timed/side export
+or durable source-owned omission evidence; see
+[the performance contract](exercise_performance_contracts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

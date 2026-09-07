@@ -8,6 +8,12 @@ from typing import Any
 
 from pete_e.domain import schedule_rules
 from pete_e.domain.entities import Plan
+from pete_e.domain.exercise_performance import (
+    ExercisePerformance,
+    PerformanceKind,
+    PerformancePrescription,
+    REPETITION_KINDS,
+)
 
 
 class PrescriptionValidationError(ValueError):
@@ -34,6 +40,53 @@ def _positive_int(value: Any) -> bool:
         return False
     number = float(value)
     return number.is_integer()
+
+
+def validate_performance_prescription(
+    metadata: ExercisePerformance,
+    prescription: PerformancePrescription,
+    *,
+    allow_legacy_repetitions: bool = False,
+) -> str:
+    """Validate canonical targets without converting units or expanding sides.
+
+    Unknown metadata fails by default. The explicit compatibility option validates
+    only the old repetition shape, returning ``legacy_repetitions`` so it cannot be
+    mistaken for known performance semantics. This does not authorize Wger export.
+    """
+    issues: list[str] = []
+    if metadata.exercise_uuid != prescription.exercise_uuid:
+        issues.append("catalog exercise UUID does not match prescription")
+    if not _positive_int(prescription.sets):
+        issues.append("missing or invalid sets")
+    kind = metadata.kind
+    legacy = kind == PerformanceKind.UNKNOWN
+    if legacy and not allow_legacy_repetitions:
+        issues.append("exercise performance metadata is unknown")
+    if kind in REPETITION_KINDS or legacy:
+        if not _positive_int(prescription.repetitions):
+            issues.append("missing or invalid repetitions")
+        if prescription.duration_seconds is not None:
+            issues.append("repetition prescription cannot contain duration_seconds")
+    else:
+        if not _positive_number(prescription.duration_seconds):
+            issues.append("duration_seconds must be finite and positive")
+        if prescription.repetitions is not None:
+            issues.append("timed prescription cannot contain repetitions")
+
+    load = prescription.external_load_kg
+    if kind in {PerformanceKind.WEIGHTED_REPETITIONS, PerformanceKind.WEIGHTED_HOLD}:
+        if not _positive_number(load):
+            issues.append("weighted performance requires positive external_load_kg")
+    elif load is not None:
+        # Bodyweight can include added load; null and zero remain distinct.
+        if isinstance(load, bool) or not (_positive_number(load) or load == 0):
+            issues.append("external_load_kg must be finite and nonnegative")
+        elif kind in {PerformanceKind.DURATION_HOLD, PerformanceKind.TIME_ACTIVITY} and load != 0:
+            issues.append("unweighted timed performance cannot contain external load")
+    if issues:
+        raise PrescriptionValidationError(issues)
+    return "legacy_repetitions" if legacy else "explicit"
 
 
 def required_training_max_codes() -> tuple[str, ...]:
@@ -153,6 +206,7 @@ __all__ = [
     "calculate_target_weight",
     "required_training_max_codes",
     "validate_plan_prescriptions",
+    "validate_performance_prescription",
     "validate_training_maxes",
     "validate_wger_payload_prescriptions",
 ]

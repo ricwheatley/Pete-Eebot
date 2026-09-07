@@ -112,6 +112,12 @@ the current first name/date match is not owner authority. Finalize connection
 keys and reconnect policy in 13a, authoritative remote mappings in 13b, and log
 keys/reconciliation in 14. Secrets must not become identity or appear in audit.
 
+W02's [UUID performance metadata](exercise_performance_contracts.md) is shared
+catalog knowledge, not a connection registry or historical evidence attribution.
+Unknown-only seeding and transient omission reasons preserve that distinction.
+14/15 must retain and scope unavailable/unsupported evidence before aggregation;
+an empty repetition import does not prove no activity. No authority gate changes.
+
 Supported rollout starts with one configured account/source bound to one profile.
 Shared accounts, source sharing and automatic rebinding are unsupported until
 explicitly designed and tested; reject them rather than mixing evidence. The

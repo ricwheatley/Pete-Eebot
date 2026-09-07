@@ -5,6 +5,14 @@ not a change to provider output or a claim that performance/ownership work is
 complete. [The delivery plan](refactor_delivery_plan.md) owns sequencing;
 [authority contracts](profile_authority_contracts.md) remain in force.
 
+W02 supersedes only the metadata/omission gaps described below: see
+[exercise performance contracts](exercise_performance_contracts.md). UUID rules
+and canonical target validation now exist; imported skips carry transient
+per-row reasons and repetition-window coverage. Accepted rows, provider requests,
+global reconciliation and derived refresh behavior remain unchanged. This W01
+record describes the original characterization; it is not a claim that W02
+implemented timed/side import/export or durable evidence ownership.
+
 ## Supported contract and evidence levels
 
 The evidenced local compatibility target is **Wger REST API v2, the checked-in

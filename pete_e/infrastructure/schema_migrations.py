@@ -38,6 +38,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260904_profile_scope_nutrition_logs",
     "20260905_profile_scope_health_sources",
     "20260906_profile_scope_structured_running",
+    "20260906_w02_exercise_performance",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -571,6 +572,18 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
                      AND confdeltype = 'r'
                )
            AND to_regclass('public.ix_workout_profile_start_time') IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260906_w02_exercise_performance",
+        "UUID catalog performance rules with validated shape",
+        """
+        SELECT to_regclass('public.exercise_performance_metadata') IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conrelid = to_regclass('public.exercise_performance_metadata')
+                 AND conname = 'exercise_performance_shape'
+           )
         """,
     ),
 )

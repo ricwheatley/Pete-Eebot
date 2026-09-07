@@ -28,7 +28,12 @@ def _metric_values(metrics: Sequence[Mapping[str, object]], key: str) -> list[fl
 
 @dataclass
 class Exercise:
-    """Single exercise performed within a workout."""
+    """Legacy repetition prescription with an installation-scoped catalog ID.
+
+    Canonical UUID performance rules/targets live in exercise_performance.py.
+    W04 owns adopting those values in plans; names and rep counts here cannot
+    establish historical duration or side evidence.
+    """
 
     id: int | None
     name: str

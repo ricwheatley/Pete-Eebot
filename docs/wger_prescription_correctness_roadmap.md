@@ -6,11 +6,16 @@ requirements below remain the product specification for those deliverables.
 
 W01 is complete: [payload and outcome contracts](wger_payload_outcome_contracts.md)
 record the supported local API v2 / 2.5.0 schema baseline, pinned upstream 2.5
-evidence, synthetic contracts and unverified deployed behavior. W02 is next.
+evidence, synthetic contracts and unverified deployed behavior. W02 is complete:
+[performance contracts](exercise_performance_contracts.md) define UUID catalog
+rules, canonical target validation and transient omission evidence. 13a is next.
 Timed/distance logs are currently skipped, targets/rest/session context are lost,
 and duration/side comments do not implement provider semantics. Keep the
 single-account gate and deliverable 12's unavailable profile strength responses.
 No provider output or coaching algorithm changed in W01.
+W02 also preserves provider output and coaching algorithms. Existing plans keep
+their repetition shape; new canonical timed/side targets require W04 mapping.
+All production metadata seeds are explicitly unknown until reviewed by UUID.
 
 This roadmap records future implementation stages. Stage 9 does not change the
 Wger schema, algorithms, exporter payloads, or settings.

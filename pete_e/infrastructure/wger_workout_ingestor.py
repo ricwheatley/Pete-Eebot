@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 
 from pete_e.config import settings
 from pete_e.domain.wger_workouts import (
+    WgerOutcomeOmissionReason,
+    WgerWorkoutOmission,
     WgerWorkoutImportSummary,
     WgerWorkoutIngestResult,
     WgerWorkoutRepository,
@@ -85,6 +87,7 @@ class WgerWorkoutLogIngestor:
         repetition_unit_map = self._load_repetition_unit_map(raw_logs)
         normalized: list[WgerWorkoutSet] = []
         skipped = 0
+        omissions: list[WgerWorkoutOmission] = []
         source_ids: set[str] = set()
 
         for index, raw_log in enumerate(raw_logs):
@@ -97,7 +100,18 @@ class WgerWorkoutLogIngestor:
                 unit_map=unit_map,
                 repetition_unit_map=repetition_unit_map,
             )
-            if workout_set is None or not (start_date <= workout_set.day <= end_date):
+            if isinstance(workout_set, WgerWorkoutOmission):
+                omissions.append(workout_set)
+                skipped += 1
+                continue
+            if not (start_date <= workout_set.day <= end_date):
+                omissions.append(WgerWorkoutOmission(
+                    source_id=workout_set.source_id,
+                    exercise_id=workout_set.exercise_id,
+                    performed_at=workout_set.performed_at,
+                    day=workout_set.day,
+                    reason=WgerOutcomeOmissionReason.OUTSIDE_WINDOW,
+                ))
                 skipped += 1
                 continue
             if workout_set.source_id in source_ids:
@@ -128,6 +142,7 @@ class WgerWorkoutLogIngestor:
             skipped=skipped,
             stored=stored,
             dry_run=dry_run,
+            omissions=tuple(omissions),
         )
         result = WgerWorkoutIngestResult(
             success=True,
@@ -143,7 +158,7 @@ class WgerWorkoutLogIngestor:
         *,
         unit_map: Mapping[str, str],
         repetition_unit_map: Mapping[str, str],
-    ) -> WgerWorkoutSet | None:
+    ) -> WgerWorkoutSet | WgerWorkoutOmission:
         source_id = str(raw_log.get("id") or "").strip()
         if not source_id:
             raise WgerWorkoutValidationError("workout log is missing its source id")
@@ -162,9 +177,18 @@ class WgerWorkoutLogIngestor:
                 f"workout log {source_id} has an invalid exercise id"
             )
 
+        def omitted(reason: WgerOutcomeOmissionReason) -> WgerWorkoutOmission:
+            return WgerWorkoutOmission(
+                source_id=source_id,
+                exercise_id=exercise_id,
+                performed_at=performed_at,
+                day=local_day,
+                reason=reason,
+            )
+
         raw_repetitions = raw_log.get("repetitions", raw_log.get("reps"))
         if raw_repetitions in (None, ""):
-            return None
+            return omitted(WgerOutcomeOmissionReason.REPETITIONS_MISSING)
         repetition_unit_type = self._resolve_repetition_unit_type(
             raw_log.get("repetitions_unit", raw_log.get("repetition_unit")),
             repetition_unit_map,
@@ -174,10 +198,14 @@ class WgerWorkoutLogIngestor:
                 f"workout log {source_id} has an unknown repetition unit"
             )
         if repetition_unit_type != "REPETITIONS":
-            return None
+            return omitted(
+                WgerOutcomeOmissionReason.TIME_UNSUPPORTED
+                if repetition_unit_type == "TIME"
+                else WgerOutcomeOmissionReason.DISTANCE_UNSUPPORTED
+            )
         repetitions = self._decimal(raw_repetitions, "repetitions", source_id)
         if repetitions <= 0:
-            return None
+            return omitted(WgerOutcomeOmissionReason.REPETITIONS_NONPOSITIVE)
         if repetitions != repetitions.to_integral_value():
             raise WgerWorkoutValidationError(
                 f"workout log {source_id} has fractional repetitions"

@@ -23,12 +23,12 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
 
     assert migrations[0].revision == INITIAL_REVISION
     assert migrations[-1].revision == head_revision()
-    assert len(migrations) == 33
+    assert len(migrations) == 34
     assert [migration.filename for migration in migrations] == sorted(
         migration.filename for migration in migrations
     )
     assert all(migration.transactional for migration in migrations)
-    assert migrations[-1].revision == "20260906_profile_scope_structured_running"
+    assert migrations[-1].revision == "20260906_w02_exercise_performance"
     assert migrations[-1].revision in LEGACY_RESET_MISSING_REVISIONS
 
 
