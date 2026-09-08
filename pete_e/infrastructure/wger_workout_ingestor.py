@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
+from uuid import UUID, uuid4
 
 from pete_e.config import settings
 from pete_e.infrastructure.connection_credentials import connection_operation
@@ -43,9 +44,14 @@ class WgerWorkoutLogIngestor:
         self._repository = repository
         self._client = client
         self._connection_access = getattr(client, "_connection_access", None)
-        self.binding = self._connection_access.binding if self._connection_access else None
+        self.binding = (
+            self._connection_access.binding if self._connection_access else None
+        )
         if self.binding:
-            if timezone_name is not None and timezone_name != self.binding.timezone_name:
+            if (
+                timezone_name is not None
+                and timezone_name != self.binding.timezone_name
+            ):
                 raise ValueError("Wger source timezone mismatch")
             timezone_name = self.binding.timezone_name
         self._timezone_name = timezone_name or str(
@@ -89,8 +95,25 @@ class WgerWorkoutLogIngestor:
     ) -> WgerWorkoutIngestResult:
         if start_date > end_date:
             raise WgerWorkoutValidationError("start date must be on or before end date")
+        try:
+            return self._fetch_and_reconcile(
+                start_date=start_date, end_date=end_date, dry_run=dry_run
+            )
+        except Exception:
+            if self.binding is not None and not dry_run:
+                self._repository.record_wger_import_failure(
+                    binding=self.binding,
+                    start_date=start_date,
+                    end_date=end_date,
+                )
+            raise
 
-        raw_logs = list(self._client.get_workout_logs(start_date, end_date) or [])
+    def _fetch_and_reconcile(self, *, start_date, end_date, dry_run):
+        import_id = uuid4()
+        response = self._client.get_workout_logs(start_date, end_date)
+        if self.binding is not None and not isinstance(response, list):
+            raise WgerWorkoutValidationError("Complete source response is unavailable")
+        raw_logs = list(response or [])
         unit_map = self._load_weight_unit_map(raw_logs)
         repetition_unit_map = self._load_repetition_unit_map(raw_logs)
         normalized: list[WgerWorkoutSet] = []
@@ -113,13 +136,15 @@ class WgerWorkoutLogIngestor:
                 skipped += 1
                 continue
             if not (start_date <= workout_set.day <= end_date):
-                omissions.append(WgerWorkoutOmission(
-                    source_id=workout_set.source_id,
-                    exercise_id=workout_set.exercise_id,
-                    performed_at=workout_set.performed_at,
-                    day=workout_set.day,
-                    reason=WgerOutcomeOmissionReason.OUTSIDE_WINDOW,
-                ))
+                omissions.append(
+                    WgerWorkoutOmission(
+                        source_id=workout_set.source_id,
+                        exercise_id=workout_set.exercise_id,
+                        performed_at=workout_set.performed_at,
+                        day=workout_set.day,
+                        reason=WgerOutcomeOmissionReason.OUTSIDE_WINDOW,
+                    )
+                )
                 skipped += 1
                 continue
             if workout_set.source_id in source_ids:
@@ -132,6 +157,14 @@ class WgerWorkoutLogIngestor:
         normalized = self._assign_set_numbers(normalized)
         exercise_ids = sorted({item.exercise_id for item in normalized})
 
+        exercise_uuids = {}
+        if self.binding is not None:
+            for exercise_id in exercise_ids:
+                remote = self._client.get_workout_exercise_identity(exercise_id)
+                if int(remote["id"]) != exercise_id:
+                    raise WgerWorkoutValidationError("Source exercise ID mismatch")
+                exercise_uuids[exercise_id] = UUID(str(remote["uuid"]))
+
         if dry_run:
             self._repository.validate_wger_exercise_ids(exercise_ids)
             stored = 0
@@ -140,6 +173,11 @@ class WgerWorkoutLogIngestor:
                 start_date=start_date,
                 end_date=end_date,
                 workout_sets=normalized,
+                binding=self.binding,
+                import_id=import_id,
+                omissions=omissions,
+                raw_logs=raw_logs,
+                exercise_uuids=exercise_uuids,
             )
 
         summary = WgerWorkoutImportSummary(
@@ -151,6 +189,8 @@ class WgerWorkoutLogIngestor:
             stored=stored,
             dry_run=dry_run,
             omissions=tuple(omissions),
+            connection_id=self.binding.id if self.binding else None,
+            import_id=import_id if not dry_run and self.binding else None,
         )
         result = WgerWorkoutIngestResult(
             success=True,
@@ -171,7 +211,9 @@ class WgerWorkoutLogIngestor:
         if not source_id:
             raise WgerWorkoutValidationError("workout log is missing its source id")
 
-        performed_at, local_day = self._parse_performed_at(raw_log.get("date"), source_id)
+        performed_at, local_day = self._parse_performed_at(
+            raw_log.get("date"), source_id
+        )
 
         raw_exercise_id = raw_log.get("exercise", raw_log.get("exercise_id"))
         try:
@@ -192,6 +234,9 @@ class WgerWorkoutLogIngestor:
                 performed_at=performed_at,
                 day=local_day,
                 reason=reason,
+                session_id=str(raw_log.get("session", raw_log.get("workout")))
+                if raw_log.get("session", raw_log.get("workout")) is not None
+                else None,
             )
 
         raw_repetitions = raw_log.get("repetitions", raw_log.get("reps"))
@@ -252,7 +297,9 @@ class WgerWorkoutLogIngestor:
             rir=rir,
         )
 
-    def _parse_performed_at(self, raw_value: Any, source_id: str) -> tuple[datetime, date]:
+    def _parse_performed_at(
+        self, raw_value: Any, source_id: str
+    ) -> tuple[datetime, date]:
         if isinstance(raw_value, datetime):
             parsed = raw_value
         elif isinstance(raw_value, date):
@@ -452,7 +499,9 @@ class WgerWorkoutLogIngestor:
         return value
 
     @staticmethod
-    def _assign_set_numbers(workout_sets: Sequence[WgerWorkoutSet]) -> list[WgerWorkoutSet]:
+    def _assign_set_numbers(
+        workout_sets: Sequence[WgerWorkoutSet],
+    ) -> list[WgerWorkoutSet]:
         ordered = sorted(
             workout_sets,
             key=lambda item: (

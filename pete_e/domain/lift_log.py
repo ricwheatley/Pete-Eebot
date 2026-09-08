@@ -30,13 +30,24 @@ def append_log_entry(
 
 
 def get_history_for_exercise(
-    dal: DataAccessLayer, exercise_id: int, last_n: int | None = None
+    dal: DataAccessLayer,
+    exercise_id: int,
+    last_n: int | None = None,
+    *,
+    profile_id: int | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> List[Dict[str, Any]]:
     """
     Retrieves history for an exercise using the provided DAL.
     Includes set_number for clarity.
     """
-    log = dal.load_lift_log(exercise_ids=[exercise_id])
+    log = dal.load_lift_log(
+        exercise_ids=[exercise_id],
+        profile_id=profile_id,
+        start_date=start_date,
+        end_date=end_date,
+    )
     entries = log.get(str(exercise_id), [])
 
     # Ensure set_number is included if not already

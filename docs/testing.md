@@ -96,6 +96,16 @@ production second-account gate. Older readiness/payload-only fixtures explicitly
 use `tests/payload_export_harness.py` to replace the coordinator; they are not
 ownership or remote-lifecycle evidence. See [export contracts](wger_export_contracts.md).
 
+14's source evidence/assessment contracts are in
+`tests/integration/test_wger_evidence_integration.py`: retained historical quarantine,
+installation/table keys, scoped empty/subwindows, moved logs, immutable provenance,
+raw/omitted/failed windows, malformed pagination, UUID drift, idempotency, atomic
+assessment/TM writes, calibration, lifecycle/default changes and failure isolation.
+This uses the authoritative runner and real PostgreSQL; bound Wger clients use
+synthetic read-only transport and temporary synthetic credentials. The existing
+normalization/AMRAP/progression unit fixtures explicitly replace evidence ports;
+they are not source-ownership or live-provider proof. See [14's contract](wger_evidence_contracts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

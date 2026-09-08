@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Mapping, Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence
+from uuid import UUID
+
+from pete_e.domain.provider_connection import ProviderConnection
 
 
 @dataclass(frozen=True)
@@ -36,9 +39,9 @@ class WgerOutcomeOmissionReason(StrEnum):
 class WgerWorkoutOmission:
     """An unrepresented provider row, not a zero-valued performed set.
 
-    Identity is still installation scoped and is not owner authority. These
-    diagnostics are transient until 14 persists source-owned evidence. No raw
-    duration, target, side or owner is reconstructed here.
+    Identity is still installation scoped and is not owner authority.
+    The bound importer persists these alongside its raw response and window.
+    No duration, target, side or owner is reconstructed here.
     """
 
     source_id: str
@@ -46,6 +49,7 @@ class WgerWorkoutOmission:
     performed_at: datetime
     day: date
     reason: WgerOutcomeOmissionReason
+    session_id: str | None = None
 
     @property
     def status(self) -> str:
@@ -71,6 +75,8 @@ class WgerWorkoutImportSummary:
     stored: int
     dry_run: bool = False
     omissions: tuple[WgerWorkoutOmission, ...] = ()
+    connection_id: UUID | None = None
+    import_id: UUID | None = None
 
     @property
     def repetition_evidence_status(self) -> str:
@@ -149,11 +155,70 @@ class WgerWorkoutRepository(Protocol):
         start_date: date,
         end_date: date,
         workout_sets: Sequence[WgerWorkoutSet],
+        binding: ProviderConnection,
+        import_id: UUID,
+        omissions: Sequence[WgerWorkoutOmission],
+        raw_logs: Sequence[Mapping[str, Any]],
+        exercise_uuids: Mapping[int, UUID],
     ) -> int:
         """Atomically replace the supplied inclusive source window."""
 
+    def record_wger_import_failure(
+        self, *, binding: ProviderConnection, start_date: date, end_date: date
+    ) -> None:
+        """Retain unavailable coverage without deleting the last observations."""
+
+
+@dataclass(frozen=True)
+class WgerLiftEvidence:
+    """Source-selected history and durable coverage, held under a source lease.
+
+    IDs and these diagnostic values do not grant authority. Persistence rechecks
+    the source, plan and exact current input rows before accepting results.
+    """
+
+    binding: ProviderConnection
+    start_date: date
+    end_date: date
+    exercise_ids: tuple[int, ...]
+    rows: tuple[Mapping[str, Any], ...]
+    days: tuple[Mapping[str, Any], ...]
+
+    @property
+    def status(self) -> str:
+        if len(self.days) != (self.end_date - self.start_date).days + 1 or any(
+            not day["complete"] or day["invalidated"] for day in self.days
+        ):
+            return "unavailable"
+        if any(not row.get("catalog_matches", True) for row in self.rows):
+            return "unavailable"
+        omitted = [row for row in self.rows if row.get("omission_reason")]
+        accepted = [row for row in self.rows if not row.get("omission_reason")]
+        if omitted:
+            if accepted:
+                return "partial"
+            return (
+                "unsupported"
+                if all(
+                    row["omission_reason"]
+                    in {"time_unsupported", "distance_unsupported"}
+                    for row in omitted
+                )
+                else "unavailable"
+            )
+        return "available" if accepted else "empty"
+
+    def lift_history(self) -> dict[str, list[dict[str, Any]]]:
+        if self.status not in {"available", "empty"}:
+            raise ValueError(f"Scoped repetition evidence is {self.status}")
+        result: dict[str, list[dict[str, Any]]] = {}
+        for row in self.rows:
+            result.setdefault(str(row["exercise_id"]), []).append(dict(row))
+        return result
+
 
 __all__ = [
+    "WgerLiftEvidence",
     "WgerWorkoutImportSummary",
     "WgerWorkoutIngestResult",
     "WgerWorkoutIngestor",

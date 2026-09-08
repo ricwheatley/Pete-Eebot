@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import contextmanager
+from types import SimpleNamespace
 from datetime import date, timedelta
 from typing import Any, Dict, List
 
@@ -53,6 +55,7 @@ def _make_plan_rows() -> List[Dict[str, Any]]:
     return [
         {
             "id": 2001,
+            "plan_profile_id": None,
             "exercise_id": 501,
             "day_of_week": 1,
             "sets": 5,
@@ -143,7 +146,7 @@ def test_calibrate_plan_week_can_skip_persistence(monkeypatch: pytest.MonkeyPatc
     """Perform test calibrate plan week can skip persistence."""
 
 
-def test_profile_owned_calibration_uses_plan_owner_health_and_global_lift_log(
+def test_profile_owned_calibration_uses_plan_owner_health_and_scoped_lift_log(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     week_start = date(2026, 9, 7)
@@ -159,6 +162,16 @@ def test_profile_owned_calibration_uses_plan_owner_health_and_global_lift_log(
         def __post_init__(self) -> None:
             super().__post_init__()
             self.health_calls: list[tuple[int | None, date, date]] = []
+
+        def load_lift_log(self, *args, **kwargs):
+            raise AssertionError("owned calibration must not read global lift history")
+
+        @contextmanager
+        def wger_evidence_for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
+            assert plan_id == 10 and exercise_ids == [501]
+            assert start_date is None and end_date == week_start - timedelta(days=1)
+            yield SimpleNamespace(binding=SimpleNamespace(profile_id=41), status="available",
+                                  lift_history=lambda: self.lift_history)
 
         def get_historical_metrics(self, days: int):  # pragma: no cover - guard
             raise AssertionError("profile calibration must not query global health")
@@ -195,7 +208,7 @@ def test_profile_owned_calibration_uses_plan_owner_health_and_global_lift_log(
 
     dal = ScopedDal(
         plan_rows,
-        {"501": [{"weight": 100.0, "rir": 1.0}]},
+        {"501": [{"weight_kg": 100.0, "rir": 1.0}]},
         [],
         [],
     )
@@ -222,7 +235,8 @@ def test_profile_owned_calibration_uses_plan_owner_health_and_global_lift_log(
         persist=False,
     )
 
-    assert captured["lift_history"] == dal.lift_history
+    assert captured["lift_history"]["501"][0]["weight"] == 100.0
+    assert captured["lift_history"]["501"][0]["weight_kg"] == 100.0
     assert {row["health_owner"] for row in captured["recent_metrics"]} == {41}
     assert {row["health_owner"] for row in captured["baseline_metrics"]} == {41}
     assert dal.health_calls

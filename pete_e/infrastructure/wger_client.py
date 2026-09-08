@@ -232,6 +232,8 @@ class WgerClient:
         current_params = params.copy() if params else {}
         seen_urls: set[str] = set()
         page_count = 0
+        strict_workout = self.binding is not None and "/workoutlog/" in current_url
+        expected_count = None
 
         while current_url:
             request_url = self._url_policy.request_url(current_url, current_params)
@@ -243,6 +245,16 @@ class WgerClient:
 
             data = self._request("GET", current_url, params=current_params)
             page_count += 1
+            if strict_workout:
+                if (not isinstance(data, dict) or not isinstance(data.get("results"), list)
+                    or "next" not in data):
+                    raise WgerError("Incomplete workout-log page; evidence window is unavailable")
+                if "count" in data:
+                    count = data["count"]
+                    if (isinstance(count, bool) or not isinstance(count, int) or count < 0
+                        or (expected_count is not None and count != expected_count)):
+                        raise WgerError("Inconsistent workout-log pagination count")
+                    expected_count = count
             if not isinstance(data, dict):
                 break
 
@@ -259,6 +271,8 @@ class WgerClient:
             except WgerUrlPolicyError as exc:
                 raise WgerError(str(exc)) from None
             current_params = {}
+        if strict_workout and expected_count is not None and len(items) != expected_count:
+            raise WgerError("Incomplete workout-log pagination count")
         return items
 
     def find_exercise_translation(
@@ -339,6 +353,11 @@ class WgerClient:
         """Perform ensure custom exercise."""
 
     # --- Catalog & Log Reading ---
+    @connection_operation
+    def get_workout_exercise_identity(self, exercise_id: int) -> dict:
+        """Read catalog identity on this source's installation, never by name."""
+        return self._request("GET", f"/exercise/{exercise_id}/")
+
     def get_workout_logs(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
         """Fetch workout logs covering an inclusive local-date range."""
 

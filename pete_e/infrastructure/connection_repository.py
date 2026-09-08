@@ -123,7 +123,7 @@ class PostgresConnectionRepository:
                     and not binding.legacy_default
                 ):
                     raise ConnectionUnavailable(
-                        "Additional Wger execution is disabled until 13b/14 gates pass"
+                        "Additional Wger execution is disabled until all selection, export, evidence and consumer gates pass"
                     )
                 yield conn
 

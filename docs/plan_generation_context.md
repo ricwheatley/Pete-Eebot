@@ -69,7 +69,7 @@ and health ownership. Stage 11 changes only structured provider running input:
 | Athlete reference | Persisted active default profile, with legacy profile settings fallback |
 | Generation date | Required plan start-date argument supplied by the caller |
 | Running goal | Complete `profile_running_goals` row for the stable profile ID; complete global settings goal when the row is absent or the legacy path has no persisted profile/repository |
-| Training maxes | Managed episode profile history over null-profile legacy fallback per lift; null-profile legacy history for unmanaged callers |
+| Training maxes | Source-verified managed episode profile history over null-profile legacy fallback per lift; null-profile legacy history for unmanaged callers |
 | Health observations | `ProfileHealthReader` over `get_health_history_for_profile`, ending the day before generation |
 | Running observations | `ProfileRunningReader` over `get_recent_running_workouts_for_profile`, ending the day before generation |
 
@@ -169,3 +169,9 @@ The unrestricted `get_recent_running_workouts` remains only behind the legacy
 morning readiness, lifecycle generation, or coach-state running load. No global
 workout refresh is required for scoped planning; legacy `daily_summary`
 refreshes remain for unrelated compatibility consumers.
+
+14's [evidence contract](wger_evidence_contracts.md) now supplies managed assessment
+inputs from the plan owner's immutable Wger source. Unproven historical owned TMs
+are retained/quarantined and excluded from effective owned values. The null-TM
+fallback policy remains in 15. This does not wire the coordinator's broader
+evidence assembler or change effective prescription propagation; both remain 17b.

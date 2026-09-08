@@ -28,7 +28,7 @@ class ProviderConnection:
     legacy_default: bool = False
     connected: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.provider not in {"withings", "dropbox", "wger"}:
             raise ValueError("Unsupported provider")
         if (

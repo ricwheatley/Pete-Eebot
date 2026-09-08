@@ -19,7 +19,11 @@ def run_wger_workout_sync(
     ingestor: WgerWorkoutIngestor | None = None,
     repository: PostgresDal | None = None,
 ) -> WgerWorkoutIngestResult:
-    """Reconcile Wger sets and refresh their existing downstream read models."""
+    """Reconcile owned evidence and refresh the retained legacy read models.
+
+    Those views do not include new owned observations until deliverable 15.
+    A refresh failure does not roll back the committed source import.
+    """
 
     owns_repository = repository is None
     resolved_repository = repository or PostgresDal()

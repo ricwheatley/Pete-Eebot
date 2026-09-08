@@ -41,6 +41,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260906_w02_exercise_performance",
     "20260907_profile_provider_connections",
     "20260907_wger_connection_exports",
+    "20260908_wger_owned_evidence",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -610,6 +611,16 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
                       WHERE tgrelid=to_regclass('public.wger_export_operations')
                         AND tgname='wger_export_operation_immutable')
         """,
+    ),
+    SchemaProbe(
+        "20260908_wger_owned_evidence",
+        "Source-owned observations, coverage and assessment provenance",
+        """SELECT to_regclass('public.wger_evidence_current') IS NOT NULL
+          AND to_regclass('public.wger_evidence_days') IS NOT NULL
+          AND to_regclass('public.strength_evidence_quarantine') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='training_max'
+              AND column_name='source_assessment_id')""",
     ),
 )
 

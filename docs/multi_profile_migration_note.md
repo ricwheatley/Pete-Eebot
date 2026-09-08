@@ -191,13 +191,13 @@ remain unrestricted because neither feeds a coaching decision. No global
 workout refresh or derived running model is needed by scoped planning.
 
 Planning remains deliberately hybrid. Health and structured running are
-profile-scoped; Wger logs, strength workload and volume, lift history,
-adherence, exercise difficulty and Wger export remain transitional global
-facts/state. Shared exercise catalogue metadata remains shared. Prescriptions inherit persisted
+profile-scoped; 13a/13b/14 now scope Wger connections, export and raw evidence/
+assessment inputs. Strength workload/volume, adherence and exercise difficulty
+remain transitional global facts. Shared exercise catalogue metadata remains shared. Prescriptions inherit persisted
 plan ownership. Plan-generation provenance and unified-planner traces
 state that split and do not describe the result as fully profile-isolated.
-Per-profile provider credentials and the prescription-correctness work in
-`docs/wger_prescription_correctness_roadmap.md` remain future work.
+Per-profile provider credentials are implemented in 13a. Remaining prescription
+correctness in `docs/wger_prescription_correctness_roadmap.md` is future work.
 
 Assign every non-owner browser user before expecting profile-derived console or
 API reads to succeed. For example:
@@ -271,10 +271,10 @@ psql "$DATABASE_URL" -c "\copy auth_user_profiles TO 'auth_user_profiles_backup.
 Plan, nutrition, and health observations used for daily coaching, planning,
 calibration, and readiness now have a profile-scoped path. Structured running
 also has a profile-scoped path. Adherence, exercise
-difficulty, Wger/strength evidence, and the legacy mixed summary models remain
-transitional global inputs. Per-profile training evidence is therefore
-the smallest remaining isolation boundary; provider accounts, generation
-locks, and staged Wger prescription correctness remain separate future work.
+difficulty and legacy mixed summary models remain transitional global inputs.
+13a/13b/14 now isolate provider selection, exports and Wger evidence/assessment.
+Scoped derived facts and null-TM eligibility remain in 15; generation locks and
+staged Wger prescription correctness retain their later deliverables.
 
 
 ## Deliverable 12 access restrictions
@@ -298,5 +298,15 @@ Withings/Dropbox/Wger binding, credential rotation, source checkpoints and lifec
 policy. New ingestion follows its immutable binding rather than the current
 default. Migration does not attribute existing records or adopt global checkpoints.
 One lifetime connection per provider/profile is supported; additional Wger execution
-remains disabled through 13b/14. Existing health/running legacy-read eligibility,
+remains disabled until all applicable selection/export/evidence/consumer gates pass. Existing health/running legacy-read eligibility,
 12 authority gates and explicitly unavailable public strength remain unchanged.
+
+## 14 evidence and historical results
+
+[Owned Wger evidence](wger_evidence_contracts.md) retains legacy logs separately,
+scopes reconciliation including empty windows, and records omissions/availability
+and exact managed assessment provenance. Every pre-14 owned result/TM is retained
+and quarantined without source inference; managed TM reads exclude unverified
+owned values. Existing null-owned TM eligibility remains for 15 to settle. Legacy
+strength-derived views do not include new owned imports. Public strength stays
+unavailable and additional Wger accounts remain execution-disabled.

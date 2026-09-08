@@ -69,7 +69,7 @@ inactive-profile and disconnected-source handling, and never redirect work.
 | Health and structured Apple running | Settings-only ID reads null rows; active persisted default combines owned and null rows; other profiles read owned rows only. DAL checks persisted default/active state. Deduplicate before aggregation. | 13a stable ingestion sources; 18 retirement |
 | Nutrition | Same active-default/settings-only read lane; updates check persisted owner/default eligibility and known IDs do not bypass it. | 16 explicit automation targets; 18 retirement |
 | Plans | Effective whole-plan legacy fallback only without an owned active plan or managed episode; explicit IDs require persisted owner or sole active eligible legacy plan. No merge or adoption of historical plans by metadata. | 18 retirement |
-| Training maxima | Owned values first, then per-lift null-owned values for **any** profile missing that lift. This existing policy is broader than health/running. | 15 must settle eligibility and product transition; do not copy default-only policy silently |
+| Training maxima | Source-verified owned values first; 14 retains/quarantines unproven historical owned values. Per-lift null-owned fallback still applies to **any** profile missing an eligible owned value. This is broader than health/running. | 15 must settle eligibility and product transition; do not copy default-only policy silently |
 | Wger logs, strength actuals/adherence/difficulty | No proven historical profile ownership. Withheld from workout reports; retained in trusted coaching compatibility paths. | 14 source evidence and ambiguous derived results; 15 derived consumers |
 
 Do not infer ownership from current default, dates, exercise names, devices,
@@ -150,3 +150,15 @@ resources they protect are actually separated; 16 owns concurrency refinement.
 persisted prescription, preview, trace and Wger output agree. 18 retires legacy
 paths only after migration/retention/rollback evidence. No activation, deployment,
 provider mutation or historical reassignment is authorized by this document.
+
+## 14 evidence boundary
+
+[Source-owned Wger evidence](wger_evidence_contracts.md) now isolates raw logs,
+session references, omissions and observation windows. Managed assessment and
+owned-plan calibration use the persisted plan owner's source and retain leases
+through writes. Known plan IDs/dates/metadata never substitute for source evidence.
+Pre-14 owned results/TMs are retained and quarantined; usable new owned TMs require
+an exact source-assessment reference. Null-TM eligibility remains 15's decision.
+No public strength response or global-command gate is relaxed. Legacy strength
+views do not consume new owned observations; 15 retains remaining consumers and
+additional accounts stay disabled until all applicable gates pass.

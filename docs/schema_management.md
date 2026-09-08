@@ -78,6 +78,20 @@ See [export contracts](wger_export_contracts.md) for same-identity recovery, exp
 unknown-outcome limits and rollback. Use the runner; do not erase the ledger or
 manually stamp through an unknown provider outcome.
 
+The 14 revision `20260908_wger_owned_evidence` creates separate source identity,
+remote-key reservations, immutable import/row history, current/day pointers and
+assessment/input tables. It retains `wger_logs` and does not backfill source
+ownership. Composite FKs protect source/profile/installation/table and plan/input
+relations. New `source_assessment_id` columns start null; all pre-14 owned
+results/TMs are also copied to immutable `strength_evidence_quarantine` and are
+excluded from authoritative managed TM reads until scoped recomputation. Null-owned
+TM eligibility is unchanged. See [the evidence contract](wger_evidence_contracts.md)
+for precise availability, retention and migration decisions. New imports do not
+feed legacy derived views. Use the runner and rehearse on a disposable clone;
+older binaries may reject the ledger or restore unsafe global reconciliation.
+There is no downgrade or tested production rollback. Preserve the ledger and
+backups; do not restore operation by deleting provenance or resetting an installation.
+
 ## Commands
 
 All commands read the application target from the validated `DATABASE_URL` or

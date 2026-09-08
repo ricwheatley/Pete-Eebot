@@ -1,9 +1,9 @@
-# Profile-owned provider connections (13a/13b)
+# Profile-owned provider connections (13a/13b/14)
 
 The [delivery plan](refactor_delivery_plan.md) owns sequence and activation gates.
 13a supplies durable selection and source lifecycle.
-[13b supplies connection-owned exports](wger_export_contracts.md); evidence ownership
-remains in 14. [12's authority restrictions](profile_authority_contracts.md),
+[13b supplies connection-owned exports](wger_export_contracts.md);
+[14 supplies owned evidence and assessment inputs](wger_evidence_contracts.md). [12's authority restrictions](profile_authority_contracts.md),
 [W01's provider baseline](wger_payload_outcome_contracts.md) and
 [W02's performance contracts](exercise_performance_contracts.md) remain in force.
 
@@ -217,11 +217,14 @@ promotion, and retire only the recorded predecessor. Names/dates/public visibili
 confer no authority. See [the export contract](wger_export_contracts.md) for the
 explicit transition, UUID catalog check, retry keys, lost responses and recovery.
 
-14 still owns source-scoped Wger log keys, empty-window reconciliation and
-assessment evidence; 15 owns scoped derived facts and the legacy TM policy.
-Reconciliation still uses the legacy global Wger tables, which is why another
-account cannot execute. W02 UUID rules remain unknown-only production seeds;
-omissions/window coverage remain transient and never prove zero activity.
+14 now writes source-owned observations, raw responses, omissions and durable
+window coverage into separate evidence tables. Scoped empty imports retain other
+sources and all legacy history; managed assessment/calibration use leased owned
+inputs. Pre-14 owned results/TMs are retained and quarantined without attribution.
+15 still owns derived facts, remaining consumers and legacy TM eligibility;
+additional Wger execution stays disabled until all applicable gates pass. Legacy
+strength views do not include the new owned imports. W02 UUID rules remain
+unknown-only production seeds; empty repetition evidence never proves zero activity.
 Public strength remains explicitly unavailable. Provider payloads/coaching
 algorithms, W03/W04/W05, and 17b coordinator wiring/prescription propagation are
 unchanged. See [13a's handoff](refactor_handoffs/13a.md) for exact verification.

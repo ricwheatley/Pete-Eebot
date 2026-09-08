@@ -6,6 +6,14 @@ The [working plan](refactor_delivery_plan.md) owns sequencing; [W01's wire and
 identity evidence](wger_payload_outcome_contracts.md) and [12's authority
 gates](profile_authority_contracts.md) remain applicable.
 
+14 supersedes the transient/global persistence limitations below. See
+[source-owned evidence contracts](wger_evidence_contracts.md) for retained raw
+responses, omissions/session references, durable coverage, numeric resource keys,
+source UUID checks, managed assessment/calibration and historical quarantine.
+The following W02 descriptions preserve its original bounded behavior. New owned
+observations do not feed the old global derived views; 15 owns those consumers.
+No known-kind production rules, duration/side adoption or provider output changed.
+
 ## Identity, storage and seeding
 
 `domain/exercise_performance.py::ExercisePerformance` is an immutable catalog

@@ -28,7 +28,6 @@ from pete_e.infrastructure.plan_persistence import (
 from pete_e.domain import schedule_rules
 from pete_e.domain.exercise_performance import ExercisePerformance
 from pete_e.domain.repositories import PlanRepository
-from pete_e.domain.wger_workouts import WgerWorkoutSet
 
 # --- Connection Pool Management ---
 _pool: ConnectionPool | None = None
@@ -1421,6 +1420,7 @@ class PostgresDal(PlanRepository):
                 tm_kg = EXCLUDED.tm_kg
             WHERE strength_test_result.profile_id
                   IS NOT DISTINCT FROM EXCLUDED.profile_id
+              AND strength_test_result.source_assessment_id IS NULL
             RETURNING id
         """
         params = dict(values)
@@ -1472,12 +1472,16 @@ class PostgresDal(PlanRepository):
             DO UPDATE SET
                 tm_kg = EXCLUDED.tm_kg,
                 source = EXCLUDED.source
+            WHERE training_max.source_assessment_id IS NULL
+            RETURNING id
         """
         with self._get_cursor() as cur:
             cur.execute(
                 sql,
                 (profile_id, lift_code, tm_kg, source, measured_at),
             )
+            if cur.fetchone() is None:
+                raise ValueError("Unverified write cannot replace source-owned evidence")
 
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
         """Return only the deterministic legacy null-profile training maxes."""
@@ -1530,7 +1534,7 @@ class PostgresDal(PlanRepository):
                     tm_kg,
                     measured_at
                 FROM training_max
-                WHERE profile_id = %s
+                WHERE profile_id = %s AND source_assessment_id IS NOT NULL
                 ORDER BY lift_code, measured_at DESC, id DESC
             ),
             legacy_latest AS (
@@ -2458,66 +2462,66 @@ class PostgresDal(PlanRepository):
                 f"{missing_text}. Run the Wger catalogue sync first."
             )
 
-    def reconcile_wger_logs(
-        self,
-        *,
-        start_date: date,
-        end_date: date,
-        workout_sets: Sequence[WgerWorkoutSet],
-    ) -> int:
-        """Atomically replace one inclusive Wger source window."""
+    @staticmethod
+    def _require_wger_evidence_source(binding):
+        from pete_e.domain.provider_connection import ConnectionUnavailable
+        if binding is None or binding.provider != "wger" or not binding.legacy_default:
+            raise ConnectionUnavailable("Wger evidence requires the executable immutable source")
 
-        if start_date > end_date:
-            raise ValueError("start_date must be on or before end_date")
+    def reconcile_wger_logs(self, *, binding, import_id, start_date, end_date,
+                            workout_sets, omissions, raw_logs, exercise_uuids) -> int:
+        """Bound ingestion only; the caller holds its source lease across fetch/write."""
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        self._require_wger_evidence_source(binding)
+        return PostgresWgerEvidenceRepository(self.pool).reconcile(
+            binding=binding, import_id=import_id, start_date=start_date, end_date=end_date,
+            workout_sets=workout_sets, omissions=omissions, raw_logs=raw_logs, exercise_uuids=exercise_uuids,
+        )
 
-        exercise_ids = sorted({item.exercise_id for item in workout_sets})
-        values = [
-            (
-                item.day,
-                item.exercise_id,
-                item.set_number,
-                item.reps,
-                item.weight_kg,
-                item.rir,
-                item.source_id,
-                item.session_id,
-                item.performed_at,
-            )
-            for item in workout_sets
-        ]
-        insert_sql = """
-            INSERT INTO wger_logs (
-                date,
-                exercise_id,
-                set_number,
-                reps,
-                weight_kg,
-                rir,
-                wger_log_id,
-                wger_session_id,
-                performed_at
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+    def record_wger_import_failure(self, *, binding, start_date, end_date):
+        self._require_wger_evidence_source(binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        PostgresWgerEvidenceRepository(self.pool).failure(
+            binding=binding, start_date=start_date, end_date=end_date,
+        )
+
+    def wger_evidence_for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).for_plan(
+            plan_id, exercise_ids=exercise_ids, start_date=start_date, end_date=end_date,
+        )
+
+    def persist_managed_strength_assessment(self, evidence, *, plan_id, week_number, results):
+        self._require_wger_evidence_source(evidence.binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).save_assessment(
+            evidence, plan_id=plan_id, week_number=week_number, results=results,
+        )
+
+    def persist_wger_calibration(self, evidence, *, plan_id, updates):
+        self._require_wger_evidence_source(evidence.binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).save_calibration(
+            evidence, plan_id=plan_id, updates=updates,
+        )
+
+    def load_lift_log(self, exercise_ids: List[int], start_date: Optional[date] = None, end_date: Optional[date] = None, *, profile_id: int | None = None) -> Dict[str, Any]:
+        """Explicit profile reads use only scoped evidence; omitted/null is retained legacy history.
+
+        Managed decisions must use wger_evidence_for_plan to retain the lease and
+        availability through their writes. This compatibility reader never unions owners.
         """
-
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                missing = self._missing_wger_exercise_ids(cur, exercise_ids)
-                if missing:
-                    missing_text = ", ".join(str(exercise_id) for exercise_id in missing)
-                    raise ValueError(
-                        "Wger catalogue is missing exercise id(s): "
-                        f"{missing_text}. Run the Wger catalogue sync first."
-                    )
-                cur.execute(
-                    "DELETE FROM wger_logs WHERE date BETWEEN %s AND %s;",
-                    (start_date, end_date),
+        if profile_id is not None:
+            from pete_e.infrastructure.connection_repository import PostgresConnectionRepository
+            from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+            registry = PostgresConnectionRepository(self.pool)
+            binding = registry.select("wger", profile_id=profile_id)
+            with registry.lease(binding):
+                evidence = PostgresWgerEvidenceRepository(self.pool).read(
+                    binding, exercise_ids=exercise_ids,
+                    start_date=start_date, end_date=end_date or date.today(),
                 )
-                if values:
-                    cur.executemany(insert_sql, values)
-        return len(values)
-
-    def load_lift_log(self, exercise_ids: List[int], start_date: Optional[date] = None, end_date: Optional[date] = None) -> Dict[str, Any]:
+                return evidence.lift_history()
         out: Dict[str, List[Dict[str, Any]]] = {}
         sql_parts = ["SELECT * FROM wger_logs WHERE exercise_id = ANY(%s)"]
         params: List[Any] = [exercise_ids]

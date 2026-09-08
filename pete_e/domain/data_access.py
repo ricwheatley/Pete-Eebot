@@ -83,6 +83,8 @@ class DataAccessLayer(ABC):
         exercise_ids: Optional[List[int]] = None,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
+        *,
+        profile_id: int | None = None,
     ) -> Dict[str, Any]:
         """Return lift log entries grouped by exercise id."""
         pass

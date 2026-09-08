@@ -4,9 +4,13 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Dict, Iterable, List
 
-from pete_e.application.profile_health import ProfileHealthReadError, ProfileHealthReader
+from pete_e.application.profile_health import (
+    ProfileHealthReadError,
+    ProfileHealthReader,
+)
 from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
+from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.progression import PlanProgressionDecision, calibrate_plan_week
 from pete_e.infrastructure import log_utils
@@ -63,11 +67,49 @@ class ProgressionService:
         if not rows:
             return PlanProgressionDecision(notes=[], updates=[], persisted=False)
 
-        exercise_ids = _extract_exercise_ids(rows)
-        lift_history = {}
-        if exercise_ids:
-            lift_history = self._dal.load_lift_log(exercise_ids=exercise_ids)
+        if "plan_profile_id" not in rows[0]:
+            raise ConnectionUnavailable(
+                "Calibration requires authoritative plan ownership"
+            )
+        if rows[0]["plan_profile_id"] is None:
+            # Explicit retained null-plan lane; never select a default/source owner.
+            history = self._dal.load_lift_log(exercise_ids=_extract_exercise_ids(rows))
+            return self._calibrate(rows, history, persist=persist)
+        week_start = converters.to_date(rows[0].get("week_start"))
+        if week_start is None:
+            raise ConnectionUnavailable("Calibration observation cutoff is unavailable")
+        with self._dal.wger_evidence_for_plan(
+            plan_id,
+            exercise_ids=_extract_exercise_ids(rows),
+            start_date=None,
+            end_date=week_start - timedelta(days=1),
+        ) as evidence:
+            if evidence.binding.profile_id != rows[0]["plan_profile_id"]:
+                raise ConnectionUnavailable("Calibration evidence owner mismatch")
+            if evidence.status != "available":
+                return PlanProgressionDecision(
+                    notes=[
+                        f"Scoped repetition evidence is {evidence.status}; calibration unavailable."
+                    ],
+                    updates=[],
+                    persisted=False,
+                )
+            history = evidence.lift_history()
+            # Unknown load must not enter the legacy progression formula as zero.
+            history = {
+                key: [{**row, "weight": row["weight_kg"]} for row in entries]
+                for key, entries in history.items()
+                if all(row.get("weight_kg") is not None for row in entries)
+            }
+            return self._calibrate(
+                rows,
+                history,
+                persist=persist,
+                evidence=evidence,
+                plan_id=plan_id,
+            )
 
+    def _calibrate(self, rows, lift_history, *, persist, evidence=None, plan_id=None):
         recent_metrics, baseline_metrics = self._load_recovery_history(rows)
 
         decision = calibrate_plan_week(
@@ -87,7 +129,14 @@ class ProgressionService:
 
         persisted = False
         try:
-            self._dal.update_workout_targets(payload)
+            if evidence is None:
+                self._dal.update_workout_targets(payload)
+            else:
+                self._dal.persist_wger_calibration(
+                    evidence,
+                    plan_id=plan_id,
+                    updates=decision.updates,
+                )
         except Exception as exc:  # pragma: no cover - defensive guardrail
             log_utils.log_message(
                 f"Failed to update workout targets: {exc}",
@@ -115,27 +164,24 @@ class ProgressionService:
         """Use plan ownership when the DAL exposes the Stage 10 row contract."""
 
         first = rows[0]
-        if (
-            "plan_profile_id" not in first
-            or not callable(
-                getattr(self._dal, "get_health_history_for_profile", None)
-            )
+        if "plan_profile_id" not in first or not callable(
+            getattr(self._dal, "get_health_history_for_profile", None)
         ):
             # Compatibility for genuinely legacy/test adapters that carry no
             # plan ownership marker and predate the profile-aware boundary.
             return (
                 self._dal.get_historical_metrics(7),
                 self._dal.get_historical_metrics(
-                    int(getattr(self._settings, "BASELINE_DAYS", settings.BASELINE_DAYS))
+                    int(
+                        getattr(self._settings, "BASELINE_DAYS", settings.BASELINE_DAYS)
+                    )
                 ),
             )
 
         profile = self._resolve_plan_health_profile(first.get("plan_profile_id"))
         week_start = converters.to_date(first.get("week_start"))
         history_end = (
-            week_start - timedelta(days=1)
-            if week_start is not None
-            else date.today()
+            week_start - timedelta(days=1) if week_start is not None else date.today()
         )
         reader = ProfileHealthReader(
             self._dal,
@@ -158,10 +204,14 @@ class ProgressionService:
         try:
             resolved_id = int(profile_id)
         except (TypeError, ValueError) as exc:
-            raise ProfileHealthReadError("Plan health ownership is unavailable.") from exc
+            raise ProfileHealthReadError(
+                "Plan health ownership is unavailable."
+            ) from exc
         loader = getattr(self._profile_source, "get_profile_by_id", None)
         if not callable(loader):
-            raise ProfileHealthReadError("Exact plan-owner profile lookup is unavailable.")
+            raise ProfileHealthReadError(
+                "Exact plan-owner profile lookup is unavailable."
+            )
         profile = loader(resolved_id)
         if profile is None or profile.id != resolved_id:
             raise ProfileHealthReadError("Exact plan-owner profile lookup failed.")

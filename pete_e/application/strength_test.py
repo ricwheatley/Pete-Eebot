@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 
 from pete_e.application.exceptions import ConflictError
 from pete_e.domain import schedule_rules
+from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.utils.coercion import coerce_date, coerce_float, coerce_int
@@ -26,6 +27,7 @@ class StrengthTestEvaluationResult:
     week_end: date
     lifts_updated: int
     profile_id: int | None = None
+    evidence_status: str = "legacy_unverified"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +59,8 @@ class _LoggedSet:
     reps: int
     weight_kg: float
     e1rm_kg: float
+    input_import_id: object = None
+    input_remote_id: int | None = None
     """Represent LoggedSet."""
 
 
@@ -67,7 +71,9 @@ class StrengthTestService:
         self.dal = dal
         """Initialize this object."""
 
-    def evaluate_latest_test_week_and_update_tms(self) -> StrengthTestEvaluationResult | None:
+    def evaluate_latest_test_week_and_update_tms(
+        self,
+    ) -> StrengthTestEvaluationResult | None:
         """Evaluate the latest test week, if available, and upsert training maxes."""
 
         required_methods = (
@@ -78,7 +84,9 @@ class StrengthTestService:
             "upsert_training_max",
         )
         missing_methods = [
-            name for name in required_methods if not callable(getattr(self.dal, name, None))
+            name
+            for name in required_methods
+            if not callable(getattr(self.dal, name, None))
         ]
         if missing_methods:
             log_utils.warn(
@@ -89,7 +97,9 @@ class StrengthTestService:
 
         latest_test_week = self.dal.get_latest_test_week()
         if not latest_test_week:
-            log_utils.info("No strength test week found; leaving training maxes unchanged.")
+            log_utils.info(
+                "No strength test week found; leaving training maxes unchanged."
+            )
             return None
 
         return self._evaluate_test_week(latest_test_week, profile_id=None)
@@ -103,12 +113,13 @@ class StrengthTestService:
         required_methods = (
             "get_strength_assessment_plan_context",
             "get_plan_week_rows",
-            "load_lift_log",
-            "insert_profile_strength_test_result",
-            "upsert_profile_training_max",
+            "wger_evidence_for_plan",
+            "persist_managed_strength_assessment",
         )
         missing_methods = [
-            name for name in required_methods if not callable(getattr(self.dal, name, None))
+            name
+            for name in required_methods
+            if not callable(getattr(self.dal, name, None))
         ]
         if missing_methods:
             raise ConflictError(
@@ -121,7 +132,35 @@ class StrengthTestService:
             context.assessment_plan_id
         )
         self._validate_managed_plan_context(plan_context, expected=context)
-        return self._evaluate_test_week(plan_context, profile_id=context.profile_id)
+        week_start = coerce_date(plan_context.get("start_date"))
+        if week_start is None:
+            raise ValueError("Managed assessment has no start date")
+        try:
+            with self.dal.wger_evidence_for_plan(
+                context.assessment_plan_id,
+                exercise_ids=list(schedule_rules.TEST_WEEK_LIFT_ORDER),
+                start_date=week_start,
+                end_date=week_start + timedelta(days=6),
+            ) as evidence:
+                if evidence.binding.profile_id != context.profile_id:
+                    raise ConnectionUnavailable("Assessment evidence owner mismatch")
+                # Revalidate persisted stage/episode linkage while plan/source are leased.
+                plan_context = self.dal.get_strength_assessment_plan_context(
+                    context.assessment_plan_id
+                )
+                self._validate_managed_plan_context(plan_context, expected=context)
+                if coerce_date(plan_context.get("start_date")) != week_start:
+                    raise ConnectionUnavailable(
+                        "Assessment window changed during evidence selection"
+                    )
+                return self._evaluate_test_week(
+                    plan_context, profile_id=context.profile_id, evidence=evidence
+                )
+        except (ConnectionUnavailable, ValueError) as exc:
+            raise ConflictError(
+                "Managed strength evidence is unavailable: " + str(exc),
+                code="managed_strength_evidence_unavailable",
+            ) from exc
 
     @staticmethod
     def _validate_managed_plan_context(
@@ -157,7 +196,10 @@ class StrengthTestService:
                 f"profile {expected.profile_id}.",
                 code="strength_assessment_plan_owner_conflict",
             )
-        if episode_id != expected.episode_id or stage_id != expected.assessment_stage_id:
+        if (
+            episode_id != expected.episode_id
+            or stage_id != expected.assessment_stage_id
+        ):
             raise ConflictError(
                 f"Assessment plan {expected.assessment_plan_id} is linked to a "
                 "different strength episode or stage.",
@@ -198,25 +240,33 @@ class StrengthTestService:
         test_week: Mapping[str, Any],
         *,
         profile_id: int | None,
+        evidence=None,
     ) -> StrengthTestEvaluationResult:
         plan_id = coerce_int(test_week.get("plan_id"))
         week_number = coerce_int(test_week.get("week_number")) or 1
         plan_start = coerce_date(test_week.get("start_date"))
         if plan_id is None or plan_start is None:
             description = "Managed" if profile_id is not None else "Latest"
-            raise ValueError(f"{description} strength test week is missing plan metadata.")
+            raise ValueError(
+                f"{description} strength test week is missing plan metadata."
+            )
 
         week_start = plan_start + timedelta(days=(week_number - 1) * 7)
         week_end = week_start + timedelta(days=6)
 
         plan_rows = self.dal.get_plan_week_rows(plan_id, week_number)
         planned_test_dates = self._planned_test_dates(plan_rows, week_start)
-        logs_by_exercise = self.dal.load_lift_log(
-            list(schedule_rules.TEST_WEEK_LIFT_ORDER),
-            start_date=week_start,
-            end_date=week_end,
+        logs_by_exercise = (
+            evidence.lift_history()
+            if evidence is not None
+            else self.dal.load_lift_log(
+                list(schedule_rules.TEST_WEEK_LIFT_ORDER),
+                start_date=week_start,
+                end_date=week_end,
+            )
         )
 
+        results = []
         lifts_updated = 0
         for exercise_id in schedule_rules.TEST_WEEK_LIFT_ORDER:
             planned_date = planned_test_dates.get(exercise_id)
@@ -252,16 +302,12 @@ class StrengthTestService:
                         source=AMRAP_EPLEY_SOURCE,
                     )
                 else:
-                    self.dal.insert_profile_strength_test_result(
-                        profile_id=profile_id,
-                        **result_values,
-                    )
-                    self.dal.upsert_profile_training_max(
-                        profile_id=profile_id,
-                        lift_code=lift_code,
-                        tm_kg=tm_kg,
-                        measured_at=week_end,
-                        source=AMRAP_EPLEY_SOURCE,
+                    results.append(
+                        {
+                            **result_values,
+                            "input_import_id": candidate.input_import_id,
+                            "input_remote_id": candidate.input_remote_id,
+                        }
                     )
             except ValueError as exc:
                 raise ConflictError(
@@ -270,6 +316,13 @@ class StrengthTestService:
                 ) from exc
             lifts_updated += 1
 
+        if profile_id is not None:
+            self.dal.persist_managed_strength_assessment(
+                evidence,
+                plan_id=plan_id,
+                week_number=week_number,
+                results=results,
+            )
         log_utils.info(
             "Strength-test recalibration finished for "
             f"plan {plan_id}, week {week_number}: updated {lifts_updated} lift(s)."
@@ -281,6 +334,9 @@ class StrengthTestService:
             week_end=week_end,
             lifts_updated=lifts_updated,
             profile_id=profile_id,
+            evidence_status=evidence.status
+            if evidence is not None
+            else "legacy_unverified",
         )
 
     def _planned_test_dates(
@@ -292,7 +348,10 @@ class StrengthTestService:
         for row in rows:
             exercise_id = coerce_int(row.get("exercise_id"))
             day_of_week = coerce_int(row.get("day_of_week"))
-            if exercise_id not in schedule_rules.TEST_WEEK_LIFT_ORDER or day_of_week is None:
+            if (
+                exercise_id not in schedule_rules.TEST_WEEK_LIFT_ORDER
+                or day_of_week is None
+            ):
                 continue
             planned[exercise_id] = week_start + timedelta(days=day_of_week - 1)
         return planned
@@ -315,12 +374,16 @@ class StrengthTestService:
 
         if planned_test_date is not None:
             exact_day_candidates = [
-                candidate for candidate in candidates if candidate.test_date == planned_test_date
+                candidate
+                for candidate in candidates
+                if candidate.test_date == planned_test_date
             ]
             if exact_day_candidates:
                 candidates = exact_day_candidates
 
-        return max(candidates, key=lambda item: (item.e1rm_kg, item.weight_kg, item.reps))
+        return max(
+            candidates, key=lambda item: (item.e1rm_kg, item.weight_kg, item.reps)
+        )
         """Perform best logged set."""
 
     def _row_to_logged_set(self, row: Mapping[str, Any]) -> _LoggedSet | None:
@@ -336,6 +399,8 @@ class StrengthTestService:
             reps=reps,
             weight_kg=weight_kg,
             e1rm_kg=self._e1rm_epley(weight_kg, reps),
+            input_import_id=row.get("import_id"),
+            input_remote_id=row.get("remote_id"),
         )
         """Perform row to logged set."""
 
@@ -348,4 +413,3 @@ class StrengthTestService:
     def _e1rm_epley(weight_kg: float, reps: int) -> float:
         return weight_kg * (1.0 + reps / 30.0)
         """Perform e1rm epley."""
-

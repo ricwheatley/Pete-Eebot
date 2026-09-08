@@ -217,6 +217,12 @@
       "filename": "20260907_wger_connection_exports.sql",
       "sha256": "59d39804a6a8c85174573a97adca4d11348d92bce6e1eff1b09ffbe8ac25a080",
       "transactional": true
+    },
+    {
+      "revision": "20260908_wger_owned_evidence",
+      "filename": "20260908_wger_owned_evidence.sql",
+      "sha256": "74684783afee2f960eb8d0794b43a97e0e7713bcb043085969f6e932a0583bb4",
+      "transactional": true
     }
   ]
 }

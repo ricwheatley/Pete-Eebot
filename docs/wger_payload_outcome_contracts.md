@@ -28,6 +28,14 @@ lookup or automatic POST retry is used by operational export. Raw-resource verif
 is synthetic-tested, not deployed/computed provider certification. The remaining
 sections preserve W01's original characterization; global reconciliation remains 14.
 
+14 now supersedes the global reconciliation and managed-input findings in this
+historical record: [owned evidence contracts](wger_evidence_contracts.md) define
+source/table-scoped keys, durable raw/omitted/window evidence, catalog UUID checks,
+leased assessment/calibration and historical owned-result/TM quarantine. Unbound
+normalization fixtures preserve W01's wire characterization; real owned persistence
+rejects duplicate/non-numeric IDs and incomplete pages. Provider output and the
+pinned baseline remain unchanged. Remaining derived consumers belong to 15.
+
 ## Supported contract and evidence levels
 
 The evidenced local compatibility target is **Wger REST API v2, the checked-in

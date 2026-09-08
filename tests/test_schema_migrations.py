@@ -23,12 +23,12 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
 
     assert migrations[0].revision == INITIAL_REVISION
     assert migrations[-1].revision == head_revision()
-    assert len(migrations) == 36
+    assert len(migrations) == 37
     assert [migration.filename for migration in migrations] == sorted(
         migration.filename for migration in migrations
     )
     assert all(migration.transactional for migration in migrations)
-    assert migrations[-1].revision == "20260907_wger_connection_exports"
+    assert migrations[-1].revision == "20260908_wger_owned_evidence"
     assert migrations[-1].revision in LEGACY_RESET_MISSING_REVISIONS
 
 

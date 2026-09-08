@@ -11,8 +11,9 @@ prompt; overwrite it at each closeout and use Git history for earlier versions.
 | W02: Exercise performance metadata and validation | complete | [W02.md](W02.md) |
 | 13a: Profile-owned connections and ingestion sources | complete | [13a.md](13a.md) |
 | 13b: Connection-owned Wger export and replacement | complete | [13b.md](13b.md) |
+| 14: Profile-owned Wger evidence and assessment inputs | complete | [14.md](14.md) |
 
-14 is next; use [the current prompt](next_prompt.md).
+15 is next; use [the current prompt](next_prompt.md).
 
 Create one record per deliverable as `<ID>.md` (for example `12.md`, `13a.md`, or
 `W01.md`) and link it from the plan's register and an index here, replacing the

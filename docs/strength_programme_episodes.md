@@ -79,10 +79,11 @@ does not infer ownership from diagnostic plan metadata. The evaluator verifies
 the expected plan, stage, episode, profile, one-week shape, and test-week flag
 before reading logs or writing evidence.
 
-The subsequent `load_lift_log` query still reads global Wger logs. Plan/result
-ownership therefore does not prove ownership of assessment evidence. Deliverable
-14 must scope those logs and review ambiguous already-derived results and TMs;
-15 owns derived facts and the broader null-TM fallback policy below.
+[Deliverable 14](wger_evidence_contracts.md) selects the persisted plan owner's
+Wger source and requires durable scoped evidence for the full assessment window.
+Source/plan/stage leases cover selection and atomic result/TM writes. Pre-14 owned
+results/TMs are retained and quarantined without guessed source ownership.
+15 owns remaining derived facts and the broader null-TM fallback policy below.
 
 Successful managed evaluation upserts both `strength_test_result` and
 `training_max` with the episode's non-null `profile_id`. The existing
@@ -92,14 +93,16 @@ an explicit conflict; it is not reparented.
 
 Effective managed TMs are resolved independently per lift:
 
-1. latest TM owned by the episode profile;
+1. latest source-verified TM owned by the episode profile;
 2. latest legacy TM where `profile_id IS NULL` when that profile has no value
    for the lift;
 3. the existing missing-value behavior when neither exists.
 
 The immutable `PlanGenerationContext` records the selected source for each
-lift. Missing AMRAP logs write nothing, leave existing effective values intact,
-and do not gate calendar progression or block generation.
+lift. A complete scoped empty window writes no TMs and does not itself gate
+calendar progression. Missing, failed, partial or unsupported scoped evidence
+blocks managed assessment instead of reading global logs. Ineligible historical
+owned TMs are excluded; the existing null-owned fallback remains until 15.
 
 Historical rows are deliberately not backfilled. Null-profile rows remain the
 legacy global history. Unmanaged callers retain globally latest test-week
@@ -163,7 +166,9 @@ authoritative and are retained only for later cleanup.
 
 Health and structured running now have profile-scoped readers, including
 planning and readiness paths (Stages 9-11). Actual strength/adherence evidence,
-exercise difficulty and Wger provider state remain transitional global inputs.
+exercise difficulty and remaining strength-derived consumers remain transitional.
+13a/13b/14 now own Wger source identity, exports and raw evidence/assessment inputs;
+new owned imports are not projected into the old global strength views.
 Deliverable 12 withholds strength from profile workout reports and gates
 unscoped browser/API commands; it does not change assessment algorithms. Profile-aware readers now
 cover lifecycle, weekly calibration, metrics/plan APIs, browser plan

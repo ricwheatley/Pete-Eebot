@@ -179,9 +179,11 @@ def test_empty_unsupported_and_no_rep_windows_all_reconcile_successfully(logs):
     assert result.success and result.alerts == ()
     assert result.summary.accepted == result.summary.stored == 0
     assert result.summary.skipped == len(logs)
-    assert repository.windows == [
-        {"start_date": START, "end_date": END, "workout_sets": []}
-    ]
+    assert len(repository.windows) == 1
+    assert {k: repository.windows[0][k] for k in ("start_date", "end_date", "workout_sets")} == {
+        "start_date": START, "end_date": END, "workout_sets": []
+    }
+    assert repository.windows[0]["omissions"] == list(result.summary.omissions)
     assert not hasattr(result.summary, "unsupported")  # Missing is not measured zero.
 
 
@@ -267,13 +269,14 @@ def test_routine_lookup_uses_first_name_date_match_even_if_public(monkeypatch):
     )  # No owner check, ambiguity rejection, or pagination follow-up.
 
 
-def test_separate_imports_of_same_remote_ids_have_no_connection_namespace():
+def test_unbound_normalization_preserves_rows_without_claiming_source_authority():
     data = fixture("v2_2_5_outcomes.json")
     first, repository_a, _ = ingest(data)
     second, repository_b, _ = ingest(deepcopy(data))
     assert first.success and second.success
-    assert repository_a.windows == repository_b.windows
-    # Two independent simulated sources are indistinguishable at the repository port.
+    assert repository_a.windows[0]["workout_sets"] == repository_b.windows[0]["workout_sets"]
+    assert first.summary.connection_id is second.summary.connection_id is None
+    # These normalization-only ports cannot prove persistence ownership.
 
 
 def test_export_wire_shape_records_duration_side_load_and_unit_mismatches(schema):
@@ -373,20 +376,16 @@ def test_warmups_inherit_main_rest_and_explicit_rest_is_overwritten():
     assert [e["rest_seconds"] for e in entries] == [165] * 4
 
 
-def test_empty_reconciliation_sql_has_date_boundary_but_no_owner_or_source(monkeypatch):
+def test_unbound_empty_reconciliation_is_rejected_before_sql(monkeypatch):
+    from pete_e.domain.provider_connection import ConnectionUnavailable
     pool = MagicMock()
-    cursor = pool.connection.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
     monkeypatch.setattr("pete_e.infrastructure.postgres_dal.get_pool", lambda: pool)
-    assert (
+    with pytest.raises(ConnectionUnavailable):
         PostgresDal().reconcile_wger_logs(
-            start_date=START, end_date=END, workout_sets=[]
+            binding=None, import_id=None, start_date=START, end_date=END,
+            workout_sets=[], omissions=[], raw_logs=[], exercise_uuids={},
         )
-        == 0
-    )
-    cursor.execute.assert_called_once_with(
-        "DELETE FROM wger_logs WHERE date BETWEEN %s AND %s;", (START, END)
-    )
-    cursor.executemany.assert_not_called()  # SQL capture, not PostgreSQL execution.
+    pool.connection.assert_not_called()
 
 
 def test_unscoped_export_ledger_ports_are_retired():

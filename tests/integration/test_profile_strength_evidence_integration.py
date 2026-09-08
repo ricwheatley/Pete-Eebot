@@ -130,14 +130,14 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             "bench": 82.5,
         }
         assert dal.get_latest_training_maxes_for_profile(profile_a) == {
-            "bench": 102.5,
+            "bench": 82.5,
             "deadlift": 170.0,
             "ohp": 50.0,
             "squat": 140.0,
         }
-        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 70.0
+        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 82.5
         assert dal.get_latest_training_max_sources_for_profile(profile_a) == {
-            "bench": "profile",
+            "bench": "legacy_fallback",
             "deadlift": "legacy_fallback",
             "ohp": "legacy_fallback",
             "squat": "legacy_fallback",
@@ -216,7 +216,7 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             (profile_a,),
         ).fetchone() == (0,)
         assert dal.get_latest_training_maxes()["bench"] == 82.5
-        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 70.0
+        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 82.5
 
 
 def _create_managed_assessment(
@@ -351,27 +351,15 @@ def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
             assessment_stage_id=stage_a,
             assessment_plan_id=plan_a,
         )
-        first = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(
-            context
-        )
-        second = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(
-            context
-        )
-
+        # Stage 4's formerly global evidence is deliberately insufficient after 14.
+        # The new owned-source success/retry path is exercised in test_wger_evidence_integration.
+        with pytest.raises(ConflictError) as missing_source:
+            StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
+        assert missing_source.value.code == "managed_strength_evidence_unavailable"
         assert dal.get_latest_test_week()["plan_id"] == legacy_plan
-        assert first.plan_id == second.plan_id == plan_a
-        assert first.profile_id == second.profile_id == profile_a
-        assert first.lifts_updated == second.lifts_updated == 1
-        assert dal.get_latest_training_maxes_for_profile(profile_a) == {"bench": 105.0}
+        assert dal.get_latest_training_maxes_for_profile(profile_a) == {}
         assert dal.get_latest_training_maxes_for_profile(profile_b) == {}
-        assert postgres_connection.execute(
-            """
-            SELECT count(*), min(profile_id)
-            FROM strength_test_result
-            WHERE plan_id = %s AND lift_code = 'bench'
-            """,
-            (plan_a,),
-        ).fetchone() == (1, profile_a)
+        assert postgres_connection.execute("SELECT count(*) FROM strength_test_result WHERE plan_id=%s", (plan_a,)).fetchone() == (0,)
 
         wrong_profile = ManagedStrengthTestContext(
             profile_id=profile_b,

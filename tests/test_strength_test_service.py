@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import date
+from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any, Dict, List
 
 import pytest
@@ -111,6 +113,22 @@ class StrengthTestDal:
             ],
         }
         """Perform load lift log."""
+
+    @contextmanager
+    def wger_evidence_for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
+        assert plan_id == 17
+        history = self.load_lift_log(exercise_ids, start_date, end_date)
+        yield SimpleNamespace(binding=SimpleNamespace(profile_id=41),
+                              lift_history=lambda: history,
+                              status="available" if history else "empty",
+                              end_date=end_date)
+
+    def persist_managed_strength_assessment(self, evidence, *, plan_id, week_number, results):
+        for result in results:
+            result = {k: v for k, v in result.items() if not k.startswith("input_")}
+            self.insert_profile_strength_test_result(profile_id=41, **result)
+            self.upsert_profile_training_max(profile_id=41, lift_code=result["lift_code"],
+                tm_kg=result["tm_kg"], measured_at=evidence.end_date, source="AMRAP_EPLEY")
 
     def insert_strength_test_result(self, **kwargs) -> None:
         self.inserted_results.append(kwargs)
@@ -289,6 +307,23 @@ def test_managed_evaluation_uses_explicit_plan_and_idempotently_owns_writes() ->
     assert {row["profile_id"] for row in dal.profile_results.values()} == {41}
     assert {key[0] for key in dal.profile_tm_writes} == {41}
     assert dal.profile_training_maxes[42]["bench"] == 60.0
+
+
+def test_managed_assessment_rejects_window_change_before_lease():
+    class ChangedWindowDal(StrengthTestDal):
+        reads = 0
+
+        def get_strength_assessment_plan_context(self, plan_id):
+            self.reads += 1
+            result = super().get_strength_assessment_plan_context(plan_id)
+            if self.reads > 1:
+                result["start_date"] = date(2024, 8, 12)
+            return result
+
+    dal = ChangedWindowDal()
+    with pytest.raises(ConflictError, match="window changed"):
+        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(_managed_context())
+    assert dal.profile_results == {} and dal.profile_tm_writes == {}
 
 
 @pytest.mark.parametrize(

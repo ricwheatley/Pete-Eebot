@@ -186,10 +186,11 @@ schema/version gates and the backup/restore policy. Do not drop the export ledge
 or reset an existing database to recover remote uncertainty. No downgrade,
 production migration, push or deployment was performed.
 
-14 owns scoped evidence keys/reconciliation, durable omissions/coverage and
-assessment provenance, including ambiguous historical results/TMs. 15 owns
-derived facts and TM eligibility. Public strength remains explicitly unavailable;
-transient omission/window diagnostics are not scoped evidence or proof of zero
-activity. 16 owns durable job targets/keys/delivery. 17b owns coordinator evidence
+[14 implements scoped evidence](wger_evidence_contracts.md), durable omissions/
+coverage and managed assessment provenance, and quarantines ambiguous historical
+owned results/TMs. Export mappings never attribute historical workout evidence.
+15 owns derived facts and TM eligibility. Public strength remains explicitly
+unavailable; a transient diagnostic or empty repetition window is not proof of
+zero activity. Additional-account execution remains disabled. 16 owns durable job targets/keys/delivery. 17b owns coordinator evidence
 and effective prescription propagation. See [13b's handoff](refactor_handoffs/13b.md)
 for exact test results and remaining verification limits.
