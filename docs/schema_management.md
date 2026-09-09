@@ -1,5 +1,11 @@
 # Authoritative database schema management
 
+Deliverable 15 adds no schema revision and changes no applied SQL/checksums.
+Its [scoped strength readers](scoped_strength_facts.md) use 14's retained source
+and assessment records. Null-TM eligibility is now settings-only/explicit legacy;
+all persisted profiles require current verified assessment inputs. PostgreSQL
+verification still uses this runner and a guarded disposable database.
+
 Pete-Eebot uses a PostgreSQL-specific ordered SQL runner. `pete_e/migrations/manifest.json`
 is the authoritative order and checksum list, and `petee_schema_migrations` is the
 database-side revision ledger. Alembic was evaluated but not selected: the project

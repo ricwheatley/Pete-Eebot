@@ -1,5 +1,11 @@
 # Connection-owned Wger export and replacement (13b)
 
+[15's scoped strength contract](scoped_strength_facts.md) supersedes the
+remaining global-derived/TM and unconditional public-strength withholding notes
+below. Export intents, journals, UUID checks, exact-ID recovery and the secondary
+execution gate are unchanged. Owned legacy target repair now fails before
+unscoped TM reads; valid managed prescriptions remain the supported export input.
+
 The [delivery plan](refactor_delivery_plan.md) owns order and rollout gates.
 This contract supersedes W01/13a's export-state and null-plan compatibility gaps.
 [Provider identity and credentials](provider_connection_contracts.md),

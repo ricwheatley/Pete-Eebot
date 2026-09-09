@@ -227,6 +227,9 @@ def test_plan_service_refuses_to_persist_when_a_training_max_is_missing() -> Non
 
 def test_plan_service_repairs_missing_percentage_targets_as_one_bulk_update() -> None:
     class RepairDal(StubPlanRepository):
+        def get_plan_owner(self, plan_id):
+            return {"profile_id": None}
+
         def __init__(self) -> None:
             super().__init__()
             self.updates: list[dict[str, Any]] = []
@@ -281,6 +284,9 @@ def test_plan_service_repairs_missing_percentage_targets_as_one_bulk_update() ->
 
 def test_plan_service_does_not_write_a_partial_target_repair() -> None:
     class InvalidRepairDal(StubPlanRepository):
+        def get_plan_owner(self, plan_id):
+            return {"profile_id": None}
+
         def __init__(self) -> None:
             super().__init__()
             self.updates: list[dict[str, Any]] = []

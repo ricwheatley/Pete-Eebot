@@ -332,90 +332,27 @@ class PostgresDal(PlanRepository):
         return schedule_rules.default_core_candidates()
         """Perform default core candidates."""
 
-    def get_exercise_difficulty_cap(self, as_of_date: date | None = None) -> Dict[str, Any]:
-        evaluation_date = as_of_date or date.today()
-        with self._get_cursor(use_dict_row=False) as cur:
-            if not (
-                self._programming_metadata_table_exists(cur)
-                and self._difficulty_unlock_state_table_exists(cur)
-            ):
-                return {
-                    "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
-                    "source": "schema-missing-default",
-                    "evidence": {"available": False},
-                }
+    def get_exercise_difficulty_cap(
+        self, as_of_date: date | None = None, *, profile_id: int | None = None
+    ) -> Dict[str, Any]:
+        """Legacy personal unlocks cannot authorize any new selection.
 
-        with self._get_cursor(use_dict_row=True) as cur:
-            cur.execute(
-                """
-                SELECT *
-                FROM exercise_difficulty_unlock_state
-                WHERE scope = 'global'
-                """
-            )
-            state = cur.fetchone()
-            if not state:
-                cur.execute(
-                    """
-                    INSERT INTO exercise_difficulty_unlock_state (scope, current_cap)
-                    VALUES ('global', %s)
-                    RETURNING *
-                    """,
-                    (_EXERCISE_DIFFICULTY_INITIAL_CAP,),
-                )
-                state = cur.fetchone()
-
-        current_cap = max(
-            1,
-            min(
-                10,
-                int(
-                    (state or {}).get(
-                        "current_cap",
-                        _EXERCISE_DIFFICULTY_INITIAL_CAP,
-                    )
-                ),
-            ),
-        )
-        evidence = self._exercise_difficulty_evidence(
-            as_of_date=evaluation_date,
-            current_cap=current_cap,
-            last_unlocked_at=(state or {}).get("last_unlocked_at"),
-        )
-        next_cap = self._next_exercise_difficulty_cap(current_cap, evidence)
-
-        with self._get_cursor(use_dict_row=True) as cur:
-            if next_cap > current_cap:
-                cur.execute(
-                    """
-                    UPDATE exercise_difficulty_unlock_state
-                    SET current_cap = %s,
-                        last_evaluated_at = now(),
-                        last_unlocked_at = now(),
-                        unlock_evidence = %s,
-                        updated_at = now()
-                    WHERE scope = 'global'
-                    """,
-                    (next_cap, Json(evidence)),
-                )
-            else:
-                cur.execute(
-                    """
-                    UPDATE exercise_difficulty_unlock_state
-                    SET last_evaluated_at = now(),
-                        unlock_evidence = %s,
-                        updated_at = now()
-                    WHERE scope = 'global'
-                    """,
-                    (Json(evidence),),
-                )
-
+        Raw source observations do not prove prescribed-session completion.
+        Keep historical state intact and use the initial catalog eligibility cap
+        until authoritative completion evidence can support the unlock policy.
+        """
+        if profile_id is not None:
+            self._require_profile_id(profile_id)
         return {
-            "current_cap": next_cap,
-            "source": "exercise_difficulty_unlock_state",
-            "evidence": evidence,
+            "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
+            "profile_id": profile_id,
+            "source": "scoped_initial_cap",
+            "evidence": {
+                "available": False,
+                "status": "unavailable",
+                "reason": "prescription_completion_linkage_unavailable",
+            },
         }
-        """Perform get exercise difficulty cap."""
 
     def _exercise_difficulty_evidence(
         self,
@@ -1503,7 +1440,7 @@ class PostgresDal(PlanRepository):
         self,
         profile_id: int,
     ) -> Dict[str, Optional[float]]:
-        """Resolve profile-owned values over legacy fallback independently per lift."""
+        """Return current source-verified owned maxima; no null-owned fallback."""
 
         return {
             str(row["lift_code"]): row["tm_kg"]
@@ -1525,50 +1462,14 @@ class PostgresDal(PlanRepository):
         self,
         profile_id: int,
     ) -> List[Dict[str, Any]]:
-        if profile_id < 1:
-            raise ValueError("profile training-max reads require a profile_id")
-        sql = """
-            WITH profile_latest AS (
-                SELECT DISTINCT ON (lift_code)
-                    lift_code,
-                    tm_kg,
-                    measured_at
-                FROM training_max
-                WHERE profile_id = %s AND source_assessment_id IS NOT NULL
-                ORDER BY lift_code, measured_at DESC, id DESC
-            ),
-            legacy_latest AS (
-                SELECT DISTINCT ON (lift_code)
-                    lift_code,
-                    tm_kg,
-                    measured_at
-                FROM training_max
-                WHERE profile_id IS NULL
-                ORDER BY lift_code, measured_at DESC, id DESC
-            )
-            SELECT
-                lift_code,
-                tm_kg,
-                measured_at,
-                'profile' AS ownership_source
-            FROM profile_latest
-            UNION ALL
-            SELECT
-                legacy.lift_code,
-                legacy.tm_kg,
-                legacy.measured_at,
-                'legacy_fallback' AS ownership_source
-            FROM legacy_latest AS legacy
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM profile_latest AS profile
-                WHERE profile.lift_code = legacy.lift_code
-            )
-            ORDER BY lift_code
-        """
-        with self._get_cursor() as cur:
-            cur.execute(sql, (profile_id,))
-            return [dict(row) for row in cur.fetchall()]
+        self._require_profile_id(profile_id)
+        from pete_e.infrastructure.wger_evidence_repository import (
+            PostgresWgerEvidenceRepository,
+        )
+
+        return PostgresWgerEvidenceRepository(self.pool).latest_training_max_rows(
+            profile_id
+        )
 
     def get_latest_training_max_date(self) -> Optional[date]:
         """Return the latest date in legacy null-profile training-max history."""
@@ -3138,6 +3039,26 @@ class PostgresDal(PlanRepository):
             )
             return [dict(row) for row in cur.fetchall()]
 
+    def get_strength_facts_for_profile(self, profile_id, *, start_date, end_date):
+        from pete_e.infrastructure.scoped_strength_repository import (
+            ScopedStrengthRepository,
+        )
+
+        return ScopedStrengthRepository(self.pool).facts(
+            profile_id, start_date, end_date
+        )
+
+    def get_strength_history_for_profile(
+        self, profile_id, start_date, end_date, *, timezone_name
+    ):
+        from pete_e.infrastructure.scoped_strength_repository import (
+            ScopedStrengthRepository,
+        )
+
+        return ScopedStrengthRepository(self.pool).history(
+            profile_id, start_date, end_date, timezone_name=timezone_name
+        )
+
     def get_global_strength_history(
         self,
         start_date: date,
@@ -3230,7 +3151,7 @@ class PostgresDal(PlanRepository):
         plan_id: int,
         week_start: date,
     ) -> Dict[str, Any]:
-        """Return global training facts for exactly one persisted plan."""
+        """Return scoped training comparisons for exactly one persisted plan."""
 
         owner = self.get_plan_owner(plan_id)
         if owner is None:
@@ -3250,7 +3171,7 @@ class PostgresDal(PlanRepository):
         profile_id: int | None,
         plan_id: int | None,
     ) -> Dict[str, Any]:
-        """Load global training facts against one ownership-explicit plan.
+        """Select the plan before obtaining source-owned training comparisons.
 
         Health is deliberately absent here. ``ValidationService`` adds it from
         the profile-scoped source boundary after the plan owner is known.
@@ -3304,28 +3225,11 @@ class PostgresDal(PlanRepository):
                     %(previous_week_start)s::date AS prior_week_start,
                     %(previous_week_end)s::date AS prior_week_end
                 FROM selected_plan sp
-            ),
-            planned AS (
-                SELECT pmv.*
-                FROM plan_context pc
-                JOIN plan_muscle_volume pmv
-                  ON pmv.plan_id = pc.plan_id
-                 AND pmv.week_number = pc.prior_week_number
-                WHERE pc.prior_week_number > 0
-                ORDER BY pmv.muscle_id
-            ),
-            actual AS (
-                SELECT amv.*
-                FROM plan_context pc
-                JOIN actual_muscle_volume amv
-                  ON amv.date BETWEEN %(previous_week_start)s AND %(previous_week_end)s
-                WHERE pc.prior_week_number > 0
-                ORDER BY amv.date, amv.muscle_id
             )
             SELECT
                 '[]'::json AS historical_rows,
-                COALESCE((SELECT json_agg(p) FROM planned p), '[]'::json) AS planned_rows,
-                COALESCE((SELECT json_agg(a) FROM actual a), '[]'::json) AS actual_rows,
+                '[]'::json AS planned_rows,
+                '[]'::json AS actual_rows,
                 (SELECT row_to_json(pc) FROM plan_context pc) AS plan
         """
 
@@ -3389,8 +3293,27 @@ class PostgresDal(PlanRepository):
                     except ValueError:
                         continue
 
+        strength = {
+            "status": "unavailable",
+            "reason": "legacy_plan_has_no_source_authority",
+        }
+        planned_rows, actual_rows = [], []
+        if profile_id is not None and isinstance(plan_info, dict):
+            from pete_e.infrastructure.scoped_strength_repository import (
+                ScopedStrengthRepository,
+            )
+
+            strength = ScopedStrengthRepository(self.pool).comparison(
+                profile_id, plan_info["plan_id"], previous_week_start, previous_week_end
+            )
+            if strength["status"] == "available":
+                planned_rows, actual_rows = (
+                    strength["planned_rows"],
+                    strength["actual_rows"],
+                )
         return {
             "plan": plan_info,
+            "strength_evidence": strength,
             "historical_rows": historical_rows,
             "planned_rows": planned_rows,
             "actual_rows": actual_rows,

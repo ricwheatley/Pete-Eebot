@@ -91,6 +91,7 @@ class PlanFactory:
         health_metrics: List[Dict[str, Any]] | None = None,
         recent_runs: List[Dict[str, Any]] | None = None,
         slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
+        profile_id: int | None = None,
     ) -> Dict[str, Any]:
         """Build a 4-week 5/3/1 block via the unified coordinator."""
         weeks_in_plan = 4
@@ -103,7 +104,9 @@ class PlanFactory:
             else None
         )
         if supplied_assignments is None:
-            difficulty_state = self._load_difficulty_state(start_date)
+            difficulty_state = self._load_difficulty_state(
+                start_date, profile_id=profile_id
+            )
             difficulty_cap = self._difficulty_cap_from_state(difficulty_state)
             core_candidates = self._get_core_candidates(difficulty_cap)
             core_candidate_count = len(core_candidates)
@@ -298,10 +301,13 @@ class PlanFactory:
         template: StrengthProgrammeTemplate,
         *,
         as_of_date: date,
+        profile_id: int | None = None,
     ) -> tuple[StrengthSlotAssignment, ...]:
         """Choose every semantic slot once using the existing candidate policy."""
 
-        difficulty_state = self._load_difficulty_state(as_of_date)
+        difficulty_state = self._load_difficulty_state(
+            as_of_date, profile_id=profile_id
+        )
         difficulty_cap = self._difficulty_cap_from_state(difficulty_state)
         core_candidates = self._get_core_candidates(difficulty_cap)
         if not core_candidates:
@@ -413,13 +419,17 @@ class PlanFactory:
             cap = 2
         return max(1, min(10, cap))
 
-    def _load_difficulty_state(self, as_of_date: date) -> Dict[str, Any]:
+    def _load_difficulty_state(
+        self, as_of_date: date, *, profile_id: int | None = None
+    ) -> Dict[str, Any]:
         cap_loader = getattr(
             self.plan_repository,
             "get_exercise_difficulty_cap",
             None,
         )
         if callable(cap_loader):
+            if profile_id is not None:
+                return cap_loader(as_of_date=as_of_date, profile_id=profile_id)
             return cap_loader(as_of_date=as_of_date)
         return {
             "current_cap": 2,

@@ -76,6 +76,13 @@ class ReadOnlyDataSource:
         ]
         self.calls: list[tuple[Any, ...]] = []
 
+    def get_latest_training_maxes_for_profile(self, profile_id):
+        self.calls.append(("profile_training_maxes", profile_id))
+        return self.training_maxes
+
+    def get_latest_training_max_sources_for_profile(self, profile_id):
+        return {key: "profile" for key in self.training_maxes}
+
     def get_latest_training_maxes(self) -> dict[str, float]:
         self.calls.append(("training_maxes",))
         return self.training_maxes
@@ -160,7 +167,7 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     assert context.copy_health_observations() == source.health
     assert context.copy_running_observations() == source.running
     assert source.calls == [
-        ("training_maxes",),
+        ("profile_training_maxes", 41),
         (
             "profile_health",
             41,
@@ -178,7 +185,7 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     assert provenance.running_goal.source is PlanGenerationSource.LEGACY_SETTINGS
     assert (
         provenance.training_maxes.source
-        is PlanGenerationSource.PERSISTED_TRAINING_MAXES
+        is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
     )
     assert provenance.training_maxes.record_count == 4
     assert (
@@ -226,7 +233,7 @@ def test_assembler_resolves_profile_before_reading_its_persisted_goal() -> None:
     )
 
 
-def test_profile_assembly_resolves_profile_then_merges_tms_with_lift_provenance() -> None:
+def test_profile_assembly_excludes_legacy_tms_with_lift_provenance() -> None:
     events: list[tuple[Any, ...]] = []
 
     class ProfileSource(PersistedProfileSource):
@@ -273,18 +280,18 @@ def test_profile_assembly_resolves_profile_then_merges_tms_with_lift_provenance(
         ("profile_tms", 41),
         ("tm_sources", 41),
     ]
-    assert context.copy_training_maxes()["bench"] == 130.0
+    assert context.copy_training_maxes() == {"bench": 130.0, "ohp": 70.0}
     assert context.provenance.training_max_lift_sources == {
         "bench": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
-        "squat": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
-        "deadlift": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
         "ohp": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
     }
     assert (
         context.provenance.training_maxes.source
         is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
     )
-    assert "2 profile-owned, 2 legacy fallback" in context.provenance.training_maxes.detail
+    assert (
+        "2 profile-owned, 0 legacy fallback" in context.provenance.training_maxes.detail
+    )
     with pytest.raises(TypeError):
         context.provenance.training_max_lift_sources["bench"] = (  # type: ignore[index]
             PlanGenerationSource.PERSISTED_TRAINING_MAXES
@@ -516,9 +523,7 @@ def test_assembler_preserves_legacy_fallbacks_and_marks_missing_inputs() -> None
 
 def _test_context() -> PlanGenerationContext:
     present = PlanGenerationInputProvenance(
-        source=(
-            PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS
-        ),
+        source=(PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS),
         available=True,
         detail="test",
         record_count=1,
@@ -619,6 +624,8 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
 
     assert getattr(service, service_method)(GENERATION_DATE) == 88
     assert assembler.calls == [GENERATION_DATE]
+    if not is_test:
+        assert captured.pop("profile_id") == 9
     assert captured == {
         "start_date": GENERATION_DATE,
         "training_maxes": TRAINING_MAXES,
@@ -633,10 +640,10 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
     )
     assert metadata["scope"] == {
         "health_recovery": "profile_scoped_authorized_source_rows",
-            "running_workouts": "profile_scoped_authorized_provider_rows",
-        "wger_strength": "global",
-        "adherence": "global",
-        "exercise_difficulty": "global",
+        "running_workouts": "profile_scoped_authorized_provider_rows",
+        "wger_strength": "scoped_optional_not_wired_to_coordinator",
+        "adherence": "scoped_external_volume_proxy",
+        "exercise_difficulty": "scoped_initial_cap_completion_unavailable",
     }
 
 

@@ -6,6 +6,7 @@ reconciled. The legacy wger_logs table is never read, attributed or deleted here
 
 from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import date
 import json
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -277,6 +278,17 @@ class PostgresWgerEvidenceRepository:
             return self._read(cur, binding, exercise_ids, start_date, end_date)
 
     def _read(self, cur, binding, exercise_ids, start_date, end_date):
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,14))", (str(binding.id),)
+        )
+        if exercise_ids is None:
+            cur.execute(
+                """SELECT DISTINCT r.exercise_id FROM wger_evidence_current c
+                JOIN wger_evidence_rows r USING (connection_id,remote_id,import_id)
+                WHERE c.connection_id=%s AND r.date BETWEEN %s AND %s""",
+                (binding.id, start_date, end_date),
+            )
+            exercise_ids = [row["exercise_id"] for row in cur.fetchall()]
         if start_date is None:
             cur.execute(
                 "SELECT min(date) AS first FROM wger_evidence_days WHERE connection_id=%s AND date<=%s",
@@ -308,6 +320,84 @@ class PostgresWgerEvidenceRepository:
             rows,
             tuple(cur.fetchall()),
         )
+
+    @contextmanager
+    def for_profile(self, profile_id, *, start_date, end_date):
+        from pete_e.infrastructure.connection_repository import (
+            PostgresConnectionRepository,
+        )
+
+        if (
+            isinstance(profile_id, bool)
+            or not isinstance(profile_id, int)
+            or profile_id < 1
+        ):
+            raise ConnectionUnavailable("Strength facts require a persisted profile")
+        if start_date > end_date:
+            raise ValueError("Invalid strength observation window")
+        registry = PostgresConnectionRepository(self.pool)
+        binding = registry.select("wger", profile_id=profile_id)
+        with registry.lease(binding):
+            with self.cursor() as cur:
+                yield self._read(cur, binding, None, start_date, end_date)
+
+    def latest_training_max_rows(self, profile_id):
+        """No legacy/older-value fallback after a latest verified input goes stale.
+
+        Historical assessments do not expire by age. Every revision and coverage
+        pointer in their retained selection must still match; refetches require
+        explicit recomputation, even when normalized values happen to agree.
+        """
+        from pete_e.infrastructure.connection_repository import (
+            PostgresConnectionRepository,
+        )
+
+        registry = PostgresConnectionRepository(self.pool)
+        try:
+            binding = registry.select("wger", profile_id=profile_id)
+            with registry.lease(binding):
+                with self.cursor() as cur:
+                    cur.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s,14))",
+                        (str(binding.id),),
+                    )
+                    cur.execute(
+                        """SELECT DISTINCT ON (t.lift_code) t.*, a.evidence, a.results,
+                        'profile' AS ownership_source
+                        FROM training_max t JOIN wger_strength_assessments a
+                          ON a.id=t.source_assessment_id AND a.profile_id=t.profile_id
+                        WHERE t.profile_id=%s AND a.connection_id=%s
+                        ORDER BY t.lift_code,t.measured_at DESC,t.id DESC""",
+                        (profile_id, binding.id),
+                    )
+                    candidates = cur.fetchall()
+                    eligible = []
+                    for row in candidates:
+                        saved = row.pop("evidence")
+                        results = row.pop("results")
+                        if not any(
+                            result["lift_code"] == row["lift_code"]
+                            and float(result["tm_kg"]) == float(row["tm_kg"])
+                            for result in results
+                        ):
+                            continue
+                        if str(row["measured_at"]) != saved["end_date"]:
+                            continue
+                        current = self._read(
+                            cur,
+                            binding,
+                            saved["exercise_ids"],
+                            date.fromisoformat(saved["start_date"]),
+                            date.fromisoformat(saved["end_date"]),
+                        )
+                        if (
+                            current.status == "available"
+                            and json_value(asdict(current)) == saved
+                        ):
+                            eligible.append(row)
+                    return eligible
+        except ConnectionUnavailable:
+            return []
 
     @contextmanager
     def for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
@@ -489,8 +579,12 @@ class PostgresWgerEvidenceRepository:
                 evidence.start_date,
                 evidence.end_date,
             )
-            if current != evidence or evidence.status != "available":
-                raise ConnectionUnavailable("Calibration input evidence changed")
+            from pete_e.domain.strength_facts import evidence_status
+
+            if current != evidence or evidence_status(evidence) != "available":
+                raise ConnectionUnavailable(
+                    "Calibration input evidence changed or is stale"
+                )
             ids = [item.workout_id for item in updates]
             cur.execute(
                 """SELECT w.id,w.target_weight_kg FROM training_plan_workouts w

@@ -268,16 +268,34 @@ class ValidationService:
         """Perform build adherence snapshot."""
 
     def get_adherence_snapshot(
-        self, week_start: date
+        self, week_start: date, *, profile_id: int | None = None
     ) -> Optional[Dict[str, object]]:
         """Expose adherence snapshot for consumers that need summary data."""
-        payload = self._load_validation_payload(week_start)
+        payload = (
+            self._load_validation_payload_for_profile(profile_id, week_start)
+            if profile_id is not None
+            else self._load_validation_payload(week_start)
+        )
+        strength = payload.get("strength_evidence")
+        if isinstance(strength, dict) and strength.get("status") != "available":
+            return None
         plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
         if plan_context is None:
-            plan_context = self._plan_service.get_plan_context(week_start)
-        planned_rows = payload.get("planned_rows", [])
-        actual_rows = payload.get("actual_rows", [])
-        return self._build_adherence_snapshot(week_start, plan_context, planned_rows, actual_rows)
+            plan_context = (
+                self._plan_service.get_plan_context_for_profile(profile_id, week_start)
+                if profile_id is not None
+                else self._plan_service.get_plan_context(week_start)
+            )
+        snapshot = self._build_adherence_snapshot(
+            week_start,
+            plan_context,
+            payload.get("planned_rows", []),
+            payload.get("actual_rows", []),
+        )
+        if snapshot is not None:
+            snapshot["comparison_kind"] = "external_load_volume_proxy"
+            snapshot["prescription_completion"] = "unavailable"
+        return snapshot
 
     def assess_plan(self, week_start: date) -> ValidationDecision:
         """Assess readiness without mutating the persisted plan."""
@@ -392,12 +410,15 @@ class ValidationService:
         historical_rows = payload.get("historical_rows", [])
         planned_rows = payload.get("planned_rows", [])
         actual_rows = payload.get("actual_rows", [])
-        adherence_snapshot = self._build_adherence_snapshot(
-            week_start,
-            plan_context,
-            planned_rows,
-            actual_rows,
-        )
+        strength = payload.get("strength_evidence")
+        adherence_snapshot = None
+        if not isinstance(strength, dict) or strength.get("status") == "available":
+            adherence_snapshot = self._build_adherence_snapshot(
+                week_start, plan_context, planned_rows, actual_rows
+            )
+        if adherence_snapshot is not None:
+            adherence_snapshot["comparison_kind"] = "external_load_volume_proxy"
+            adherence_snapshot["prescription_completion"] = "unavailable"
 
         decision = domain_assess_plan_adjustment(
             historical_rows,
@@ -419,12 +440,16 @@ class ValidationService:
             "observation_start": min(observation_dates) if observation_dates else None,
             "observation_end": max(observation_dates) if observation_dates else None,
             "adherence": adherence_snapshot,
+            "strength_evidence": payload.get(
+                "strength_evidence", {"status": "unavailable"}
+            ),
         }
         source_data_hash = self._identity_hash(
             {
                 "week_start": week_start,
                 "historical_rows": historical_rows,
                 "adherence_snapshot": adherence_snapshot,
+                "strength_evidence": payload.get("strength_evidence"),
             }
         )
         baseline_hash = self._identity_hash(baseline)

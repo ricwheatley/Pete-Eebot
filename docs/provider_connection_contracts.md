@@ -1,5 +1,11 @@
 # Profile-owned provider connections (13a/13b/14)
 
+[15's derived-fact contract](scoped_strength_facts.md) now scopes operational
+strength readers and TM eligibility. Additional Wger accounts remain disabled;
+disconnection/default changes cannot release the immutable execution slot.
+Profile workout reporting can return eligible source-owned repetitions with
+explicit availability. This does not verify live identity or activate accounts.
+
 The [delivery plan](refactor_delivery_plan.md) owns sequence and activation gates.
 13a supplies durable selection and source lifecycle.
 [13b supplies connection-owned exports](wger_export_contracts.md);

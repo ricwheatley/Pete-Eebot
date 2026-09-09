@@ -1,5 +1,11 @@
 # Strength programme episode lifecycle
 
+[15's strength policy](scoped_strength_facts.md) supersedes the remaining
+legacy-TM/global-difficulty descriptions: no persisted profile may borrow null
+TMs, retained assessments require current input revisions, and new selections
+use profile-labelled initial cap 2 with completion evidence unavailable. Existing
+episode assignments and all historical assessment/quarantine records are retained.
+
 Stage 3 introduced a canonical, profile-owned lifecycle for newly started
 strength programmes. Stage 4 added profile ownership to assessment results and
 training maxima, and Stage 5 added ownership to the compatibility plans generated for the
@@ -83,7 +89,8 @@ before reading logs or writing evidence.
 Wger source and requires durable scoped evidence for the full assessment window.
 Source/plan/stage leases cover selection and atomic result/TM writes. Pre-14 owned
 results/TMs are retained and quarantined without guessed source ownership.
-15 owns remaining derived facts and the broader null-TM fallback policy below.
+15 supplies the scoped derived facts and null-TM eligibility policy below; its
+personal unlock-state criterion remains in progress.
 
 Successful managed evaluation upserts both `strength_test_result` and
 `training_max` with the episode's non-null `profile_id`. The existing
@@ -93,16 +100,16 @@ an explicit conflict; it is not reparented.
 
 Effective managed TMs are resolved independently per lift:
 
-1. latest source-verified TM owned by the episode profile;
-2. latest legacy TM where `profile_id IS NULL` when that profile has no value
-   for the lift;
-3. the existing missing-value behavior when neither exists.
+1. latest source-verified TM owned by the episode profile, only while its exact
+   assessment input/coverage snapshot remains current;
+2. the existing missing-value behavior otherwise. No older or null-owned fallback
+   substitutes after the latest verified input becomes stale.
 
 The immutable `PlanGenerationContext` records the selected source for each
 lift. A complete scoped empty window writes no TMs and does not itself gate
 calendar progression. Missing, failed, partial or unsupported scoped evidence
 blocks managed assessment instead of reading global logs. Ineligible historical
-owned TMs are excluded; the existing null-owned fallback remains until 15.
+owned TMs and null-owned fallback are excluded for every persisted profile.
 
 Historical rows are deliberately not backfilled. Null-profile rows remain the
 legacy global history. Unmanaged callers retain globally latest test-week
@@ -113,7 +120,8 @@ selection plus null-profile test-result and TM writes.
 The template defines twelve semantic roles such as
 `bench.assistance.1`, `squat.assistance.2`, and `deadlift.core`. A role is not a
 provider exercise ID. On episode creation Pete uses the existing assistance/core
-candidate queries and the existing global difficulty cap, samples each role
+candidate queries and the profile-labelled initial difficulty cap (automatic
+unlock evidence unavailable), samples each role
 once, and persists the exercise in `strength_slot_assignments`. Blocks 1, 2,
 and 3 consume those persisted assignments without rerandomizing or rechecking
 current catalogue eligibility. A later catalogue change therefore does not

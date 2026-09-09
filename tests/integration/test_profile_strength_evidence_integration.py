@@ -129,19 +129,9 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             **legacy_values,
             "bench": 82.5,
         }
-        assert dal.get_latest_training_maxes_for_profile(profile_a) == {
-            "bench": 82.5,
-            "deadlift": 170.0,
-            "ohp": 50.0,
-            "squat": 140.0,
-        }
-        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 82.5
-        assert dal.get_latest_training_max_sources_for_profile(profile_a) == {
-            "bench": "legacy_fallback",
-            "deadlift": "legacy_fallback",
-            "ohp": "legacy_fallback",
-            "squat": "legacy_fallback",
-        }
+        assert dal.get_latest_training_maxes_for_profile(profile_a) == {}
+        assert dal.get_latest_training_maxes_for_profile(profile_b) == {}
+        assert dal.get_latest_training_max_sources_for_profile(profile_a) == {}
         assert postgres_connection.execute(
             """
             SELECT count(*)
@@ -216,7 +206,7 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             (profile_a,),
         ).fetchone() == (0,)
         assert dal.get_latest_training_maxes()["bench"] == 82.5
-        assert dal.get_latest_training_maxes_for_profile(profile_b)["bench"] == 82.5
+        assert dal.get_latest_training_maxes_for_profile(profile_b) == {}
 
 
 def _create_managed_assessment(

@@ -11,6 +11,7 @@ from pete_e.application.profile_health import (
 from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
 from pete_e.domain.provider_connection import ConnectionUnavailable
+from pete_e.domain.strength_facts import evidence_status
 from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.progression import PlanProgressionDecision, calibrate_plan_week
 from pete_e.infrastructure import log_utils
@@ -86,10 +87,11 @@ class ProgressionService:
         ) as evidence:
             if evidence.binding.profile_id != rows[0]["plan_profile_id"]:
                 raise ConnectionUnavailable("Calibration evidence owner mismatch")
-            if evidence.status != "available":
+            status = evidence_status(evidence)
+            if status != "available":
                 return PlanProgressionDecision(
                     notes=[
-                        f"Scoped repetition evidence is {evidence.status}; calibration unavailable."
+                        f"Scoped repetition evidence is {status}; calibration unavailable."
                     ],
                     updates=[],
                     persisted=False,
@@ -167,6 +169,8 @@ class ProgressionService:
         if "plan_profile_id" not in first or not callable(
             getattr(self._dal, "get_health_history_for_profile", None)
         ):
+            if first.get("plan_profile_id") is not None:
+                return [], []
             # Compatibility for genuinely legacy/test adapters that carry no
             # plan ownership marker and predate the profile-aware boundary.
             return (

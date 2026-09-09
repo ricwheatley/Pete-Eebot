@@ -58,7 +58,11 @@ class _HealthDal:
             if start_date <= TARGET - timedelta(days=offset) <= end_date
         ]
 
-    def get_global_strength_history(self, start_date: date, end_date: date):
+    def get_strength_history_for_profile(
+        self, profile_id, start_date: date, end_date: date, *, timezone_name
+    ):
+        assert profile_id == 7
+        assert timezone_name == "Europe/London"
         return [{"date": TARGET, "strength_volume_kg": 1_500}]
 
     def get_global_strength_metrics_overview(self, target_date: date):
@@ -94,7 +98,7 @@ class _HealthDal:
         raise AssertionError("global metrics overview must not be queried")
 
 
-def test_reader_uses_exact_profile_health_and_narrow_global_strength() -> None:
+def test_reader_uses_exact_profile_health_and_scoped_strength() -> None:
     dal = _HealthDal()
     reader = ProfileHealthReader(dal, _profile(), target_date=TARGET)
 
@@ -136,7 +140,9 @@ class _MessageDal(_HealthDal):
         super().__init__()
         self.events = events
 
-    def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+    def get_health_history_for_profile(
+        self, profile_id, start_date, end_date, **kwargs
+    ):
         self.events.append(("health", profile_id))
         return super().get_health_history_for_profile(
             profile_id,
@@ -149,7 +155,9 @@ class _MessageDal(_HealthDal):
         self.events.append(("nutrition", profile_id))
         return {"meals_logged": 0}
 
-    def get_nutrition_daily_summaries_for_profile(self, profile_id, start_date, end_date):
+    def get_nutrition_daily_summaries_for_profile(
+        self, profile_id, start_date, end_date
+    ):
         self.events.append(("nutrition_context", profile_id))
         return []
 
@@ -204,7 +212,9 @@ def test_message_reuses_one_resolved_profile_and_scoped_health_reader() -> None:
     assert message.startswith("Base health summary")
     assert orchestrator.profile_service.calls == 1
     assert [event[:2] for event in events].count(("health", 7)) == 1
-    assert events.index(("profile", "morning-orchestrator")) < events.index(("health", 7))
+    assert events.index(("profile", "morning-orchestrator")) < events.index(
+        ("health", 7)
+    )
     assert events.index(("health", 7)) < events.index(("nutrition", 7))
     assert ("nutrition_context", 7) in events
     assert narrative.payload is not None

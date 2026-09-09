@@ -219,9 +219,7 @@ def test_upgrade_retains_legacy_and_quarantines_all_owned_derivations(
         )
 
         dal = PostgresDal(_SingleConnectionPoolPort(conn))
-        assert dal.get_latest_training_maxes_for_profile(owner) == {
-            "bench": Decimal(80)
-        }
+        assert dal.get_latest_training_maxes_for_profile(owner) == {}
         with pytest.raises(psycopg.Error):
             with conn.transaction():
                 conn.execute("DELETE FROM strength_evidence_quarantine")

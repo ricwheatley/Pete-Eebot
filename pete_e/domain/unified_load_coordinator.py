@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -47,7 +47,7 @@ class SessionConstraintSet:
 
 @dataclass(frozen=True)
 class GlobalTrainingContext:
-    """Hybrid context: scoped health/running plus global strength facts."""
+    """Optional scoped inputs; production evidence wiring remains separate."""
 
     plan_start_date: date
     week_number: int
@@ -58,18 +58,16 @@ class GlobalTrainingContext:
     training_maxes: Dict[str, Optional[float]] = field(default_factory=dict)
     recent_running_workouts: tuple[Dict[str, Any], ...] = ()
     historical_health_metrics: tuple[Dict[str, Any], ...] = ()
-    recent_strength_workload: float = 0.0
+    recent_strength_workload: Optional[float] = None
     adherence_ratio: Optional[float] = None
     insufficient_data_flags: tuple[str, ...] = ()
     health_data_source: str = "profile_scoped_health_unavailable"
     running_data_source: str = "profile_scoped_running_unavailable"
-    training_data_scope: str = (
-        "hybrid_scoped_health_running_global_strength_adherence"
-    )
+    training_data_scope: str = "scoped_optional_health_running_strength"
 
 
 class ContextAssembler:
-    """Collect global strength facts and separately supplied scoped inputs."""
+    """Collect separately supplied scoped inputs, with no unrestricted DAL fallback."""
 
     def __init__(
         self,
@@ -77,10 +75,12 @@ class ContextAssembler:
         *,
         health_source: Any | None = None,
         running_source: Any | None = None,
+        strength_source: Any | None = None,
     ) -> None:
         self._dal = dal
         self._health_source = health_source
         self._running_source = running_source
+        self._strength_source = strength_source
 
     def assemble(self, *, plan_start_date: date, week_number: int, goal_phase: str = "build") -> GlobalTrainingContext:
         flags: list[str] = []
@@ -89,11 +89,21 @@ class ContextAssembler:
             plan_start_date
         )
         health, health_data_source = self._load_profile_scoped_health()
-        strength = self._safe_call("get_recent_strength_workouts", default=[], kwargs={"days": 14, "end_date": plan_start_date})
-        adherence = self._safe_call("get_recent_adherence_signal", default=None, kwargs={"days": 21, "end_date": plan_start_date})
+        strength = self._safe_call(
+            "get_recent_strength_workouts",
+            default=[],
+            kwargs={"days": 14, "end_date": plan_start_date - timedelta(days=1)},
+        )
+        adherence = self._safe_call(
+            "get_recent_adherence_signal",
+            default=None,
+            kwargs={"days": 21, "end_date": plan_start_date - timedelta(days=1)},
+        )
         readiness_score = self._derive_readiness_score(health)
         historical_weekly_load = self._estimate_historical_weekly_load(running, strength)
-        strength_workload = self._estimate_strength_workload(strength)
+        strength_workload = (
+            self._estimate_strength_workload(strength) if strength else None
+        )
         if not training_maxes:
             flags.append("missing_training_maxes")
         if len(running) < 2:
@@ -152,10 +162,13 @@ class ContextAssembler:
             return [], "profile_scoped_running_unavailable"
 
     def _safe_call(self, fn_name: str, *, default: Any, args: tuple[Any, ...] = (), kwargs: Optional[dict[str, Any]] = None) -> Any:
-        fn = getattr(self._dal, fn_name, None)
+        fn = getattr(self._strength_source, fn_name, None)
         if not callable(fn):
             return default
-        return fn(*args, **(kwargs or {}))
+        try:
+            return fn(*args, **(kwargs or {}))
+        except Exception:
+            return default
 
     def _derive_readiness_score(self, history: List[Dict[str, Any]]) -> float:
         if not history:
@@ -269,13 +282,7 @@ class UnifiedLoadCoordinator:
                     "health_data_source": context.health_data_source,
                     "running_data_source": context.running_data_source,
                     "training_data_scope": context.training_data_scope,
-                    "global_training_sources": [
-                        "training_maxes",
-                        "wger_strength",
-                        "adherence",
-                        "exercise_difficulty",
-                        "exercise_catalogue",
-                    ],
+                    "shared_catalogue_sources": ["exercise_catalogue"],
                 },
             )
         )

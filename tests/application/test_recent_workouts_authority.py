@@ -37,6 +37,54 @@ class WorkoutDal:
         pytest.fail("unrestricted strength read")
 
 
+@pytest.mark.parametrize(
+    "status", ["available", "partial", "empty", "unsupported", "unavailable", "stale"]
+)
+def test_strength_restoration_keeps_authority_window_and_availability(context, status):
+    service, dal, _ = context
+    calls = []
+    workouts = (
+        [{"exercise_id": 73, "volume_kg": None}]
+        if status in {"available", "partial"}
+        else []
+    )
+
+    def facts(profile_id, *, start_date, end_date):
+        calls.append((profile_id, start_date, end_date))
+        return {
+            "status": status,
+            "load_status": "partial" if workouts else status,
+            "workouts": workouts,
+            "connection_id": "synthetic-owned-source",
+        }
+
+    dal.get_strength_facts_for_profile = facts
+    result = service.recent_workouts(7, "2026-09-07", principal=_principal())
+    assert calls == [(10, date(2026, 9, 1), date(2026, 9, 7))]
+    assert result["strength"] == workouts
+    assert result["data_quality"]["strength_status"] == status
+    assert result["strength_evidence"]["connection_id"] == "synthetic-owned-source"
+    with pytest.raises(NotFoundError):
+        service.recent_workouts(principal=_principal(), profile_slug="bob")
+    assert len(calls) == 1
+
+
+def test_scoped_strength_failure_and_missing_tm_port_never_fall_back(context):
+    service, dal, _ = context
+
+    def fail(*args, **kwargs):
+        raise OSError("source unavailable")
+
+    dal.get_strength_facts_for_profile = fail
+    dal.get_latest_training_maxes = lambda: pytest.fail("global TM fallback")
+    dal.get_latest_training_max_date = lambda: pytest.fail("global TM date fallback")
+    result = service.recent_workouts(principal=_principal())
+    assert result["strength"] == []
+    assert result["data_quality"]["strength_status"] == "unavailable"
+    assert service._latest_training_maxes(10) == {}
+    assert service._latest_training_max_date(10) is None
+
+
 @pytest.fixture()
 def context():
     repo = ProfileRepo()

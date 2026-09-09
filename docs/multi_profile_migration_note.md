@@ -1,5 +1,11 @@
 # Optional Multi-Profile Migration Note
 
+The current strength boundary is documented in [15's scoped strength
+contract](scoped_strength_facts.md). It supersedes earlier global-strength and
+null-TM fallback descriptions. Secondary Wger execution remains disabled, and
+new personal unlocks remain unavailable without completion linkage. Existing
+prescriptions/history are retained; no automatic ownership adoption occurs.
+
 For the remaining implementation sequence, acceptance criteria and chat handoffs,
 see the [working refactor delivery plan](refactor_delivery_plan.md). This note
 describes migration behaviour; the working plan tracks future delivery status.

@@ -99,11 +99,9 @@ class _RowsSource:
 class ProfileHealthReader:
     """Expose legacy-shaped summary methods over an exact profile health scope.
 
-    Health is loaded only through ``get_health_history_for_profile``. Global
-    strength can be deliberately joined through its own narrow Wger-only query
-    for messaging consumers. Planning consumers disable that join and load
-    global training facts independently, without touching the unrestricted
-    ``daily_summary`` aggregate.
+    Health and optional strength use exact profile readers. The retained
+    include_global_strength keyword now controls only scoped strength; no global
+    strength join or overview is permitted, including in trusted messaging.
     """
 
     def __init__(
@@ -198,14 +196,6 @@ class ProfileHealthReader:
             if metric_name in analyzed
         ]
 
-        strength_loader = getattr(self._dal, "get_global_strength_metrics_overview", None)
-        if self._include_global_strength and callable(strength_loader):
-            strength_columns, strength_rows = strength_loader(reference_date)
-            if tuple(strength_columns or ()) != _OVERVIEW_COLUMNS:
-                raise ProfileHealthReadError(
-                    "Global strength overview returned an incompatible schema."
-                )
-            overview_rows.extend(tuple(row) for row in (strength_rows or ()))
         return list(_OVERVIEW_COLUMNS), overview_rows
 
     @staticmethod
@@ -243,9 +233,23 @@ class ProfileHealthReader:
             for row in health_rows
             if isinstance(row.get("date"), date) and row["date"] >= start_date
         }
-        strength_loader = getattr(self._dal, "get_global_strength_history", None)
+        strength_loader = getattr(self._dal, "get_strength_history_for_profile", None)
         if self._include_global_strength and callable(strength_loader):
-            strength_rows = strength_loader(start_date, end_date) or ()
+            try:
+                strength_rows = (
+                    strength_loader(
+                        self._profile.id,
+                        start_date,
+                        end_date,
+                        timezone_name=self._profile.timezone,
+                    )
+                    or ()
+                )
+            except Exception:
+                strength_rows = ()
+                for row in by_date.values():
+                    row["strength_volume_kg"] = None
+                    row["strength_status"] = "unavailable"
             for raw_row in cast(Iterable[Mapping[str, Any]], strength_rows):
                 row = dict(raw_row)
                 row_date = row.get("date")

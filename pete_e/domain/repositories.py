@@ -38,7 +38,7 @@ class PlanRepository(ABC):
         """Return IDs of available core exercises."""
 
     def get_exercise_difficulty_cap(
-        self, as_of_date: date | None = None
+        self, as_of_date: date | None = None, *, profile_id: int | None = None
     ) -> Dict[str, Any]:
         """Return the currently allowed exercise difficulty cap."""
 

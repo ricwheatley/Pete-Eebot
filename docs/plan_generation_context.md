@@ -1,5 +1,13 @@
 # Plan Generation Context
 
+[Deliverable 15](scoped_strength_facts.md) supersedes the historical hybrid
+strength descriptions below. Both managed and default-resolved generation use
+current owned TMs when the resolved athlete has a persisted ID; no null-TM
+fallback is eligible. Settings-only generation retains the explicit legacy lane.
+New difficulty selection carries the profile and uses the initial cap until
+completion linkage is proven. Scoped optional coordinator inputs exist, but
+production wiring and prescription propagation remain 17b.
+
 `PlanGenerationContext` is the read-only application boundary for inputs used
 when Pete-Eebot creates a normal four-week plan or a one-week strength-test
 plan.
@@ -45,9 +53,9 @@ The context contains:
 - `running_goal`: the existing effective `RunningGoal`, read from the resolved
   profile's complete persisted row when present and otherwise built from global
   settings;
-- `training_maxes`: for managed strength episodes, the latest profile-owned
-  value per lift with per-lift fallback to null-profile legacy history; for
-  unmanaged generation, the latest null-profile legacy value per lift;
+- `training_maxes`: current source-verified owned values per lift whenever the
+  resolved athlete has a persisted profile ID; null-profile values only for the
+  explicit settings-only legacy lane;
 - `recent_health_observations`: up to 180 days of source-level Apple/Withings
   observations selected through the resolved profile's Stage 9 health scope;
 - `recent_running_observations`: up to 180 days of profile-authorized structured
@@ -69,14 +77,14 @@ and health ownership. Stage 11 changes only structured provider running input:
 | Athlete reference | Persisted active default profile, with legacy profile settings fallback |
 | Generation date | Required plan start-date argument supplied by the caller |
 | Running goal | Complete `profile_running_goals` row for the stable profile ID; complete global settings goal when the row is absent or the legacy path has no persisted profile/repository |
-| Training maxes | Source-verified managed episode profile history over null-profile legacy fallback per lift; null-profile legacy history for unmanaged callers |
+| Training maxes | Exact current source-assessment values for every persisted profile; null-profile history only for settings-only callers |
 | Health observations | `ProfileHealthReader` over `get_health_history_for_profile`, ending the day before generation |
 | Running observations | `ProfileRunningReader` over `get_recent_running_workouts_for_profile`, ending the day before generation |
 
 Empty, unavailable, and fallback sources are recorded explicitly. Generation
 persists a diagnostic `metadata.plan_generation_context` snapshot naming the
-profile-scoped health and structured-running sources and the deliberately
-global training sources;
+profile-scoped health, running and TM sources, the optional unwired coordinator
+strength port, and unavailable personal unlock evidence;
 metadata does not establish ownership or alter the generated prescription.
 `persisted_running_goal` identifies an authoritative persisted row even when
 one or all of its goal fields are null. `legacy_settings` identifies the
@@ -90,10 +98,9 @@ Profile authorization still happens before the reporting path asks for a goal.
 
 Profile-aware TM assembly is an explicit operation used only after a persisted
 profile ID has been resolved. A settings-only athlete reference cannot be used
-as profile ownership. `persisted_profile_training_max` and
-`legacy_training_max_fallback` provenance values identify the effective source
-per lift; mixed sources therefore remain visible without introducing a general
-decision-record model.
+as profile ownership. `persisted_profile_training_max` identifies effective
+owned values. The `legacy_training_max_fallback` enum still decodes historical
+snapshots but is ineligible for new persisted-profile assembly.
 
 Health and structured running use the same authoritative identity. Unmanaged
 generation resolves the effective default once before loading health, running,
@@ -150,21 +157,20 @@ change:
 Managed plans persist the context's profile ID and are selected exactly for
 lifecycle, readiness, and calibration. Profile-facing readers prefer that
 profile-owned plan and otherwise use the null-profile legacy plan as a whole.
-The context is deliberately hybrid: health/recovery and structured Apple
-running history are profile-scoped, while actual adherence, Wger/strength state,
-exercise difficulty, and catalogue data remain global. It is not fully
-profile-isolated. Capability freshness and a generalized
-decision/effective-prescription architecture are not implemented.
+Health, running and eligible owned TMs use the resolved profile. Actual strength
+and volume comparisons use the scoped facts boundary; automatic personal unlocks
+remain unavailable at the initial cap pending completion of 15. Catalogue metadata
+remains shared. A generalized decision/effective-prescription architecture is not
+implemented.
 
 It is also distinct from `ContextAssembler` in
 `domain/unified_load_coordinator.py`. That optional component accepts separately
-supplied, already-scoped health and running readers apart from its global
-strength/adherence DAL. Failure of either scoped reader stays empty and never
-calls an unrestricted DAL method. Production `PlanFactory` still uses its
+supplied, already-scoped health, running and strength readers. Missing or failed
+readers stay unavailable and never call an unrestricted DAL method. Production `PlanFactory` still uses its
 established neutral fallback because it does not wire that component.
 
-The unrestricted `get_recent_running_workouts` remains only behind the legacy
-`GET /recent_workouts` reporting endpoint and operator-only
+Deliverable 12 removed the unrestricted running reader from `GET /recent_workouts`.
+The retained method is a trusted legacy diagnostic, also used by the operator-only
 `scripts/run_ready.sql` diagnostic. Neither contributes to plan generation,
 morning readiness, lifecycle generation, or coach-state running load. No global
 workout refresh is required for scoped planning; legacy `daily_summary`
@@ -172,6 +178,6 @@ refreshes remain for unrelated compatibility consumers.
 
 14's [evidence contract](wger_evidence_contracts.md) now supplies managed assessment
 inputs from the plan owner's immutable Wger source. Unproven historical owned TMs
-are retained/quarantined and excluded from effective owned values. The null-TM
-fallback policy remains in 15. This does not wire the coordinator's broader
+are retained/quarantined and excluded from effective owned values. 15 excludes
+null-TM fallback for every persisted profile and verifies exact retained inputs. This does not wire the coordinator's broader
 evidence assembler or change effective prescription propagation; both remain 17b.

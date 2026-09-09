@@ -106,6 +106,16 @@ synthetic read-only transport and temporary synthetic credentials. The existing
 normalization/AMRAP/progression unit fixtures explicitly replace evidence ports;
 they are not source-ownership or live-provider proof. See [14's contract](wger_evidence_contracts.md).
 
+15's projections and consumer gates are covered by
+`tests/domain/test_scoped_strength_facts.py`,
+`tests/application/test_scoped_strength_consumers.py`, and the extended
+recent-workout, context, profile-health and lifecycle suites. Real PostgreSQL
+coverage in `tests/integration/test_scoped_strength_facts_integration.py` proves
+null-TM exclusion, retained assessment freshness/recomputation, source/lifecycle
+isolation, unknown versus zero load, coverage states and compatible volume
+comparisons. The full 14/source/schema lane remains required. No new schema
+revision or live-provider verification is implied. See [15's contract](scoped_strength_facts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

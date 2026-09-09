@@ -106,6 +106,8 @@ class PlanService:
             "health_metrics": context.copy_health_observations(),
             "recent_runs": context.copy_running_observations(),
         }
+        if context.athlete_ref.profile_id is not None:
+            generation_kwargs["profile_id"] = context.athlete_ref.profile_id
         if slot_assignments is not None:
             generation_kwargs["slot_assignments"] = slot_assignments
         plan_dict = self.factory.create_unified_531_block_plan(
@@ -302,12 +304,14 @@ class PlanService:
         template: StrengthProgrammeTemplate,
         *,
         as_of_date: date,
+        profile_id: int | None = None,
     ) -> tuple[StrengthSlotAssignment, ...]:
         """Select slots through the same candidate/difficulty policy as generation."""
 
         return self.factory.select_strength_slot_assignments(
             template,
             as_of_date=as_of_date,
+            profile_id=profile_id,
         )
 
     @staticmethod
@@ -348,9 +352,9 @@ class PlanService:
             "scope": {
                 "health_recovery": "profile_scoped_authorized_source_rows",
                 "running_workouts": "profile_scoped_authorized_provider_rows",
-                "wger_strength": "global",
-                "adherence": "global",
-                "exercise_difficulty": "global",
+                "wger_strength": "scoped_optional_not_wired_to_coordinator",
+                "adherence": "scoped_external_volume_proxy",
+                "exercise_difficulty": "scoped_initial_cap_completion_unavailable",
             },
         }
 
@@ -382,6 +386,18 @@ class PlanService:
         if plan_id < 1 or weeks < 1:
             raise PrescriptionValidationError(
                 ["plan_id and weeks must both be positive integers"]
+            )
+
+        owner_loader = getattr(self.dal, "get_plan_owner", None)
+        owner = owner_loader(plan_id) if callable(owner_loader) else None
+        if (
+            not isinstance(owner, dict)
+            or "profile_id" not in owner
+            or owner["profile_id"] is not None
+        ):
+            raise ConflictError(
+                "Owned target repair requires a new plan from current scoped assessments.",
+                code="owned_target_repair_unavailable",
             )
 
         if recalibrate_training_maxes:

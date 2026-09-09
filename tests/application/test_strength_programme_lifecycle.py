@@ -93,7 +93,10 @@ class FakePlanService:
         self.block_calls: list[tuple[date, tuple[int, ...]]] = []
         self.managed_strength_contexts: list[ManagedStrengthTestContext] = []
 
-    def select_strength_slot_assignments(self, template, *, as_of_date: date):
+    def select_strength_slot_assignments(
+        self, template, *, as_of_date: date, profile_id
+    ):
+        assert profile_id > 0
         self.selection_round += 1
         base = self.selection_round * 1000
         return tuple(
@@ -218,8 +221,7 @@ class FakeRepository:
                 for definition in template.stages
             ),
             assignments=tuple(
-                replace(assignment, episode_id=episode_id)
-                for assignment in assignments
+                replace(assignment, episode_id=episode_id) for assignment in assignments
             ),
         )
         self.states[episode_id] = state
@@ -353,7 +355,8 @@ def test_full_episode_rollover_has_three_blocks_then_new_test_episode() -> None:
     service, repository, plan_service, store = _service()
     started = service.start_episode(start_date=date(2024, 1, 1))
     first_assignment_ids = tuple(
-        assignment.exercise_id for assignment in sorted(
+        assignment.exercise_id
+        for assignment in sorted(
             started.state.assignments, key=lambda item: item.slot_key
         )
     )
@@ -381,19 +384,22 @@ def test_full_episode_rollover_has_three_blocks_then_new_test_episode() -> None:
         first_assignment_ids,
         first_assignment_ids,
     ]
-    assert [context.profile_id for context in plan_service.managed_strength_contexts] == [
+    assert [
+        context.profile_id for context in plan_service.managed_strength_contexts
+    ] == [
         41,
         41,
         41,
     ]
-    assert [context.episode_id for context in plan_service.managed_strength_contexts] == [
+    assert [
+        context.episode_id for context in plan_service.managed_strength_contexts
+    ] == [
         started.state.episode.id,
         started.state.episode.id,
         started.state.episode.id,
     ]
     assert {
-        context.assessment_plan_id
-        for context in plan_service.managed_strength_contexts
+        context.assessment_plan_id for context in plan_service.managed_strength_contexts
     } == {started.state.stage(0).generated_training_plan_id}
     assert {
         context.assessment_stage_id
@@ -416,9 +422,7 @@ def test_full_episode_rollover_has_three_blocks_then_new_test_episode() -> None:
     assert len(plan_service.block_calls) == 3  # never a Block 4
     assert plan_service.test_calls == [date(2024, 1, 1), date(2024, 4, 1)]
     assert {plan["profile_id"] for plan in store.plans} == {41}
-    assert {
-        assignment.exercise_id for assignment in successor.assignments
-    }.isdisjoint(
+    assert {assignment.exercise_id for assignment in successor.assignments}.isdisjoint(
         {assignment.exercise_id for assignment in started.state.assignments}
     )
 

@@ -1,5 +1,11 @@
 # Readiness Adjustment Persistence
 
+[15's scoped strength contract](scoped_strength_facts.md) now governs strength
+inputs: validation compares the same owner's live plan rows and source-owned
+actuals in a compatible week. Unknown/empty/unsupported/partial/stale evidence
+cannot become zero non-adherence. The metric is an external-load volume proxy,
+not proven prescription completion; the recovery adjustment formulas are unchanged.
+
 Readiness assessment and plan mutation are separate operations.
 `ValidationService.assess_plan(...)` reads health/adherence data and returns a
 decision without changing a plan. Profile-aware weekly review uses

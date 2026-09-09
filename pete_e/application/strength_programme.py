@@ -131,6 +131,7 @@ class StrengthProgrammeEpisodeService:
             assignments = self.plan_service.select_strength_slot_assignments(
                 self.template,
                 as_of_date=start_date,
+                profile_id=profile_id,
             )
             state = self.repository.create_episode(
                 profile_id=profile_id,
@@ -294,6 +295,7 @@ class StrengthProgrammeEpisodeService:
             assignments = self.plan_service.select_strength_slot_assignments(
                 self.template,
                 as_of_date=next_stage_start,
+                profile_id=state.episode.profile_id,
             )
             successor = self.repository.complete_and_create_successor(
                 episode_id=state.episode.id,

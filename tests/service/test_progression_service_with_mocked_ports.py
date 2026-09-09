@@ -26,7 +26,9 @@ class StubDal:
         self.loaded_ids: List[List[int]] = []
         """Implement the `__post_init__` dunder method behavior."""
 
-    def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:  # noqa: ARG002
+    def get_plan_week_rows(
+        self, plan_id: int, week_number: int
+    ) -> List[Dict[str, Any]]:  # noqa: ARG002
         return list(self.plan_rows)
         """Perform get plan week."""
 
@@ -48,6 +50,7 @@ class StubDal:
     def refresh_plan_view(self) -> None:
         self.refresh_calls += 1
         """Perform refresh plan view."""
+
     """Represent StubDal."""
 
 
@@ -69,10 +72,14 @@ def _make_plan_rows() -> List[Dict[str, Any]]:
     """Perform make plan rows."""
 
 
-def test_calibrate_plan_week_fetches_and_persists(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_calibrate_plan_week_fetches_and_persists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     plan_rows = _make_plan_rows()
     lift_history = {"501": [{"weight": 100.0, "rir": 1.0} for _ in range(4)]}
-    metrics_recent = [{"hr_resting": 50.0, "sleep_asleep_minutes": 420.0} for _ in range(7)]
+    metrics_recent = [
+        {"hr_resting": 50.0, "sleep_asleep_minutes": 420.0} for _ in range(7)
+    ]
     metrics_baseline = [
         {"hr_resting": 50.0, "sleep_asleep_minutes": 420.0} for _ in range(28)
     ]
@@ -124,7 +131,9 @@ def test_calibrate_plan_week_fetches_and_persists(monkeypatch: pytest.MonkeyPatc
     """Perform test calibrate plan week fetches and persists."""
 
 
-def test_calibrate_plan_week_can_skip_persistence(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_calibrate_plan_week_can_skip_persistence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     dal = StubDal(
         _make_plan_rows(),
         lift_history={},
@@ -134,7 +143,9 @@ def test_calibrate_plan_week_can_skip_persistence(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(
         "pete_e.application.progression_service.calibrate_plan_week",
-        lambda *args, **kwargs: PlanProgressionDecision(notes=[], updates=[], persisted=False),
+        lambda *args, **kwargs: PlanProgressionDecision(
+            notes=[], updates=[], persisted=False
+        ),
     )
 
     service = ProgressionService(dal)
@@ -167,11 +178,17 @@ def test_profile_owned_calibration_uses_plan_owner_health_and_scoped_lift_log(
             raise AssertionError("owned calibration must not read global lift history")
 
         @contextmanager
-        def wger_evidence_for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
+        def wger_evidence_for_plan(
+            self, plan_id, *, exercise_ids, start_date, end_date
+        ):
             assert plan_id == 10 and exercise_ids == [501]
             assert start_date is None and end_date == week_start - timedelta(days=1)
-            yield SimpleNamespace(binding=SimpleNamespace(profile_id=41), status="available",
-                                  lift_history=lambda: self.lift_history)
+            yield SimpleNamespace(
+                binding=SimpleNamespace(profile_id=41),
+                status="available",
+                days=[],
+                lift_history=lambda: self.lift_history,
+            )
 
         def get_historical_metrics(self, days: int):  # pragma: no cover - guard
             raise AssertionError("profile calibration must not query global health")

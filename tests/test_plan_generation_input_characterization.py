@@ -270,6 +270,10 @@ def test_persisted_goal_changes_only_the_factory_input_source(
     )
 
     class ProfileSource:
+        def get_profile_by_id(self, profile_id):
+            assert profile_id == 91
+            return self.get_default_profile()
+
         def get_default_profile(self) -> UserProfile:
             return UserProfile(id=91, slug="persisted-runner", display_name="Runner")
 
@@ -290,6 +294,9 @@ def test_persisted_goal_changes_only_the_factory_input_source(
     )
 
     actual_dal = CharacterizationDal()
+    actual_dal.get_latest_training_maxes_for_profile = lambda profile_id: dict(
+        TRAINING_MAXES
+    )
     assembler = LegacyPlanGenerationContextAssembler(
         data_source=actual_dal,
         settings_source=settings,

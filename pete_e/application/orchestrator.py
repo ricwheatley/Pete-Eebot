@@ -673,12 +673,7 @@ class Orchestrator:
             if health_reader is not None:
                 columns, rows = health_reader.get_metrics_overview(target)
             else:
-                strength_loader = getattr(
-                    self.dal,
-                    "get_global_strength_metrics_overview",
-                    None,
-                )
-                columns, rows = strength_loader(target) if callable(strength_loader) else ([], [])
+                columns, rows = [], []
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard

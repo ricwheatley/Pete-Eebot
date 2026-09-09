@@ -1,5 +1,12 @@
 # Profile-owned Wger evidence and assessment inputs (14)
 
+Deliverable [15](scoped_strength_facts.md) now supersedes this record's
+remaining derived-consumer and TM-eligibility sections. Every persisted profile
+excludes null-owned TMs; exact retained assessment revisions control eligibility.
+Scoped workload/comparisons/reporting use explicit availability, while new
+personal unlocks use initial-cap unavailable policy. The following sections
+retain 14's evidence foundation; all raw/retry/source gates remain applicable.
+
 The [delivery plan](refactor_delivery_plan.md) owns sequencing and rollout gates.
 This contract replaces the global reconciliation and managed lift-input gaps in
 W01/W02/13a. [Provider identity](provider_connection_contracts.md),

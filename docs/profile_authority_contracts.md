@@ -1,5 +1,12 @@
 # Initial authority and rollout contracts
 
+Current strength policy is [15's scoped-fact contract](scoped_strength_facts.md).
+The original 12 audit below remains the historical authority baseline. Normal
+profile workout responses now restore only eligible source-owned repetitions,
+with separate repetition/load availability and source-window metadata. No
+requester/command gate is relaxed. All persisted profiles exclude null-owned TMs;
+scoped failures never fall back to global strength, including trusted messaging.
+
 Recorded by deliverable 12 (2026-09-06). The [working plan](refactor_delivery_plan.md)
 owns sequencing; this document records the initial contracts and consumer audit.
 These are transitional restrictions, not a claim of complete coaching isolation.
@@ -69,8 +76,8 @@ inactive-profile and disconnected-source handling, and never redirect work.
 | Health and structured Apple running | Settings-only ID reads null rows; active persisted default combines owned and null rows; other profiles read owned rows only. DAL checks persisted default/active state. Deduplicate before aggregation. | 13a stable ingestion sources; 18 retirement |
 | Nutrition | Same active-default/settings-only read lane; updates check persisted owner/default eligibility and known IDs do not bypass it. | 16 explicit automation targets; 18 retirement |
 | Plans | Effective whole-plan legacy fallback only without an owned active plan or managed episode; explicit IDs require persisted owner or sole active eligible legacy plan. No merge or adoption of historical plans by metadata. | 18 retirement |
-| Training maxima | Source-verified owned values first; 14 retains/quarantines unproven historical owned values. Per-lift null-owned fallback still applies to **any** profile missing an eligible owned value. This is broader than health/running. | 15 must settle eligibility and product transition; do not copy default-only policy silently |
-| Wger logs, strength actuals/adherence/difficulty | No proven historical profile ownership. Withheld from workout reports; retained in trusted coaching compatibility paths. | 14 source evidence and ambiguous derived results; 15 derived consumers |
+| Training maxima | Source-verified owned values first; 14 retains/quarantines unproven historical owned values. 15 excludes null-owned values from every persisted profile; only exact current source-assessment values are eligible. | 15 policy in scoped_strength_facts.md; no default-based ownership inference |
+| Wger logs, strength actuals/adherence/difficulty | Legacy history has no proven profile ownership. 15 restores eligible source-owned repetitions and external-volume proxies; global personal unlocks are excluded, with scoped unlock state still incomplete. | 14 evidence foundation; 15 continuation for personal unlock state |
 
 Do not infer ownership from current default, dates, exercise names, devices,
 provider labels, or Telegram recipients. A default change cannot reparent owned

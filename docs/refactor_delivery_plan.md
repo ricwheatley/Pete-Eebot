@@ -10,7 +10,9 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 15.** Deliverable [14](refactor_handoffs/14.md) is complete.
+- **Continue deliverable: 15 (in progress).** See [15's record](refactor_handoffs/15.md).
+  Scoped facts and the TM policy are implemented; personal unlock state still
+  needs an authoritative completion contract. Deliverable 16 is not ready.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -164,7 +166,7 @@ it does not require parallel agents.
 | 4 | 13a | Profile-owned connections and ingestion sources | 12, W01, W02 | complete | Astra / XHigh design, High implementation | [13a](refactor_handoffs/13a.md) |
 | 5 | 13b | Connection-owned Wger export and replacement | 13a | complete | Astra / XHigh | [13b](refactor_handoffs/13b.md) |
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | complete | Astra / XHigh | [14](refactor_handoffs/14.md) |
-| 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | planned | Astra / High | - |
+| 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | in_progress | Astra / High | [15](refactor_handoffs/15.md) |
 | 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | planned | Astra / XHigh | - |
 | 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | planned | Astra / XHigh design, High implementation | - |
 | 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | planned | Astra / XHigh | - |
@@ -331,6 +333,17 @@ Acceptance:
 Start with `postgres_dal.py`, `actual_muscle_volume`, `application/profile_health.py`,
 `validation_service.py`, progression/calibration services, and difficulty queries.
 
+2026-09-09 progress: [scoped strength facts](scoped_strength_facts.md) implement
+leased source/window selection, compatible external-volume comparisons, explicit
+availability, profile consumers and revision-verified TMs. No persisted profile
+may use null-owned TMs. Legacy unlock history is retained but excluded from new
+selection; the temporary initial cap of 2 is **not completion of the personal
+unlock-state criterion**. Existing date/exercise matches do not prove completed
+prescriptions. Resolve that evidence/policy gap in 15, preserving historical
+prescriptions; do not move it silently into 16 or 17b. Owned legacy target repair
+is unavailable, and missing owned TMs still prevent loaded percentage generation;
+review these compatibility limits during continuation.
+
 ### 16: Explicit-profile jobs, delivery and coordination
 
 Scope: authenticated command targets, durable jobs/retries, scheduled enumeration,
@@ -467,6 +480,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-07 | Complete 13a with immutable provider/profile identity, explicit configured-source binding, protected rotating credentials and source checkpoints; 13b next. | No historical attribution or default-following ingest. One lifetime connection per provider/profile; immutable Wger legacy execution slot; additional Wger execution remains disabled. Wger account discovery is operator-attested because the checked-in user-profile schema lacks immutable account identity. Remote export/evidence/derived ownership remain in 13b/14/15. |
 | 2026-09-07 | Complete 13b with owner-selected export, durable source/intent/request/object state, UUID readback, verified promotion and owned cleanup; 14 next. | Null plans are export-ineligible and old export rows remain historical. No name-based authority or unsafe POST retry; unknown root outcomes require provenance review. Equal-payload replacements update pointers. Disposable PG and synthetic provider contracts cover failures/lifecycle/isolation. Additional-account execution remains disabled; evidence/derived ownership and 17b stay deferred. |
 | 2026-09-08 | Complete 14 with separate source-owned raw/revision/current/window evidence, immutable session/log keys, UUID checks and leased assessment/calibration; 15 next. | Pre-14 owned results/TMs have no provable input source and are retained/quarantined, with unverified owned values excluded. Null-TM eligibility stays in 15. Legacy derived views do not include new owned imports; additional-account execution/public strength stay gated. Disposable PostgreSQL proves retention, overlap, retries, failure and lifecycle isolation; provider transport remains synthetic. |
+| 2026-09-09 | Keep 15 in progress after implementing scoped derived facts, revision-verified owned TMs and consumer fallback closures. | Null TMs are ineligible for every persisted profile; retained history is unchanged. Workload/calibration use seven-day fetch freshness; historical assessment eligibility follows exact input revisions. Personal unlocks remain unavailable at the initial cap because completion linkage is unproven. This does not satisfy the unlock criterion or authorize 16, another Wger account, or coordinator wiring. |
 
 ## Related references
 
@@ -479,4 +493,5 @@ items instead of assuming 17a implements them implicitly.
 - [Provider connection contracts](provider_connection_contracts.md)
 - [Wger export contracts](wger_export_contracts.md)
 - [Wger evidence contracts](wger_evidence_contracts.md)
+- [Scoped strength facts and TM policy](scoped_strength_facts.md)
 - [Testing](testing.md) and [schema management](schema_management.md)

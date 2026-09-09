@@ -103,7 +103,7 @@ def _metric_source(metric_key: str) -> str:
     if metric_key in {"weight_kg", "body_fat_pct", "muscle_pct", "water_pct", "body_age_years"}:
         return "withings_or_body_age"
     if metric_key == "strength_volume_kg":
-        return "wger_logs"
+        return "source_owned_wger_evidence"
     return "apple_health"
     """Perform metric source."""
 
@@ -375,15 +375,36 @@ class MetricsService(_DateParserMixin):
             # existing insufficient-data shape without querying global runs.
             running = []
             running_status = "unavailable"
+        strength_facts = {
+            "status": "unavailable",
+            "workouts": [],
+            "load_status": "unavailable",
+        }
+        loader = getattr(self._dal, "get_strength_facts_for_profile", None)
+        if profile.id is not None and callable(loader):
+            try:
+                strength_facts = loader(
+                    profile.id,
+                    start_date=end_date - timedelta(days=resolved_days - 1),
+                    end_date=end_date,
+                )
+            except Exception:
+                pass
         return {
             "window": _window_payload(end_date=end_date, days=resolved_days),
             "running": _json_safe(running),
-            "strength": [],
+            "strength": _json_safe(strength_facts["workouts"]),
+            "strength_evidence": _json_safe(
+                {k: v for k, v in strength_facts.items() if k != "workouts"}
+            ),
             "data_quality": {
                 "running_available": bool(running),
-                "strength_available": False,
-                "strength_status": "unavailable",
-                "strength_reason": "profile_scoped_evidence_not_available",
+                "strength_available": bool(strength_facts["workouts"]),
+                "strength_status": strength_facts["status"],
+                "strength_load_status": strength_facts["load_status"],
+                "strength_reason": "profile_scoped_evidence_not_available"
+                if strength_facts["status"] == "unavailable"
+                else "source_owned_repetition_evidence",
                 "running_status": running_status,
             },
         }
@@ -746,6 +767,7 @@ class MetricsService(_DateParserMixin):
             )
             if callable(profile_getter):
                 return profile_getter(profile_id)
+            return {}
         getter = getattr(self._dal, "get_latest_training_maxes", None)
         return getter() if callable(getter) else {}
         """Perform latest training maxes."""
@@ -762,6 +784,7 @@ class MetricsService(_DateParserMixin):
             )
             if callable(profile_getter):
                 return profile_getter(profile_id)
+            return None
         getter = getattr(self._dal, "get_latest_training_max_date", None)
         return getter() if callable(getter) else None
         """Perform latest training max date."""

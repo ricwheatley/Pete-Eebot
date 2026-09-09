@@ -70,6 +70,10 @@ class LegacyPlanGenerationContextAssembler:
 
     def assemble(self, *, generation_date: date) -> PlanGenerationContext:
         profile, athlete_ref, athlete_provenance = self._resolve_athlete_profile()
+        if athlete_ref.profile_id is not None:
+            return self.assemble_for_profile(
+                generation_date=generation_date, profile_id=athlete_ref.profile_id
+            )
         training_maxes = dict(self._data_source.get_latest_training_maxes())
         running_end_date = generation_date - timedelta(days=1)
         health, health_provenance = self._load_health_observations(
@@ -158,7 +162,7 @@ class LegacyPlanGenerationContextAssembler:
 
         if not training_maxes:
             training_max_provenance = self._missing_provenance(
-                "no profile-owned or legacy fallback training max values returned"
+                "no current source-verified profile training max values returned"
             )
         else:
             training_max_provenance = PlanGenerationInputProvenance(
@@ -215,6 +219,11 @@ class LegacyPlanGenerationContextAssembler:
             None,
         )
         raw_sources = dict(source_getter(profile_id)) if callable(source_getter) else {}
+        training_maxes = {
+            key: value
+            for key, value in training_maxes.items()
+            if raw_sources.get(key) != "legacy_fallback"
+        }
         source_by_name = {
             "profile": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
             "legacy_fallback": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
