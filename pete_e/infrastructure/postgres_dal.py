@@ -335,14 +335,16 @@ class PostgresDal(PlanRepository):
     def get_exercise_difficulty_cap(
         self, as_of_date: date | None = None, *, profile_id: int | None = None
     ) -> Dict[str, Any]:
-        """Legacy personal unlocks cannot authorize any new selection.
-
-        Raw source observations do not prove prescribed-session completion.
-        Keep historical state intact and use the initial catalog eligibility cap
-        until authoritative completion evidence can support the unlock policy.
-        """
+        """Select reported-completion grants for the exact persisted profile."""
         if profile_id is not None:
             self._require_profile_id(profile_id)
+            from pete_e.infrastructure.strength_completion_repository import (
+                StrengthCompletionRepository,
+            )
+
+            return StrengthCompletionRepository(self.pool).difficulty(
+                profile_id, as_of_date=as_of_date
+            )
         return {
             "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
             "profile_id": profile_id,

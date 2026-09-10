@@ -113,8 +113,16 @@ recent-workout, context, profile-health and lifecycle suites. Real PostgreSQL
 coverage in `tests/integration/test_scoped_strength_facts_integration.py` proves
 null-TM exclusion, retained assessment freshness/recomputation, source/lifecycle
 isolation, unknown versus zero load, coverage states and compatible volume
-comparisons. The full 14/source/schema lane remains required. No new schema
-revision or live-provider verification is implied. See [15's contract](scoped_strength_facts.md).
+comparisons. The full 14/source/schema lane remains required. The completion
+continuation adds `tests/domain/test_strength_difficulty.py`,
+`tests/application/test_strength_completion.py` and
+`tests/integration/test_strength_completion_integration.py`. These cover explicit
+reporting authority and CLI review/record, original numerical thresholds, retained
+upgrades, exact prescription/correction checks, report/grant constraints, concurrent
+retries, source leases, lifecycle/default changes, rollback/lost commit responses,
+freshness and reassessment. Provider transport and fault injection are synthetic;
+PostgreSQL and the authoritative runner are real. See [15's contract](scoped_strength_facts.md)
+and [completion semantics](strength_completion_contracts.md).
 
 ### Disposable PostgreSQL integration
 

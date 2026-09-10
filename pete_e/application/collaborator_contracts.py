@@ -39,6 +39,8 @@ class PlanGenerationContract(Protocol):
 
     def create_and_persist_strength_test_week(self, start_date: date) -> int: ...
 
+    def check_target_repair_available(self, *, plan_id: int) -> None: ...
+
     def repair_missing_percentage_targets(
         self,
         *,

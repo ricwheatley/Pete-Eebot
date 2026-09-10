@@ -323,11 +323,10 @@ class LegacyPlanGenerationContextAssembler:
         if self._profile_source is not None:
             try:
                 profile = self._profile_source.get_default_profile()
-            except Exception as exc:  # pragma: no cover - environment specific
-                self._warning_sink(
-                    "Plan generation could not load the persisted default profile; "
-                    f"using the legacy settings profile: {exc}"
-                )
+            except Exception as exc:
+                raise ValueError(
+                    "Persisted profile resolution failed; legacy personal facts are ineligible"
+                ) from exc
             else:
                 if profile is not None:
                     return (

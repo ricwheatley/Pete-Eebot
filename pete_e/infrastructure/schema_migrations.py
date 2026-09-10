@@ -42,6 +42,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260907_profile_provider_connections",
     "20260907_wger_connection_exports",
     "20260908_wger_owned_evidence",
+    "20260909_scoped_strength_completion",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -621,6 +622,18 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_schema='public' AND table_name='training_max'
               AND column_name='source_assessment_id')""",
+    ),
+    SchemaProbe(
+        "20260909_scoped_strength_completion",
+        "Retained reported completion and scoped personal difficulty",
+        """SELECT to_regclass('public.strength_completion_current') IS NOT NULL
+          AND to_regclass('public.strength_difficulty_current') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger
+            WHERE tgrelid=to_regclass('public.strength_completion_reports')
+              AND tgname='strength_completion_reports_immutable')
+          AND EXISTS (SELECT 1 FROM pg_trigger
+            WHERE tgrelid=to_regclass('public.strength_difficulty_grants')
+              AND tgname='strength_difficulty_predecessor')""",
     ),
 )
 

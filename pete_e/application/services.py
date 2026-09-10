@@ -354,7 +354,7 @@ class PlanService:
                 "running_workouts": "profile_scoped_authorized_provider_rows",
                 "wger_strength": "scoped_optional_not_wired_to_coordinator",
                 "adherence": "scoped_external_volume_proxy",
-                "exercise_difficulty": "scoped_initial_cap_completion_unavailable",
+                "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
             },
         }
 
@@ -369,6 +369,24 @@ class PlanService:
         if not isinstance(metadata, dict):
             raise ValueError("plan metadata must be a mapping")
         metadata["strength_lifecycle"] = dict(lifecycle_metadata)
+
+    def check_target_repair_available(self, *, plan_id: int) -> None:
+        """Reject unsupported repair before callers refresh assessment evidence.
+
+        This preflight grants no write authority. The repair operation repeats it
+        after any intervening sync; owned repair still needs a separate contract.
+        """
+        owner_loader = getattr(self.dal, "get_plan_owner", None)
+        owner = owner_loader(plan_id) if callable(owner_loader) else None
+        if (
+            not isinstance(owner, dict)
+            or "profile_id" not in owner
+            or owner["profile_id"] is not None
+        ):
+            raise ConflictError(
+                "Owned target repair is unavailable; no scoped repair workflow is implemented.",
+                code="owned_target_repair_unavailable",
+            )
 
     def repair_missing_percentage_targets(
         self,
@@ -388,17 +406,7 @@ class PlanService:
                 ["plan_id and weeks must both be positive integers"]
             )
 
-        owner_loader = getattr(self.dal, "get_plan_owner", None)
-        owner = owner_loader(plan_id) if callable(owner_loader) else None
-        if (
-            not isinstance(owner, dict)
-            or "profile_id" not in owner
-            or owner["profile_id"] is not None
-        ):
-            raise ConflictError(
-                "Owned target repair requires a new plan from current scoped assessments.",
-                code="owned_target_repair_unavailable",
-            )
+        self.check_target_repair_available(plan_id=plan_id)
 
         if recalibrate_training_maxes:
             self.strength_test_service.evaluate_latest_test_week_and_update_tms()

@@ -3,7 +3,7 @@
 [15's strength policy](scoped_strength_facts.md) supersedes the remaining
 legacy-TM/global-difficulty descriptions: no persisted profile may borrow null
 TMs, retained assessments require current input revisions, and new selections
-use profile-labelled initial cap 2 with completion evidence unavailable. Existing
+use scoped reported-completion grants, or cap 2 when required evidence is unavailable. Existing
 episode assignments and all historical assessment/quarantine records are retained.
 
 Stage 3 introduced a canonical, profile-owned lifecycle for newly started
@@ -90,7 +90,7 @@ Wger source and requires durable scoped evidence for the full assessment window.
 Source/plan/stage leases cover selection and atomic result/TM writes. Pre-14 owned
 results/TMs are retained and quarantined without guessed source ownership.
 15 supplies the scoped derived facts and null-TM eligibility policy below; its
-personal unlock-state criterion remains in progress.
+personal unlock state uses [explicit completion reports](strength_completion_contracts.md).
 
 Successful managed evaluation upserts both `strength_test_result` and
 `training_max` with the episode's non-null `profile_id`. The existing
@@ -120,8 +120,7 @@ selection plus null-profile test-result and TM writes.
 The template defines twelve semantic roles such as
 `bench.assistance.1`, `squat.assistance.2`, and `deadlift.core`. A role is not a
 provider exercise ID. On episode creation Pete uses the existing assistance/core
-candidate queries and the profile-labelled initial difficulty cap (automatic
-unlock evidence unavailable), samples each role
+candidate queries and the exact profile's eligible difficulty cap, samples each role
 once, and persists the exercise in `strength_slot_assignments`. Blocks 1, 2,
 and 3 consume those persisted assignments without rerandomizing or rechecking
 current catalogue eligibility. A later catalogue change therefore does not
@@ -184,3 +183,10 @@ presentation, weekly messages, daily export context, active target repair, and
 stored-week replacement. Stage 5 does not add a general coaching-decision
 architecture, capability freshness, generalized profile-scoped observations, a
 Session aggregate, or prescription/outcome linkage.
+
+The [15 completion contract](strength_completion_contracts.md) distinguishes an
+operator's report that an exact prescribed exercise occurrence was completed from
+calendar stage completion. Reporting/reassessment never advances, reopens or edits
+an episode. Existing assignments are unaffected. New owned onboarding remains
+limited: both loaded generators require all four current owned TMs, including the
+assessment-week generator; no null-TM bootstrap or arbitrary owned values are added.

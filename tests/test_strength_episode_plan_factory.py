@@ -64,10 +64,16 @@ def _week_rows(plan: dict[str, Any], week: int) -> list[dict[str, Any]]:
     return list(plan["plan_weeks"][week - 1]["workouts"])
 
 
-def _episode_exercises_by_day(plan: dict[str, Any], week: int) -> dict[int, tuple[int, ...]]:
+def _episode_exercises_by_day(
+    plan: dict[str, Any], week: int
+) -> dict[int, tuple[int, ...]]:
     candidate_ids = {
         *CandidateRepository.core,
-        *(exercise for pool in CandidateRepository.assistance.values() for exercise in pool),
+        *(
+            exercise
+            for pool in CandidateRepository.assistance.values()
+            for exercise in pool
+        ),
     }
     grouped: dict[int, list[int]] = {}
     for row in _week_rows(plan, week):
@@ -215,3 +221,38 @@ def test_episode_generation_rejects_missing_semantic_assignment() -> None:
             dict(TRAINING_MAXES),
             slot_assignments=assignment_map,
         )
+
+
+def test_scoped_earned_cap_reaches_factory_and_new_episode_assignments():
+    calls = []
+
+    class ScopedRepository(CandidateRepository):
+        def get_exercise_difficulty_cap(self, as_of_date=None, *, profile_id=None):
+            assert profile_id == 41
+            calls.append(profile_id)
+            return {
+                "current_cap": 4,
+                "source": "scoped_reported_completion",
+                "evidence": {"available": True},
+            }
+
+        def get_assistance_candidates_for(self, main_lift_id, *, max_difficulty):
+            assert max_difficulty == 4
+            return super().get_assistance_candidates_for(
+                main_lift_id, max_difficulty=max_difficulty
+            )
+
+        def get_core_candidates(self, *, max_difficulty):
+            assert max_difficulty == 4
+            return super().get_core_candidates(max_difficulty=max_difficulty)
+
+    factory = PlanFactory(ScopedRepository())
+    assignments = factory.select_strength_slot_assignments(
+        PETE_531_STRENGTH_TEMPLATE, as_of_date=date(2026, 9, 7), profile_id=41
+    )
+    assert all(a.difficulty_cap_used == 4 for a in assignments)
+    generated = factory.create_unified_531_block_plan(
+        date(2026, 9, 7), TRAINING_MAXES, profile_id=41
+    )
+    assert generated["metadata"]["exercise_difficulty"]["current_cap"] == 4
+    assert calls == [41, 41]

@@ -223,6 +223,12 @@
       "filename": "20260908_wger_owned_evidence.sql",
       "sha256": "74684783afee2f960eb8d0794b43a97e0e7713bcb043085969f6e932a0583bb4",
       "transactional": true
+    },
+    {
+      "revision": "20260909_scoped_strength_completion",
+      "filename": "20260909_scoped_strength_completion.sql",
+      "sha256": "1fa7458c455cc08f9f248200c3ad9f1f78f4850256136d8b9c95f7d139e6a9a5",
+      "transactional": true
     }
   ]
 }

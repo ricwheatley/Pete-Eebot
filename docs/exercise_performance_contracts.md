@@ -1,5 +1,10 @@
 # Exercise performance metadata and validation (W02)
 
+15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
+Operator reports establish exact owned prescription completion; Wger observations
+remain separate performance evidence. No provider/export mapping supplies completion
+authority, no historical row is attributed, and all existing rollout gates remain.
+
 W02 adds shared catalog rules and canonical target validation. It does not adopt
 new performance semantics in persisted plans, provider output or derived facts.
 The [working plan](refactor_delivery_plan.md) owns sequencing; [W01's wire and

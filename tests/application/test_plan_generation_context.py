@@ -482,6 +482,24 @@ def test_context_is_defensively_and_recursively_immutable() -> None:
     assert context.recent_health_observations[0]["nested"]["source"] == "apple"
 
 
+def test_default_profile_lookup_failure_cannot_select_null_owned_personal_facts():
+    class FailedProfileSource:
+        def get_default_profile(self):
+            raise OSError("profile repository unavailable")
+
+    class ForbiddenLegacySource:
+        def get_latest_training_maxes(self):
+            pytest.fail("profile selection failure cannot authorize null-owned maxima")
+
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=ForbiddenLegacySource(),
+        settings_source=_settings(),
+        profile_source=FailedProfileSource(),
+    )
+    with pytest.raises(ValueError, match="Persisted profile resolution failed"):
+        assembler.assemble(generation_date=GENERATION_DATE)
+
+
 def test_assembler_preserves_legacy_fallbacks_and_marks_missing_inputs() -> None:
     class MinimumSource:
         def get_latest_training_maxes(self) -> dict[str, float]:
@@ -550,6 +568,39 @@ def _test_context() -> PlanGenerationContext:
             recent_running_observations=present,
         ),
     )
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["create_and_persist_531_block", "create_and_persist_strength_test_week"],
+)
+def test_new_owned_profile_cannot_bootstrap_percentage_plans_from_legacy_maxima(method):
+    from pete_e.domain.prescription_validation import PrescriptionValidationError
+
+    class NoOwnedMaxima(ReadOnlyDataSource):
+        def get_latest_training_maxes_for_profile(self, profile_id):
+            assert profile_id == 41
+            return {}
+
+        def get_latest_training_maxes(self):
+            pytest.fail("owned onboarding cannot borrow legacy maxima")
+
+    source = NoOwnedMaxima()
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=PersistedProfileSource(),
+    )
+    context = assembler.assemble_for_profile(
+        generation_date=GENERATION_DATE, profile_id=41
+    )
+    assert context.copy_training_maxes() == {}
+    with pytest.raises(
+        PrescriptionValidationError, match="missing or invalid training max"
+    ):
+        getattr(PlanService(source, context_assembler=assembler), method)(
+            GENERATION_DATE, context=context, managed_profile_id=41
+        )
 
 
 class StubAssembler:
@@ -643,7 +694,7 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
         "running_workouts": "profile_scoped_authorized_provider_rows",
         "wger_strength": "scoped_optional_not_wired_to_coordinator",
         "adherence": "scoped_external_volume_proxy",
-        "exercise_difficulty": "scoped_initial_cap_completion_unavailable",
+        "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
     }
 
 

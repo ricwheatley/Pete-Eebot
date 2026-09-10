@@ -1,8 +1,8 @@
 # Scoped strength facts and training-max policy (15)
 
-Status: **15 remains in progress**. These are the implemented contracts, not a
-claim that all acceptance gates passed. The personal unlock-state criterion
-remains unmet; see [the handoff](refactor_handoffs/15.md).
+These are the implemented contracts for 15, including
+[explicit reported completion and scoped personal difficulty](strength_completion_contracts.md).
+See [the handoff](refactor_handoffs/15.md) for final verification and limits.
 
 This contract supersedes the remaining global strength decision paths described
 in [14's evidence contract](wger_evidence_contracts.md) and the earlier
@@ -96,36 +96,50 @@ TMs. No arbitrary-ID trust, source-label exemption, bootstrap maximum or
 historical-plan rewrite is introduced.
 
 Default-resolved generation now uses the resolved persisted profile's TM reader
-as well as managed generation. Missing maxima preserve the existing prescription
+as well as managed generation. A failing persisted-profile lookup now aborts
+before settings-only TM selection; a genuinely absent profile remains the explicit
+legacy lane. Missing maxima preserve the existing prescription
 validation failure: a new profile cannot borrow another athlete's maxima to
 obtain a loaded percentage plan. Providing an initial owned assessment when the
 existing workflow cannot create one needs a separately reviewed onboarding
 contract; account activation remains closed. The legacy percentage-target repair
 helper is unavailable for owned plans before any legacy assessment/TM read or
-write. Generate valid owned prescriptions through the managed workflow instead;
-transactional owned repair is not supplied by that compatibility helper.
+write. The orchestrator performs that same gate before sync, which otherwise
+could invalidate TMs during a repair that cannot proceed. Both loaded generators
+require all four owned maxima; the assessment generator cannot bootstrap a profile
+without them. Transactional owned repair and a new onboarding algorithm are not
+supplied by this compatibility helper. The [completion contract](strength_completion_contracts.md)
+records this reviewed limit.
 
 ## Difficulty and stable episode prescriptions
 
-The old global unlock state is retained but is **ineligible for new selection**.
-The existing algorithm's date/exercise matches do not prove prescribed-session
-completion. Source scoping alone cannot turn those matches into that evidence.
+Personal state now uses [explicit operator-reported completion](strength_completion_contracts.md)
+and separate source-owned performance observations. New local `strength-completion`
+review/record commands pin exact owned workout prescriptions, actor, explicit
+performed date, correction predecessor and retry identity. No completion is inferred
+from provider dates, names, sessions, targets, export mappings or new bindings.
+Unknown reports and changed prescriptions withhold eligibility; all reports survive.
 
-The conservative policy for new selections is the initial cap of 2, carrying
-the explicit profile ID and `prescription_completion_linkage_unavailable`.
-Automatic new personal unlocks remain unavailable until an authoritative
-completion contract exists. No global history is aggregated or copied into a
-profile cap. Null/legacy new selections also cannot reuse the old personal cap.
-Shared catalog difficulty/eligibility metadata and candidate selection remain
-shared. Existing episode assignments are retained as that episode's prescriptions;
-their recorded cap is not evidence granting new unlocks to any profile.
+The existing 26-week window and 365-day/24-occurrence/75%/three-nondeclining first
+unlock and 56-day/eight-at-cap/75% subsequent thresholds remain. Occurrences are
+prescribed exercise rows, not workout days. Global unlock history is retained
+unchanged and excluded. Earned grants and their source/report/input snapshots are
+scoped to one profile and connection. Changed inputs require explicit scoped
+reassessment; exact import-ID retries do not. Reassessment retains prior chains
+and atomically changes only the profile's current pointer.
 
-This temporarily withholds decision eligibility without manufacturing a new
-per-profile unlock ledger from ambiguous history. It does not implement scoped
-personal unlock state or complete that acceptance criterion. Resolve the
-authoritative completion contract and scoped state in the **15 continuation**,
-or explicitly obtain a product-scope decision before changing the criterion.
-It is not implicitly deferred to 16, 17a/17b, or W03/W04/W05.
+New selection requires a revision-valid grant chain and fresh, available current
+operational evidence. Otherwise it uses cap 2 with an explicit unavailable reason;
+this now protects a functional scoped state implementation, rather than substituting
+for one. No provider call occurs during reads, reports or reassessment. Only the
+immutable legacy Wger slot can evaluate difficulty. A local report for another
+profile does not enable that profile's Wger connection.
+
+Factory and new episode selections pass the exact profile. Shared catalog
+eligibility remains shared. Existing assignments keep their recorded prescriptions,
+without rerandomizing, rechecking eligibility or importing their cap into new state.
+The grant ledger, reports and source snapshots are authority; generated metadata
+only describes the selected policy. Coordinator wiring remains 17b.
 
 ## Consumer inventory and limits
 
@@ -138,11 +152,12 @@ It is not implicitly deferred to 16, 17a/17b, or W03/W04/W05.
 | Progression/calibration | Existing leased owned evidence and owner/previous-target rechecks, plus seven-day freshness before formula execution and writes. Explicit null-plan legacy calibration remains separate. |
 | Generation context, goal state and TM dates | Current owned TMs for every persisted profile; no null fallback, including a missing scoped port. Retained context enums still decode historical diagnostics. |
 | Optional `ContextAssembler` | Accepts a separately supplied `ProfileStrengthReader`; absent/failed input never calls global strength/TM/adherence DAL ports. Unknown strength workload is null with insufficient-data flags. Cutoff is the day before generation. Production wiring and prescription propagation remain 17b. |
-| Difficulty consumers | New factory/episode selections carry the explicit profile; initial-cap unavailable policy above. Existing prescriptions remain stable. |
+| Difficulty consumers | New factory/episode selections use exact-profile reported-completion state, or cap 2 with explicit unavailability. Existing prescriptions remain stable. |
 | Legacy DAL lift/volume/overview helpers and warehouse refreshes | Retained trusted compatibility/diagnostic adapters; no scoped consumer falls back to them. Explicit null assessment/calibration remain legacy, unverified lanes. Removal remains 18. |
 
-There is no new schema revision: reads use 14's authoritative schema and all
-historical records remain intact. Upgrade/retention, constraints, source overlap,
+Revision `20260909_scoped_strength_completion` adds retained reports, correction
+pointers and scoped difficulty grants using the authoritative runner. All prior
+SQL checksums and historical records remain intact. Upgrade/retention, constraints, source overlap,
 failure/retry and lifecycle proof use the disposable PostgreSQL lane; synthetic
 provider transport is not live verification. Only the immutable legacy Wger slot
 executes. API v2, checked-in 2.5.0 schema, pinned upstream 2.5, operator-attested

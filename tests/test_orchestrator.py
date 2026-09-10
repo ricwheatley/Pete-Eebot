@@ -187,6 +187,9 @@ def test_repair_active_plan_syncs_recalculates_repairs_and_republishes() -> None
             return DailySyncResult(True, (), {"Wger": "ok"}, ())
 
     plan_service = SimpleNamespace(
+        check_target_repair_available=lambda **kwargs: events.append(
+            ("repair_preflight", kwargs)
+        ),
         repair_missing_percentage_targets=lambda **kwargs: events.append(
             ("repair", kwargs)
         )
@@ -223,6 +226,7 @@ def test_repair_active_plan_syncs_recalculates_repairs_and_republishes() -> None
     )
 
     assert events == [
+        ("repair_preflight", {"plan_id": 17}),
         ("sync", (date(2026, 8, 12), date(2026, 8, 25))),
         (
             "repair",

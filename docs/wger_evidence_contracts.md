@@ -1,10 +1,15 @@
 # Profile-owned Wger evidence and assessment inputs (14)
 
+15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
+Operator reports establish exact owned prescription completion; Wger observations
+remain separate performance evidence. No provider/export mapping supplies completion
+authority, no historical row is attributed, and all existing rollout gates remain.
+
 Deliverable [15](scoped_strength_facts.md) now supersedes this record's
 remaining derived-consumer and TM-eligibility sections. Every persisted profile
 excludes null-owned TMs; exact retained assessment revisions control eligibility.
 Scoped workload/comparisons/reporting use explicit availability, while new
-personal unlocks use initial-cap unavailable policy. The following sections
+personal unlocks use scoped reported-completion grants with explicit unavailable inputs. The following sections
 retain 14's evidence foundation; all raw/retry/source gates remain applicable.
 
 The [delivery plan](refactor_delivery_plan.md) owns sequencing and rollout gates.

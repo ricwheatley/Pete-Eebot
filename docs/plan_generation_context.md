@@ -4,8 +4,8 @@
 strength descriptions below. Both managed and default-resolved generation use
 current owned TMs when the resolved athlete has a persisted ID; no null-TM
 fallback is eligible. Settings-only generation retains the explicit legacy lane.
-New difficulty selection carries the profile and uses the initial cap until
-completion linkage is proven. Scoped optional coordinator inputs exist, but
+New difficulty selection carries the profile and uses scoped reported-completion
+grants, or the initial cap when operational evidence is unavailable. Scoped optional coordinator inputs exist, but
 production wiring and prescription propagation remain 17b.
 
 `PlanGenerationContext` is the read-only application boundary for inputs used
@@ -84,7 +84,7 @@ and health ownership. Stage 11 changes only structured provider running input:
 Empty, unavailable, and fallback sources are recorded explicitly. Generation
 persists a diagnostic `metadata.plan_generation_context` snapshot naming the
 profile-scoped health, running and TM sources, the optional unwired coordinator
-strength port, and unavailable personal unlock evidence;
+strength port, and the scoped reported-completion/retained-episode difficulty policy;
 metadata does not establish ownership or alter the generated prescription.
 `persisted_running_goal` identifies an authoritative persisted row even when
 one or all of its goal fields are null. `legacy_settings` identifies the
@@ -158,8 +158,9 @@ Managed plans persist the context's profile ID and are selected exactly for
 lifecycle, readiness, and calibration. Profile-facing readers prefer that
 profile-owned plan and otherwise use the null-profile legacy plan as a whole.
 Health, running and eligible owned TMs use the resolved profile. Actual strength
-and volume comparisons use the scoped facts boundary; automatic personal unlocks
-remain unavailable at the initial cap pending completion of 15. Catalogue metadata
+and volume comparisons use the scoped facts boundary; personal unlocks use
+[explicit reported completion](strength_completion_contracts.md) and separate scoped
+performance evidence. Missing inputs withhold new eligibility at cap 2. Catalogue metadata
 remains shared. A generalized decision/effective-prescription architecture is not
 implemented.
 
@@ -181,3 +182,10 @@ inputs from the plan owner's immutable Wger source. Unproven historical owned TM
 are retained/quarantined and excluded from effective owned values. 15 excludes
 null-TM fallback for every persisted profile and verifies exact retained inputs. This does not wire the coordinator's broader
 evidence assembler or change effective prescription propagation; both remain 17b.
+
+A failed persisted-default profile lookup now aborts generation before any
+settings-only/null-owned TM read. This differs from a successful lookup finding
+no persisted profile, which retains the explicit settings-only lane. Both loaded
+generation routes validate all four TMs before persistence. See the
+[completion/onboarding/repair contract](strength_completion_contracts.md) for the
+reviewed bootstrap limit and unsupported-repair preflight.

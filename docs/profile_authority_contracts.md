@@ -1,5 +1,10 @@
 # Initial authority and rollout contracts
 
+15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
+Operator reports establish exact owned prescription completion; Wger observations
+remain separate performance evidence. No provider/export mapping supplies completion
+authority, no historical row is attributed, and all existing rollout gates remain.
+
 Current strength policy is [15's scoped-fact contract](scoped_strength_facts.md).
 The original 12 audit below remains the historical authority baseline. Normal
 profile workout responses now restore only eligible source-owned repetitions,
@@ -77,7 +82,7 @@ inactive-profile and disconnected-source handling, and never redirect work.
 | Nutrition | Same active-default/settings-only read lane; updates check persisted owner/default eligibility and known IDs do not bypass it. | 16 explicit automation targets; 18 retirement |
 | Plans | Effective whole-plan legacy fallback only without an owned active plan or managed episode; explicit IDs require persisted owner or sole active eligible legacy plan. No merge or adoption of historical plans by metadata. | 18 retirement |
 | Training maxima | Source-verified owned values first; 14 retains/quarantines unproven historical owned values. 15 excludes null-owned values from every persisted profile; only exact current source-assessment values are eligible. | 15 policy in scoped_strength_facts.md; no default-based ownership inference |
-| Wger logs, strength actuals/adherence/difficulty | Legacy history has no proven profile ownership. 15 restores eligible source-owned repetitions and external-volume proxies; global personal unlocks are excluded, with scoped unlock state still incomplete. | 14 evidence foundation; 15 continuation for personal unlock state |
+| Wger logs, strength actuals/adherence/difficulty | Legacy history has no proven profile ownership. 15 restores eligible source-owned repetitions and external-volume proxies; global personal unlocks are excluded; explicit reported completion feeds scoped grants. | 14 evidence foundation; 15 reported completion and personal unlock state |
 
 Do not infer ownership from current default, dates, exercise names, devices,
 provider labels, or Telegram recipients. A default change cannot reparent owned

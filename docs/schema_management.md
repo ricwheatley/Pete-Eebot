@@ -1,10 +1,13 @@
 # Authoritative database schema management
 
-Deliverable 15 adds no schema revision and changes no applied SQL/checksums.
-Its [scoped strength readers](scoped_strength_facts.md) use 14's retained source
-and assessment records. Null-TM eligibility is now settings-only/explicit legacy;
-all persisted profiles require current verified assessment inputs. PostgreSQL
-verification still uses this runner and a guarded disposable database.
+Deliverable 15 adds revision `20260909_scoped_strength_completion` for explicit
+local completion reports, exact-workout correction pointers and profile/source-owned
+difficulty grants. Composite FKs retain plan/week/workout/profile identity; immutable
+history triggers and grant predecessor/interval checks prevent destructive or
+cross-owner state changes. The migration creates no reports or grants and leaves
+global unlock history, null/owned TMs and quarantined records unchanged. All prior
+SQL checksums remain intact. Use the runner and guarded disposable database below;
+see [the completion contract](strength_completion_contracts.md) for semantics.
 
 Pete-Eebot uses a PostgreSQL-specific ordered SQL runner. `pete_e/migrations/manifest.json`
 is the authoritative order and checksum list, and `petee_schema_migrations` is the

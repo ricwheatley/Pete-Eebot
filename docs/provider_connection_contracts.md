@@ -1,5 +1,10 @@
 # Profile-owned provider connections (13a/13b/14)
 
+15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
+Operator reports establish exact owned prescription completion; Wger observations
+remain separate performance evidence. No provider/export mapping supplies completion
+authority, no historical row is attributed, and all existing rollout gates remain.
+
 [15's derived-fact contract](scoped_strength_facts.md) now scopes operational
 strength readers and TM eligibility. Additional Wger accounts remain disabled;
 disconnection/default changes cannot release the immutable execution slot.

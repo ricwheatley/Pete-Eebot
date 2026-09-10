@@ -1,5 +1,10 @@
 # Connection-owned Wger export and replacement (13b)
 
+15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
+Operator reports establish exact owned prescription completion; Wger observations
+remain separate performance evidence. No provider/export mapping supplies completion
+authority, no historical row is attributed, and all existing rollout gates remain.
+
 [15's scoped strength contract](scoped_strength_facts.md) supersedes the
 remaining global-derived/TM and unconditional public-strength withholding notes
 below. Export intents, journals, UUID checks, exact-ID recovery and the secondary

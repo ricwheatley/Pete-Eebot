@@ -447,8 +447,8 @@ class Orchestrator:
     ) -> Dict[str, Any]:
         """Repair an active plan's missing targets and republish its effective week.
 
-        This is an explicit recovery operation. It first refreshes Wger logs so
-        strength-test recalibration cannot run against stale local data.
+        This is an explicit recovery operation. It checks repair eligibility
+        before refreshing Wger logs, which can invalidate assessment revisions.
         """
 
         run_date = reference_date or date.today()
@@ -467,6 +467,8 @@ class Orchestrator:
                 "The active plan metadata is incomplete; no repair was attempted.",
                 code="invalid_active_plan",
             )
+
+        self.plan_service.check_target_repair_available(plan_id=plan_id)
 
         sync_start = run_date - timedelta(days=13)
         sync = getattr(self.daily_sync_service, "run_wger_only", None)

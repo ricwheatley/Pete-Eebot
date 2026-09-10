@@ -122,6 +122,25 @@ def test_pinned_schema_identity_and_outcome_capabilities(schema):
     ]["properties"].keys()
 
 
+def test_pinned_outcome_relations_do_not_declare_prescription_completion(schema):
+    models = schema["components"]["schemas"]
+    log = models["WorkoutLog"]["properties"]
+    session = models["WorkoutSession"]["properties"]
+    for field in ("routine", "slot_entry", "iteration"):
+        assert log[field]["nullable"] is True
+        assert field not in models["WorkoutLog"]["required"]
+    assert log["session"]["readOnly"] is True
+    assert models["WorkoutSession"]["required"] == ["id"]
+    assert session["day"]["nullable"] is True
+    assert session["time_end"]["nullable"] is True
+    for fields in (log, session):
+        assert not {"completed", "is_completed", "prescription_id"} & fields.keys()
+    # Targets are caller-supplied nullable values, not a completion assertion.
+    request = models["WorkoutLogRequest"]["properties"]
+    assert request["repetitions_target"]["nullable"] is True
+    assert request["weight_target"]["nullable"] is True
+
+
 def test_import_retains_actual_reps_weight_rir_but_loses_target_and_session_context():
     result, repository, client = ingest(fixture("v2_2_5_outcomes.json"))
     assert result.success and result.statuses == {"Wger": "ok"}
@@ -180,9 +199,9 @@ def test_empty_unsupported_and_no_rep_windows_all_reconcile_successfully(logs):
     assert result.summary.accepted == result.summary.stored == 0
     assert result.summary.skipped == len(logs)
     assert len(repository.windows) == 1
-    assert {k: repository.windows[0][k] for k in ("start_date", "end_date", "workout_sets")} == {
-        "start_date": START, "end_date": END, "workout_sets": []
-    }
+    assert {
+        k: repository.windows[0][k] for k in ("start_date", "end_date", "workout_sets")
+    } == {"start_date": START, "end_date": END, "workout_sets": []}
     assert repository.windows[0]["omissions"] == list(result.summary.omissions)
     assert not hasattr(result.summary, "unsupported")  # Missing is not measured zero.
 
@@ -274,7 +293,10 @@ def test_unbound_normalization_preserves_rows_without_claiming_source_authority(
     first, repository_a, _ = ingest(data)
     second, repository_b, _ = ingest(deepcopy(data))
     assert first.success and second.success
-    assert repository_a.windows[0]["workout_sets"] == repository_b.windows[0]["workout_sets"]
+    assert (
+        repository_a.windows[0]["workout_sets"]
+        == repository_b.windows[0]["workout_sets"]
+    )
     assert first.summary.connection_id is second.summary.connection_id is None
     # These normalization-only ports cannot prove persistence ownership.
 
@@ -378,12 +400,19 @@ def test_warmups_inherit_main_rest_and_explicit_rest_is_overwritten():
 
 def test_unbound_empty_reconciliation_is_rejected_before_sql(monkeypatch):
     from pete_e.domain.provider_connection import ConnectionUnavailable
+
     pool = MagicMock()
     monkeypatch.setattr("pete_e.infrastructure.postgres_dal.get_pool", lambda: pool)
     with pytest.raises(ConnectionUnavailable):
         PostgresDal().reconcile_wger_logs(
-            binding=None, import_id=None, start_date=START, end_date=END,
-            workout_sets=[], omissions=[], raw_logs=[], exercise_uuids={},
+            binding=None,
+            import_id=None,
+            start_date=START,
+            end_date=END,
+            workout_sets=[],
+            omissions=[],
+            raw_logs=[],
+            exercise_uuids={},
         )
     pool.connection.assert_not_called()
 
@@ -391,5 +420,5 @@ def test_unbound_empty_reconciliation_is_rejected_before_sql(monkeypatch):
 def test_unscoped_export_ledger_ports_are_retired():
     # W01 characterized the old checksum bug. 13b retains those rows as history,
     # with authoritative state and equal-payload replacement tested on real PG.
-    assert not hasattr(PostgresDal, 'record_wger_export')
-    assert not hasattr(PostgresDal, 'was_week_exported')
+    assert not hasattr(PostgresDal, "record_wger_export")
+    assert not hasattr(PostgresDal, "was_week_exported")
