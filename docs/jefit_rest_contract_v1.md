@@ -221,3 +221,27 @@ all verification and retry limits above.
 [Storage](jefit_evidence_contracts.md) retains synthetic projected observations
 and local audit pointers only. Every completion, coverage, ownership and unit
 verification requirement above still applies. No direct observations added.
+
+## J04 synthetic page protocol
+
+No new provider evidence. [Offline reader](../pete_e/infrastructure/jefit_reader.py)
+uses J02's fixed GET builder and independent read-only proof on every attempt.
+Only an injected test double receives prepared requests. The harness adds
+one-based page numbers to ISO date bounds and requires exactly data, page,
+pages, total and snapshot. These fields and the seconds clock are hypotheses.
+Limit each JSON page to 1 MiB and a window to 16 pages. Check sequence,
+stable snapshot and counts, unique IDs, exact owners, J03 tree validation
+and all session and child dates against the same half-open instant interval.
+Reject an incomplete window as a unit. Never follow supplied links. Nonzero
+Age flags possible cache lag. Even structurally valid pages lack coverage,
+freshness and finish proofs.
+
+Use one shared AccountBudget across all synthetic imports in the process.
+Supply an explicit rolling minute cap per account. Pages and retries consume
+it under the source lease. Allow one extra request across the entire read,
+shared between 429 and 5xx. Sleep the full valid Retry-After delta up to 60
+seconds and check the monotonic deadline before another attempt. Larger
+delays block the account until due. Missing or invalid delays block it for
+the harness lifetime. Access failures stop immediately. An Elite lapse is
+unavailable. Verify real limits and implement durable coordination across
+processes, probes and restarts before any live work. No live quota inferred.

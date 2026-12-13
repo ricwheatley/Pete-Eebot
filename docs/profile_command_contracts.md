@@ -159,3 +159,26 @@ parameters `start` and `end`. The [storage boundary](jefit_evidence_contracts.md
 requires this exact retained selection under lease on every attempt. No job
 or dispatch support exists. An observation receipt grants no execution,
 provider access, delivery, coverage or completion authority.
+
+## J04 offline import
+
+In the synthetic harness only, use prepare_offline_jefit_import with the
+explicit principal, persisted profile and aware instant. Select initial
+(default 90 dates), daily (7), weekly (30) or range (inclusive start and
+end). Adjust initial_days, daily_days or weekly_days within 1–366 dates.
+A range also has a 366-date maximum. Resolve relative dates in the bound
+source zone once. Keep the independent profile calendar and exact start
+and end on the J03 target. Reject ambiguous or nonexistent boundary midnights.
+
+Pass its ID, registry, protected test credentials and offline reader to
+provide_offline_jefit_import. Invoke with the selected profile_id or inject
+as offline_jefit_import into the test daily service. All JEFIT coverage stays
+unverified. The optional step reports failure independently after other
+sources and refresh. No CLI, dispatch, schedule or production registration.
+
+After a lost acknowledgement reuse the target ID. Recheck retained authority
+and source under lease even on replay. A committed attempt including failure
+returns the same withheld receipt without transport or updates. After rollback
+a retry can read again. For a new observation after correction or restored
+access select a new target. Never change earlier command inputs or bypass
+disconnect. Preserve the database, credentials and history together on recovery.

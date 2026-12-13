@@ -1,9 +1,9 @@
-# J03 · Offline workout observations
+# J03 and J04 · Offline workout observations
 
 [REST v1 gates](jefit_rest_contract_v1.md) remain closed. No completed
 JEFIT workouts can enter Pete. The [repository](../pete_e/infrastructure/jefit_evidence_repository.py)
-accepts synthetic observations only by internal convention. There is no
-registered caller, job, reader, credential input, live transport or schedule.
+accepts synthetic observations only by internal convention. There is no production
+caller, job, reader, credential input, live transport or schedule.
 Do not connect real data. JEFIT controls programming and execution.
 
 ## Authority and retention
@@ -80,3 +80,23 @@ approval before activation.
 
 See [recovery](schema_management.md#j03-offline-evidence) and
 [verification](testing.md#j03-storage-evidence).
+
+## J04 offline reconciliation
+
+Use the [retained command](profile_command_contracts.md#j04-offline-import)
+and [synthetic pages](jefit_rest_contract_v1.md#j04-synthetic-page-protocol).
+After local authorization and credential checks, reconstruct an existing
+receipt before any request. Otherwise hold the source lock from fetch to
+commit. Store failed attempts with sanitized codes and no session trees.
+Discard invalid windows including earlier pages. Never erase prior evidence.
+
+Compare validated projections against all retained trees for this profile
+and source, including stale revisions. A changed tree, changed session date,
+lost log or absent in-window pair marks uncertainty. Neither day of a possible
+move has verified coverage. All observed windows also carry possible cache
+and hidden-log omissions. Even a matching count cannot rule out silent loss.
+No J04 attempt promotes an audit pointer. No checkpoint, day replacement,
+ordered winner, tombstone, completed workout or automatic retry job exists.
+Deletion would require independent positive evidence for the exact identity
+and revision. There is no such verified signal. This full-history comparison
+is for bounded synthetic testing. Revisit scale before activation.

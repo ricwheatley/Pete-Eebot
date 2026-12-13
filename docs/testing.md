@@ -411,3 +411,13 @@ for synthetic trees and omission handling. Use the guarded PostgreSQL lane
 above with `tests/integration/test_jefit_evidence.py` for authority, isolation,
 immutable revisions, rollback, readiness drift and populated J02 upgrade.
 The Wger transport and J02 proof are synthetic. No live verification.
+
+## J04 offline imports
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_reader.py tests/test_daily_sync_service.py`
+for synthetic bounds, pages, access, throttling and daily regression coverage.
+Under the disposable guard above run
+`python -m pytest -q --run-postgres tests/integration/test_jefit_import.py`
+for retained replay, concurrency, disconnect, revoked assignment, corrections,
+moves, missing sessions, hidden logs, cache uncertainty and source isolation.
+Use only mock transport, synthetic envelopes and the test database.

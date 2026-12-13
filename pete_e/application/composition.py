@@ -263,12 +263,14 @@ def provide_daily_sync_service(
     apple_ingestor: AppleHealthIngestor,
     wger_ingestor: WgerWorkoutIngestor,
     profile_service: ProfileService | None = None,
+    offline_jefit_import=None,
 ) -> DailySyncService:
     return DailySyncService(
         repository=repository,
         withings_source=withings_source,
         apple_ingestor=apple_ingestor,
         wger_ingestor=wger_ingestor,
+        offline_jefit_import=offline_jefit_import,
         profile_service=profile_service or provide_profile_service(dal=repository),
     )
 
@@ -327,3 +329,45 @@ def provide_weekly_plan_message_builder(
 
 
 OrchestratorFactory = Callable[..., object]
+
+
+def provide_offline_jefit_import(*, registry, credentials, reader, target_id):
+    """Explicit synthetic harness only. Never registered with runtime jobs."""
+    from pete_e.domain.command_target import current_target
+    from pete_e.domain.provider_connection import ConnectionUnavailable
+    from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+    from pete_e.infrastructure.jefit_evidence_repository import PostgresJefitEvidenceRepository
+
+    targets = CommandTargetRepository(registry.pool)
+    evidence = PostgresJefitEvidenceRepository(registry, credentials)
+
+    def ingest(*, profile_id):
+        active = current_target()
+        if active is not None and active.id != str(target_id):
+            raise ConnectionUnavailable("JEFIT command context changed")
+
+        def run(target):
+            if target.profile_id != profile_id or target.operation != "jefit_evidence_offline":
+                raise ConnectionUnavailable("Offline JEFIT target required")
+            binding = registry.select("jefit", profile_id=profile_id)
+            return evidence.ingest(binding, reader)
+
+        if active is not None:
+            return run(active)
+        with targets.execution(target_id) as (target, _):
+            return run(target)
+
+    return ingest
+
+
+def prepare_offline_jefit_import(*, registry, principal, profile_id, now, mode, **options):
+    """Create a new observation. Reuse the returned ID directly on retry."""
+    from pete_e.domain.jefit_import import window
+    from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+
+    source = registry.select("jefit", profile_id=profile_id)
+    parameters = window(source.timezone_name, mode=mode, now=now, **options)
+    return CommandTargetRepository(registry.pool).prepare(
+        principal=principal, profile_id=source.profile_id, now=now,
+        operation="jefit_evidence_offline", parameters=parameters,
+    )

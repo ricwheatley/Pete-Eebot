@@ -19,6 +19,21 @@ def _unique_fields(pairs):
     return result
 
 
+def _sessions_request(binding, credentials, attest, params):
+    pat = credentials["pat"]
+    if set(credentials) != {"pat"} or not re.fullmatch(r"[a-zA-Z0-9._~+/-]+=*", pat):
+        raise ValueError
+    if attest(pat) != (binding.account_id, "read-only"):
+        raise ValueError
+    # Prepare one request without session defaults, netrc or a redirect loop.
+    return requests.Request(
+        "GET",
+        SESSIONS,
+        params=params,
+        headers={"Authorization": f"Bearer {pat}"},
+    ).prepare()
+
+
 class JefitProbe:
     """Trusted offline dependencies. The guide does not specify PAT introspection."""
 
@@ -35,20 +50,9 @@ class JefitProbe:
         if method != "GET" or url != SESSIONS or binding.provider != "jefit":
             raise ConnectionUnavailable("Unsupported JEFIT request")
         try:
-            pat = credentials["pat"]
-            if set(credentials) != {"pat"} or not re.fullmatch(
-                r"[a-zA-Z0-9._~+/-]+=*", pat
-            ):
-                raise ValueError
-            if self._attest(pat) != (binding.account_id, "read-only"):
-                raise ValueError
-            # Prepare one request without session defaults, netrc or a redirect loop.
-            request = requests.Request(
-                "GET",
-                SESSIONS,
-                params=self._bounds,
-                headers={"Authorization": f"Bearer {pat}"},
-            ).prepare()
+            request = _sessions_request(
+                binding, credentials, self._attest, self._bounds
+            )
             response = self._transport(request, allow_redirects=False)
             media_type = response.headers.get("content-type", "").partition(";")[0]
             if (

@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, cast
 from pete_e.domain import logging as domain_logging
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.domain.profile import UserProfile
+from pete_e.domain.workout_evidence import WorkoutEvidence
 from pete_e.domain.wger_workouts import WgerWorkoutIngestResult, WgerWorkoutIngestor
 
 
@@ -175,6 +176,10 @@ class AppleHealthIngestor(Protocol):
         """Return the timestamp of the most recent successful import, if known."""
 
 
+class OfflineJefitImport(Protocol):
+    def __call__(self, *, profile_id: int | None) -> WorkoutEvidence: ...
+
+
 class DailySyncService:
     """Coordinates the daily synchronisation workflow in the domain layer."""
 
@@ -187,6 +192,7 @@ class DailySyncService:
         wger_ingestor: WgerWorkoutIngestor,
         profile_service: object,
         clock: Callable[[], date] | None = None,
+        offline_jefit_import: OfflineJefitImport | None = None,
         wger_window_days: int = WGER_SYNC_WINDOW_DAYS,
     ) -> None:
         if wger_window_days < 1:
@@ -194,6 +200,7 @@ class DailySyncService:
         self._repository = repository
         self._withings = withings_source
         self._apple = apple_ingestor
+        self._offline_jefit_import = offline_jefit_import
         self._wger = wger_ingestor
         self._profile_service = profile_service
         from pete_e.domain.command_target import current_target, local_today
@@ -244,6 +251,16 @@ class DailySyncService:
                     statuses={"Database": "skipped"},
                 )
             )
+        if self._offline_jefit_import is not None:
+            try:
+                receipt = self._offline_jefit_import(profile_id=profile.id)
+                status = receipt.coverage
+            except Exception:
+                status = "unavailable"
+            # No J01 coverage proof exists. Never mark a day successfully covered.
+            parts.append(DailySyncSourceResult(
+                success=False, failures=("JEFIT",), statuses={"JEFIT": status},
+            ))
         return self._combine(parts)
 
     def run_withings_only(self, *, days: int) -> DailySyncResult:
