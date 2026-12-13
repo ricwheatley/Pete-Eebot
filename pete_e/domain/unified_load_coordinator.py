@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence
 
 from pete_e.domain import logging as log_utils
+from pete_e.domain.coordinator_evidence import CoordinatorEvidence, normalized_score
 from pete_e.domain.planner_flags import PlannerFeatureFlags
 
 
@@ -47,12 +48,12 @@ class SessionConstraintSet:
 
 @dataclass(frozen=True)
 class GlobalTrainingContext:
-    """Optional scoped inputs; production evidence wiring remains separate."""
+    """Weekly decision inputs. Missing evidence stays nullable until budgeting."""
 
     plan_start_date: date
     week_number: int
-    readiness_score: float
-    historical_weekly_load: float
+    readiness_score: float | None
+    historical_weekly_load: float | None
     constraints: SessionConstraintSet
     goal_phase: str = "build"
     training_maxes: Dict[str, Optional[float]] = field(default_factory=dict)
@@ -64,6 +65,10 @@ class GlobalTrainingContext:
     health_data_source: str = "profile_scoped_health_unavailable"
     running_data_source: str = "profile_scoped_running_unavailable"
     training_data_scope: str = "scoped_optional_health_running_strength"
+
+    @property
+    def budget_readiness(self) -> float:
+        return self.readiness_score if self.readiness_score is not None else 0.5
 
 
 class ContextAssembler:
@@ -86,7 +91,7 @@ class ContextAssembler:
         flags: list[str] = []
         training_maxes = self._safe_call("get_latest_training_maxes", default={})
         running, running_data_source = self._load_profile_scoped_running(
-            plan_start_date
+            plan_start_date - timedelta(days=1)
         )
         health, health_data_source = self._load_profile_scoped_health()
         strength = self._safe_call(
@@ -99,7 +104,7 @@ class ContextAssembler:
             default=None,
             kwargs={"days": 21, "end_date": plan_start_date - timedelta(days=1)},
         )
-        readiness_score = self._derive_readiness_score(health)
+        readiness_score = normalized_score(health[-1]) if health else None
         historical_weekly_load = self._estimate_historical_weekly_load(running, strength)
         strength_workload = (
             self._estimate_strength_workload(strength) if strength else None
@@ -108,9 +113,9 @@ class ContextAssembler:
             flags.append("missing_training_maxes")
         if len(running) < 2:
             flags.append("limited_running_history")
-        if len(health) < 7:
+        if readiness_score is None or len(health) < 7:
             flags.append("limited_health_history")
-        if len(strength) < 2:
+        if strength_workload is None or len(strength) < 2:
             flags.append("limited_strength_history")
         return GlobalTrainingContext(
             plan_start_date=plan_start_date,
@@ -170,29 +175,24 @@ class ContextAssembler:
         except Exception:
             return default
 
-    def _derive_readiness_score(self, history: List[Dict[str, Any]]) -> float:
-        if not history:
-            return 0.5
-        latest = history[-1] if isinstance(history[-1], dict) else {}
-        hrv = float(latest.get("hrv_recovery_score") or latest.get("hrv_score") or 50.0)
-        body = float(latest.get("body_battery") or latest.get("recovery_score") or 50.0)
-        return max(0.0, min(1.0, ((hrv + body) / 2.0) / 100.0))
+    def _estimate_historical_weekly_load(self, running, strength):
+        kg = self._estimate_strength_workload(strength)
+        if kg is None or not running or any(w.get("duration_sec") is None for w in running):
+            return None
+        return round((sum(float(w["duration_sec"]) for w in running) / 60 + kg / 100) / 2, 1)
 
-    def _estimate_historical_weekly_load(self, running: List[Dict[str, Any]], strength: List[Dict[str, Any]]) -> float:
-        run_points = sum(float(w.get("duration_sec", 0.0)) / 60.0 for w in running)
-        strength_points = sum(float(w.get("volume_kg", 0.0)) / 100.0 for w in strength)
-        return round((run_points + strength_points) / 2.0, 1)
-
-    def _estimate_strength_workload(self, strength: List[Dict[str, Any]]) -> float:
-        return round(sum(float(w.get("volume_kg", 0.0)) for w in strength), 1)
+    def _estimate_strength_workload(self, strength: List[Dict[str, Any]]) -> float | None:
+        if not strength or any(w.get("volume_kg") is None for w in strength):
+            return None
+        return round(sum(float(w["volume_kg"]) for w in strength), 1)
 
 
 class StressBudgetEngine:
     """Allocate weekly stress budget by readiness and phase."""
 
     def compute(self, context: GlobalTrainingContext) -> WeeklyStressBudget:
-        readiness = context.readiness_score
-        base = max(40.0, context.historical_weekly_load or 80.0)
+        readiness = context.budget_readiness
+        base = max(40.0, context.historical_weekly_load if context.historical_weekly_load is not None else 80.0)
         if readiness >= 0.7:
             total = base * 1.1
         elif readiness >= 0.4:
@@ -252,32 +252,52 @@ class UnifiedLoadCoordinator:
     def decision_trace(self) -> Sequence[PlanDecisionTrace]:
         return tuple(self._decision_trace)
 
-    def assemble_context(self, *, plan_start_date: date, week_number: int, goal_phase: str = "build") -> GlobalTrainingContext:
-        """Build minimal global context for a planning week."""
+    def week_trace(self, week_number: int, changes: list[dict]) -> list[dict]:
+        """Attach effective changes only after the factory has materialized the rows."""
+        trace = []
+        for item in self.decision_trace:
+            if item.week_number != week_number:
+                continue
+            event = item.to_dict()
+            if item.reason_code == PlanDecisionReasonCode.WEEK_FINALIZED:
+                event["payload"]["prescription_changes"] = changes
+            trace.append(event)
+        return trace
 
-        context = (
-            self._context_assembler.assemble(
+    def assemble_context(
+        self, *, plan_start_date: date, week_number: int, goal_phase: str = "build",
+        evidence: CoordinatorEvidence | None = None,
+    ) -> GlobalTrainingContext:
+        if evidence is None and self._context_assembler:
+            context = self._context_assembler.assemble(
+                plan_start_date=plan_start_date, week_number=week_number, goal_phase=goal_phase
+            )
+        else:
+            context = GlobalTrainingContext(
                 plan_start_date=plan_start_date,
                 week_number=week_number,
                 goal_phase=goal_phase,
+                readiness_score=evidence.readiness if evidence else None,
+                historical_weekly_load=evidence.weekly_load if evidence else None,
+                recent_strength_workload=evidence.strength_kg if evidence else None,
+                insufficient_data_flags=evidence.flags if evidence else ("missing_snapshot",),
+                health_data_source="snapshot_v1" if evidence else "unavailable",
+                running_data_source="snapshot_v1" if evidence else "unavailable",
+                constraints=SessionConstraintSet(max_sessions=9, min_recovery_days=1),
             )
-            if self._context_assembler
-            else GlobalTrainingContext(
-                plan_start_date=plan_start_date,
-                week_number=week_number,
-                readiness_score=0.5,
-                historical_weekly_load=80.0,
-                constraints=SessionConstraintSet(max_sessions=5, min_recovery_days=1),
-            )
-        )
         self._emit_trace(
             PlanDecisionTrace(
                 week_number=week_number,
                 stage="assemble_context",
                 reason_code=PlanDecisionReasonCode.CONTEXT_ASSEMBLED,
-                detail="Created baseline planning context.",
+                detail="Selected weekly planning inputs.",
                 payload={
+                    **(evidence.summary if evidence else {}),
+                    "goal_phase": goal_phase,
                     "readiness_score": context.readiness_score,
+                    "historical_weekly_load": context.historical_weekly_load,
+                    "readiness_fallback": context.readiness_score is None,
+                    "load_fallback": context.historical_weekly_load is None,
                     "insufficient_data_flags": list(context.insufficient_data_flags),
                     "health_data_source": context.health_data_source,
                     "running_data_source": context.running_data_source,
@@ -297,7 +317,7 @@ class UnifiedLoadCoordinator:
                 week_number=context.week_number,
                 stage="compute_budget",
                 reason_code=PlanDecisionReasonCode.BUDGET_COMPUTED,
-                detail="Computed placeholder weekly stress budget.",
+                detail="Computed weekly stress budget.",
                 payload=asdict(budget),
             )
         )
@@ -393,13 +413,15 @@ class UnifiedLoadCoordinator:
             volume = int(session.get("volume_sets", 0))
             if volume > 4:
                 session["volume_sets"] = 4
+                if "workouts" in session:
+                    session["stress"] -= (volume - 4) * 1.2
                 adjusted += 1
         if adjusted:
             self._emit_trace(PlanDecisionTrace(
                 week_number=context.week_number,
                 stage="constraint_long_run_lower_strength",
                 reason_code=PlanDecisionReasonCode.CONSTRAINT_APPLIED,
-                detail="Long run load reduced lower-body strength volume.",
+                detail="Capped lower-day assistance candidates at four sets.",
                 payload={"adjusted_sessions": adjusted},
             ))
         return sessions
@@ -419,13 +441,13 @@ class UnifiedLoadCoordinator:
                 week_number=context.week_number,
                 stage="constraint_heavy_strength_run_quality",
                 reason_code=PlanDecisionReasonCode.CONSTRAINT_APPLIED,
-                detail="Heavy strength week reduced high-quality run intensity.",
+                detail="Selected steady running for high-intensity candidates.",
                 payload={"adjusted_sessions": adjusted},
             ))
         return sessions
 
     def _apply_bilateral_recovery_backoff(self, context: GlobalTrainingContext, sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        if context.readiness_score >= 0.7:
+        if context.readiness_score is None or context.readiness_score >= 0.7:
             return sessions
         state = "amber" if context.readiness_score >= 0.4 else "red"
         strength_adj = 0
@@ -442,7 +464,7 @@ class UnifiedLoadCoordinator:
                 week_number=context.week_number,
                 stage="constraint_bilateral_recovery_backoff",
                 reason_code=PlanDecisionReasonCode.CONSTRAINT_APPLIED,
-                detail="Readiness backoff lowered both strength and run stress.",
+                detail="Scaled estimated stress only. Prescriptions unchanged.",
                 payload={"readiness_state": state, "strength_adjusted": strength_adj, "run_adjusted": run_adj},
             ))
         return sessions
@@ -492,7 +514,7 @@ class UnifiedLoadCoordinator:
 
     @staticmethod
     def _violates_hard_session_spacing(session: Dict[str, Any], heavy_days: set[int]) -> bool:
-        if not heavy_days:
+        if not heavy_days or session.get("required"):
             return False
         if session.get("session_type") != "run":
             return False
@@ -515,15 +537,17 @@ class UnifiedLoadCoordinator:
             (dict(item) for item in feasible_sessions),
             key=lambda s: (bool(s.get("optional")), -float(s.get("stress", 0.0))),
         )
-        trimmed = prioritized[:max_sessions]
         running_total = 0.0
         finalized: List[Dict[str, Any]] = []
-        for session in sorted(trimmed, key=lambda s: (int(s.get("day_of_week", 0)), str(s.get("session_type", "")))):
+        for session in prioritized:
             stress = float(session.get("stress", 0.0))
-            if running_total + stress > budget.maximum and session.get("optional"):
+            if session.get("optional") and (
+                len(finalized) >= max_sessions or running_total + stress > budget.maximum
+            ):
                 continue
             running_total += stress
             finalized.append(session)
+        finalized.sort(key=lambda s: (int(s.get("day_of_week", 0)), str(s.get("session_type", ""))))
         self._emit_trace(
             PlanDecisionTrace(
                 week_number=context.week_number,
@@ -537,4 +561,4 @@ class UnifiedLoadCoordinator:
 
     def _emit_trace(self, trace: PlanDecisionTrace) -> None:
         self._decision_trace.append(trace)
-        log_utils.info(f"plan_decision_trace={trace.to_dict()}")
+        log_utils.info(f"plan_decision_trace week={trace.week_number} stage={trace.stage}")

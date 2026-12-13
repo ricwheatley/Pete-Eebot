@@ -239,7 +239,5 @@ reconnect and retention. 13b must replace name-based authority and incomplete
 export state. 14 must scope reconciliation, keys, raw outcomes and assessments;
 15 must distinguish unsupported/unavailable evidence from measured zero before
 aggregation. PostgreSQL and provider-contract proofs belong in each changing
-deliverable, not solely W06. All second-account gates remain closed. The running
-coordinator's evidence wiring and effective prescription propagation stay in
-17b. No live release or UI uncertainty blocks the bounded offline W02 metadata
+deliverable, not solely W06. All second-account gates remain closed. See [17b](unified_global_planner.md) for the subsequent changes to generated sets and run instructions. No live release or UI uncertainty blocks the bounded offline W02 metadata
 work; it does block claiming deployed end-to-end semantics are verified.

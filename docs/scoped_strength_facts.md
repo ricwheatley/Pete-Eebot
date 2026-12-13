@@ -145,7 +145,7 @@ Factory and new episode selections pass the exact profile. Shared catalog
 eligibility remains shared. Existing assignments keep their recorded prescriptions,
 without rerandomizing, rechecking eligibility or importing their cap into new state.
 The grant ledger, reports and source snapshots are authority; generated metadata
-only describes the selected policy. Coordinator wiring remains 17b.
+only describes the selected policy. New blocks use [17b coordination](unified_global_planner.md) without changing these grants.
 
 ## Consumer inventory and limits
 
@@ -157,7 +157,7 @@ only describes the selected policy. Coordinator wiring remains 17b.
 | Validation/readiness | Live source-owned comparison; no `actual_muscle_volume` or `plan_muscle_volume` dependency. Unknown comparisons cannot trigger volume adherence decisions. Scoped health rules remain unchanged. |
 | Progression/calibration | Existing leased owned evidence and owner/previous-target rechecks, plus seven-day freshness before formula execution and writes. Explicit null-plan legacy calibration remains separate. |
 | Generation context, goal state and TM dates | Current owned TMs for every persisted profile; no null fallback, including a missing scoped port. Retained context enums still decode historical diagnostics. |
-| Optional `ContextAssembler` | Accepts a separately supplied `ProfileStrengthReader`; absent/failed input never calls global strength/TM/adherence DAL ports. Unknown strength workload is null with insufficient-data flags. Cutoff is the day before generation. Production wiring and prescription propagation remain 17b. |
+| Optional `ContextAssembler` | Accepts a separately supplied `ProfileStrengthReader`; absent/failed input never calls global strength/TM/adherence DAL ports. Unknown strength workload is null with insufficient-data flags. Cutoff is the day before generation. Production instead projects the assembled snapshot and its leased strength window directly. |
 | Difficulty consumers | New factory/episode selections use exact-profile reported-completion state, or cap 2 with explicit unavailability. Existing prescriptions remain stable. |
 | Legacy DAL lift/volume/overview helpers and warehouse refreshes | Retained trusted compatibility/diagnostic adapters; no scoped consumer falls back to them. Explicit null assessment/calibration remain legacy, unverified lanes. Removal remains 18. |
 

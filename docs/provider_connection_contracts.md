@@ -238,6 +238,6 @@ inputs. Pre-14 owned results/TMs are retained and quarantined without attributio
 additional Wger execution stays disabled until all applicable gates pass. Legacy
 strength views do not include the new owned imports. W02 UUID rules remain
 unknown-only production seeds; empty repetition evidence never proves zero activity.
-Public strength remains explicitly unavailable. Provider payloads/coaching
-algorithms, W03/W04/W05, and 17b coordinator wiring/prescription propagation are
-unchanged. See [13a's handoff](refactor_handoffs/13a.md) for exact verification.
+[Scoped strength](scoped_strength_facts.md) governs reports.
+[17b coordination](unified_global_planner.md) reads the leased window without
+adding a credential, changing account eligibility or contacting Wger. See [13a's handoff](refactor_handoffs/13a.md) for exact verification.

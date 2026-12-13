@@ -154,7 +154,11 @@ def test_normal_generation_matches_direct_legacy_factory_output(
         ("profile_running", None, 180, date(2026, 1, 4)),
     ]
     assert actual_dal.saved_plan is not None
-    assert _without_context_provenance(actual_dal.saved_plan) == expected
+    actual = _without_context_provenance(actual_dal.saved_plan)
+    trace = actual["metadata"].pop("plan_decision_trace")
+    expected["metadata"].pop("plan_decision_trace")
+    assert trace["1"][0]["payload"]["run_minutes"] == 45
+    assert actual == expected
 
 
 def test_strength_test_generation_matches_direct_legacy_factory_output(
@@ -314,4 +318,8 @@ def test_persisted_goal_changes_only_the_factory_input_source(
         == 73
     )
     assert actual_dal.saved_plan is not None
-    assert _without_context_provenance(actual_dal.saved_plan) == expected
+    actual = _without_context_provenance(actual_dal.saved_plan)
+    trace = actual["metadata"].pop("plan_decision_trace")
+    expected["metadata"].pop("plan_decision_trace")
+    assert trace["1"][0]["payload"]["run_minutes"] == 45
+    assert actual == expected

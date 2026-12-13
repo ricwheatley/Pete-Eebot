@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, timedelta
+from math import isfinite
 from typing import Any, Callable, Mapping, Protocol
 
 from pete_e.application.profile_health import ProfileHealthReader
@@ -11,7 +12,9 @@ from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.domain.plan_generation_context import (
     HISTORY_DAYS,
+    LOAD_DAYS,
     Selection,
+    StrengthWindow,
     observation_end,
     AthleteReference,
     PlanGenerationContext,
@@ -131,6 +134,7 @@ class LegacyPlanGenerationContextAssembler:
             command_id=target.id if target else None,
             selection=selection,
             running_goal=goal.running_goal,
+            strength=self._strength_window(profile, end_date),
             training_maxes=training_maxes,
             recent_health_observations=tuple(health),
             recent_running_observations=tuple(running),
@@ -222,6 +226,41 @@ class LegacyPlanGenerationContextAssembler:
             ),
             {},
         )
+
+    def _strength_window(self, profile: UserProfile, end: date) -> StrengthWindow:
+        loader = getattr(self._data_source, "get_strength_facts_for_profile", None)
+        if profile.id is None or not callable(loader):
+            return StrengthWindow()
+        start = end - timedelta(days=LOAD_DAYS - 1)
+        target = current_target()
+        try:
+            facts = loader(profile.id, start_date=start, end_date=end)
+            connection = facts["connection_id"]
+            if (
+                not connection
+                or facts["profile_id"] != profile.id
+                or facts["timezone"] != profile.timezone
+                or facts["start_date"] != start
+                or facts["end_date"] != end
+                or (target and target.connections.get("wger") != connection)
+            ):
+                return StrengthWindow("unavailable")
+            status = facts["load_status"]
+            if status not in {"available", "empty", "unsupported", "partial", "stale", "unavailable"}:
+                return StrengthWindow("unavailable")
+            if status != "available":
+                return StrengthWindow(status, connection_id=connection)
+            rows = facts["workouts"]
+            if not rows:
+                return StrengthWindow("empty", connection_id=connection)
+            kg = float(facts["workload_kg"])
+            if not isfinite(kg) or kg < 0 or any(
+                row["volume_kg"] is None or row["reps"] <= 0 for row in rows
+            ):
+                return StrengthWindow("partial", connection_id=connection)
+            return StrengthWindow("available", kg, connection, len(rows))
+        except Exception:
+            return StrengthWindow("unavailable")
 
     def _load_health_observations(
         self,

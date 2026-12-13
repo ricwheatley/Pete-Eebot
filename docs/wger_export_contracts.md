@@ -202,6 +202,6 @@ coverage and managed assessment provenance, and quarantines ambiguous historical
 owned results/TMs. Export mappings never attribute historical workout evidence.
 15 owns derived facts and TM eligibility. Public strength remains explicitly
 unavailable; a transient diagnostic or empty repetition window is not proof of
-zero activity. Additional-account execution remains disabled. 16 supplies durable job targets, keys and delivery. 17b owns coordinator evidence
-and effective prescription propagation. See [13b's handoff](refactor_handoffs/13b.md)
+zero activity. Additional-account execution remains disabled. 16 supplies durable job targets, keys and delivery. [17b](unified_global_planner.md) exports projected assistance sets and steady-run
+instructions from stored rows. Only finalized changes supply generation notes. See [13b's handoff](refactor_handoffs/13b.md)
 for exact test results and remaining verification limits.

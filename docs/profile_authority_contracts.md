@@ -148,8 +148,9 @@ and consumers, with disposable PostgreSQL and provider-contract proof. 15 must
 scope remaining derived decisions before claiming coaching decision isolation.
 Retain shared provider, token-refresh, warehouse and resource locks until the
 resources they protect are actually separated. See [16](profile_command_contracts.md) for the lock inventory.
-17a defines snapshot provenance/cutoffs/availability; 17b must make candidate,
-persisted prescription, preview, trace and Wger output agree. 18 retires legacy
+17a defines snapshot provenance, cutoffs and availability.
+[17b](unified_global_planner.md) projects finalized prescriptions into
+storage, previews, traces and Wger payloads. Diagnostics grant no authority. 18 retires legacy
 paths only after migration/retention/rollback evidence. No activation, deployment,
 provider mutation or historical reassignment is authorized by this document.
 

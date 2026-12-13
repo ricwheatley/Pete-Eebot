@@ -207,8 +207,7 @@ New owned imports feed [scoped facts](scoped_strength_facts.md) separately.
 [Explicit profile commands](profile_command_contracts.md) derive the import UUID
 from the exact target, connection and date window. A committed complete import
 is reused under the source lease without a second fetch or freshness extension.
-A failed or partial observation cannot establish coverage. Coordinator evidence
-and prescription propagation remain 17b.
+A failed or partial observation cannot establish coverage. The [17b coordinator](unified_global_planner.md) consumes the leased load summary.
 
 W03/W04/W05 are unchanged. See [14's handoff](refactor_handoffs/14.md) for exact
 checks, migration/rollback limits and prerequisite conclusions.

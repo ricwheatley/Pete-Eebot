@@ -112,11 +112,22 @@ No new tables, migration, backfill, credentials or configuration. Older
 readers can ignore extra metadata. Roll back with the previous application
 after draining workers. Existing receipts and generated plans remain.
 
+## Coordinator evidence in 17b
+
+The assembler now includes a frozen 14-day strength summary for the selected
+profile, zone and observation cutoff through the leased scoped facts read.
+The sensitive v1 document includes connection ID, group count, load status and
+external volume. Its digest therefore changes with these inputs. Diagnostics
+add the window length and status. Historical digests remain historical.
+`coordinator_evidence=true` describes projection support even when all readings
+are unavailable. Only four-week generation uses weekly coordination.
+The [coordinator reference](unified_global_planner.md) defines the current
+eligibility rules, defaults, effective changes and separate protected trace.
+No extra discovery, provider fetch or authority comes from this capability.
+
 ## Deferred scope
 
-The [coordinator](unified_global_planner.md) still uses baseline values.
-`coordinator_evidence=false` discloses this. 17b owns evidence wiring and
-effective prescription propagation. Difficulty selection still uses scoped
+Difficulty selection still uses scoped
 [reported completion](strength_completion_contracts.md) and retained episode
 assignments. Catalogue data remains shared. The Goal Portfolio, Athlete
 Model/State, general Session aggregate, prescription/outcome linkage and

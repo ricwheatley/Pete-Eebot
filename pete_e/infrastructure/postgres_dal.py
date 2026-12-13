@@ -924,16 +924,51 @@ class PostgresDal(PlanRepository):
             return []
         return [item for item in traces if isinstance(item, dict)]
 
+    def _preview_rows(self, active, start, *, days):
+        """Read only the selected active plan and exact prescription dates.
+
+        Historical sp_plan_for_* functions return later weeks too and omit
+        structured instructions. Keep their leading columns for consumers.
+        """
+        if active is None:
+            return [], []
+        with self._get_cursor(use_dict_row=False) as cur:
+            cur.execute(
+                """
+                SELECT p.start_date + (w.week_number-1)*7 + r.day_of_week-1 AS workout_date,
+                       r.day_of_week, r.scheduled_time,
+                       COALESCE(r.details->>'display_name', NULLIF(r.comment,''), e.name,
+                                'Planned session') AS exercise_name,
+                       r.sets, r.reps, r.target_weight_kg, r.programmed_difficulty,
+                       r.details, r.is_cardio, r.exercise_id, r.optional
+                FROM training_plans p
+                JOIN training_plan_weeks w ON w.plan_id=p.id
+                JOIN training_plan_workouts r ON r.week_id=w.id
+                LEFT JOIN wger_exercise e ON e.id=r.exercise_id
+                WHERE p.id=%s AND p.is_active AND p.profile_id IS NOT DISTINCT FROM %s
+                  AND p.start_date + (w.week_number-1)*7 + r.day_of_week-1 BETWEEN %s AND %s
+                ORDER BY workout_date,
+                         COALESCE((r.details->>'sequence_order')::int, CASE WHEN r.is_cardio THEN 15 ELSE 20 END),
+                         r.scheduled_time, r.id
+                """,
+                (active["id"], active["profile_id"], start, start + timedelta(days=days - 1)),
+            )
+            columns = [column.name for column in cur.description]
+            rows = cur.fetchall()
+        if days == 1:
+            return columns[:1] + columns[2:], [row[:1] + row[2:] for row in rows]
+        return columns, rows
+
     def get_plan_for_day(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         if current_target() is not None:
             raise ValueError("Explicit profile commands cannot read global personal facts")
-        return self._call_function("sp_plan_for_day", target_date)
+        return self._preview_rows(self.get_active_plan(), target_date, days=1)
         """Perform get plan for day."""
 
     def get_plan_for_week(self, start_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         if current_target() is not None:
             raise ValueError("Explicit profile commands cannot read global personal facts")
-        return self._call_function("sp_plan_for_week", start_date)
+        return self._preview_rows(self.get_active_plan(), start_date, days=7)
         """Perform get plan for week."""
 
     def get_plan_for_day_for_profile(
@@ -943,9 +978,7 @@ class PostgresDal(PlanRepository):
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
         active = self.get_effective_active_plan_for_profile(profile_id)
-        if current_target() is not None and active is None:
-            return [], []
-        return self._call_function("sp_plan_for_day", target_date, profile_id)
+        return self._preview_rows(active, target_date, days=1)
 
     def get_plan_for_week_for_profile(
         self,
@@ -954,9 +987,7 @@ class PostgresDal(PlanRepository):
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
         active = self.get_effective_active_plan_for_profile(profile_id)
-        if current_target() is not None and active is None:
-            return [], []
-        return self._call_function("sp_plan_for_week", start_date, profile_id)
+        return self._preview_rows(active, start_date, days=7)
 
     def get_week_ids_for_plan(self, plan_id: int) -> Dict[int, int]:
         sql = "SELECT id, week_number FROM training_plan_weeks WHERE plan_id = %s;"

@@ -1071,7 +1071,11 @@ def test_export_payload_includes_adjustment_annotations_from_decision_trace() ->
         def get_plan_decision_trace(self, plan_id: int, week_number: int):
             return [
                 {"stage": "constraint_heavy_strength_run_quality", "detail": "Downgraded quality run to easy due to heavy lower day adjacency."},
-                {"stage": "constraint_bilateral_recovery_backoff", "detail": "Reduced lower-body accessory sets to preserve bilateral recovery."},
+                {"stage": "constraint_bilateral_recovery_backoff", "detail": "Score only."},
+                {"stage": "finalize_week", "payload": {"prescription_changes": [
+                    {"previous_type": "intervals", "session_type": "steady"},
+                    {"previous_sets": 3, "sets": 2},
+                ]}},
             ]
 
         def record_wger_export(self, plan_id, week_number, payload_json, response=None, routine_id=None):
@@ -1093,4 +1097,5 @@ def test_export_payload_includes_adjustment_annotations_from_decision_trace() ->
     assert result["status"] == "exported"
     comments = captured_payloads[0].get("comments") or []
     assert any("Adjusted run quality:" in comment for comment in comments)
+    assert all("Score only" not in comment for comment in comments)
     assert any("Reduced accessory volume:" in comment for comment in comments)

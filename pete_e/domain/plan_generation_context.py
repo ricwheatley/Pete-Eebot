@@ -20,6 +20,7 @@ from pete_e.domain.prescription_validation import (
 from pete_e.domain.running_planner import RunningGoal
 
 HISTORY_DAYS = 180
+LOAD_DAYS = 14
 SNAPSHOT_VERSION = 1
 Selection = Literal["command", "aggregate", "default", "settings"]
 
@@ -182,6 +183,16 @@ def _canonical(value: Any) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class StrengthWindow:
+    """Leased external kg × repetitions over the final 14 complete days."""
+
+    status: str = "unsupported"
+    workload_kg: float | None = None
+    connection_id: str | None = None
+    group_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class PlanGenerationContext:
     """Immutable version 1. Only the application assembler discovers evidence."""
 
@@ -197,6 +208,7 @@ class PlanGenerationContext:
     command_day: date | None = None
     # Runtime correlation only. Neither a coaching input nor a permission.
     command_id: str | None = field(default=None, repr=False)
+    strength: StrengthWindow = StrengthWindow()
 
     @property
     def observation_cutoff(self) -> date:
@@ -237,6 +249,7 @@ class PlanGenerationContext:
             "sources": {
                 "running_goal": p.running_goal.describe(cutoff),
                 "training_maxes": p.training_maxes.describe(cutoff),
+                "strength": {"status": self.strength.status, "days": LOAD_DAYS},
                 "health": p.recent_health_observations.describe(cutoff),
                 "running": p.recent_running_observations.describe(cutoff),
             },
@@ -245,7 +258,7 @@ class PlanGenerationContext:
             },
             "capabilities": {
                 "loaded_plan": self.can_generate_loaded_plan,
-                "coordinator_evidence": False,
+                "coordinator_evidence": True,
             },
         }
 
@@ -261,6 +274,7 @@ class PlanGenerationContext:
                     "training_max_assessments": self.provenance.training_max_assessments,
                     "running_goal": asdict(self.running_goal),
                     "training_maxes": self.training_maxes,
+                    "strength": asdict(self.strength),
                     "health": self.recent_health_observations,
                     "running": self.recent_running_observations,
                 }
@@ -342,6 +356,8 @@ class PlanGenerationContext:
 
 __all__ = [
     "HISTORY_DAYS",
+    "LOAD_DAYS",
+    "StrengthWindow",
     "SNAPSHOT_VERSION",
     "Selection",
     "observation_end",

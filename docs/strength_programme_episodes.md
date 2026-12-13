@@ -179,8 +179,9 @@ that transitional rule so a later freshness/evidence policy can replace it
 without changing the persistence model.
 
 Running remains concurrent content inside each compatibility plan and is not
-owned by the strength lifecycle. Its goal inputs, planner, phases, and output
-are unchanged. The old `training_cycle` and `training_blocks` tables are not
+owned by the strength lifecycle. [17b](unified_global_planner.md) applies the retained observation cutoff
+and coordinates newly generated blocks. Assistance counts can change while
+the assigned exercises and difficulties remain fixed. Existing plans survive. The old `training_cycle` and `training_blocks` tables are not
 authoritative and are retained only for later cleanup.
 
 Health and structured running now have profile-scoped readers, including

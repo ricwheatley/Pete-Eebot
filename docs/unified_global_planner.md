@@ -1,220 +1,112 @@
-# Unified Globally Aware Planner: Technical Reference
+# Unified weekly planning
 
-This document describes the unified weekly coordinator used by Pete Eebot.
-"Global" here refers to coordination across modalities; it is not global-data
-authority or evidence of complete profile isolation. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
+[17b](refactor_handoffs/17b.md) introduces planner version
+`unified_load_coordinator_v2` for newly generated 5/3/1 blocks. The input
+contract remains [snapshot v1](plan_generation_context.md). Coordination
+across running and strength gives no permission to read another athlete.
 
-[PlanGenerationContext v1](plan_generation_context.md) supplies the factory
-inputs for both generation routes. Profile-owned maxima use verified assessment
-revisions and personal difficulty uses scoped grants or existing episode
-assignments. Catalogue metadata is shared. The snapshot does not supply
-coordinator evidence yet. 17b owns this wiring and prescription propagation.
+## One selection per generation
 
-## 1) Architecture overview and module map
+[Composition](../pete_e/application/composition.py) supplies the assembler to
+[PlanService](../pete_e/application/services.py). The service checks the
+command receipt first, then snapshot identity, calendar and loaded maxima.
+[PlanFactory](../pete_e/domain/plan_factory.py) creates a fresh coordinator
+per block. [Evidence projection](../pete_e/domain/coordinator_evidence.py)
+reads the same frozen inputs once for all four budgets. The optional legacy
+`ContextAssembler` remains a separately tested adapter. Production never
+calls it or discovers replacement sources when evidence is insufficient.
+Direct factory calls without a snapshot use explicit missing-snapshot defaults.
 
-### End-to-end flow
+The inclusive cutoff precedes both plan start and any retained command day.
+All weeks share it. Running durability, race proximity and recovery use that
+anchor even for a future block or assessment week. The assessment retains its
+AMRAP prescription and runs outside weekly coordination. Existing 180-day
+history and 28/90-day running summaries remain available to RunningPlanner.
+The coordinator separately checks recent eligibility. Historical running
+capacity can influence the template when recent load is unknown.
 
-1. `PlanFactory.create_unified_531_block_plan(...)` builds strength and running candidate workouts for each week.  
-2. `UnifiedLoadCoordinator.assemble_context(...)` creates a `GlobalTrainingContext`.  
-3. `UnifiedLoadCoordinator.compute_budget(...)` computes a `WeeklyStressBudget`.  
-4. `UnifiedLoadCoordinator.generate_candidates(...)` merges run + strength candidates.  
-5. `UnifiedLoadCoordinator.apply_constraints(...)` applies deterministic constraints in fixed order.  
-6. `UnifiedLoadCoordinator.finalize_week(...)` trims by session cap and stress cap.  
-7. Decision trace entries are serialized into `plan.metadata.plan_decision_trace[week]`.
+## Evidence and budget
 
-### Module map
+* Use the most recent usable percentage scores within seven complete days,
+  averaging one HRV recovery score and one battery/recovery score when both
+  exist. Divide by 100. Zero is valid. Raw HRV milliseconds are never a score.
+  For raw health history use the existing validation comparison of seven-day
+  resting HR, sleep or HRV with dynamic baselines. Require a comparable metric.
+  Map none, mild, moderate and severe to 0.7, 0.5, 0.3 and 0.2 respectively.
+  These are bucket representatives labelled `recovery_proxy`, not measured
+  readiness. Irrelevant fields alone are unsupported.
+* Sum represented structured run minutes over 14 inclusive days, requiring
+  known durations and a recent running source. Row age of seven calendar days
+  or more is stale for health and running. Sum external kg × repetitions
+  through the [leased strength port](scoped_strength_facts.md) over the same
+  dates and zone. Seven elapsed days since successful source observation
+  governs strength freshness independently of workout age. Omitted, partial,
+  failed, stale, empty or unknown-load evidence cannot establish zero work.
+  A represented known zero external load remains valid.
+* Weekly load is a planning estimate, `(minutes + external kg / 100) / 2`.
+  Require both inputs. It assumes two representative weeks and does not
+  estimate unobserved sessions or certify Apple coverage. No exact comparison
+  plan is selected here, so adherence remains unavailable. No completion,
+  assessment validity or grant follows from a budget.
+* Missing readiness and load stay null in the trace with separate fallback
+  flags. Only the budget uses 0.5 and 80 respectively. A known zero load uses
+  the 40-point floor. Multiply by 1.10 at readiness ≥0.7, 0.95 at ≥0.4,
+  otherwise 0.75. Bounds are 85% and 115% of target. Build weeks 1–3 use
+  55% run share, deload week 4 uses 45%, and the engine supports 65% for an
+  explicit peak. Low readiness caps run share at 50%. Shares are advisory.
+  Confidence starts at 0.95 and falls 0.15 per limitation with a 0.2 floor.
+  Flag missing inputs or fewer than seven health rows, two runs or two
+  strength day/exercise groups. Confidence describes evidence sufficiency.
 
-- `pete_e/domain/plan_factory.py`
-  - orchestration point for weekly plan generation
-  - creates modality-specific candidate objects from workouts
-  - stores planner metadata (`planner_version`, `plan_decision_trace`)
-- `pete_e/domain/unified_load_coordinator.py`
-  - planner domain model + control logic
-  - `ContextAssembler`: optional scoped context component; production
-    `PlanFactory` does not currently supply it, so the coordinator retains its
-    existing fallback context. When supplied, health and running arrive through
-    separate already-scoped sources. The optional strength reader supplies
-    training maxima, Wger strength and adherence.
-  - `StressBudgetEngine`: maps context → stress budget
-  - `UnifiedLoadCoordinator`: constraints + finalization + decision trace
-- `pete_e/domain/running_planner.py`
-  - emits run sessions consumed as run candidates
-- `pete_e/application/services.py`
-  - maps trace stages to user-readable guidance in messaging pathways
-- `pete_e/application/api_services.py`
-  - exposes decision trace retrieval for week-level diagnostics
+## Effective prescriptions
 
-## 2) Data inputs and required DAL methods
+The [coordinator](../pete_e/domain/unified_load_coordinator.py) counts each
+scheduled main lift with its warmups, assistance and core as one session.
+Each structured run is another. Blaze and mobility remain fixed outside
+this budget. Four lifting slots plus up to five runs give a nine-session
+ceiling. This is a template assumption, not an athlete availability model.
 
-`ContextAssembler` accepts a scoped `strength_source` with these optional methods
-(missing methods degrade gracefully to defaults):
+1. Lower-body main sets cost 1.8 points, other sets 1.2. A structured long
+   run costs seven points below 10 km and eight from 10 km. This distance
+   threshold approximates higher demand and makes the existing eight-point
+   rule reachable. Cap the two assistance slots together at four sets on
+   squat and deadlift days. Reduce the larger slot first, breaking ties in
+   template order, retaining at least one per exercise. Two threes become
+   two twos. Leave main progression, core, episode selections and difficulty
+   intact. Remove the corresponding stress from the estimate.
+2. Structured intervals and tempo cost six points. With a main set at ≥85%
+   of training max, substitute the existing moderate steady template (35 min,
+   9.9 km/h) at four points. Replace both comment and structured steps.
+   Other ordinary runs cost four. Text does not classify intensity.
+3. With known readiness below 0.7 the bilateral factor 0.85 changes estimated
+   stress only. No prescription change or export note follows from it.
+   The existing independent readiness and daily export adjustments still apply.
+4. Spacing can remove eligible optional hard runs within one calendar day
+   of heavy lower-body work unless overridden. Required factory sessions
+   survive. Reserve all required stress and slots before admitting optional
+   sessions in descending stress order. Required work can exceed either cap.
+   The existing experimental relaxed-spacing flag affects spacing alone.
 
-- `get_latest_training_maxes() -> dict`
-- `get_recent_strength_workouts(days: int, end_date: date) -> list[dict]`
-- `get_recent_adherence_signal(days: int, end_date: date) -> float | None`
+## Verification and operation
 
-Health is a separate `health_source` whose `get_historical_metrics(days)` method
-must already be bound to an authorized profile, normally by using
-`ProfileHealthReader`. The assembler never asks the global training DAL for
-health and does not fall back to `daily_summary` if the scoped reader is absent
-or fails. Running is a separate, already-authorized `running_source` exposing
-`get_recent_running_workouts(days, end_date)`. A missing or failing running
-source yields empty history and never calls the global DAL's unrestricted
-method. The constructor's compatibility DAL argument supplies no evidence.
-The trace identifies shared exercise catalogue data separately.
+Use authorized week traces. Compare `assemble_context` snapshot digest, cutoff,
+source states and fallbacks with `compute_budget`, candidate counts and
+`finalize_week.prescription_changes` in the final event payload. Only surviving
+row differences produce change records and export annotations. Traces describe
+generation. Subsequent readiness edits can change effective rows. Never replay
+a prescription or authorize a provider operation from diagnostics.
 
-### Expected signal usage
+PlanMapper and the existing writer store projected sets as both initial and
+baseline sets, plus structured run instructions. Day/week previews select the
+exact active plan and calendar interval. Old SQL functions can mix later weeks
+and omit details, so the DAL reads these rows directly. Wger uses effective
+rows for repetition configs and run comments. Only the operator-attested
+immutable legacy slot executes. See [offline proof](testing.md).
 
-- **Readiness**: derived from latest health metric fields (`hrv_recovery_score`/`hrv_score`, `body_battery`/`recovery_score`), normalized to `[0,1]`.
-- **Historical weekly load**: blended estimate from recent run duration and strength volume.
-- **Strength workload**: sum of `volume_kg` over recent strength workouts.
-- **Insufficient-data flags**:
-  - `missing_training_maxes`
-  - `limited_running_history` (<2 workouts)
-  - `limited_health_history` (<7 metric records)
-  - `limited_strength_history` (<2 workouts)
-
-These flags reduce budget confidence and should be surfaced in operator debug output.
-
-## 3) Stress budget algorithm and tuning knobs
-
-`StressBudgetEngine.compute(context)`:
-
-1. **Baseline load**: `base = max(40.0, context.historical_weekly_load or 80.0)`
-2. **Readiness multiplier**:
-   - readiness `>= 0.7` → `1.10`
-   - readiness `>= 0.4` and `< 0.7` → `0.95`
-   - readiness `< 0.4` → `0.75`
-3. **Phase split (run share of total)**:
-   - `build`: `0.55`
-   - `peak`: `0.65`
-   - `deload`: `0.45`
-   - low-readiness clamp: if readiness `<0.4`, split max is `0.50`
-4. **Bounds**:
-   - `minimum = target * 0.85`
-   - `maximum = target * 1.15`
-5. **Confidence**:
-   - `confidence = clamp(0.95 - 0.15 * flag_count, min=0.2, max=1.0)`
-
-### Tuning knobs
-
-- baseline floor (`40.0`) and fallback (`80.0`)
-- readiness bucket cutoffs (`0.7`, `0.4`)
-- readiness multipliers (`1.10`, `0.95`, `0.75`)
-- phase split table (`build/peak/deload`)
-- budget bounds (`±15%`)
-- confidence decay per missing-data flag (`0.15`)
-
-## 4) Constraint catalog and reason codes
-
-### Reason codes (`PlanDecisionReasonCode`)
-
-- `context_assembled`
-- `budget_computed`
-- `candidate_generated`
-- `candidate_rejected` (reserved, currently not emitted)
-- `constraint_applied`
-- `week_finalized`
-
-### Deterministic constraint order
-
-`apply_constraints(...)` executes in this fixed sequence:
-
-1. `constraint_long_run_lower_strength`
-   - if long run stress is high and lower-body strength volume exceeds threshold, reduce lower volume sets.
-2. `constraint_heavy_strength_run_quality`
-   - if heavy top-set strength exists, downgrade high-quality runs to moderate and reduce run stress.
-3. `constraint_bilateral_recovery_backoff`
-   - when readiness is amber/red, scale down both run and strength stress.
-4. `constraint_hard_session_spacing`
-   - remove moderate/high-stress run sessions too close to heavy squat/deadlift days unless explicitly overridden.
-
-### Finalization constraints
-
-`finalize_week(...)` then enforces:
-
-- max sessions (`context.constraints.max_sessions`)
-- optional-session dropping when cumulative stress would exceed budget maximum
-
-## 5) Decision trace schema + examples
-
-`PlanDecisionTrace` payload schema:
-
-```json
-{
-  "week_number": 2,
-  "stage": "compute_budget",
-  "reason_code": "budget_computed",
-  "detail": "Computed placeholder weekly stress budget.",
-  "payload": {
-    "target": 82.5,
-    "minimum": 70.1,
-    "maximum": 94.9,
-    "run_target": 45.4,
-    "strength_target": 37.1,
-    "confidence": 0.8,
-    "insufficient_data_flags": ["limited_running_history"]
-  }
-}
-```
-
-### Example sequence for one week
-
-1. `assemble_context/context_assembled`
-2. `compute_budget/budget_computed`
-3. `generate_candidates/candidate_generated`
-4. zero or more `constraint_* / constraint_applied`
-5. `apply_constraints/constraint_applied` summary
-6. `finalize_week/week_finalized`
-
-Authorized users can read profile-owned traces via API/debug surfaces. A trace
-records candidate decisions; it does not yet prove that every change reached the
-actual workout. `volume_sets` reductions and run `quality` changes can leave the
-nested prescription unchanged. Deliverable 17b owns regression coverage and
-propagation into persisted/exported prescriptions, as well as wiring the existing
-evidence assembler; the coordinator itself already runs in production composition.
-The preceding `assemble_context` trace also records
-health/running source availability and the hybrid training scope when an assembler
-is supplied. Production currently supplies no assembler and uses fallback context;
-those fallback values are not measured athlete evidence.
-
-## 6) How to test and debug bad weekly outcomes
-
-### Fast validation loop
-
-1. Generate the plan for a controlled start date.
-2. Inspect `metadata.plan_decision_trace` for the affected week.
-3. Check whether budget max or spacing constraint removed key sessions.
-4. Verify readiness and data-quality flags.
-
-### Suggested test cases
-
-- **High readiness build week**: expect higher target stress and minimal backoff.
-- **Low readiness week**: expect bilateral stress reduction and possible quality-run downgrades.
-- **Long-run-heavy week**: expect lower-body volume set capping.
-- **Dense heavy-lift week**: expect hard-session spacing removals for nearby quality runs.
-- **Sparse data week**: expect low confidence and non-empty insufficient-data flags.
-
-### Practical debug commands
-
-```bash
-# Run tests around weekly calibration / planning behavior
-pytest tests/test_weekly_calibration.py tests/test_plan_service.py tests/test_weekly_plan_message.py
-
-# Build a plan manually
-python -m scripts.generate_plan --start-date 2026-04-06
-
-# Run weekly review automation path
-python -m scripts.run_sunday_review
-```
-
-### Common failure signatures
-
-- Missing run quality sessions: often `constraint_hard_session_spacing` or heavy-strength quality downgrade.
-- Unexpectedly low weekly load: low readiness multiplier and/or bilateral recovery backoff.
-- Too many dropped sessions: optional sessions trimmed against budget maximum.
-- Unstable week-to-week output: random assistance/core choices (expected unless randomness is seeded).
-
-## Migration note: old split planning docs
-
-If any older documentation still refers to independent run/strength split planning, treat that as historical context only. Current behavior is unified candidate generation followed by globally aware constraints and budget-driven finalization.
+Drain workers before switching application versions. Check the first newly
+authorized block against its trace, previews and offline payload. Existing
+plans, commands, episode assignments, reports, import receipts and export
+intents remain intact. Roll back by draining again and restoring 17a. Its
+preview limitation returns. Do not regenerate a saved plan or resend an
+ambiguous provider write. Use [exact-ID recovery](wger_export_contracts.md).
+No schema migration, historical rewrite or live rollout is part of 17b.

@@ -682,15 +682,17 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
 
     assert getattr(service, service_method)(GENERATION_DATE) == 88
     assert assembler.calls == [GENERATION_DATE]
+    assert captured.pop("start_date") == GENERATION_DATE
+    assert captured.pop("training_maxes") == TRAINING_MAXES
     if not is_test:
-        assert captured.pop("profile_id") == 9
-    assert captured == {
-        "start_date": GENERATION_DATE,
-        "training_maxes": TRAINING_MAXES,
-        "running_goal": RunningGoal(target_race="10k"),
-        "health_metrics": [{"date": date(2026, 9, 6)}],
-        "recent_runs": [{"date": date(2026, 9, 5), "distance_km": 5.0}],
-    }
+        assert captured == {"profile_id": 9, "snapshot": context}
+    else:
+        assert captured == {
+            "observation_cutoff": date(2026, 9, 6),
+            "running_goal": RunningGoal(target_race="10k"),
+            "health_metrics": [{"date": date(2026, 9, 6)}],
+            "recent_runs": [{"date": date(2026, 9, 5), "distance_km": 5.0}],
+        }
     assert dal.saved is not None
     metadata = dal.saved["metadata"]["plan_generation_context"]
     assert metadata["snapshot_id"] == context.snapshot_id
@@ -701,8 +703,8 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
     assert metadata["scope"] == {
         "health_recovery": "profile_scoped_authorized_source_rows",
         "running_workouts": "profile_scoped_authorized_provider_rows",
-        "wger_strength": "scoped_optional_not_wired_to_coordinator",
-        "adherence": "scoped_external_volume_proxy",
+        "wger_strength": "scoped_external_load_window",
+        "adherence": "unavailable_without_exact_comparison",
         "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
     }
 
@@ -772,7 +774,7 @@ def test_versioned_snapshot_is_canonical_sensitive_and_content_addressed():
     assert summary["sources"]["running_goal"]["compatibility"]
     assert summary["capabilities"] == {
         "loaded_plan": True,
-        "coordinator_evidence": False,
+        "coordinator_evidence": True,
     }
     assert "avg_hr" not in json.dumps(summary)
     assert "sleep_total_minutes" not in json.dumps(summary)
@@ -931,3 +933,93 @@ def test_snapshot_identity_includes_profile_zone_and_assessment_but_excludes_exe
             context,
             provenance=replace(context.provenance, training_max_lift_sources={}),
         )
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "available",
+        "empty",
+        "unsupported",
+        "partial",
+        "stale",
+        "unavailable",
+        "wrong_zone",
+        "wrong_owner",
+    ],
+)
+def test_coordinator_projection_distinguishes_measured_zero_and_unusable_windows(state):
+    from pete_e.domain.coordinator_evidence import project
+    from pete_e.domain.unified_load_coordinator import UnifiedLoadCoordinator
+
+    class Inputs(ReadOnlyDataSource):
+        def get_strength_facts_for_profile(self, owner, *, start_date, end_date):
+            assert (owner, start_date, end_date) == (
+                41,
+                date(2026, 8, 24),
+                date(2026, 9, 6),
+            )
+            if state == "unavailable":
+                raise OSError("missing source")
+            return dict(
+                profile_id=42 if state == "wrong_owner" else owner,
+                connection_id="scoped",
+                timezone="UTC" if state == "wrong_zone" else "Europe/London",
+                start_date=start_date,
+                end_date=end_date,
+                load_status=state,
+                workouts=[dict(volume_kg=0, reps=3)],
+                workload_kg=0,
+            )
+
+    source = Inputs()
+    source.running[0]["duration_sec"] = 0
+    source.health[0]["hrv_score"] = 0
+    snapshot = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=PersistedProfileSource(),
+    ).assemble(generation_date=GENERATION_DATE)
+    evidence = project(snapshot)
+    assert evidence.summary["strength_status"] == (
+        "unavailable" if state.startswith("wrong") else state
+    )
+    assert evidence.readiness == 0
+    assert evidence.weekly_load == (0 if state == "available" else None)
+    coordinator = UnifiedLoadCoordinator()
+    context = coordinator.assemble_context(
+        plan_start_date=GENERATION_DATE, week_number=1, evidence=evidence
+    )
+    assert coordinator.compute_budget(context).target == (
+        30 if state == "available" else 60
+    )
+
+
+def test_coordinator_readiness_requires_recent_comparable_metrics():
+    from datetime import timedelta
+    from pete_e.domain.coordinator_evidence import project
+
+    source = ReadOnlyDataSource()
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=PersistedProfileSource(),
+    )
+
+    def evidence():
+        return project(assembler.assemble(generation_date=GENERATION_DATE))
+
+    source.health = [{"date": GENERATION_DATE - timedelta(days=8), "hrv_score": 99}]
+    assert evidence().summary["readiness_status"] == "stale"
+    source.health = [{"date": GENERATION_DATE - timedelta(days=1), "steps": 1000}]
+    assert evidence().summary["readiness_status"] == "unsupported"
+    assert evidence().summary["running_status"] == "unsupported"
+    source.health = [
+        {
+            "date": GENERATION_DATE - timedelta(days=i),
+            "hr_resting": 90 if i <= 7 else 55,
+        }
+        for i in range(1, 65)
+    ]
+    assert evidence().summary["readiness_status"] == "recovery_proxy"
+    assert evidence().readiness < 0.4

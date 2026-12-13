@@ -109,7 +109,7 @@ def test_context_does_not_read_global_strength_when_scoped_inputs_fail() -> None
         week_number=1,
     )
 
-    assert context.readiness_score == 0.5
+    assert context.readiness_score is None
     assert context.historical_health_metrics == ()
     assert len(context.recent_running_workouts) == 2
     assert context.recent_strength_workload is None
@@ -121,7 +121,11 @@ def test_context_does_not_read_global_strength_when_scoped_inputs_fail() -> None
         "profile_scoped_structured_running_observations"
     )
     assert coordinator.decision_trace[-1].payload == {
-        "readiness_score": 0.5,
+        "readiness_score": None,
+        "goal_phase": "build",
+        "historical_weekly_load": None,
+        "load_fallback": True,
+        "readiness_fallback": True,
         "insufficient_data_flags": [
             "missing_training_maxes",
             "limited_health_history",

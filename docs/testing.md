@@ -145,6 +145,14 @@ measured zero in `test_profile_commands_integration.py`, assessment revisions
 in `test_scoped_strength_facts_integration.py` and structured running isolation
 in `test_postgres_integration.py`. See [snapshot v1](plan_generation_context.md).
 
+The 17b factory regressions in `tests/domain/test_factory_prescriptions.py`
+exercise generated rows. `tests/integration/test_coordinator_prescriptions.py`
+uses the guarded database below for two overlapping command owners, real scoped
+observations, persistence and previews. It substitutes owned TM receipts at
+the read port and uses a synthetic Wger transport for journaled replacement
+and retry. The other owner cannot export. This does not establish a second
+executable account or a path for bootstrapping maxima.
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

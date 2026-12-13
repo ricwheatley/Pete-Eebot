@@ -138,11 +138,8 @@ class PlanService:
         context = self._generation_snapshot(start_date, context, managed_profile_id)
         tms = context.copy_training_maxes()
 
-        # Keep adapting the immutable context to the legacy PlanFactory contract.
         generation_kwargs: Dict[str, Any] = {
-            "running_goal": context.running_goal,
-            "health_metrics": context.copy_health_observations(),
-            "recent_runs": context.copy_running_observations(),
+            "snapshot": context,
         }
         if context.athlete_ref.profile_id is not None:
             generation_kwargs["profile_id"] = context.athlete_ref.profile_id
@@ -211,6 +208,7 @@ class PlanService:
         plan_dict = self.factory.create_strength_test_plan(
             context.generation_date,
             tms,
+            observation_cutoff=context.observation_cutoff,
             running_goal=context.running_goal,
             health_metrics=context.copy_health_observations(),
             recent_runs=context.copy_running_observations(),
@@ -369,9 +367,10 @@ class PlanService:
     ) -> tuple[StrengthSlotAssignment, ...]:
         """Select slots through the same candidate/difficulty policy as generation."""
 
+        target = current_target()
         return self.factory.select_strength_slot_assignments(
             template,
-            as_of_date=as_of_date,
+            as_of_date=min(as_of_date, target.local_date) if target else as_of_date,
             profile_id=profile_id,
         )
 
@@ -392,8 +391,8 @@ class PlanService:
             "scope": {
                 "health_recovery": "profile_scoped_authorized_source_rows",
                 "running_workouts": "profile_scoped_authorized_provider_rows",
-                "wger_strength": "scoped_optional_not_wired_to_coordinator",
-                "adherence": "scoped_external_volume_proxy",
+                "wger_strength": "scoped_external_load_window",
+                "adherence": "unavailable_without_exact_comparison",
                 "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
             },
         }
@@ -1103,14 +1102,16 @@ class WgerExportService:
             return
         notes: list[str] = []
         for item in trace:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or item.get("stage") != "finalize_week":
                 continue
-            stage = str(item.get("stage") or "")
-            detail = str(item.get("detail") or "").strip()
-            if stage == "constraint_heavy_strength_run_quality":
-                notes.append(f"Adjusted run quality: {detail}")
-            elif stage in {"constraint_bilateral_recovery_backoff", "constraint_long_run_lower_strength"}:
-                notes.append(f"Reduced accessory volume: {detail}")
+            details = item.get("payload")
+            changes = details.get("prescription_changes") if isinstance(details, dict) else None
+            if not isinstance(changes, list):
+                continue
+            if any(isinstance(c, dict) and c.get("session_type") == "steady" for c in changes):
+                notes.append("Adjusted run quality: steady running instead of intervals or tempo.")
+            if any(isinstance(c, dict) and "previous_sets" in c for c in changes):
+                notes.append("Reduced accessory volume: four assistance sets on lower-body days.")
         if notes:
             payload.setdefault("comments", [])
             payload["comments"].extend(notes)

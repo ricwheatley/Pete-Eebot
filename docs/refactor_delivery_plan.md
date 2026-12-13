@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 17b.** See [17a's completed record](refactor_handoffs/17a.md).
+- **Next deliverable: 18.** See [17b's completed record](refactor_handoffs/17b.md).
   Explicit command identity, scoped execution and delivery are verified locally.
   Additional Wger execution remains disabled. No live rollout is implied.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
@@ -169,7 +169,7 @@ it does not require parallel agents.
 | 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | complete | Astra / High | [15](refactor_handoffs/15.md) |
 | 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | complete | Astra / XHigh | [16](refactor_handoffs/16.md) |
 | 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | complete | Astra / XHigh design, High implementation | [17a](refactor_handoffs/17a.md) |
-| 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | planned | Astra / XHigh | - |
+| 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | complete | Astra / XHigh | [17b](refactor_handoffs/17b.md) |
 | 11 | 18 | Retire compatibility decision paths | 16, 17b | planned | Astra / High; XHigh final review | - |
 | 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | planned | Astra / High | - |
 | 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | planned | Astra / XHigh | - |
@@ -429,6 +429,14 @@ Acceptance:
 This is a behavioural change as well as wiring. Do not assume the existing
 `test_unified_planner_e2e.py` fixtures prove production prescription semantics.
 
+2026-12-13 completion. [Weekly coordination](unified_global_planner.md)
+projects the retained snapshot and leased strength window once per block.
+Required lift sessions survive. Finalized assistance sets and structured run
+intensity reach persisted baselines, exact-date previews and Wger output.
+[17b proof and limits](refactor_handoffs/17b.md) cover synthetic provider
+readback and overlapping command owners. The legacy SQL preview functions
+remain installed. No new account, migration or production rollout.
+
 ### 18: Retire compatibility decision paths
 
 Scope: remove obsolete unrestricted decision adapters and mixed aggregate
@@ -466,8 +474,7 @@ metadata and canonical target validation with explicit unknown defaults and
 transient per-row omission reasons; see [performance contracts](exercise_performance_contracts.md).
 Legacy plans/provider output remain repetition-shaped. No known-kind production
 rules or historical duration/side evidence were inferred. 13a/13b/14 retain connection, export and evidence
-ownership work and the second-account gate. 17b retains coordinator wiring and
-effective prescription propagation.
+ownership work and the second-account gate. 17b now coordinates effective prescriptions within existing repetition semantics.
 
 | ID | Scope and acceptance |
 | --- | --- |
@@ -507,6 +514,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-10 | Complete 15 with explicit operator-reported prescription completion and scoped difficulty grants; 16 next. | Existing Wger evidence cannot prove completed prescriptions. After the recommended reporting workflow was surfaced, the user requested continuation. Exact owned reports replace date/exercise completion inference while preserving numerical thresholds, all historical records and existing episode prescriptions. Disposable PG proves scoped state, corrections, leases, constraints and failure/retry behavior. Unsupported repair now rejects before sync; default-profile lookup failures cannot select legacy TMs. No onboarding bootstrap, owned repair replacement, account activation or later-stage implementation. |
 | 2026-12-13 | Complete 16 with retained profile commands, recipient delivery and scoped worker locks. | Replace temporary global execution restrictions only for authorized targets. Keep shared resource locks, exact evidence and provider gates. Review uncertain sends manually. Step 17a is next. |
 | 2026-12-13 | Complete 17a with versioned coaching inputs. | Retained command calendars bound both histories. Correct timestamp filtering to local midnight. Preserve current verified maxima and loaded gates. 17b remains next. |
+| 2026-12-13 | Complete 17b. Proceed to 18. | Bind budgets to snapshot v1, project real prescriptions and prevent previews mixing weeks. Keep every historical record and provider gate. |
 
 ## Related references
 
