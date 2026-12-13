@@ -473,7 +473,7 @@ def test_resolved_database_url_reaches_connection_pool(
     assert captured == {
         "conninfo": _database_url(settings_value),
         "min_size": 1,
-        "max_size": 5,
+        "max_size": 32,
     }
 
 

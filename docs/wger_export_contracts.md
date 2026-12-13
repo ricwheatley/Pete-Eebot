@@ -86,7 +86,7 @@ transactions commit separately while these leases remain held. A provider failur
 must not roll back the pre-send record. This requires pool capacity for the source
 lease, plan lease and short journal/readiness transaction (at least three free
 connections for one export; size for other concurrent work). Shared resource
-locks remain; 16 owns broader concurrency and jobs.
+locks are listed in [16](profile_command_contracts.md).
 
 ## Export, replacement and retry behavior
 
@@ -94,8 +94,7 @@ Normal export retains prescription validation/readiness semantics. Stored-week
 replacement uses stored effective rows, rejects an empty stored week and never
 assesses readiness or writes the plan. Sender, generation, orchestrator/rollover
 and web replacement all reach this same service; sender no longer performs
-readiness before the service has checked ownership. Existing API/browser global
-command gates from 12 are unchanged. No new public connection endpoint exists.
+readiness before the service has checked ownership. API and browser jobs recheck the retained actor, profile and initial active plan. No new public connection endpoint exists.
 
 An unfinished intent resumes its frozen payload before readiness or payload
 reconstruction. A different plan, week or explicit request key cannot replace
@@ -111,7 +110,8 @@ within the immutable connection, so two profiles can use the same string safely.
 An existing key returns/resumes its recorded intent without readiness. Reusing it
 for another target is rejected; a completed superseded/changed intent cannot be
 republished. Calls without a key recover pending work and deduplicate verified
-identical completed state. Later jobs in 16 should persist an explicit key.
+identical completed state. Step 16 derives a stable key from the retained command UUID, plan ID
+and week. A replacement cannot follow a newly active same-date plan.
 
 The state sequence is:
 
@@ -202,6 +202,6 @@ coverage and managed assessment provenance, and quarantines ambiguous historical
 owned results/TMs. Export mappings never attribute historical workout evidence.
 15 owns derived facts and TM eligibility. Public strength remains explicitly
 unavailable; a transient diagnostic or empty repetition window is not proof of
-zero activity. Additional-account execution remains disabled. 16 owns durable job targets/keys/delivery. 17b owns coordinator evidence
+zero activity. Additional-account execution remains disabled. 16 supplies durable job targets, keys and delivery. 17b owns coordinator evidence
 and effective prescription propagation. See [13b's handoff](refactor_handoffs/13b.md)
 for exact test results and remaining verification limits.

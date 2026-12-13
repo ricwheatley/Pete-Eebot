@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pete_e.domain.command_target import local_today
+
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -325,7 +327,7 @@ class WeeklyPlanPresentationService:
     voice_composer: WeeklyPlanVoiceComposer | None = None
     coach_state_provider: WeeklyPlanCoachStateProvider | None = None
     logger: WeeklyPlanLogger = _discard_log
-    today: Callable[[], date] = date.today
+    today: Callable[[], date] = local_today
 
     def build_message(
         self,

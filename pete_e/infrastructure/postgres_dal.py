@@ -5,6 +5,8 @@ This class implements the DataAccessLayer interface and handles all database
 reads, writes, and catalog management.
 """
 from __future__ import annotations
+
+from pete_e.domain.command_target import current_target, local_today
 import json
 import hashlib
 import threading
@@ -58,7 +60,7 @@ def _is_pool_closed(pool: ConnectionPool | None) -> bool:
 
 def _create_pool() -> ConnectionPool:
     db_url = get_database_url()
-    return ConnectionPool(conninfo=db_url, min_size=1, max_size=5)
+    return ConnectionPool(conninfo=db_url, min_size=1, max_size=32)
     """Perform create pool."""
 
 def get_pool() -> ConnectionPool:
@@ -144,6 +146,11 @@ class PostgresDal(PlanRepository):
     def hold_plan_generation_lock(self):
         """Serialize plan generation and export across processes."""
 
+        if current_target() is not None:
+            # The outer durable execution holds the non-expiring profile barrier.
+            yield
+            return
+
         with self.pool.connection() as conn:
             conn.autocommit = True
             with conn.cursor(row_factory=None) as cur:
@@ -163,6 +170,8 @@ class PostgresDal(PlanRepository):
     # --- Plan & Block Management ---
     # ----------------------------------------------
     def save_full_plan(self, plan_dict: Dict[str, Any]) -> int:
+        if current_target() is not None:
+            raise ValueError("Profile commands cannot persist null-owned plans")
         plan = normalize_full_plan(plan_dict)
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=None) as cur:
@@ -187,12 +196,17 @@ class PostgresDal(PlanRepository):
         """Atomically replace only one persisted profile's active plan."""
 
         self._require_profile_id(profile_id)
+        target = current_target()
+        if target is not None and profile_id != target.profile_id:
+            raise ValueError("Command cannot write another profile's plan")
         plan = normalize_full_plan(plan_dict)
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=None) as cur:
                 try:
                     conn.autocommit = False
                     plan_id = write_full_plan_for_profile(cur, plan, profile_id)
+                    if target is not None:
+                        cur.execute("UPDATE training_plans SET command_target_id=%s WHERE id=%s AND profile_id=%s", (target.id, plan_id, profile_id))
                     conn.commit()
                     log_utils.info(
                         "Persisted training plan "
@@ -212,7 +226,14 @@ class PostgresDal(PlanRepository):
             or profile_id < 1
         ):
             raise ValueError("profile_id must be a positive persisted profile ID")
+        PostgresDal._check_command_profile(profile_id)
         return profile_id
+
+    @staticmethod
+    def _check_command_profile(profile_id: object) -> None:
+        command = current_target()
+        if command is not None and command.profile_id != profile_id:
+            raise ValueError("Profile is outside the command target")
 
     def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
         cap_state = self.get_exercise_difficulty_cap()
@@ -588,6 +609,8 @@ class PostgresDal(PlanRepository):
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
         """Return only the active null-profile legacy plan."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         return self._get_single_active_plan(
             "profile_id IS NULL",
@@ -663,10 +686,16 @@ class PostgresDal(PlanRepository):
                 )
         if owned is not None:
             return owned
+        if current_target() is not None:
+            return None
         return self.get_active_plan()
 
     def get_default_profile_id(self) -> int | None:
         """Return the persisted active default profile, if one exists."""
+
+        target = current_target()
+        if target is not None:
+            return target.profile_id
 
         with self._get_cursor(use_dict_row=False) as cur:
             cur.execute(
@@ -896,10 +925,14 @@ class PostgresDal(PlanRepository):
         return [item for item in traces if isinstance(item, dict)]
 
     def get_plan_for_day(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         return self._call_function("sp_plan_for_day", target_date)
         """Perform get plan for day."""
 
     def get_plan_for_week(self, start_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         return self._call_function("sp_plan_for_week", start_date)
         """Perform get plan for week."""
 
@@ -909,7 +942,9 @@ class PostgresDal(PlanRepository):
         target_date: date,
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
-        self.get_effective_active_plan_for_profile(profile_id)
+        active = self.get_effective_active_plan_for_profile(profile_id)
+        if current_target() is not None and active is None:
+            return [], []
         return self._call_function("sp_plan_for_day", target_date, profile_id)
 
     def get_plan_for_week_for_profile(
@@ -918,7 +953,9 @@ class PostgresDal(PlanRepository):
         start_date: date,
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
-        self.get_effective_active_plan_for_profile(profile_id)
+        active = self.get_effective_active_plan_for_profile(profile_id)
+        if current_target() is not None and active is None:
+            return [], []
         return self._call_function("sp_plan_for_week", start_date, profile_id)
 
     def get_week_ids_for_plan(self, plan_id: int) -> Dict[int, int]:
@@ -1250,6 +1287,8 @@ class PostgresDal(PlanRepository):
         """Perform create test week plan."""
 
     def get_latest_test_week(self) -> Optional[Dict[str, Any]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         sql = """
             SELECT
                 tw.id AS week_id,
@@ -1424,6 +1463,8 @@ class PostgresDal(PlanRepository):
 
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
         """Return only the deterministic legacy null-profile training maxes."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         sql = """
             SELECT DISTINCT ON (lift_code) lift_code, tm_kg
@@ -1475,6 +1516,8 @@ class PostgresDal(PlanRepository):
 
     def get_latest_training_max_date(self) -> Optional[date]:
         """Return the latest date in legacy null-profile training-max history."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         sql = "SELECT MAX(measured_at) AS latest FROM training_max WHERE profile_id IS NULL;"
         with self._get_cursor() as cur:
@@ -2048,11 +2091,14 @@ class PostgresDal(PlanRepository):
         start_date = valid_dates[0]
         end_date = valid_dates[-1]
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
 
     def get_nutrition_daily_summary(self, target_date: date) -> Dict[str, Any]:
         """Return aggregate nutrition totals for one local date."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         sql_text = """
             WITH entries AS (
                 SELECT *
@@ -2105,6 +2151,7 @@ class PostgresDal(PlanRepository):
     ) -> Dict[str, Any]:
         """Aggregate one profile plus its persisted default legacy lane."""
 
+        self._check_command_profile(profile_id)
         sql_text = """
             WITH entries AS (
                 SELECT nl.*
@@ -2113,7 +2160,7 @@ class PostgresDal(PlanRepository):
                   AND (
                       nl.profile_id = %(profile_id)s::bigint
                       OR (
-                          nl.profile_id IS NULL
+                          nl.profile_id IS NULL AND %(allow_legacy)s
                           AND (
                               %(profile_id)s::bigint IS NULL
                               OR EXISTS (
@@ -2161,13 +2208,15 @@ class PostgresDal(PlanRepository):
                 MAX(created_at) AS last_logged_at
             FROM entries;
         """
-        params = {"profile_id": profile_id, "target_date": target_date}
+        params = {"allow_legacy": current_target() is None, "profile_id": profile_id, "target_date": target_date}
         with self._get_cursor() as cur:
             cur.execute(sql_text, params)
             row = cur.fetchone() or {}
         return dict(row)
 
     def get_nutrition_logs(self, target_date: date, *, limit: int = 25) -> List[Dict[str, Any]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         safe_limit = max(1, min(int(limit or 25), 100))
         sql_text = """
             SELECT *
@@ -2189,6 +2238,7 @@ class PostgresDal(PlanRepository):
     ) -> List[Dict[str, Any]]:
         """Return only logs in the resolved profile/default legacy scope."""
 
+        self._check_command_profile(profile_id)
         safe_limit = max(1, min(int(limit or 25), 100))
         sql_text = """
             SELECT nl.*
@@ -2197,7 +2247,7 @@ class PostgresDal(PlanRepository):
               AND (
                   nl.profile_id = %(profile_id)s::bigint
                   OR (
-                      nl.profile_id IS NULL
+                      nl.profile_id IS NULL AND %(allow_legacy)s
                       AND (
                           %(profile_id)s::bigint IS NULL
                           OR EXISTS (
@@ -2217,7 +2267,7 @@ class PostgresDal(PlanRepository):
             cur.execute(
                 sql_text,
                 {
-                    "profile_id": profile_id,
+                    "allow_legacy": current_target() is None, "profile_id": profile_id,
                     "target_date": target_date,
                     "limit": safe_limit,
                 },
@@ -2227,6 +2277,8 @@ class PostgresDal(PlanRepository):
     def get_nutrition_daily_summaries(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
         """Return one nutrition aggregate row per local date in the requested range."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         sql_text = """
             WITH days AS (
                 SELECT generate_series(%s::date, %s::date, interval '1 day')::date AS local_date
@@ -2270,6 +2322,7 @@ class PostgresDal(PlanRepository):
     ) -> List[Dict[str, Any]]:
         """Return date aggregates within one resolved profile/default scope."""
 
+        self._check_command_profile(profile_id)
         sql_text = """
             WITH days AS (
                 SELECT generate_series(
@@ -2293,7 +2346,7 @@ class PostgresDal(PlanRepository):
                   AND (
                       nl.profile_id = %(profile_id)s::bigint
                       OR (
-                          nl.profile_id IS NULL
+                          nl.profile_id IS NULL AND %(allow_legacy)s
                           AND (
                               %(profile_id)s::bigint IS NULL
                               OR EXISTS (
@@ -2325,7 +2378,7 @@ class PostgresDal(PlanRepository):
             cur.execute(
                 sql_text,
                 {
-                    "profile_id": profile_id,
+                    "allow_legacy": current_target() is None, "profile_id": profile_id,
                     "start_date": start_date,
                     "end_date": end_date,
                 },
@@ -2422,9 +2475,11 @@ class PostgresDal(PlanRepository):
             with registry.lease(binding):
                 evidence = PostgresWgerEvidenceRepository(self.pool).read(
                     binding, exercise_ids=exercise_ids,
-                    start_date=start_date, end_date=end_date or date.today(),
+                    start_date=start_date, end_date=end_date or local_today(date.today),
                 )
                 return evidence.lift_history()
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         out: Dict[str, List[Dict[str, Any]]] = {}
         sql_parts = ["SELECT * FROM wger_logs WHERE exercise_id = ANY(%s)"]
         params: List[Any] = [exercise_ids]
@@ -2813,6 +2868,9 @@ class PostgresDal(PlanRepository):
         ``date`` so legacy can fill only genuinely missing values.
         """
 
+        command = current_target()
+        if command is not None and profile_id != command.profile_id:
+            raise ValueError("Command health profile mismatch")
         if start_date > end_date:
             return []
         sql_text = """
@@ -2828,7 +2886,7 @@ class PostgresDal(PlanRepository):
                               AND requested_profile.is_default = true
                               AND requested_profile.is_active = true
                         )
-                    ) AS may_read_legacy
+                    ) AND %(allow_legacy)s AS may_read_legacy
             ),
             withings_owned AS (
                 SELECT w.*
@@ -3037,6 +3095,7 @@ class PostgresDal(PlanRepository):
                     "start_date": start_date,
                     "end_date": end_date,
                     "timezone_name": timezone_name,
+                    "allow_legacy": current_target() is None,
                 },
             )
             return [dict(row) for row in cur.fetchall()]
@@ -3067,6 +3126,8 @@ class PostgresDal(PlanRepository):
         end_date: date,
     ) -> List[Dict[str, Any]]:
         """Return only the deliberately global Wger strength-volume fact."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         sql_text = """
             SELECT
@@ -3086,6 +3147,8 @@ class PostgresDal(PlanRepository):
         target_date: date,
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         """Return Big Four overview rows without reading global health."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         sql_text = """
             SELECT * FROM sp_get_exercise_volume_overview(615, %s)
@@ -3104,6 +3167,8 @@ class PostgresDal(PlanRepository):
 
     def get_daily_summary(self, target_date: date) -> Optional[Dict[str, Any]]:
         """Return the trusted legacy global daily_summary row for a date."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         if not isinstance(target_date, date):
             raise TypeError("target_date must be a date instance")
 
@@ -3118,6 +3183,8 @@ class PostgresDal(PlanRepository):
 
     def get_historical_data(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
         """Return trusted legacy global daily_summary history."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
 
         sql = "SELECT * FROM daily_summary WHERE date BETWEEN %s AND %s ORDER BY date ASC;"
         with self._get_cursor() as cur:
@@ -3128,6 +3195,8 @@ class PostgresDal(PlanRepository):
     def get_data_for_validation(self, week_start: date) -> Dict[str, Any]:
         """Return validation data for the null-profile legacy plan lane."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         return self._get_data_for_validation(
             week_start,
             profile_id=None,
@@ -3179,6 +3248,7 @@ class PostgresDal(PlanRepository):
         the profile-scoped source boundary after the plan owner is known.
         """
 
+        self._check_command_profile(profile_id)
         if not isinstance(week_start, date):
             raise TypeError("week_start must be a date instance")
 
@@ -3324,6 +3394,8 @@ class PostgresDal(PlanRepository):
     def get_historical_metrics(self, days: int) -> List[Dict[str, Any]]:
         """Return trusted legacy global daily_summary history."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         sql = "SELECT * FROM daily_summary ORDER BY date DESC LIMIT %s;"
         with self._get_cursor() as cur:
             cur.execute(sql, (days,))
@@ -3338,6 +3410,8 @@ class PostgresDal(PlanRepository):
     ) -> List[Dict[str, Any]]:
         """Return recent Apple workouts that are explicitly running sessions."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         resolved_end = end_date or date.today()
         resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
         sql = """
@@ -3395,7 +3469,8 @@ class PostgresDal(PlanRepository):
         distinct and an exact identity can be returned at most once.
         """
 
-        resolved_end = end_date or date.today()
+        self._check_command_profile(profile_id)
+        resolved_end = end_date or local_today(date.today)
         resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
         sql = """
             WITH access AS (
@@ -3410,7 +3485,7 @@ class PostgresDal(PlanRepository):
                               AND requested_profile.is_default = true
                               AND requested_profile.is_active = true
                         )
-                    ) AS may_read_legacy
+                    ) AND %(allow_legacy)s AS may_read_legacy
             ),
             authorized_workouts AS (
                 SELECT
@@ -3464,7 +3539,7 @@ class PostgresDal(PlanRepository):
             cur.execute(
                 sql,
                 {
-                    "profile_id": profile_id,
+                    "allow_legacy": current_target() is None, "profile_id": profile_id,
                     "start_date": resolved_start,
                     "end_date": resolved_end,
                 },
@@ -3479,6 +3554,8 @@ class PostgresDal(PlanRepository):
     ) -> List[Dict[str, Any]]:
         """Return recent strength logs grouped by day and exercise."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         resolved_end = end_date or date.today()
         resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
         sql = """
@@ -3502,6 +3579,8 @@ class PostgresDal(PlanRepository):
             return cur.fetchall()
 
     def get_metrics_overview(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         return self._call_function("sp_metrics_overview", target_date)
         """Perform get metrics overview."""
 
@@ -3556,16 +3635,16 @@ class PostgresDal(PlanRepository):
         """Perform record coach voice payload."""
     
     def refresh_daily_summary(self, days: int = 7) -> None:
-        start_date = date.today() - timedelta(days=days)
-        end_date = date.today()
+        end_date = local_today(date.today)
+        start_date = end_date - timedelta(days=days)
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
-        with self._get_cursor() as cur:
             cur.execute("SELECT sp_upsert_body_age_range(%s, %s, %s);", (start_date, end_date, settings.USER_DATE_OF_BIRTH))
-        with self._get_cursor() as cur:
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
         log_utils.info(f"Refreshed body_age_daily and daily_summary for last {days} days.")
         """Perform refresh daily summary."""
+
 
     def get_plan_muscle_volume(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
         sql = "SELECT * FROM plan_muscle_volume WHERE plan_id = %s AND week_number = %s;"
@@ -3575,6 +3654,8 @@ class PostgresDal(PlanRepository):
         """Perform get plan muscle volume."""
 
     def get_actual_muscle_volume(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         sql = "SELECT * FROM actual_muscle_volume WHERE date BETWEEN %s AND %s;"
         with self._get_cursor() as cur:
             cur.execute(sql, (start_date, end_date))
@@ -3583,11 +3664,13 @@ class PostgresDal(PlanRepository):
 
     def refresh_plan_view(self) -> None:
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW plan_muscle_volume;")
         """Perform refresh plan view."""
     
     def refresh_actual_view(self) -> None:
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW actual_muscle_volume;")
         """Perform refresh actual view."""
 

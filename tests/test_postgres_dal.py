@@ -431,7 +431,8 @@ class TestPostgresDal(unittest.TestCase):
         self.assertIn("nl.profile_id = %(profile_id)s::bigint", sql_text)
         self.assertIn("requested_profile.is_default = true", sql_text)
         self.assertIn("requested_profile.is_active = true", sql_text)
-        self.assertEqual(params, {"profile_id": 27, "target_date": date(2026, 5, 5)})
+        self.assertIn("%(allow_legacy)s", sql_text)
+        self.assertEqual(params, {"allow_legacy": True, "profile_id": 27, "target_date": date(2026, 5, 5)})
 
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
@@ -482,6 +483,7 @@ class TestPostgresDal(unittest.TestCase):
         self.assertEqual(
             statements,
             [
+                "SELECT pg_advisory_xact_lock(1600160018)",
                 "SELECT sp_refresh_daily_summary(%s, %s);",
                 "SELECT sp_upsert_body_age_range(%s, %s, %s);",
                 "SELECT sp_refresh_daily_summary(%s, %s);",

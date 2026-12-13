@@ -196,7 +196,10 @@ class DailySyncService:
         self._apple = apple_ingestor
         self._wger = wger_ingestor
         self._profile_service = profile_service
-        wger_binding = getattr(wger_ingestor, "binding", None)
+        from pete_e.domain.command_target import current_target, local_today
+        if current_target() is not None and clock is None:
+            clock = local_today
+        wger_binding = getattr(wger_ingestor, "binding", None) if clock is None else None
         self._clock = clock or (
             (lambda: datetime.now(ZoneInfo(wger_binding.timezone_name)).date())
             if wger_binding else date.today

@@ -43,6 +43,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260907_wger_connection_exports",
     "20260908_wger_owned_evidence",
     "20260909_scoped_strength_completion",
+    "20260910_explicit_profile_commands",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -634,6 +635,18 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND EXISTS (SELECT 1 FROM pg_trigger
             WHERE tgrelid=to_regclass('public.strength_difficulty_grants')
               AND tgname='strength_difficulty_predecessor')""",
+    ),
+    SchemaProbe(
+        "20260910_explicit_profile_commands",
+        "Retained explicit command targets and delivery recipients",
+        """SELECT to_regclass('public.profile_command_targets') IS NOT NULL
+          AND to_regclass('public.profile_command_deliveries') IS NOT NULL
+          AND to_regclass('public.profile_command_messages') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_name='training_plans' AND column_name='command_target_id')
+          AND to_regclass('public.profile_delivery_recipients') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_name='application_jobs' AND column_name='command_target_id')""",
     ),
 )
 

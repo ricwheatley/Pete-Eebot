@@ -1,5 +1,11 @@
 # Scoped strength facts and training-max policy (15)
 
+[Step 16](profile_command_contracts.md) supplies the retained profile and
+source selection for operational reads. A command UUID never certifies a
+workout. Retrying a completed import preserves the original observation time
+and revision. Freshness, revision validity, availability, reported completion
+and the owned-TM gate below remain independent of job status.
+
 These are the implemented contracts for 15, including
 [explicit reported completion and scoped personal difficulty](strength_completion_contracts.md).
 See [the handoff](refactor_handoffs/15.md) for final verification and limits.

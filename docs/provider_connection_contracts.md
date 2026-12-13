@@ -143,15 +143,17 @@ credentials as a retry, changes its owner, or writes to a null owner.
 
 Production DI, standalone catalog/plan generation, sender, stored replacement,
 workout sync, status, Withings refresh and Apple `build_ingestor` use these factories.
-Manual `connections ingest` carries its ID throughout its operation. Existing
-scheduled orchestration still invokes the one retained slot per provider; schedule
-enumeration and durable profile job/delivery targets remain in 16. Low-level
+Manual `connections ingest` carries its ID throughout its operation. [Step 16 jobs](profile_command_contracts.md)
+enumerate active profiles and freeze the exact available source identities.
+Omission inside a command can select only its retained source for that provider.
+Absent, disconnected and disabled bindings cannot redirect to another slot. Low-level
 unbound client constructors remain for explicit injected contracts and the trusted
 `scripts/inspect_withings_response.py` diagnostic, which imports no observations.
 They are not operational default factories or a scoped-failure fallback.
 
-Daily sync derives Withings writes from its Withings binding and lets Apple use
-its own binding, even when those providers target different profiles. Bound Apple
+Daily sync derives Withings writes from its binding and Apple writes from its
+own binding. A profile command requires all selected sources to belong to its
+one retained profile. The unscoped adapter alone can use different owners. Bound Apple
 writers validate the connection/profile pair. Wger client query windows and the
 ingestor's normalization use the same immutable source timezone; daily sync uses
 that timezone for the default Wger window. Withings uses the bound timezone for
@@ -164,7 +166,8 @@ it does not reinterpret an exported daily total into a different timezone. Its
 bound timezone records the configured export convention. Workouts retain UTC
 instants; current profile readers may render them in the profile timezone. Folder,
 timezone and initial-cutoff changes require a separately reviewed source policy,
-not an in-place rebind. This does not implement 16's job-local date propagation.
+not an in-place rebind. Command-relative windows use the saved local date.
+The provider continues to interpret those day labels in its immutable zone.
 
 Each bound operation takes a PostgreSQL row lease and checks persisted profile
 activity. Withings daily writes, Apple ingest transactions and Wger reconciliation
@@ -172,8 +175,7 @@ hold the lease across the operation; client HTTP/token calls reuse it. Disconnec
 waits for work already holding the lease. Subsequent work refuses the disconnected
 binding. Separate sources can proceed; same-source refresh/ingest/lifecycle work
 serializes across processes. Profile deactivation waits for an active lease too.
-Existing global provider/warehouse locks remain; this is not 16's concurrency
-redesign. PostgreSQL `NO KEY UPDATE` permits checkpoint foreign-key checks while
+The command contract lists the shared provider and warehouse locks. PostgreSQL `NO KEY UPDATE` permits checkpoint foreign-key checks while
 serializing lifecycle writes. Operations need pool capacity for the lease plus
 their existing data transaction.
 

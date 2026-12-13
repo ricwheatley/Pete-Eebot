@@ -124,6 +124,18 @@ freshness and reassessment. Provider transport and fault injection are synthetic
 PostgreSQL and the authoritative runner are real. See [15's contract](scoped_strength_facts.md)
 and [completion semantics](strength_completion_contracts.md).
 
+### Explicit profile jobs
+
+Run `python -m pytest -q --run-postgres tests/integration/test_profile_commands_integration.py`
+with the disposable database below. This covers the upgrade from revision 38,
+invariants, real callback and child-process locks, profile and sender revocation,
+scheduled slots, browser and CLI routing, partial delivery recovery, Wger import
+identity and plan receipts. Identity, transport, clock and fault injection are
+synthetic. Run the full integration lane for source leases, job recovery,
+evidence, completion and schema regression coverage. The existing presentation
+suites use an isolated command persistence port and cannot establish database
+authority by themselves. See [command contracts](profile_command_contracts.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

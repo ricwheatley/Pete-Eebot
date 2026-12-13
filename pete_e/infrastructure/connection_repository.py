@@ -17,6 +17,13 @@ class PostgresConnectionRepository:
         return ProviderConnection(**{k: v for k, v in row.items() if k != "created_at"})
 
     def select(self, provider, *, profile_id=None, connection_id=None):
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None:
+            selected = target.connections.get(provider)
+            if not selected or (profile_id is not None and profile_id != target.profile_id) or (connection_id is not None and str(connection_id) != selected):
+                raise ConnectionUnavailable("Source is outside the retained command target")
+            profile_id, connection_id = target.profile_id, selected
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 if connection_id is not None:

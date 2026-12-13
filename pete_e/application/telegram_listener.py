@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Callable, Dict, Optional, cast
+from typing import Callable, Optional, cast
 
 from typing_extensions import Protocol
 
@@ -24,14 +24,7 @@ _LISTEN_LOCK_STALE_SECONDS = 15 * 60
 
 
 class _OrchestratorProtocol(Protocol):
-    def run_end_to_end_day(self, *, days: int = 1):
-        ...
-        """Perform run end to end day."""
-
-    def generate_strength_test_week(self) -> bool:
-        ...
-        """Perform generate strength test week."""
-    """Represent OrchestratorProtocol."""
+    def build_daily_summary_message(self, *, target_date=None) -> str: ...
 
 
 class TelegramCommandListener:
@@ -47,14 +40,18 @@ class TelegramCommandListener:
         telegram_client: TelegramClient | None = None,
         summary_builder: DailySummaryMessageBuilder | None = None,
     ) -> None:
-        self._offset_path = Path(offset_path) if offset_path else self._default_offset_path()
+        self._offset_path = (
+            Path(offset_path) if offset_path else self._default_offset_path()
+        )
         self._offset_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock_path = self._offset_path.with_name(f"{self._offset_path.name}.lock")
         self._orchestrator_factory = orchestrator_factory
         self._poll_limit = max(1, int(poll_limit))
         self._poll_timeout = max(0, int(poll_timeout))
         self._orchestrator: _OrchestratorProtocol | None = None
-        self._telegram_client = telegram_client or get_container().resolve(TelegramClient)
+        self._telegram_client = telegram_client or get_container().resolve(
+            TelegramClient
+        )
         self._summary_builder = summary_builder
         """Initialize this object."""
 
@@ -93,7 +90,9 @@ class TelegramCommandListener:
 
         payload = {"last_update_id": int(update_id)}
         temp_path = self._offset_path.with_name(f"{self._offset_path.name}.tmp")
-        temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        temp_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
+        )
         temp_path.replace(self._offset_path)
         """Perform persist offset."""
 
@@ -112,7 +111,9 @@ class TelegramCommandListener:
                 except FileNotFoundError:
                     pass
                 except OSError as exc:
-                    log_utils.log_message(f"Failed to remove stale Telegram listener lock: {exc}", "WARN")
+                    log_utils.log_message(
+                        f"Failed to remove stale Telegram listener lock: {exc}", "WARN"
+                    )
                     return None
                 return self._acquire_listen_lock()
             return None
@@ -129,7 +130,9 @@ class TelegramCommandListener:
             except FileNotFoundError:
                 pass
             except OSError as exc:
-                log_utils.log_message(f"Failed to remove Telegram listener lock: {exc}", "WARN")
+                log_utils.log_message(
+                    f"Failed to remove Telegram listener lock: {exc}", "WARN"
+                )
         """Perform release listen lock."""
 
     def _next_offset(self) -> Optional[int]:
@@ -173,50 +176,6 @@ class TelegramCommandListener:
             )
         return self._summary_builder
 
-    def _handle_sync(self) -> str:
-        try:
-            result = self._get_orchestrator().run_end_to_end_day(days=1)
-        except Exception as exc:  # pragma: no cover - defensive guardrail
-            log_utils.log_message(f"Daily sync failed: {exc}", "ERROR")
-            return "Daily sync failed; check logs."
-
-        ingest_success = getattr(result, "ingest_success", False)
-        summary_sent = getattr(result, "summary_sent", False)
-        summary_attempted = getattr(result, "summary_attempted", False)
-        failures = getattr(result, "failed_sources", None) or []
-
-        failure_text = "none" if not failures else ", ".join(str(item) for item in failures)
-        return (
-            "Sync result: "
-            f"ingest_success: {bool(ingest_success)} "
-            f"summary_attempted: {bool(summary_attempted)} "
-            f"summary_sent: {bool(summary_sent)} "
-            f"failed_sources: {failure_text}"
-        )
-        """Perform handle sync."""
-
-    def _handle_lets_begin(self) -> str:
-        success = False
-        try:
-            result = self._get_orchestrator().generate_strength_test_week()
-        except Exception as exc:  # pragma: no cover - defensive guardrail
-            log_utils.log_message(
-                f"Strength test week scheduling failed: {exc}",
-                "ERROR",
-            )
-            success = False
-        else:
-            success = True if result is None else bool(result)
-
-        if success:
-            confirmation = "Strength test week scheduled"
-            self._telegram_client.send_alert(confirmation)
-            return confirmation
-
-        failure_message = "Strength test week scheduling failed; check logs."
-        return failure_message
-        """Perform handle lets begin."""
-
     def _extract_command(self, text: str) -> Optional[str]:
         stripped = text.strip()
         if not stripped.startswith("/"):
@@ -231,7 +190,9 @@ class TelegramCommandListener:
 
         lock_fd = self._acquire_listen_lock()
         if lock_fd is None:
-            log_utils.log_message("Telegram listener already running; skipping this poll.", "INFO")
+            log_utils.log_message(
+                "Telegram listener already running; skipping this poll.", "INFO"
+            )
             return 0
 
         try:
@@ -240,83 +201,83 @@ class TelegramCommandListener:
             self._release_listen_lock(lock_fd)
 
     def _listen_once_locked(self) -> int:
-        next_offset = self._next_offset()
-        updates = self._telegram_client.get_updates(
-            offset=next_offset,
-            limit=self._poll_limit,
-            timeout=self._poll_timeout,
+        from uuid import NAMESPACE_URL, uuid5
+        from pete_e.application.profile_commands import prepare_command, run_target
+        from pete_e.domain.auth import AuthenticatedPrincipal
+        from pete_e.infrastructure.command_target_repository import (
+            CommandTargetRepository,
         )
+        from pete_e.infrastructure.user_repository import PostgresUserRepository
+        from pete_e.application.exceptions import ApplicationError
 
-        if not updates:
-            log_utils.log_message("Telegram listener polled no updates.", "DEBUG")
-            return 0
-
-        handled = 0
-        max_update_id: Optional[int] = None
-        handlers: Dict[str, Callable[[], str]] = {
-            "/summary": self._handle_summary,
-            "/sync": self._handle_sync,
-            "/lets-begin": self._handle_lets_begin,
-        }
-
-        authorized_chat_id = getattr(settings, "TELEGRAM_CHAT_ID", None)
-
-        for update in updates:
-            update_id = update.get("update_id") if isinstance(update, dict) else None
-            if isinstance(update_id, int):
-                if max_update_id is None or update_id > max_update_id:
-                    max_update_id = update_id
-
-        if max_update_id is not None:
-            self._persist_offset(max_update_id)
-
-        for update in updates:
-            update_id = update.get("update_id") if isinstance(update, dict) else None
-            message = update.get("message") if isinstance(update, dict) else None
-            text = None
-            if isinstance(message, dict):
-                text = message.get("text")
-                chat = message.get("chat")
-            else:
-                chat = None
-            if not isinstance(text, str):
-                continue
-
-            chat_id = chat.get("id") if isinstance(chat, dict) else None
-            if authorized_chat_id is not None and str(chat_id) != str(authorized_chat_id):
-                log_utils.log_message(
-                    f"Skipping Telegram update_id={update_id} from unauthorised chat.",
-                    "WARN",
-                )
-                continue
-
-            command = self._extract_command(text)
-            if command not in handlers:
-                continue
-
-            log_utils.log_message(
-                f"Handling Telegram command update_id={update_id} command={command}",
-                "INFO",
+        repository = CommandTargetRepository()
+        # getUpdates belongs to one bot across all profiles and workers. Retain the
+        # filesystem guard as local compatibility; PostgreSQL is the cross-host lock.
+        with repository.pool.connection() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(1600160019)")
+            bot_id = self._telegram_client.get_identity()
+            updates = self._telegram_client.get_updates(
+                offset=self._next_offset(),
+                limit=self._poll_limit,
+                timeout=self._poll_timeout,
             )
-            try:
-                response_text = handlers[command]()
-            except Exception as exc:  # pragma: no cover - defensive guardrail
-                log_utils.log_message(
-                    f"Telegram command {command} failed: {exc}",
-                    "ERROR",
-                )
-                response_text = "Command failed; check logs."
-
-            if not self._telegram_client.send_message(response_text):
-                log_utils.log_message(
-                    f"Telegram listener failed to reply to {command}.",
-                    "ERROR",
-                )
-            log_utils.log_message(
-                f"Handled Telegram command update_id={update_id} command={command}",
-                "INFO",
-            )
-            handled += 1
-
-        return handled
-
+            handled = 0
+            for update in sorted(updates, key=lambda row: row.get("update_id", -1)):
+                update_id = update.get("update_id")
+                message = update.get("message") or {}
+                words = str(message.get("text") or "").split()
+                if not isinstance(update_id, int):
+                    continue
+                command = self._extract_command(words[0]) if words else None
+                if command not in {"/summary", "/sync", "/lets-begin"}:
+                    self._persist_offset(update_id)
+                    continue
+                try:
+                    recipient = repository.telegram_target(
+                        bot_id=bot_id,
+                        user_id=(message.get("from") or {}).get("id"),
+                        chat_id=(message.get("chat") or {}).get("id"),
+                        profile_slug=words[1] if len(words) == 2 else None,
+                    )
+                    user = PostgresUserRepository(pool=repository.pool).get_user_by_id(
+                        recipient["user_id"]
+                    )
+                    if user is None or not user.is_active:
+                        self._persist_offset(update_id)
+                        continue
+                    operation = {
+                        "/summary": "message_resend",
+                        "/sync": "daily",
+                        "/lets-begin": "lets_begin",
+                    }[command]
+                    parameters = {"reply_recipient": str(recipient["id"])}
+                    if command == "/summary":
+                        parameters["message_type"] = "summary"
+                    if command == "/sync":
+                        parameters["days"] = 1
+                    target = prepare_command(
+                        principal=AuthenticatedPrincipal.for_user(user),
+                        operation=operation,
+                        parameters=parameters,
+                        profile_id=recipient["profile_id"],
+                        request_key=str(
+                            uuid5(NAMESPACE_URL, f"telegram:{bot_id}:{update_id}")
+                        ),
+                        repository=repository,
+                    )
+                except ApplicationError:
+                    # Nondisclosing denial; never reply to an unbound sender or global chat.
+                    self._persist_offset(update_id)
+                    continue
+                # A durable target exists before acknowledgement. Failed work remains
+                # explicitly retryable by its target UUID without replaying another user.
+                self._persist_offset(update_id)
+                try:
+                    run_target(target)
+                except Exception as exc:
+                    log_utils.log_message(
+                        f"Telegram target {target.id} failed: {type(exc).__name__}",
+                        "ERROR",
+                    )
+                handled += 1
+            return handled

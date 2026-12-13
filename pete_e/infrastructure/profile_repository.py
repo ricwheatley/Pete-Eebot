@@ -102,6 +102,13 @@ class PostgresProfileRepository:
         return self._profile_from_row(row)
 
     def get_default_profile(self) -> UserProfile | None:
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None:
+            profile = self.get_profile_by_id(target.profile_id)
+            if profile is None or not profile.is_active:
+                raise ValueError("Command profile is unavailable")
+            return profile
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
@@ -187,7 +194,13 @@ class PostgresProfileRepository:
                     (profile_id,),
                 )
                 row = cur.fetchone()
-        return self._profile_from_row(row) if row else None
+        from dataclasses import replace
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None and target.profile_id != profile_id:
+            raise ValueError("Profile is outside the command target")
+        profile = self._profile_from_row(row) if row else None
+        return replace(profile, timezone=target.timezone_name) if profile and target else profile
 
     def get_default_profile_for_user(self, user_id: int) -> UserProfile | None:
         """Return only an assigned profile, preferring the global default."""

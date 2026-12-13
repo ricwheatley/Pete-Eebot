@@ -13,10 +13,12 @@ prompt; overwrite it at each closeout and use Git history for earlier versions.
 | 13b: Connection-owned Wger export and replacement | complete | [13b.md](13b.md) |
 | 14: Profile-owned Wger evidence and assessment inputs | complete | [14.md](14.md) |
 | 15: Scoped derived training facts and legacy TM policy | complete | [15.md](15.md) |
+| 16: Explicit-profile jobs, delivery and coordination | complete | [16.md](16.md) |
 
-Continue 16 using [the current prompt](next_prompt.md). The dated 15 continuation
-records explicit reported completion, scoped unlock state, local verification and
-the retained onboarding/owned-repair limits. No additional Wger account is enabled.
+Continue 17a using [the current prompt](next_prompt.md). Carry forward the
+[command contract](../profile_command_contracts.md), the dated 15 completion
+and its owned onboarding and repair limits. No additional Wger execution
+or provider deployment is authorized.
 
 Create one record per deliverable as `<ID>.md` (for example `12.md`, `13a.md`, or
 `W01.md`) and link it from the plan's register and an index here, replacing the

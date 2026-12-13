@@ -1,4 +1,3 @@
-import datetime as dt
 import importlib
 from unittest import mock
 
@@ -13,11 +12,15 @@ def generate_plan_module():
 
 
 def test_generate_plan_cli_invokes_service(monkeypatch, generate_plan_module):
-    mock_service = mock.Mock()
-    monkeypatch.setattr(generate_plan_module, "PlanGenerationService", mock.Mock(return_value=mock_service))
+    saved = mock.Mock(id="request", profile_id=41)
+    prepare = mock.Mock(return_value=saved)
+    execute = mock.Mock()
+    monkeypatch.setattr(generate_plan_module, "prepare_command", prepare)
+    monkeypatch.setattr(generate_plan_module, "run_target", execute)
     monkeypatch.setattr("sys.argv", ["generate_plan", "--start-date", "2025-10-27", "--dry-run"])
 
     generate_plan_module.main()
 
-    mock_service.run.assert_called_once_with(start_date=dt.date(2025, 10, 27), dry_run=True)
+    assert prepare.call_args.kwargs["parameters"] == {"start_date":"2025-10-27","dry_run":True}
+    execute.assert_called_once_with(saved)
     """Perform test generate plan cli invokes service."""

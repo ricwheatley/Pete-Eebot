@@ -336,6 +336,13 @@ class ProviderConnectionService:
 
 def bound_client(provider, *, profile_id=None, connection_id=None, timeout=None):
     """Trusted runtime boundary; omitted target selects the durable transition slot."""
+    from pete_e.domain.command_target import current_target
+    target = current_target()
+    if target is not None:
+        selected_id = target.connections.get(provider)
+        if not selected_id or (profile_id is not None and profile_id != target.profile_id) or (connection_id is not None and str(connection_id) != selected_id):
+            raise ConnectionUnavailable("Command has no matching frozen provider source")
+        profile_id, connection_id = target.profile_id, selected_id
     return ProviderConnectionService().client(
         provider, profile_id=profile_id, connection_id=connection_id, timeout=timeout
     )

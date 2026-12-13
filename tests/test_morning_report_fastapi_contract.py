@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable
@@ -277,9 +279,8 @@ def test_preview_authenticated_global_authority_policy(
     )
 
     if role == ROLE_OPERATOR:
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "global_command_required"
-        assert harness.job_ids == []
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
         return
 
     assert response.status_code == 200
@@ -323,9 +324,8 @@ def test_confirmed_send_authenticated_global_authority_policy(
     )
 
     if role == ROLE_OPERATOR:
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "global_command_required"
-        assert harness.job_ids == []
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
         return
 
     assert response.status_code == 200

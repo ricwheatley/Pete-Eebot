@@ -1,5 +1,12 @@
 # Strength programme episode lifecycle
 
+[Step 16 jobs](profile_command_contracts.md) resolve the persisted profile
+before generation and use that exact profile for episode selection and
+rollover. An existing owned active plan without the requested episode prevents
+a new start. Null-owned plans remain separate. A plan created by an attempt
+retains its command receipt. No episode prescription, assessment eligibility
+or bootstrap rule changes.
+
 [15's strength policy](scoped_strength_facts.md) supersedes the remaining
 legacy-TM/global-difficulty descriptions: no persisted profile may borrow null
 TMs, retained assessments require current input revisions, and new selections

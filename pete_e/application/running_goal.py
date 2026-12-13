@@ -74,6 +74,17 @@ class RunningGoalResolver:
             )
             record_count = None
 
+        from pete_e.domain.command_target import current_target
+        if current_target() is not None:
+            return ResolvedRunningGoal(
+                running_goal=RunningGoal(),
+                provenance=PlanGenerationInputProvenance(
+                    source=PlanGenerationSource.MISSING_UNAVAILABLE,
+                    available=False,
+                    detail="No owned running goal available for this command",
+                    record_count=0,
+                ),
+            )
         return ResolvedRunningGoal(
             running_goal=running_goal_from_settings(self._settings),
             provenance=PlanGenerationInputProvenance(

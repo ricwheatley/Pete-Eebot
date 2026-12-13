@@ -225,6 +225,16 @@ async function submitCommand(form) {
   setCommandResult(form, "Running...", "neutral");
 
   try {
+    const payload = commandPayload(form);
+    // Keep an unacknowledged request stable across transport failures on this form.
+    if (payload.profile && window.crypto?.randomUUID) {
+      const inputs = JSON.stringify(payload);
+      if (form.dataset.pendingInputs !== inputs) {
+        form.dataset.pendingInputs = inputs;
+        form.dataset.requestKey = window.crypto.randomUUID();
+      }
+      payload.request_key = form.dataset.requestKey;
+    }
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -232,9 +242,13 @@ async function submitCommand(form) {
         ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
       },
       credentials: "same-origin",
-      body: JSON.stringify(commandPayload(form)),
+      body: JSON.stringify(payload),
     });
-    const body = await response.json().catch(() => ({}));
+    const body = await response.json();
+    if (response.ok || response.status < 500) {
+      delete form.dataset.pendingInputs;
+      delete form.dataset.requestKey;
+    }
     if (!response.ok) {
       setCommandResult(form, commandFailureMessage(body), "danger");
       return;

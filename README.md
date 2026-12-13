@@ -408,7 +408,7 @@ UV_BIN=/opt/myapp/shared/uv-tool/bin/uv
 pete sync --days 3 --retries 3
 pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23 --dry-run
 pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23
-pete morning-report --send
+pete --profile-id 41 morning-report --send
 pete message --summary --send
 pete message --trainer --send
 pete message --plan --send
@@ -445,7 +445,9 @@ The Telegram listener is intentionally short-lived and is designed to be called 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
-Supported bot commands include `/summary`, `/sync`, and `/lets-begin`.
+Use `/summary slug`, `/sync slug` and `/lets-begin slug` from a bound private
+chat. [Explicit command setup](docs/profile_command_contracts.md) covers recipient
+binding, profile-local schedules, worker authority and failure recovery.
 
 ### Cron
 
@@ -641,6 +643,8 @@ Settings representations and must not be logged.
 | `WGER_BLAZE_MODE`, `WGER_ROUTINE_PREFIX` | wger routine export customization. |
 
 ### Telegram
+
+Profile delivery requires explicit authorized recipient bindings. The global chat is reserved for host notifications.
 
 | Variable | Purpose |
 | --- | --- |

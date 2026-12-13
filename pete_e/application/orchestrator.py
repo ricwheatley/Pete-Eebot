@@ -4,6 +4,8 @@ Main orchestrator for Pete-Eebot's core logic.
 Delegates tasks to specialized services for clarity and maintainability.
 """
 from __future__ import annotations
+from pete_e.domain.command_target import current_target, local_today
+
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from dataclasses import dataclass
@@ -136,7 +138,8 @@ class Orchestrator:
         profile_service: ProfileService | None = None,
     ):
         """Initialize orchestrator dependencies."""
-        container = container or get_container()
+        from pete_e.application.command_composition import command_container
+        container = container or (command_container() if current_target() is not None else get_container())
 
         # Resolve shared dependencies
         self.dal = dal or container.resolve(PostgresDal)
@@ -270,7 +273,7 @@ class Orchestrator:
         """
         The main entry point for the Sunday review.
         """
-        run_date = reference_date or date.today()
+        run_date = reference_date or local_today(date.today)
         review_anchor = self._resolve_review_anchor(run_date)
         if review_anchor != run_date:
             log_utils.info(
@@ -290,6 +293,8 @@ class Orchestrator:
             strength_state.episode.profile_id if strength_state is not None else None
         )
         try:
+            if managed_profile_id is None and current_target() is not None:
+                managed_profile_id = current_target().profile_id
             if managed_profile_id is None:
                 active_plan = self.dal.get_active_plan()
             else:
@@ -451,7 +456,7 @@ class Orchestrator:
         before refreshing Wger logs, which can invalidate assessment revisions.
         """
 
-        run_date = reference_date or date.today()
+        run_date = reference_date or local_today(date.today)
         active_plan = self._load_default_effective_active_plan()
         if not active_plan:
             raise PlanRolloverError(
@@ -590,7 +595,7 @@ class Orchestrator:
         """Create and export a one-week strength-test block."""
 
         if start_date is None:
-            today = date.today()
+            today = local_today(date.today)
             days_until_monday = (0 - today.weekday()) % 7
             start_date = today + timedelta(days=days_until_monday)
 
@@ -626,7 +631,8 @@ class Orchestrator:
 
     def close(self):
         """Closes any open connections, like the database pool."""
-        self.dal.close()
+        if current_target() is None:
+            self.dal.close()
 
     # ------------------------------------------------------------------
     # Messaging helpers
@@ -663,7 +669,7 @@ class Orchestrator:
     def _build_daily_summary_draft(self, target_date: date | None = None) -> _DailySummaryDraft:
         """Build deterministic daily summary content and structured context."""
 
-        target = target_date or (date.today() - timedelta(days=1))
+        target = target_date or (local_today(date.today) - timedelta(days=1))
         profile = self._resolve_daily_summary_profile(target)
         health_reader = (
             ProfileHealthReader(self.dal, profile, target_date=target)
@@ -700,7 +706,7 @@ class Orchestrator:
             log_utils.error(message)
             raise ApplicationError(message) from exc
 
-        action_date = date.today() if target_date is None else target
+        action_date = local_today(date.today) if target_date is None else target
         guidance = self._build_morning_training_guidance(
             report_date=target,
             action_date=action_date,
@@ -864,6 +870,8 @@ class Orchestrator:
                 "Failed to resolve the health and nutrition profile for "
                 f"{target_date.isoformat()}: {exc}"
             )
+            if current_target() is not None:
+                raise
             return None
 
     def _build_nutrition_summary_line(
@@ -1132,7 +1140,7 @@ class Orchestrator:
         """Resolve health identity from a selected plan owner, never a new default."""
 
         if profile_id is None:
-            return profile_from_settings(settings)
+            return None if current_target() is not None else profile_from_settings(settings)
         if isinstance(profile_id, bool):
             return None
         try:

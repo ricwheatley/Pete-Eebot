@@ -1,7 +1,7 @@
 name,schedule,command,enabled
-daily sync,40 5 * * 1-5,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete sync --days 3 --retries 3 >> /var/log/pete_eebot/pete_history.log 2>&1 && /opt/myapp/shared/venv/bin/pete morning-report --send >> /var/log/pete_eebot/pete_history.log 2>&1",true
-sunday review,25 16 * * 0,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m scripts.run_sunday_review >> /var/log/pete_eebot/pete_history.log 2>&1",true
-weekly plan message,30 20 * * 0,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete message --plan --send >> /var/log/pete_eebot/pete_history.log 2>&1",true
+daily sync,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled daily >> /var/log/pete_eebot/pete_history.log 2>&1,true
+sunday review,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled sunday_review >> /var/log/pete_eebot/pete_history.log 2>&1,true
+weekly plan message,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled message_resend >> /var/log/pete_eebot/pete_history.log 2>&1,true
 telegram listener,* * * * *,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /usr/bin/flock -n /tmp/peteeebot-telegram-listener.lock /opt/myapp/shared/venv/bin/pete telegram --listen-once --limit 5 --timeout 10 >> /var/log/pete_eebot/pete_history.log 2>&1",true
 duck dns,*/5 * * * *,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && curl -s https://www.duckdns.org/update?domains=${DUCKDNS_DOMAIN}&token=${DUCKDNS_TOKEN}&ip=",true
 log rotate,0 0 * * 0,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m scripts.log_rotate >> /var/log/pete_eebot/pete_history.log 2>&1",false
@@ -16,5 +16,5 @@ check cpu load,*/15 * * * *,"top -b -n1 | head -n 10 >> /var/log/pete_eebot/cpu_
 clear temp files,0 1 * * *,rm -rf /tmp/* >> /var/log/pete_eebot/clear_temp.log 2>&1,false
 heartbeat check,*/5 * * * *,"cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m scripts.heartbeat_check >> /var/log/pete_eebot/pete_history.log 2>&1",true
 cleanup old logs,30 2 1 * *,find /var/log/pete_eebot/ -type f -name "*.log" -mtime +30 -exec rm {} \; >> /var/log/pete_eebot/log_cleanup.log 2>&1,true
-sync at startup,@reboot,"sleep 300 && cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete sync --days 3 --retries 3 >> /var/log/pete_eebot/pete_history.log 2>&1",true
+sync at startup,@reboot,sleep 300 && cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled startup >> /var/log/pete_eebot/pete_history.log 2>&1,true
 # End of file

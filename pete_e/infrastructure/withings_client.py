@@ -498,6 +498,10 @@ class WithingsClient:
 
         tz = self._timezone
         today = datetime.now(tz).date()
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None:
+            today = target.local_date
         target_date = today - timedelta(days=days_back)
         start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=tz)
         end = start + timedelta(days=1)

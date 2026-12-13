@@ -281,6 +281,9 @@ def build_error_response(
 async def correlation_id_middleware(request: Request, call_next):
     correlation_id = get_or_create_correlation_id(request)
     response = await call_next(request)
+    target = getattr(request.state, "command_target", None)
+    if target is not None:
+        response.headers["X-Command-Target-ID"] = target.id
     for header, value in correlation_headers(correlation_id).items():
         response.headers[header] = value
     return response

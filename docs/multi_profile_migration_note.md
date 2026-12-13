@@ -1,5 +1,11 @@
 # Optional Multi-Profile Migration Note
 
+[Step 16](profile_command_contracts.md) supersedes the default-following
+automation descriptions below. Commands require active persisted ownership,
+freeze sources and recipients, and exclude mixed legacy personal reads.
+Existing jobs remain unscoped. Step 15 supplies [explicit completion and
+grants](strength_completion_contracts.md).
+
 The current strength boundary is documented in [15's scoped strength
 contract](scoped_strength_facts.md). It supersedes earlier global-strength and
 null-TM fallback descriptions. Secondary Wger execution remains disabled, and

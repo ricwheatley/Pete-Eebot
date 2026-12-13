@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
@@ -284,6 +286,7 @@ class _MetricsDal:
         self.plan_reads.append(("context", profile_id))
         return {
             "id": (profile_id * 100) + 1,
+            "command_target_id": "private-job-receipt",
             "profile_id": profile_id,
             "start_date": datetime(2026, 8, 17, tzinfo=timezone.utc).date(),
             "weeks": 4,
@@ -910,6 +913,7 @@ def test_plan_routes_authorize_profile_and_preserve_public_shapes(contract_conte
 
     assert own_context.status_code == own_day.status_code == own_week.status_code == 200
     assert "profile_id" not in own_context.json()["active_plan"]
+    assert "command_target_id" not in own_context.json()["active_plan"]
     assert own_day.json()["columns"] == ["workout_date", "exercise_name"]
     assert own_week.json()["columns"] == ["workout_date", "exercise_name"]
     assert own_day.json()["rows"][0]["exercise_name"] == "Profile 10 day"
@@ -1128,7 +1132,7 @@ def test_recent_workouts_route_resolves_authority_and_hides_global_strength(cont
 
 @pytest.mark.parametrize("path", [
     "/user_notes", "/logs", "/metrics", "/status", "/console/logs", "/console/alerts",
-    "/console/jobs", "/console/jobs/known/status", "/console/history.json", "/console/status",
+    "/console/history.json", "/console/status",
 ])
 def test_global_reports_deny_assignment_scoped_operator(contract_context, path):
     response = contract_context.alice_client.get(path)
@@ -1146,7 +1150,7 @@ def test_global_reports_deny_assignment_scoped_operator(contract_context, path):
     "/console/operations/resend-message", "/console/operations/morning-report-preview",
     "/console/operations/morning-report-send",
 ])
-def test_global_commands_deny_operator_before_creating_work(contract_context, monkeypatch, path):
+def test_unassigned_commands_deny_operator_before_creating_work(contract_context, monkeypatch, path):
     def forbidden(*args, **kwargs):
         pytest.fail("denied command must not create a job")
     from types import SimpleNamespace
@@ -1154,12 +1158,15 @@ def test_global_commands_deny_operator_before_creating_work(contract_context, mo
     monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
     monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
     client = contract_context.alice_client
-    response = client.post(path, headers=_csrf_headers(client))
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "global_command_required"
+    from pete_e.api_routes.web import COMMAND_CONFIRMATIONS
+    operation = {"generate-plan":"plan", "lets-begin":"lets_begin", "run-sync":"sync", "run-withings-sync":"withings_sync", "ingest-apple":"apple_ingest", "replace-wger-week":"wger_week_replace", "run-sunday-review":"sunday_review", "resend-message":"message_resend", "morning-report-send":"morning_report_send"}.get(path.rsplit("/",1)[-1])
+    payload = {"confirmation": COMMAND_CONFIRMATIONS.get(operation, ""), "start_date":"2026-09-07", "start_date_confirmation":"2026-09-07", "week_start":"2026-09-07", "message_type":"summary", "profile":"unassigned"}
+    response = client.post(path, headers=_csrf_headers(client), json=payload)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "profile_not_found"
 
 
-def test_plan_command_owner_and_machine_keep_global_compatibility(contract_context, monkeypatch):
+def test_plan_command_owner_and_machine_enqueue_selected_target(contract_context, monkeypatch):
     from types import SimpleNamespace
     calls = []
     jobs = SimpleNamespace(enqueue_subprocess=lambda **kw: calls.append(kw))

@@ -229,6 +229,12 @@
       "filename": "20260909_scoped_strength_completion.sql",
       "sha256": "1fa7458c455cc08f9f248200c3ad9f1f78f4850256136d8b9c95f7d139e6a9a5",
       "transactional": true
+    },
+    {
+      "revision": "20260910_explicit_profile_commands",
+      "filename": "20260910_explicit_profile_commands.sql",
+      "sha256": "fe4f0c4394dc18775b2ff40ab3cd33fccb939082202bbfe3397610c4e433a9be",
+      "transactional": true
     }
   ]
 }

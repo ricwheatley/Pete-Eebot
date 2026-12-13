@@ -111,25 +111,20 @@ Clients may send either `X-Correlation-ID` or `X-Request-ID`. If neither is pres
 
 ## High-Risk Operation Guard
 
-High-risk workflows are serialized with the database-backed `application_operation_locks` table. This protects API, console, cron, and multi-worker API deployments from overlapping the shared command surface:
+[Command identity and recovery](profile_command_contracts.md) apply to both
+HTTP mounts of sync and asynchronous planning and to the profile operations
+in the console. Pass `?profile=slug` and a UUID `Idempotency-Key`, or use JSON
+`profile` and `request_key` in the console. The response carries
+`X-Command-Target-ID` after selection. Job lists, detail and polling require
+current authority for each target. Legacy jobs and global command history
+require global read authority.
 
-- `POST /sync`
-- `POST /run_pete_plan_async`
-- `POST /webhook`
-- `/console/operations/run-sync`
-- `/console/operations/generate-plan`
-- `/console/operations/run-sunday-review`
-- `/console/operations/lets-begin`
-- `/console/operations/resend-message`
-- `pete sync`
-
-Overlap attempts return `409 Conflict` with the requested and currently active
-operation names in the shared error envelope. Every running job and lock carries
-the same process-unique worker ID and fencing token. Callback and subprocess
-heartbeats renew both leases; terminal state and exact lock deletion are one
-transaction. Deployments transfer ownership to an independent systemd unit
-before execution. Jobs are persisted in `application_jobs`; command responses
-include `job_id` and, where applicable, a `/console/jobs/<job_id>` URL.
+Database-backed operation locks exclude overlapping work for one profile.
+Independent profiles can run concurrently. Deployments conflict with all
+profiles. Overlap and already-completed exact requests return 409. Job worker
+and ownership tokens fence progress, heartbeats and terminal writes.
+Callbacks and child processes hold transaction barriers across execution.
+Deployment still hands off to an independent systemd unit.
 
 ## Command Protections
 

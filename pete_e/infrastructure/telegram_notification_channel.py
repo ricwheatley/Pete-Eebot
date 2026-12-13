@@ -54,7 +54,9 @@ class TelegramNotificationChannel:
             )
 
         client = self._get_client()
-        delivered = client.send_alert(body) if message.severity else client.send_message(body)
+        from pete_e.domain.command_target import delivery_slot
+        with delivery_slot(message.dedupe_key):
+            delivered = client.send_alert(body) if message.severity else client.send_message(body)
         return NotificationDeliveryResult(
             channel=self.metadata.name,
             success=bool(delivered),

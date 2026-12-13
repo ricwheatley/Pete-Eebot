@@ -8,8 +8,8 @@ authority, no historical row is attributed, and all existing rollout gates remai
 Current strength policy is [15's scoped-fact contract](scoped_strength_facts.md).
 The original 12 audit below remains the historical authority baseline. Normal
 profile workout responses now restore only eligible source-owned repetitions,
-with separate repetition/load availability and source-window metadata. No
-requester/command gate is relaxed. All persisted profiles exclude null-owned TMs;
+with separate repetition/load availability and source-window metadata. Step 16 supersedes the interim global command restrictions below.
+All persisted profiles exclude null-owned TMs;
 scoped failures never fall back to global strength, including trusted messaging.
 
 Recorded by deliverable 12 (2026-09-06). The [working plan](refactor_delivery_plan.md)
@@ -47,32 +47,22 @@ supply a profile-bound health reader for scheduled compatibility output; browser
 callers cannot substitute a resolved profile or reader. Retire that global
 strength compatibility in 15, along with its consumers.
 
-### Transitional command policy
+### Command authority after 16
 
-Commands that still operate on global resources or resolve defaults during
-execution require an owner or `commands:execute:global`. Global read permission
-alone is insufficient. The configured primary API key explicitly receives both
-`profiles:read:any` and `commands:execute:global`, preserving its existing trusted
-machine operations. Named local read principals do not automatically receive
-command scope. Existing session role and CSRF checks still apply.
+[Explicit command contracts](profile_command_contracts.md) replace the interim
+global gate for API sync and plan generation, and for console sync, source ingest,
+replacement, generation, lifecycle, review, previews and sends. The original
+user must retain operator role and assignment or owner authority. Session CSRF
+and confirmation rules remain. The primary API key carries explicit command
+scope. Local CLI, scheduler and private Telegram commands use the same retained
+selection and live authority checks. Job output requires current profile access.
+Global diagnostics, history, legacy jobs, deployment and account management
+remain separately restricted. Scoped nutrition and self-service MFA keep their
+existing policies.
 
-`/run_pete_plan_async` has no supported profile target until 16. Its entire
-execution scope is therefore global and requires global command authority
-before rate limiting, job creation or enqueueing. An assigned operator is denied
-even if assigned the current default: resolving that default now would not pin
-the subprocess target across retries or a later default change. Owner/key
-operations retain the current CLI, job storage and default-selection behaviour.
-This is an access restriction, not an interim profile-job implementation.
-
-The same restriction applies to API sync and browser sync, Withings sync, Apple
-ingestion, Wger replacement, generation, lifecycle start, Sunday review,
-message preview/resend, and morning report preview/send. Scoped nutrition and
-self-service MFA retain their existing operator/assignment or self authority.
-Browser deployment and user administration already require owner authority.
-Scheduled/CLI/Telegram workflows remain trusted local/system entry points;
-they are not authorized multi-profile command interfaces. Deliverable 16 must
-carry immutable target IDs through jobs/retries and delivery, specify revocation,
-inactive-profile and disconnected-source handling, and never redirect work.
+The following legacy lanes describe compatibility outside command execution.
+An explicit command cannot use null-owned observations, legacy plans, global
+personal goals or global strength history, even for a current default.
 
 ## Legacy lanes: compatibility is not historical ownership
 
@@ -91,7 +81,7 @@ assigning it needs a recorded migration/product decision. Historical results/TMs
 created from ambiguous logs also need provenance review in 14; profile-owned
 outputs do not prove their source evidence was owned.
 
-## Consumer and command audit
+## Historical consumer and command audit at 12
 
 | Surface / actual implementation | Immediate policy in 12 | Residual owner |
 | --- | --- | --- |
@@ -144,7 +134,7 @@ at bind time, independent of later profile defaults/timezone changes.
 The existing configured source is explicitly bound into an immutable legacy slot;
 only that Wger slot can execute. There is no dynamic fallback after disconnect,
 failed credentials or a changed/deactivated default. Additional health sources
-support explicit manual selection; source-specific scheduling/jobs remain in 16.
+support explicit manual selection. Step 16 supplies the scheduled targets.
 13b implements [authoritative export/replacement state](wger_export_contracts.md);
 14/15 still own Wger evidence and derived facts. Null plans are now export-ineligible,
 and historical export rows never authorize remote reuse/deletion. New exports
@@ -157,7 +147,7 @@ remote IDs, export replacement, reconciliation (including empty windows), retrie
 and consumers, with disposable PostgreSQL and provider-contract proof. 15 must
 scope remaining derived decisions before claiming coaching decision isolation.
 Retain shared provider, token-refresh, warehouse and resource locks until the
-resources they protect are actually separated; 16 owns concurrency refinement.
+resources they protect are actually separated. See [16](profile_command_contracts.md) for the lock inventory.
 17a defines snapshot provenance/cutoffs/availability; 17b must make candidate,
 persisted prescription, preview, trace and Wger output agree. 18 retires legacy
 paths only after migration/retention/rollback evidence. No activation, deployment,

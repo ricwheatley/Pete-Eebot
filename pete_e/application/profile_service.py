@@ -69,6 +69,14 @@ class ProfileService:
         *,
         principal: AuthenticatedPrincipal,
     ) -> UserProfile:
+        from dataclasses import replace
+        from pete_e.domain.command_target import current_target
+        command = current_target()
+        if command is not None:
+            profile = self.repository.get_profile_by_id(command.profile_id) if self.repository else None
+            if profile is None or not profile.is_active or (profile_slug and profile_slug != profile.slug):
+                raise self._profile_not_found()
+            return replace(profile, timezone=command.timezone_name)
         fallback = self.settings_profile
         slug = validate_profile_slug(profile_slug) if profile_slug else None
 
@@ -194,6 +202,6 @@ def require_global_read(principal: AuthenticatedPrincipal) -> None:
 
 
 def require_global_command(principal: AuthenticatedPrincipal) -> None:
-    """Gate transitional default/global workflows until durable targets in 16."""
+    """Gate installation-wide maintenance and reports without a profile boundary."""
     if not (principal.is_owner or principal.has_scope(GLOBAL_COMMAND_SCOPE)):
         raise ForbiddenError("Global command authority required.", code="global_command_required")

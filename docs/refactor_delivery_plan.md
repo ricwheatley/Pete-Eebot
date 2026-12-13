@@ -10,9 +10,9 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 16.** See [15's completed record](refactor_handoffs/15.md).
-  Scoped facts, TM policy and explicit reported-completion unlock state are
-  implemented and verified locally. Additional Wger execution remains disabled.
+- **Next deliverable: 17a.** See [16's completed record](refactor_handoffs/16.md).
+  Explicit command identity, scoped execution and delivery are verified locally.
+  Additional Wger execution remains disabled. No live rollout is implied.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
@@ -167,7 +167,7 @@ it does not require parallel agents.
 | 5 | 13b | Connection-owned Wger export and replacement | 13a | complete | Astra / XHigh | [13b](refactor_handoffs/13b.md) |
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | complete | Astra / XHigh | [14](refactor_handoffs/14.md) |
 | 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | complete | Astra / High | [15](refactor_handoffs/15.md) |
-| 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | planned | Astra / XHigh | - |
+| 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | complete | Astra / XHigh | [16](refactor_handoffs/16.md) |
 | 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | planned | Astra / XHigh design, High implementation | - |
 | 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | planned | Astra / XHigh | - |
 | 11 | 18 | Retire compatibility decision paths | 16, 17b | planned | Astra / High; XHigh final review | - |
@@ -369,6 +369,16 @@ Acceptance:
 - Retain any correctly shared provider, token, warehouse or schema locks and
   document why. Prove failure/retry behaviour with applicable durable-job tests.
 
+2026-12-13 completion. [Explicit profile commands](profile_command_contracts.md)
+authorize and retain the actor, profile, calendar, plan, sources and recipients.
+CLI, HTTP, console, scheduled and Telegram attempts share execution and retry
+checks. Per-profile barriers allow independent work and retain shared source,
+warehouse, deployment and schema protection. Unknown Telegram outcomes require
+review. Revision `20260910_explicit_profile_commands` retains the previous 38
+revisions. See [local evidence and limits](refactor_handoffs/16.md). Step 17a
+can proceed separately. No provider activation, deployment, coordinator wiring
+or prescription propagation occurred.
+
 ### 17a: Versioned coaching context
 
 Scope: evolve the existing immutable seam into a versioned snapshot consumed
@@ -488,8 +498,11 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-08 | Complete 14 with separate source-owned raw/revision/current/window evidence, immutable session/log keys, UUID checks and leased assessment/calibration; 15 next. | Pre-14 owned results/TMs have no provable input source and are retained/quarantined, with unverified owned values excluded. Null-TM eligibility stays in 15. Legacy derived views do not include new owned imports; additional-account execution/public strength stay gated. Disposable PostgreSQL proves retention, overlap, retries, failure and lifecycle isolation; provider transport remains synthetic. |
 | 2026-09-09 | Keep 15 in progress after implementing scoped derived facts, revision-verified owned TMs and consumer fallback closures. | Null TMs are ineligible for every persisted profile; retained history is unchanged. Workload/calibration use seven-day fetch freshness; historical assessment eligibility follows exact input revisions. Personal unlocks remain unavailable at the initial cap because completion linkage is unproven. This does not satisfy the unlock criterion or authorize 16, another Wger account, or coordinator wiring. |
 | 2026-09-10 | Complete 15 with explicit operator-reported prescription completion and scoped difficulty grants; 16 next. | Existing Wger evidence cannot prove completed prescriptions. After the recommended reporting workflow was surfaced, the user requested continuation. Exact owned reports replace date/exercise completion inference while preserving numerical thresholds, all historical records and existing episode prescriptions. Disposable PG proves scoped state, corrections, leases, constraints and failure/retry behavior. Unsupported repair now rejects before sync; default-profile lookup failures cannot select legacy TMs. No onboarding bootstrap, owned repair replacement, account activation or later-stage implementation. |
+| 2026-12-13 | Complete 16 with retained profile commands, recipient delivery and scoped worker locks. | Replace temporary global execution restrictions only for authorized targets. Keep shared resource locks, exact evidence and provider gates. Review uncertain sends manually. Step 17a is next. |
 
 ## Related references
+
+- [Profile jobs and delivery](profile_command_contracts.md)
 
 - [Multi-profile migration behaviour](multi_profile_migration_note.md)
 - [Current plan-generation context](plan_generation_context.md)

@@ -1,5 +1,13 @@
 # Durable Operation Recovery
 
+[Step 16](profile_command_contracts.md) applies the same fencing protocol
+per `profile:<id>` while preserving exclusive installation work. Job IDs
+identify attempts. The immutable command UUID identifies the original
+requester, selected profile, calendar, inputs, sources and recipients. Inspect
+the job and any pending delivery or provider intent before using
+`pete profile-jobs retry UUID`. The retry rechecks the original authority.
+Old jobs without a target cannot be converted into profile retries.
+
 ## Overview
 Pete-Eebot now uses a Postgres-backed lease model for durable operations.
 

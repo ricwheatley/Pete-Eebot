@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -1016,7 +1018,7 @@ def test_status_service_falls_back_to_latest_sync_job_summary_when_log_missing(
     assert payload["source_statuses"] == {"AppleDropbox": "ok", "Withings": "ok"}
 
 
-def test_operator_nav_hides_global_operations_and_owner_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_operator_nav_exposes_scoped_operations_hides_owner_admin(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _UserService(_user(ROLE_OPERATOR))
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_status_service", lambda: _StatusService())
@@ -1034,7 +1036,7 @@ def test_operator_nav_hides_global_operations_and_owner_admin(monkeypatch: pytes
     response = web.console_plan(_Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token}))
 
     html = _body(response)
-    assert 'href="/console/operations"' not in html
+    assert 'href="/console/operations"' in html
     assert 'href="/console/admin"' not in html
 
 

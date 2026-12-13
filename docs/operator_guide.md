@@ -27,37 +27,29 @@ The important operating concepts are:
 - `training_plan_weeks`: one row per week within a plan
 - `training_plan_workouts`: scheduled sessions with canonical baseline and effective/exported prescriptions
 - `plan_readiness_adjustments`: readiness decision/audit ledger for each plan week
-- `training_max`: managed episodes use the latest profile row per lift with null-profile legacy fallback; unmanaged generation uses null-profile rows
+- `training_max`: persisted profiles use only revision-verified owned maxima
 - `profile_running_goals`: at most one complete transitional running-goal row
-  per stable coached-person profile ID; settings are the fallback when absent
+  per stable coached-person profile ID. Missing command goals are unavailable
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
 - `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and export
-- `wger_export_log`: record of what was exported to wger
+- `wger_export_log`: retained legacy history. Use the owned export journal for recovery
 - `nutrition_log`: approximate macro events with nullable persisted profile ownership; Postgres is the source of truth
 
-Current plan generation behaviour:
+Current plan generation behaviour
 
-- both normal and strength-test generation obtain their existing inputs through
-  the immutable `PlanGenerationContext` seam; a profile-scoped persisted running
-  goal wins when present, otherwise the existing settings goal is unchanged
-  (see `docs/plan_generation_context.md`)
-- health/recovery observations and structured Apple running workouts in that
-  context come from the exact resolved profile's authorized source rows.
-  Wger/strength, adherence, difficulty, and catalogue facts remain global.
-- plan generation and goal/coach-state reporting share the same read-only
-  running-goal resolver. Upgrade and startup do not seed goal rows; the explicit
-  operational situation is documented in `docs/profile_running_goal_migration.md`.
-- `pete lets-begin` creates a profile-owned strength episode, its four lifecycle stages and stable assistance/core assignments, then creates the 1-week strength-test compatibility plan and exports week 1.
-- `pete plan` creates a 4-week 5/3/1 block and exports week 1.
-- CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.
-- A newly generated managed plan deactivates only the previous active plan for
-  that profile. Legacy generation deactivates only the previous null-profile
-  plan. One active plan per profile and one active legacy plan may coexist.
-- Managed strength episodes sample assistance/core once and retain it across Blocks 1-3. Legacy/unassigned generation still samples each plan week and is not reproducible.
-- Managed weight targets use the episode profile's latest TM per lift, falling
-  back independently to the latest null-profile legacy row. Unmanaged callers
-  retain legacy global behavior. If a lift has neither value, the existing
-  missing-TM behavior is unchanged.
+- Read the [command contract](profile_command_contracts.md) before scheduling
+  personal jobs. Use `pete --profile-id ID plan` for a four-week block and
+  `pete --profile-id ID lets-begin` for a managed assessment. Both need
+  eligible owned maxima. There is no onboarding exemption or owned target repair.
+- Commands assemble the retained profile's owned observations and running goal.
+  Missing goals are unavailable. See [plan inputs](plan_generation_context.md),
+  [strength evidence](scoped_strength_facts.md) and
+  [reported completion](strength_completion_contracts.md).
+- Only the previous active plan of this profile can be deactivated. Legacy plans
+  remain separate. Managed episodes keep assistance/core assignments across
+  Blocks 1-3. A manual plan cannot replace an active managed episode.
+- The exercise catalog is shared. Only the attested legacy Wger slot executes.
+  Review [export recovery](wger_export_contracts.md) before a retry.
 
 Weekly automation behaviour:
 
@@ -115,26 +107,17 @@ aggregates union the default profile's owned and legacy rows once; other
 profiles aggregate only owned rows. Existing public nutrition DTOs omit
 `profile_id`.
 
-Scheduled and CLI-driven daily nutrition and health messaging uses the same
-trusted machine/default-profile policy. `pete message --summary`, `pete
+Scheduled and CLI-driven messaging uses the retained command profile. `pete message --summary`, `pete
 morning-report`, daily-sync delivery, morning-report operations, message
-preview, and the Telegram `/summary` command all reach the authoritative daily
-summary builder. That builder resolves the active default profile once before
-loading nutrition or health. It reuses that selection for the deterministic
-summary, supplemental recovery/body-age lines, voice-model required facts, and
-recent and historical coach-state health context.
+preview, and the Telegram `/summary slug` command all reach the authoritative daily
+summary builder. A profile job uses its retained profile for every part of
+the message, including nutrition, recovery, body age and voice inputs.
+Scheduled ingestion requires the exact selected sources and their owner.
+Health, nutrition and running rows with no owner are excluded from profile
+jobs. Missing authority stops the job. Optional unavailable data cannot be
+replaced with global history.
 
-Scheduled Withings and Apple Health ingestion uses the same resolved default.
-It writes `profile_id` when the profile is persisted and writes the null-owned
-compatibility lane only in settings-only operation. A resolution or scoped
-write failure stops the health ingest; it does not retry in a global or
-null-owned lane.
-
-Apple workout headers use the same ingestion selection. New workouts store the
-explicitly supplied ingestion profile, otherwise the effective default resolved
-once by daily sync; settings-only ingestion stores `NULL`. Existing workouts are
-not backfilled. If an already persisted Apple workout UUID is encountered under
-a different profile, the original owner and child samples remain unchanged.
+The following mixed-read compatibility rules apply outside the command boundary.
 
 For an active persisted default, health reads combine its owned observations
 with authorized null-owned legacy history. An owned observation wins over a
@@ -166,7 +149,7 @@ legacy plans remain settings-only. A profile-scoped health failure never falls
 back to a global summary: optional decisions use their existing insufficient-
 data behavior and required managed decisions fail under the existing contract.
 
-Structured planning runs use `Workout.profile_id`. The active persisted default
+Structured planning runs use `Workout.profile_id`. Outside commands, the active persisted default
 may combine owned runs with null-owned legacy runs. Non-default and inactive
 profiles receive only owned runs; settings-only planning receives only legacy
 runs. Access is recalculated from current default/active state, so changing or
@@ -184,14 +167,10 @@ episode or persisted plan owner wins over a newly changed default. Scoped
 running failure uses empty/insufficient history and never falls back to the
 unrestricted workout query.
 
-The standalone `GET /recent_workouts` compatibility report and
-`scripts/run_ready.sql` operator diagnostic remain unrestricted because they are
-legacy inventory views, not coaching-decision inputs. They are the only trusted
-global structured-workout consumers. Wger logs and exports remain separate and
-global. Adherence, exercise difficulty, catalogue data, and Wger/strength volume
-also remain deliberately global. The resulting coaching context is hybrid, not
-fully profile-isolated. Persisted generation metadata and unified-planner traces
-describe this split.
+The standalone `GET /recent_workouts` report requires profile authority.
+Only eligible scoped strength facts can be reported. Unknown load and empty
+repetitions are distinct from measured zero. The offline `scripts/run_ready.sql`
+diagnostic remains an installation tool.
 
 The mixed `daily_summary` and `body_age_daily` tables and their refresh routines
 remain trusted legacy analytics surfaces because they combine those global
@@ -363,7 +342,10 @@ Standard daily ingest:
 pete sync --days 1
 ```
 
-`pete sync` participates in the same database-backed high-risk operation lock as the API and console command paths, so cron and manual CLI syncs will not overlap with an active API/console sync, plan generation, message resend, or deploy job.
+For deterministic retries use `pete --profile-id ID --request-key UUID sync`.
+Keep the emitted target UUID for `pete profile-jobs retry UUID`. Job ownership
+and profile authority are checked separately. Same-profile work conflicts with
+other active operations for that profile. Deployments exclude all profile jobs.
 
 Sync retries use Tenacity and return a structured failed sync result after exhaustion, including the attempt count, final source statuses, failed sources, run label, and undelivered alerts. The final underlying exception is logged with its traceback for diagnosis; it is not allowed to escape past the sync-result contract.
 
@@ -459,7 +441,7 @@ Important:
 Run the weekly review automation:
 
 ```bash
-python -m scripts.run_sunday_review
+python -m scripts.run_sunday_review --profile-id 41
 ```
 
 The browser console exposes the weekly/cycle workflows under
@@ -471,10 +453,10 @@ The browser console exposes the weekly/cycle workflows under
   YYYY-MM-DD` only after an operator enters a `YYYY-MM-DD` start date, types the
   same date again in **Confirm start date**, and types `BEGIN STRENGTH TEST`.
 
-Both web commands require an `operator` or `owner` browser session plus a valid
-CSRF token. They create durable job rows, write command audit history, and use
-the shared job-service overlap lock, so they cannot run at the same time as
-sync, plan generation, message resend, deploy, or another high-risk command.
+Both commands require a valid CSRF token, an owner or assigned operator,
+and an active target profile. Enter its slug. The console creates a durable job
+and records command audit history. Independent profiles can run concurrently.
+Inspect jobs with current profile access. Global audit history requires an owner.
 
 Build and optionally send the weekly plan message:
 
@@ -491,11 +473,10 @@ The Telegram listener is short-lived. It is designed to be called repeatedly by 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
-Supported bot commands:
-
-- `/summary`
-- `/sync`
-- `/lets-begin`
+First [bind a private recipient](profile_command_contracts.md#delivery-and-clocks).
+Send `/summary slug`, `/sync slug` or `/lets-begin slug` with the exact profile slug.
+The application user must retain command authority. A Telegram chat alone
+cannot select or authorize a profile.
 
 ### 3.5 Useful Query and Metrics Commands
 
@@ -515,15 +496,11 @@ pete metrics 2026-03-24 2026-03-31
 
 ## 4. Recommended Scheduler Layout
 
-A practical cron layout is:
-
-```cron
-5 7 * * *  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete sync --days 1 --retries 3 >> /var/log/pete_eebot/pete_history.log 2>&1
-10 7 * * * cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete morning-report --send >> /var/log/pete_eebot/pete_history.log 2>&1
-25 16 * * 0  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m scripts.run_sunday_review >> /var/log/pete_eebot/pete_history.log 2>&1
-30 20 * * 0  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete message --plan --send >> /var/log/pete_eebot/pete_history.log 2>&1
-* * * * *  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete telegram --listen-once --limit 5 --timeout 25 >> /var/log/pete_eebot/pete_history.log 2>&1
-```
+Use the bundled `pete_e/resources/pete_crontab.csv` and remove old
+single-default schedules when rolling out. The minute polls enumerate active
+profiles using local slots. Reboot sync has its own daily identity. Review
+[slot timing and recovery](profile_command_contracts.md#delivery-and-clocks)
+before enabling delivery. Avoid running a second independent cron layout.
 
 ## 5. How the Plan Generator Works
 
@@ -1205,7 +1182,7 @@ Fix:
 Check:
 
 - `TELEGRAM_TOKEN`
-- `TELEGRAM_CHAT_ID`
+- the private recipient binding, bot ID, profile slug and current operator assignment
 - whether `pete telegram --listen-once` is actually being run by cron
 - whether the listener offset file is stuck in an unexpected state
 

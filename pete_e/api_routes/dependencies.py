@@ -377,6 +377,32 @@ def get_job_service() -> ApplicationJobService:
     return _job_service
 
 
+def prepare_profile_command(request, operation, parameters, payload=None):
+    from pete_e.application.profile_commands import prepare_command
+    principal = request.state.auth_principal
+    from pete_e.application.exceptions import BadRequestError
+    values = payload or {}
+    slug = values.get("profile", request.query_params.get("profile"))
+    key = values.get("request_key", request.headers.get("Idempotency-Key"))
+    profile_id = values.get("profile_id")
+    if (("profile" in values or slug is not None) and (not isinstance(slug, str) or not slug.strip())) or (
+        "profile_id" in values and (type(profile_id) is not int or profile_id < 1)
+    ) or ("profile" in values and request.query_params.get("profile", slug) != slug):
+        raise BadRequestError("Invalid profile selection", code="invalid_profile")
+    if (("request_key" in values or key is not None) and (not isinstance(key, str) or not key)) or (
+        "request_key" in values and request.headers.get("Idempotency-Key", key) != key
+    ):
+        raise BadRequestError("Invalid command identity", code="invalid_command_identity")
+    target = prepare_command(
+        principal=principal, operation=operation, parameters=parameters,
+        profile_slug=slug,
+        profile_id=profile_id,
+        request_key=key,
+    )
+    request.state.command_target = target
+    return target
+
+
 def get_morning_report_operation() -> MorningReportOperation:
     """Build a fresh operation at the synchronous callback boundary."""
 

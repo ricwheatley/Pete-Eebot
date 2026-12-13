@@ -51,6 +51,7 @@ class ApplicationJob:
     ownership_token: int | None = None
     abandon_reason: str | None = None
     progress_summary: dict[str, Any] | None = None
+    command_target_id: str | None = None
 
     @property
     def is_terminal(self) -> bool:
@@ -60,6 +61,7 @@ class ApplicationJob:
         payload: dict[str, Any] = {
             "id": self.id,
             "operation": self.operation,
+            "command_target_id": self.command_target_id,
             "requester": {
                 "user_id": self.requester_user_id,
                 "username": self.requester_username,

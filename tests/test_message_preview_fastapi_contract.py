@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 from datetime import date
 from typing import Any, Callable
 
@@ -351,7 +353,9 @@ def test_resend_enqueues_exact_public_cli_once_and_never_builds_in_process(
     assert harness.cli_calls == [("message", f"--{message_type}", "--send")]
     assert len(harness.job_service.subprocess_calls) == 1
     call = harness.job_service.subprocess_calls[0]
-    assert call == {
+    assert call["command_target"].profile_id == 41
+    assert call["command_target"].operation == "message_resend"
+    assert {k: v for k, v in call.items() if k != "command_target"} == {
         "job_id": "message_resend-job-1",
         "operation": "message_resend",
         "command": ["pete", "message", f"--{message_type}", "--send"],
@@ -594,9 +598,8 @@ def test_valid_session_and_csrf_enforce_global_authority(
     response = harness.post(client, path, payload=payload, csrf=csrf)
 
     if role == ROLE_OPERATOR:
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "global_command_required"
-        assert harness.job_ids == []
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
         return
 
     assert response.status_code == 200

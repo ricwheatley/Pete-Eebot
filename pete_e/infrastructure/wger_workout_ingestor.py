@@ -110,6 +110,15 @@ class WgerWorkoutLogIngestor:
 
     def _fetch_and_reconcile(self, *, start_date, end_date, dry_run):
         import_id = uuid4()
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None and self.binding is not None and not dry_run:
+            from uuid import uuid5
+            from pete_e.infrastructure.command_target_repository import retained_wger_import
+            import_id = uuid5(UUID(target.id), f"wger:{self.binding.id}:{start_date}:{end_date}")
+            prior = retained_wger_import(self._repository.pool, self.binding, import_id, start_date, end_date)
+            if prior is not None:
+                return prior
         response = self._client.get_workout_logs(start_date, end_date)
         if self.binding is not None and not isinstance(response, list):
             raise WgerWorkoutValidationError("Complete source response is unavailable")

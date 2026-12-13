@@ -199,16 +199,16 @@ facts and remaining consumers belongs to 15.
 ## Remaining consumers and rollout
 
 The composition, explicit connection ingest CLI, daily sync, workout-sync CLI and
-orchestrator all reach the bound ingestor. Their existing global-command authority
-gates remain. Normal profile workout/health responses still withhold strength
-explicitly under 12. No public strength reporting is restored by 14.
+orchestrator all reach the bound ingestor. Step 15 restored eligible profile evidence and step 16
+replaced the interim global command gates with retained authority.
 
-The old `actual_muscle_volume`, daily summaries, difficulty/unlock queries,
-readiness/validation, trusted profile-health compatibility, coach state and other
-global strength consumers still read legacy tables/views. **New owned imports do
-not feed those views.** Existing refresh calls remain compatible but cannot certify
-scoped derived facts. 15 must replace these consumers and settle null-TM eligibility
-before any coaching-isolation or account-activation claim. 16 owns durable job
-targets/delivery; 17b owns coordinator evidence and prescription propagation.
+Legacy views, including `actual_muscle_volume`, retain historical data.
+New owned imports feed [scoped facts](scoped_strength_facts.md) separately.
+[Explicit profile commands](profile_command_contracts.md) derive the import UUID
+from the exact target, connection and date window. A committed complete import
+is reused under the source lease without a second fetch or freshness extension.
+A failed or partial observation cannot establish coverage. Coordinator evidence
+and prescription propagation remain 17b.
+
 W03/W04/W05 are unchanged. See [14's handoff](refactor_handoffs/14.md) for exact
 checks, migration/rollback limits and prerequisite conclusions.

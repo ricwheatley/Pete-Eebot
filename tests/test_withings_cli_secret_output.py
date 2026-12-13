@@ -1,3 +1,5 @@
+
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
 from typer.testing import CliRunner
 
 from pete_e.cli import messenger

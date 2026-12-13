@@ -69,6 +69,10 @@ class LegacyPlanGenerationContextAssembler:
         self._warning_sink = warning_sink or (lambda _message: None)
 
     def assemble(self, *, generation_date: date) -> PlanGenerationContext:
+        from pete_e.domain.command_target import current_target
+        target = current_target()
+        if target is not None:
+            return self.assemble_for_profile(generation_date=generation_date, profile_id=target.profile_id)
         profile, athlete_ref, athlete_provenance = self._resolve_athlete_profile()
         if athlete_ref.profile_id is not None:
             return self.assemble_for_profile(

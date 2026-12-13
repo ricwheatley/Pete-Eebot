@@ -24,6 +24,7 @@ from pete_e.application.strength_test import (
     StrengthTestService,
 )
 from pete_e.domain.validation import ValidationDecision
+from pete_e.domain.command_target import current_target
 from pete_e.domain.entities import Plan, Week
 from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.domain.plan_factory import PlanFactory
@@ -95,6 +96,9 @@ class PlanService:
         Creates and persists a new 4-week 5/3/1 block.
         Orchestrates fetching TMs, building the plan object, and saving it.
         """
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
         log_utils.info(f"Creating new 5/3/1 block starting {start_date.isoformat()}...")
         context = context or self.context_assembler.assemble(generation_date=start_date)
         tms = context.copy_training_maxes()
@@ -164,6 +168,9 @@ class PlanService:
         managed_profile_id: int | None = None,
     ) -> int:
         """Creates and persists a new 1-week strength test plan."""
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
         context = context or self.context_assembler.assemble(generation_date=start_date)
         tms = context.copy_training_maxes()
@@ -202,7 +209,13 @@ class PlanService:
         log_utils.info(
             "Creating next macrocycle block via PlanService.create_next_plan_for_cycle..."
         )
-        if managed_strength_context is None:
+        target = current_target()
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
+        if managed_strength_context is None and target is not None:
+            evaluation = None
+        elif managed_strength_context is None:
             evaluation = (
                 self.strength_test_service.evaluate_latest_test_week_and_update_tms()
             )
@@ -262,6 +275,16 @@ class PlanService:
             ),
         )
 
+    def _retained_command_plan(self):
+        target = current_target()
+        if target is None:
+            return None
+        with self.dal.pool.connection() as conn:
+            saved = conn.execute("SELECT id,is_active FROM training_plans WHERE command_target_id=%s AND profile_id=%s", (target.id,target.profile_id)).fetchone()
+        if saved and not saved[1]:
+            raise ConflictError("Command plan has been superseded; review before new work", code="command_plan_superseded")
+        return saved[0] if saved else None
+
     def _save_plan(
         self,
         payload: Dict[str, Any],
@@ -269,6 +292,11 @@ class PlanService:
         context: PlanGenerationContext,
         managed_profile_id: int | None,
     ) -> int:
+        target = current_target()
+        if target is not None:
+            if managed_profile_id is not None and managed_profile_id != target.profile_id:
+                raise ConflictError("Command and managed profile disagree", code="command_profile_conflict")
+            managed_profile_id = target.profile_id
         if managed_profile_id is None:
             return self.dal.save_full_plan(payload)
         if (
@@ -532,6 +560,9 @@ class WgerExportService:
             raise ConnectionUnavailable(
                 "Export requires an owned plan; null plans and historical export logs cannot select an account"
             )
+        target = current_target()
+        if target is not None and owner["profile_id"] != target.profile_id:
+            raise ConnectionUnavailable("Export plan is outside the retained command target")
         client = self.client
         if client is None:
             factory = self.client_factory or (lambda **kw: bound_client("wger", **kw))
@@ -571,6 +602,9 @@ class WgerExportService:
         daily_adjustment=None,
         request_key=None,
     ):
+        target = current_target()
+        if target is not None:
+            request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
         with self._owned_export(plan_id) as worker:
             return worker._export_plan_week(
                 plan_id,
@@ -586,6 +620,9 @@ class WgerExportService:
     def replace_stored_plan_week(
         self, *, plan_id, week_number, start_date, request_key=None
     ):
+        target = current_target()
+        if target is not None:
+            request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
         with self._owned_export(plan_id) as worker:
             return worker._replace_stored_plan_week(
                 plan_id=plan_id,

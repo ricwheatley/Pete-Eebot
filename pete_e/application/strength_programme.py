@@ -120,10 +120,15 @@ class StrengthProgrammeEpisodeService:
                 assessment_context=context,
             )
 
-        legacy_active_plan = self.active_plan_source.get_active_plan()
+        from pete_e.domain.command_target import current_target
+        legacy_active_plan = (
+            self._get_exact_active_plan(profile_id)
+            if current_target() is not None
+            else self.active_plan_source.get_active_plan()
+        )
         if legacy_active_plan is not None:
             raise ConflictError(
-                "A legacy active plan exists; refusing to adopt or replace it with a strength episode.",
+                "An active plan exists; refusing to adopt or replace it with a strength episode.",
                 code="active_legacy_plan_conflict",
             )
 

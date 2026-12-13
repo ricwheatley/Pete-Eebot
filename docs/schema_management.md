@@ -1,5 +1,13 @@
 # Authoritative database schema management
 
+The current head is `20260910_explicit_profile_commands` (revision 39).
+It adds immutable command targets, private recipient bindings, message and
+delivery journals, nullable job links and unique owned plan receipts. Composite
+ownership checks and retention triggers reject reparenting. All 38 predecessor
+files and checksums remain unchanged. There is no historical backfill.
+See [command rollout and recovery](profile_command_contracts.md) before
+activating workers or cron. Use the runner below for every upgrade.
+
 Deliverable 15 adds revision `20260909_scoped_strength_completion` for explicit
 local completion reports, exact-workout correction pointers and profile/source-owned
 difficulty grants. Composite FKs retain plan/week/workout/profile identity; immutable

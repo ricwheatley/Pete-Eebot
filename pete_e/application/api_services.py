@@ -637,6 +637,7 @@ class MetricsService(_DateParserMixin):
         deload_due = bool(current_week and current_week % 4 == 0)
         public_plan = dict(plan)
         public_plan.pop("profile_id", None)
+        public_plan.pop("command_target_id", None)
         return {
             "date": target_date.isoformat(),
             "active_plan": _json_safe(public_plan),

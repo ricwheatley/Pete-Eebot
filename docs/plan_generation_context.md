@@ -1,5 +1,12 @@
 # Plan Generation Context
 
+[Step 16 commands](profile_command_contracts.md) use the exact persisted
+profile through the existing assembler, including manual plans and strength
+episodes. They exclude the null-owned compatibility lanes below. Missing owned
+running goals produce an empty RunningGoal with unavailable provenance.
+A command's saved date anchors implicit dates. Its target supplies execution
+identity only. This adds no snapshot version or coordinator wiring.
+
 [Deliverable 15](scoped_strength_facts.md) supersedes the historical hybrid
 strength descriptions below. Both managed and default-resolved generation use
 current owned TMs when the resolved athlete has a persisted ID; no null-TM

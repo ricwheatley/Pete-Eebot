@@ -6,7 +6,7 @@ from pete_e.api_routes.dependencies import (
     audit_command_event,
     enforce_command_rate_limit,
     get_job_service,
-    require_global_command,
+    prepare_profile_command,
     get_plan_service,
     get_profile_service,
     pete_cli_command,
@@ -94,6 +94,8 @@ def plan_decision_trace(
 @router.post("/run_pete_plan_async")
 async def run_pete_plan_async(
     request: Request,
+    profile: str | None = Query(None, description="Explicit coached profile slug"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key", description="UUID identifying exact request inputs"),
     weeks: int = Query(
         DEFAULT_PLAN_WEEKS,
         description=PLAN_DURATION_HELP,
@@ -103,8 +105,7 @@ async def run_pete_plan_async(
     x_api_key: str = Header(None),
     timeout: float = Query(DEFAULT_PROCESS_TIMEOUT_SECONDS, ge=30, le=3600),
 ):
-    principal = validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
-    require_global_command(principal)
+    validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
     enforce_command_rate_limit(request, "plan")
     weeks = validate_plan_weeks(weeks)
     job_id = prepare_job_context(request, "plan")
@@ -113,7 +114,9 @@ async def run_pete_plan_async(
     try:
         correlation_id = get_or_create_correlation_id(request)
         requester = getattr(getattr(request, "state", None), "auth_user", None)
+        target = prepare_profile_command(request, "plan", summary)
         get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation="plan",
             command=pete_cli_command("plan", "--weeks", str(weeks), "--start-date", start_date),
