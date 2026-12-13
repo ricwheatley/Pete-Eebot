@@ -152,6 +152,10 @@ class PlanFactory:
                 for lift_code in ("bench", "squat", "ohp", "deadlift")
             }
 
+        def rest_slot(group: str) -> dict:
+            # Carry the template role through the mapper independently of labels.
+            return {"details": {"rest_group": group}} if profile_id is not None else {}
+
         for week_num in range(1, weeks_in_plan + 1):
             is_deload_week = (week_num == 4)
             week_workouts: List[Dict[str, Any]] = []
@@ -171,12 +175,13 @@ class PlanFactory:
                 # 2. Add Main Lift (classic 5/3/1 sets)
                 slot_time = schedule_rules.weight_slot_for_day(dow)
                 slot_str = slot_time.strftime("%H:%M:%S") if slot_time else None
-                for set_scheme in schedule_rules.get_main_set_scheme(week_num):
+                for index, set_scheme in enumerate(schedule_rules.get_main_set_scheme(week_num)):
                     percent = set_scheme["percent"]
                     target_weight = self._get_target_weight(training_maxes, main_lift_id, percent, profile_id=profile_id)
                     week_workouts.append({
                         "day_of_week": dow,
                         "exercise_id": main_lift_id,
+                        **rest_slot("warmup" if not is_deload_week and index < 3 else "main"),
                         "sets": set_scheme.get("sets", 1),
                         "reps": set_scheme["reps"],
                         "percent_1rm": percent,
@@ -213,6 +218,7 @@ class PlanFactory:
                         "day_of_week": dow,
                         "exercise_id": self._candidate_exercise_id(chosen_assistance[0]),
                         "programmed_difficulty": self._candidate_difficulty(chosen_assistance[0]),
+                        **rest_slot("assistance"),
                         "sets": a1_scheme["sets"] - (1 if is_deload_week else 0),
                         "reps": a1_scheme["reps_low"], "rir_cue": a1_scheme["rir_cue"], "is_cardio": False,
                         "scheduled_time": slot_str,
@@ -223,6 +229,7 @@ class PlanFactory:
                         "day_of_week": dow,
                         "exercise_id": self._candidate_exercise_id(chosen_assistance[1]),
                         "programmed_difficulty": self._candidate_difficulty(chosen_assistance[1]),
+                        **rest_slot("assistance"),
                         "sets": a2_scheme["sets"] - (1 if is_deload_week else 0),
                         "reps": a2_scheme["reps_low"], "rir_cue": a2_scheme["rir_cue"], "is_cardio": False,
                         "scheduled_time": slot_str,
@@ -236,6 +243,7 @@ class PlanFactory:
                         "day_of_week": dow,
                         "exercise_id": self._candidate_exercise_id(chosen_core[0]),
                         "programmed_difficulty": self._candidate_difficulty(chosen_core[0]),
+                        **rest_slot("core"),
                         "sets": core_scheme["sets"] - (1 if is_deload_week else 0),
                         "reps": core_scheme["reps_low"], "rir_cue": core_scheme["rir_cue"], "is_cardio": False,
                         "scheduled_time": slot_str,

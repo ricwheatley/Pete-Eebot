@@ -1,5 +1,9 @@
 # Connection-owned Wger export and replacement (13b)
 
+[W05 rest](profile_rest.md) projects frozen integer seconds to each entry.
+Verify the rest resource and its integer value before promotion. Replacements
+use stored intervals. An edited policy cannot change a retained intent.
+
 [W04 projection](exercise_performance_contracts.md#api-v2-and-pinned-wger-25)
 adds explicit units and rounding, physical side entries and timed amounts
 before freezing. Changed unit bindings block retry. Existing intents without
@@ -144,8 +148,8 @@ The state sequence is:
 
 Readback checks raw submitted resources. It does **not** certify computed workout
 dates, rounding, UI behavior, units inherited from account defaults, absence of
-unrequested remote extras or provider execution. W01 repetition/config/rest
-payloads remain unchanged. W03/W04/W05 and 17b are not implemented here.
+unrequested remote extras or provider execution. See the newer equipment, performance and rest
+contracts above for changes since 13b.
 
 Optional custom stretch exercise creation uses the same journal. It no longer
 finds/patches translations by display name during export. A new intent creates

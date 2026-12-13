@@ -369,7 +369,7 @@ def test_duration_without_fake_repetitions_fails_current_validation():
         validate_wger_payload_prescriptions(payload)
 
 
-def test_warmups_inherit_main_rest_and_explicit_rest_is_overwritten():
+def test_legacy_rows_without_a_policy_inherit_main_rest_and_explicit_rest_is_overwritten():
     from pete_e.domain import schedule_rules
 
     payload = {

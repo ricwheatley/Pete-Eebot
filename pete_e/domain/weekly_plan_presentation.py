@@ -302,10 +302,16 @@ def normalize_weekly_plan_row(
     if day_number is None:
         return None
     details_payload = row.get("details")
-    if isinstance(details_payload, Mapping) and "load_history" in details_payload:
-        details_payload = {
-            k: v for k, v in details_payload.items() if k != "load_history"
-        } or None
+    rest: tuple[str, ...] = ()
+    if isinstance(details_payload, Mapping):
+        if "rest_policy" in details_payload:
+            rest = (f"Rest {details_payload['rest_policy']['seconds']} s",)
+        if "load_history" in details_payload or rest:
+            details_payload = {
+                k: v
+                for k, v in details_payload.items()
+                if k not in {"load_history", "rest_policy"}
+            } or None
     details = details_payload if isinstance(details_payload, Mapping) else None
     order = workout_display_order(
         is_cardio=bool(row.get("is_cardio")),
@@ -320,7 +326,8 @@ def normalize_weekly_plan_row(
             row,
             details_payload,
             stretch_session_type=stretch_session_type,
-        ),
+        )
+        + rest,
         display_order=order,
         source_position=source_position,
     )

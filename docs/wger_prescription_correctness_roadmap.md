@@ -14,7 +14,7 @@ locally for reviewed UUID rules. Existing plans keep their repetition shape.
 Time requires an explicit unit conversion. Distance remains unsupported.
 Only a matching owned export can identify a prescribed side. Keep the
 single-account gate and [scoped strength availability](scoped_strength_facts.md).
-W05 rest policies are next.
+[W05 rest policies](profile_rest.md) complete section C locally. W06 is next.
 All production metadata seeds are explicitly unknown until reviewed by UUID.
 
 This roadmap records future implementation stages. Stage 9 does not change the
@@ -93,7 +93,7 @@ the spelling “assistance”.
 
 ## Recommended delivery sequence
 
-Deliver these as separate future stages:
+See the delivery register for completed stages and outstanding verification.
 
 1. Characterize current Wger exercise, set, logging, and rest payload behavior.
 2. Introduce exercise performance metadata and validation without changing

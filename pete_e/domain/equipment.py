@@ -139,6 +139,9 @@ def check_payload(payload, inventory, identities, *, annotate=False):
             weight = entry.get("target_weight_kg")
             identity = identities.get(str(entry.get("exercise")))
             details = entry.get("details") or {}
+            rest = details.get("rest_policy", {})
+            if rest.get("source") == "exercise" and rest.get("exercise_uuid") != identity:
+                raise EquipmentError("Rest override UUID changed")
             if "performance" in details:
                 from pete_e.domain.performance_targets import validate_target
 

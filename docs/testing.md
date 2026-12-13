@@ -1,5 +1,9 @@
 # Testing with real dependencies
 
+W05 adds `tests/domain/test_rest_policy.py` and guarded
+`tests/integration/test_w05_rest.py`. Run the lanes below with the extended
+equipment and W04 suites for generation, owner changes and synthetic readback.
+
 W04 adds `tests/domain/test_performance_targets.py` and the guarded
 `tests/integration/test_w04_performance.py`. The latter uses synthetic unit
 catalogs, readback failures, exact retries and imported logs with real PostgreSQL.

@@ -1,6 +1,12 @@
 # Authoritative database schema management
 
-The current head is `20261213_w04_performance` (revision 41).
+The current head is `20261213_w05_rest` (revision 42).
+It adds immutable [profile rest revisions](profile_rest.md) and checks
+workout rest groups and seconds without backfill. All 41 predecessors and
+manifest checksums remain intact. Drain workers and preserve a verified
+backup, later edits and external effects for isolated rollback.
+
+Revision 41 is `20261213_w04_performance`.
 All 40 previous SQL files and manifest checksums are unchanged.
 The transactional migration permits null plan reps only for structured timed
 prescriptions and enforces separate repetition, time and omission shapes on

@@ -48,6 +48,16 @@ def test_loggable_entries_seconds_and_recovery(runtime):
         dal.save_exercise_performance_metadata(
             ExercisePerformance(uuids[ex], kind, unit, load, laterality, rep, "review")
         )
+    from pete_e.infrastructure.rest_repository import update_policy
+
+    update_policy(
+        runtime.pool,
+        principal=equipment.exports.PRINCIPAL,
+        profile_id=runtime.a,
+        expected_revision=0,
+        groups={"main": 123},
+        overrides={uuids[801]: {"assistance": 31}},
+    )
     equipment.put(
         runtime,
         runtime.a,
@@ -125,6 +135,7 @@ def test_loggable_entries_seconds_and_recovery(runtime):
     )
     effective = preview["payload"]["days"][0]["exercises"]
     assert {e["sets"] for e in effective} == {2}
+    assert [e["rest_seconds"] for e in effective if e["exercise"] == 615] == [123, 123]
     assert [
         (e["side"], e["target_weight_kg"]) for e in effective if e["exercise"] == 615
     ] == [("left", 8), ("right", 8)]
@@ -166,6 +177,8 @@ def test_loggable_entries_seconds_and_recovery(runtime):
         ex = e["exercise"]
         config = configs(slot)
         assert config["sets-config"] == 3
+        if ex in (615, 801):
+            assert config["rest-config"] == (123 if ex == 615 else 31)
         assert e["repetition_unit"] == (41 if ex in (615, 802) else 43)
         if ex in (615, 803):
             assert e["weight_unit"] == 51 and config["weight-config"] == 10
@@ -367,6 +380,16 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
             kind="dumbbell", weights=[kg, kg + 2], generation_kg=kg + 1
         )
         equipment.put(runtime, owner, revision, inventory)
+        from pete_e.infrastructure.rest_repository import update_policy
+
+        update_policy(
+            runtime.pool,
+            principal=equipment.exports.PRINCIPAL,
+            profile_id=owner,
+            expected_revision=0,
+            groups={"core": seconds + 1, "assistance": 88},
+            overrides={},
+        )
         target = equipment.commands.target(runtime, profile=owner, operation="plan")
         with CommandTargetRepository(runtime.pool).execution(target.id):
             pid = service.create_and_persist_531_block(START)
@@ -375,8 +398,24 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
                 PlanReadModel(dal).plan_for_week(START, profile_id=owner)["rows"]
             )
             assert any(f"x {seconds} s" in row["exercise_name"] for row in preview)
+            assert any(row.get("rest_seconds") == seconds + 1 for row in preview)
             for week in range(1, 5):
                 rows = dal.get_plan_week_rows(pid, week)
+                trace = dal.get_plan_decision_trace(pid, week)[-1]["payload"]["rest"]
+                assert {r["seconds"] for r in trace if r["exercise_id"] == 801} == {
+                    seconds + 1
+                }
+                assert {r["seconds"] for r in trace if r["exercise_id"] == 802} == {88}
+                main = [
+                    r["details"]["rest_policy"]
+                    for r in rows
+                    if r["exercise_id"] in schedule_rules.MAIN_LIFT_IDS
+                ]
+                assert sum(r["group"] == "warmup" for r in main) == (
+                    0 if week == 4 else 12
+                )
+                if week == 2:
+                    assert [r["seconds"] for r in main] == ([60] * 3 + [165] * 3) * 4
                 assert {
                     r["details"]["duration_seconds"]
                     for r in rows
@@ -385,3 +424,20 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
                 assert {
                     r["target_weight_kg"] for r in rows if r["exercise_id"] == 802
                 } == {kg}
+
+        update_policy(
+            runtime.pool,
+            principal=equipment.exports.PRINCIPAL,
+            profile_id=owner,
+            expected_revision=1,
+            groups={"warmup": 0, "core": 120},
+            overrides={},
+        )
+        with CommandTargetRepository(runtime.pool).execution(target.id):
+            assert service.create_and_persist_531_block(START) == pid
+            retained = dal.get_plan_week_rows(pid, 2)
+            assert {
+                r["details"]["rest_policy"]["seconds"]
+                for r in retained
+                if r["exercise_id"] == 801
+            } == {seconds + 1}

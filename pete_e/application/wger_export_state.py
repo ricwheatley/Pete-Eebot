@@ -181,7 +181,9 @@ class WgerWriteJournal:
             if kind == "routine" and promoted:
                 expected = routine_fields(self.intent["week_start"])
             actual = self.read(f"/{kind}/{remote_id}/")
-            if not matches(actual, {"id": remote_id, **expected}):
+            if not matches(actual, {"id": remote_id, **expected}) or (
+                kind == "rest-config" and type(actual["value"]) is not int
+            ):
                 raise ExportVerificationFailed(
                     f"Export {self.intent['id']}: {kind}/{remote_id} readback differs"
                 )

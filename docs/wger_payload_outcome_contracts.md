@@ -1,5 +1,8 @@
 # Wger payload and outcome characterization (W01)
 
+[W05](profile_rest.md) supersedes the historical week-only rest policy below.
+The W01 characterization remains applicable to legacy rows.
+
 Recorded 2026-09-06 against Pete-Eebot `0946689`. This is an evidence baseline,
 not a change to provider output or a claim that performance/ownership work is
 complete. [The delivery plan](refactor_delivery_plan.md) owns sequencing;
@@ -46,7 +49,7 @@ live-certified 2.5 support or assume all later v2 releases have identical IDs.
 
 | Evidence | Provenance and limits |
 | --- | --- |
-| Checked-in provider schema | [wger_openapi.yaml](wger_openapi.yaml), OpenAPI 3.0.3, `info.version: 2.5.0`, `/api/v2/` paths; last changed in `f00a760` (`openapi alignment`). SHA256 `3f8082a5684b6e6670f205d95ca53846b1957122121824b846a91ad8c1544935`. Original download URL/date/server provenance is unrecorded. |
+| Checked-in provider schema | [wger_openapi.yaml](wger_openapi.yaml), OpenAPI 3.0.3, `info.version: 2.5.0`, `/api/v2/` paths; last changed in `f00a760` (`openapi alignment`). SHA256 with LF `b8b69fc9904210e972f7b7644145a27912ebcb986403ca4105f8de86e654c516`, with CRLF `3f8082a5684b6e6670f205d95ca53846b1957122121824b846a91ad8c1544935`. Original download URL/date/server provenance is unrecorded. |
 | Provider source inspected | Official [release 2.5](https://github.com/wger-project/wger/releases/tag/2.5), resolving to commit `c1fca6bdf77d8ed80048d1b73a8da80cf36ee751` via GitHub on the date above. Pinned source links below substantiate identity, defaults and ownership. Reading public source is provider-documented evidence, not executing the provider. |
 | Local execution | [Synthetic fixtures](../tests/fixtures/wger/README.md) and [22 contract cases](../tests/infrastructure/test_wger_payload_outcome_contract.py), plus existing ingestion/export/replacement/URL-policy contracts. Real application/client/DAL methods run with application-owned HTTP/database ports replaced. No remote response acceptance, Django execution or PostgreSQL constraint proof is implied. |
 | Configured target | `config/config.py` and Postman environment default to `https://wger.de/api/v2`; URL policy normalizes same-origin API paths. Configuration permits a different server. `ping()` reads routines, not version/capabilities/account identity. W01 did not read local secrets or contact the configured account. |

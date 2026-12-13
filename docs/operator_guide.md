@@ -512,7 +512,7 @@ Use a code edit when:
 - you want every newly generated plan to change
 - you want to change unified run-strength constraints, stress budgeting, or cross-modality scheduling rules
 - you want to change Blaze defaults
-- you want to change the 5/3/1 percentages, rest timing, or accessory schemes
+- you want to change the 5/3/1 percentages, application rest defaults, or assistance schemes
 - you want to replace the core main lifts system-wide
 - you want recurring runs or cardio sessions to appear automatically
 
@@ -887,6 +887,11 @@ migrations and receive the same checksum, backup, and rollout controls as tables
 
 ### 8.7 Change Percentages, Deloads, Reps, and Rest Times
 
+For one athlete use [profile rest policies](profile_rest.md) and
+`pete rest show --profile-id ID` followed by `pete rest replace rest.json`.
+Only new generation uses these edits. Warm-ups have their own group.
+The following edits change application defaults across profiles.
+
 Edit `pete_e/domain/schedule_rules.py`:
 
 - `_FIVE_THREE_ONE_TEMPLATE`
@@ -899,7 +904,7 @@ That file controls:
 - week-by-week percentages
 - main-set rep schemes
 - AMRAP flags
-- rest timings
+- weekly working-set rest defaults
 - assistance set and rep defaults
 - core set and rep defaults
 

@@ -247,6 +247,12 @@
       "filename": "20261213_w04_performance.sql",
       "sha256": "d616bfd823234f91cf50a08106550bd3c1cc239f3d63764dd8bd33ef7a5666cc",
       "transactional": true
+    },
+    {
+      "revision": "20261213_w05_rest",
+      "filename": "20261213_w05_rest.sql",
+      "sha256": "a6843ca89ad3ace364ce373cc02ec532fbf8cc1d65044cda0cdbbf1e0aae0a48",
+      "transactional": true
     }
   ]
 }

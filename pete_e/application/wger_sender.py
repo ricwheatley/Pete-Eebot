@@ -56,7 +56,7 @@ def _flatten_week_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "sets": exercise.get("sets"),
                 "reps": exercise.get("reps"),
                 "weight": _normalise_weight(exercise.get("target_weight_kg")),
-                **{key:exercise[key] for key in ("duration_seconds","side","units") if key in exercise},
+                **{key:exercise[key] for key in ("duration_seconds","side","units","rest_seconds") if key in exercise},
                 "order": order,
                 "comment": (exercise.get("comment") or "").strip(),
             }

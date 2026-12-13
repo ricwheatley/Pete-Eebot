@@ -52,6 +52,17 @@ def put(runtime, profile, revision, document):
 def test_overlapping_loads_activation_rollback_and_revocation(runtime):
     exports.configured(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
+    from pete_e.infrastructure.rest_repository import read_policy, update_policy
+
+    for owner, seconds in [(runtime.a, 91), (runtime.b, 125)]:
+        update_policy(
+            runtime.pool,
+            principal=exports.PRINCIPAL,
+            profile_id=owner,
+            expected_revision=0,
+            groups={"main": seconds},
+            overrides={},
+        )
     a = dal.save_full_plan_for_profile(runtime.a, PLAN)
     with pytest.raises(EquipmentError, match="Missing"):
         dal.save_full_plan_for_profile(runtime.b, PLAN)
@@ -70,6 +81,9 @@ def test_overlapping_loads_activation_rollback_and_revocation(runtime):
         with pytest.raises(EquipmentError):
             read_inventory(conn, runtime.b)
         assert dal.get_plan_week_rows(b, 1) == []
+        assert read_policy(conn, runtime.a)[1] == {"main": 91}
+        with pytest.raises(ValueError):
+            read_policy(conn, runtime.b)
     with runtime.pool.connection() as conn:
         conn.execute(
             "DELETE FROM auth_user_profiles WHERE user_id=%s", (principal.user.id,)
@@ -79,6 +93,9 @@ def test_overlapping_loads_activation_rollback_and_revocation(runtime):
     for profile, plan, kg in [(runtime.a, a, 32.5), (runtime.b, b, 31.25)]:
         stored = dal.get_plan_week_rows(plan, 1)[0]
         assert stored["target_weight_kg"] == kg
+        assert stored["details"]["rest_policy"]["seconds"] == (
+            91 if profile == runtime.a else 125
+        )
         assert dal.get_plan_for_week_for_profile(profile, START)[1][0][6] == kg
         audit = stored["details"]["load_history"][0]
         assert audit["calculated_kg"] == "33" and audit["prescribed_kg"] == kg
@@ -254,6 +271,7 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
     rows = dal.get_plan_week_rows(pid, 1)
     deadlift = next(r for r in rows if r["exercise_id"] == schedule_rules.DEADLIFT_ID)
     assert deadlift["target_weight_kg"] == 32.5
+    assert deadlift["details"]["rest_policy"]["group"] == "main"
     assert float(
         deadlift["details"]["load_history"][0]["calculated_kg"]
     ) == pytest.approx(33)

@@ -208,8 +208,8 @@ def _build_metric_catalog(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[Any, Any, str], dict[str, Any]] = {}
-    order: list[tuple[Any, Any, str]] = []
+    grouped: dict[tuple[Any, Any, str, Any, Any], dict[str, Any]] = {}
+    order: list[tuple[Any, Any, str, Any, Any]] = []
 
     for position, row in enumerate(rows):
         if not isinstance(row, dict):
@@ -220,11 +220,15 @@ def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
         if canonical:
             from pete_e.domain.performance_display import description
             exercise_name += " · " + description(details, row.get("sets"), row.get("reps"))
-        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"), f"performance:{position}" if canonical else exercise_name)
+        rest = details.get("rest_policy", {}) if isinstance(details, dict) else {}
+        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"),
+               f"performance:{position}" if canonical else exercise_name,
+               rest.get("group"), rest.get("seconds"))
         if key not in grouped:
             grouped[key] = {
                 **row,
                 "exercise_name": exercise_name,
+                **({"rest_seconds": rest["seconds"], "rest_group": rest["group"]} if rest else {}),
                 "_sets_total": 0.0,
                 "_reps_total": 0.0,
                 "_volume_total": 0.0,

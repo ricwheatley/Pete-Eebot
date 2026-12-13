@@ -1,5 +1,9 @@
 # Unified weekly planning
 
+[Profile rest](profile_rest.md) follows finalized template slots and is
+frozen on owned save. The week trace records effective rest separately
+from load and performance. Snapshot v1 and coordinator budgets are unchanged.
+
 [W04 performance targets](exercise_performance_contracts.md) apply after
 effective set selection and before owned persistence. The weekly budget uses
 logical sets. Physical side entries are created at export. Snapshot v1 and

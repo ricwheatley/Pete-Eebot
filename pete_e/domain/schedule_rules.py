@@ -217,7 +217,7 @@ def describe_core(sets: int | None, reps: int | None) -> str:
 
 
 def format_rest_seconds(seconds: int | None) -> str | None:
-    if not seconds:
+    if seconds is None:
         return None
     minutes, secs = divmod(seconds, 60)
     if minutes and secs:

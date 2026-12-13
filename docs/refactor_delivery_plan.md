@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: W05.** See [W04 performance semantics](refactor_handoffs/W04.md).
+- **Next deliverable: W06.** See [W05 profile rest](refactor_handoffs/W05.md).
   Core decision isolation is verified locally for supported entry points.
   [Exceptions and cutover](compatibility_retirement.md) remain explicit.
   Additional Wger execution remains disabled. No live rollout is implied.
@@ -187,7 +187,7 @@ it does not require parallel agents.
 | 11 | 18 | Retire compatibility decision paths | 16, 17b | complete | Astra / High; XHigh final review | [18](refactor_handoffs/18.md) |
 | 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | complete | Astra / High | [W03](refactor_handoffs/W03.md) |
 | 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | complete | Astra / XHigh | [W04](refactor_handoffs/W04.md) |
-| 14 | W05 | Profile rest policies | W03, W04 | planned | Astra / Medium | - |
+| 14 | W05 | Profile rest policies | W03, W04 | complete | Astra / Medium | [W05](refactor_handoffs/W05.md) |
 | 15 | W06 | Complete integrated PostgreSQL/provider contract coverage | W04, W05 | planned | Astra / High | - |
 
 The table specifies the default execution order, not an immutable technical DAG.
@@ -513,6 +513,11 @@ before use. [W04](refactor_handoffs/W04.md) adds revision 41 and reviewed UUID
 targets, timed evidence and separate side slots. Rules and generation inputs
 require explicit configuration. No live provider or rollout proof.
 
+2026-12-13 completion. [W05](refactor_handoffs/W05.md) adds revision 42
+and [profile rest](profile_rest.md). Owned plans freeze seconds at generation.
+Warm-ups have a separate default. Earlier rows retain historical export rules.
+W06 remains the integrated PostgreSQL and synthetic provider gate.
+
 ## Deferred scope and definition of completion
 
 Core ownership completion means supported coaching workflows select, derive,
@@ -547,6 +552,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-12-13 | Complete 18 locally. W03 next. | Exact owner selection replaces default inheritance. Retain historical objects for rollback and operator analytics. No schema change. |
 | 2026-12-13 | Complete W03 locally. W04 next. | Preserve generation inputs and effective loads. Require explicit inventory and block incompatible replay. No changes to side, time, rest or completion rules. |
 | 2026-12-13 | Complete W04 locally. W05 next. | Preserve legacy reps and scope new seconds and side entries to reviewed UUIDs. Timed facts remain separate from external volume. |
+| 2026-12-13 | Complete W05 locally. W06 next. | Freeze profile and UUID/group rest once per prescription. Keep settings changes out of existing plans and frozen retries. |
 
 ## Related references
 

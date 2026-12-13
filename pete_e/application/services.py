@@ -894,6 +894,8 @@ class WgerExportService:
                         min_speed_kph=7.8,
                         max_speed_kph=8.2,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - backed off for recovery: "
@@ -912,6 +914,8 @@ class WgerExportService:
                         min_speed_kph=7.5,
                         max_speed_kph=8.0,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - capped for recovery: "
@@ -936,6 +940,8 @@ class WgerExportService:
                         min_speed_kph=7.8,
                         max_speed_kph=8.2,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - backed off for recovery: "
@@ -1296,7 +1302,14 @@ class WgerExportService:
                 exercise_id = entry.get("exercise")
                 role = schedule_rules.classify_exercise(exercise_id)
                 details = entry.get("details")
-                if role == "cardio" or (
+                policy = (details or {}).get("rest_policy")
+                if policy:
+                    entry["rest_seconds"] = policy["seconds"]
+                    role = policy["group"]
+                    if role == "warmup":
+                        role = "main"
+                        entry["entry_type"] = "warmup"
+                if role in {"cardio", "mobility", "conditioning"} or (
                     isinstance(details, dict)
                     and str(details.get("session_type") or "").strip().lower() == schedule_rules.STRETCH_SESSION_TYPE
                 ):
@@ -1304,12 +1317,15 @@ class WgerExportService:
                         base_comment=entry.get("comment"),
                         details=details if isinstance(details, dict) else None,
                     )
+                    if policy and not exercise_id:
+                        # A comment-only mobility slot cannot own a RestConfig.
+                        entry["comment"] = f"Rest {policy['seconds']} s | {entry['comment'] or ''}".rstrip(" |")
                     entry["entry_comment"] = entry["comment"]
                     continue
 
                 if role == "main":
                     main_set_index += 1
-                    if not is_test and week_number != 4 and main_set_index <= 3:
+                    if not policy and not is_test and week_number != 4 and main_set_index <= 3:
                         entry["entry_type"] = "warmup"
                     if is_test:
                         percent = entry.get("percent_1rm")
@@ -1332,12 +1348,10 @@ class WgerExportService:
                     protocol = schedule_rules.describe_assistance(entry.get("sets"), entry.get("reps"))
                     weight_note = None
 
-                rest_seconds = schedule_rules.rest_seconds_for(
-                    "main" if role == "main" else role,
-                    week_number,
-                )
-                entry["rest_seconds"] = rest_seconds
-                rest_note = schedule_rules.format_rest_seconds(rest_seconds)
+                if not policy:
+                    # Pre-W05 rows retain the original role/week contract.
+                    entry["rest_seconds"] = schedule_rules.rest_seconds_for(role, week_number)
+                rest_note = schedule_rules.format_rest_seconds(entry["rest_seconds"])
 
                 if "performance" in (entry.get("details") or {}):
                     protocol = None
@@ -1389,6 +1403,8 @@ class WgerExportService:
             and str(details.get("session_type") or "").strip().lower()
             == schedule_rules.STRETCH_SESSION_TYPE
         ):
+            if exercise_payload.get("rest_seconds") is not None:
+                send("rest", exercise_payload["rest_seconds"])
             return configs_sent
 
         for config_type, payload_key in (
@@ -1467,7 +1483,10 @@ class WgerExportService:
                     },
                 }
             )
-            step_payload.pop("rest_seconds", None)
+            if "rest_policy" in details:
+                step_payload["details"]["rest_policy"] = details["rest_policy"]
+            else:
+                step_payload.pop("rest_seconds", None)
             step_payload.pop("entry_type", None)
             expanded.append(step_payload)
 

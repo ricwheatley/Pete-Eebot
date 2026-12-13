@@ -1,5 +1,8 @@
 # Exercise performance contracts
 
+[W05 rest](profile_rest.md) applies independently of performance dimensions.
+Both physical entries share the logical prescription’s interval.
+
 ## W04 implementation, 2026-12-13
 
 [W02](#identity-storage-and-seeding) defines the UUID vocabulary below. This
