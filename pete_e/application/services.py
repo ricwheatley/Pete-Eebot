@@ -329,6 +329,11 @@ class PlanService:
                 raise ConflictError("Command and managed profile disagree", code="command_profile_conflict")
             managed_profile_id = target.profile_id
         if managed_profile_id is None:
+            if context.athlete_ref.profile_id is not None:
+                raise ConflictError(
+                    "Profile evidence requires an explicit owned generation target.",
+                    code="persisted_profile_required",
+                )
             return self.dal.save_full_plan(payload)
         if (
             not isinstance(managed_profile_id, int)

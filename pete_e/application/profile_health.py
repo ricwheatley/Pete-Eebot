@@ -262,6 +262,9 @@ class ProfileHealthReader:
         self._cache_rows = [by_date[key] for key in sorted(by_date)]
 
     def _attach_body_age(self, rows: list[dict[str, Any]]) -> None:
+        if self._profile.date_of_birth is None:
+            # The standalone estimator assumes age 40. It is not a measured input.
+            return
         rows.sort(key=lambda row: cast(date, row["date"]))
         window: list[dict[str, Any]] = []
         for row in rows:

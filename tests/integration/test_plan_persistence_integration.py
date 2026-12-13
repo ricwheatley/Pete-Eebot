@@ -552,7 +552,7 @@ def test_profile_and_legacy_saves_replace_only_their_own_active_lane(
         _clear_plans(postgres_test_dsn)
 
 
-def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
+def test_profile_reads_never_mix_active_plan_lanes(
     postgres_test_dsn: str,
 ) -> None:
     _clear_plans(postgres_test_dsn)
@@ -576,10 +576,7 @@ def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
         assert dal.get_active_plan_for_profile(profile_a)["id"] == profile_a_plan
         assert dal.get_active_plan_for_profile(profile_b)["id"] == profile_b_plan
         assert dal.get_active_plan_for_profile(profile_without_plan) is None
-        assert (
-            dal.get_effective_active_plan_for_profile(profile_without_plan)["id"]
-            == legacy_plan
-        )
+        assert dal.get_effective_active_plan_for_profile(profile_without_plan) is None
 
         day = date(2026, 8, 31)
         legacy_columns, legacy_rows = dal.get_plan_for_day(day)
@@ -591,10 +588,12 @@ def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
             profile_without_plan,
             day,
         )
-        assert legacy_columns == profile_columns == fallback_columns
+        assert legacy_columns == profile_columns
+        assert fallback_columns == []
         assert [row[2] for row in legacy_rows] == ["Legacy session"]
         assert [row[2] for row in profile_rows] == ["Profile A session"]
-        assert [row[2] for row in fallback_rows] == ["Legacy session"]
+        assert fallback_rows == []
+        assert dal.get_plan_for_week_for_profile(profile_without_plan, day) == ([], [])
 
         _columns, week_rows = dal.get_plan_for_week_for_profile(profile_b, day)
         assert [row[3] for row in week_rows] == ["Profile B session"]
@@ -604,12 +603,30 @@ def test_profile_reads_and_sql_functions_never_mix_active_plan_lanes(
             == profile_a_plan
         )
         assert (
-            dal.get_plan_week_reference_for_profile(profile_without_plan, day)[
-                "plan_id"
-            ]
-            == legacy_plan
+            dal.get_plan_week_reference_for_profile(profile_without_plan, day) is None
         )
         assert dal.find_plan_by_start_date(day)["id"] == legacy_plan
+        assert (
+            dal.find_plan_by_start_date_for_profile(profile_without_plan, day) is None
+        )
+
+        # A mixed batch cannot partially change either lane on failure or retry.
+        legacy_row = dal.get_plan_week_rows(legacy_plan, 1)[0]
+        owned_row = dal.get_plan_week_rows(profile_a_plan, 1)[0]
+        for _ in range(2):
+            with pytest.raises(ValueError, match="legacy plans"):
+                dal.update_workout_targets(
+                    [
+                        {"workout_id": row["id"], "target_weight_kg": 25}
+                        for row in (legacy_row, owned_row)
+                    ]
+                )
+            for plan, row in ((legacy_plan, legacy_row), (profile_a_plan, owned_row)):
+                assert (
+                    dal.get_plan_week_rows(plan, 1)[0]["target_weight_kg"]
+                    == row["target_weight_kg"]
+                )
+
         assert (
             dal.find_plan_by_start_date_for_profile(profile_a, day)["id"]
             == profile_a_plan
@@ -683,9 +700,10 @@ def test_profile_authorized_trace_reads_enforce_persisted_owner_and_legacy_polic
             )
             is None
         )
-        assert dal.get_plan_decision_trace_for_profile(
-            fallback_profile, active_legacy, 1
-        ) == [{"stage": "active-legacy"}]
+        assert (
+            dal.get_plan_decision_trace_for_profile(fallback_profile, active_legacy, 1)
+            is None
+        )
         assert dal.get_plan_decision_trace_for_profile(None, inactive_legacy, 1) is None
         assert dal.get_plan_decision_trace_for_profile(None, active_legacy, 1) == [
             {"stage": "active-legacy"}

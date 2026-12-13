@@ -61,8 +61,6 @@ class StrengthProgrammeRepository(Protocol):
 
 
 class ActivePlanSource(Protocol):
-    def get_active_plan(self) -> Mapping[str, Any] | None: ...
-
     def get_active_plan_for_profile(
         self,
         profile_id: int,
@@ -120,13 +118,7 @@ class StrengthProgrammeEpisodeService:
                 assessment_context=context,
             )
 
-        from pete_e.domain.command_target import current_target
-        legacy_active_plan = (
-            self._get_exact_active_plan(profile_id)
-            if current_target() is not None
-            else self.active_plan_source.get_active_plan()
-        )
-        if legacy_active_plan is not None:
+        if self._get_exact_active_plan(profile_id) is not None:
             raise ConflictError(
                 "An active plan exists; refusing to adopt or replace it with a strength episode.",
                 code="active_legacy_plan_conflict",

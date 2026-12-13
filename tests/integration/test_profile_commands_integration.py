@@ -867,10 +867,20 @@ def test_profile_commands_exclude_retained_global_personal_readers(runtime):
             [],
             [],
         )
+        from pete_e.application.running_goal import RunningGoalResolver
+        from pete_e.domain.plan_generation_context import AthleteReference
+
+        for outside in (None, runtime.a):
+            with pytest.raises(ValueError, match="outside the command target"):
+                RunningGoalResolver(settings_source=object()).resolve(
+                    AthleteReference(outside, "unrelated")
+                )
+        assert not hasattr(dal, "get_historical_data")
+        assert not hasattr(dal, "get_historical_metrics")
         with pytest.raises(ValueError):
-            dal.get_historical_data(date(2026, 9, 10), date(2026, 9, 10))
+            dal.get_plan_decision_trace_for_profile(runtime.a, 1, 1)
         with pytest.raises(ValueError):
-            dal.get_historical_metrics(7)
+            dal.update_nutrition_log_for_profile(None, 1, {})
         with pytest.raises(ValueError):
             dal.load_lift_log([1])
         with pytest.raises(ValueError):

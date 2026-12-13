@@ -153,6 +153,15 @@ the read port and uses a synthetic Wger transport for journaled replacement
 and retry. The other owner cannot export. This does not establish a second
 executable account or a path for bootstrapping maxima.
 
+### Compatibility retirement
+
+Run the full lanes below. `tests/integration/test_compatibility_retirement.py`
+upgrades revision 38 with overlapping health, mixed summaries, cycles and a
+null plan, repeats the runner and coach reads after changing the default.
+The plan persistence suite checks mixed repair rollback twice. See the
+[consumer-to-test inventory](compatibility_retirement.md) for authorization,
+commands, synthetic providers and the remaining restricted lanes.
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

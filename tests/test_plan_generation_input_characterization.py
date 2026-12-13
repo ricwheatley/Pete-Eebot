@@ -95,6 +95,11 @@ class CharacterizationDal(PlanRepository):
     def get_core_pool_ids(self) -> list[int]:
         return [900, 901]
 
+    def save_full_plan_for_profile(self, profile_id, plan_dict):
+        assert profile_id == 91
+        self.saved_plan = plan_dict
+        return 73
+
     def save_full_plan(self, plan_dict: dict[str, Any]) -> int:
         self.saved_plan = plan_dict
         return 73
@@ -314,7 +319,7 @@ def test_persisted_goal_changes_only_the_factory_input_source(
     assert (
         PlanService(
             actual_dal, context_assembler=assembler
-        ).create_and_persist_531_block(START_DATE)
+        ).create_and_persist_531_block(START_DATE, managed_profile_id=91)
         == 73
     )
     assert actual_dal.saved_plan is not None

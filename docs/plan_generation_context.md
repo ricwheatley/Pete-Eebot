@@ -23,15 +23,15 @@ either factory method. Mutable copies isolate the planner from the frozen
 inputs. A saved command plan receipt still takes precedence over regeneration.
 Both loaded plans require four positive finite training maxima. The
 `loaded_plan` capability describes this input check alone. Plan validation,
-live authority checks, locks and save ownership still apply. A default-resolved
-compatibility read does not turn a legacy save into a profile-owned plan.
+live authority checks, locks and save ownership still apply. A persisted snapshot requires a matching command or explicit managed
+owner to save. It cannot write a null plan or grant authority by itself.
 
 ## Authority and compatibility
 
 | Selection | Calendar and health/running access | Goals and maxima |
 | --- | --- | --- |
 | command | Exact authorized profile, retained local day and IANA zone, owned rows only | Complete owned goal or unavailable empty goal. Owned maxima only |
-| aggregate | Exact episode profile even after a default change, profile zone | Owned goal or settings fallback, owned maxima only |
+| aggregate | Exact episode profile even after a default change, profile zone | Owned goal or unavailable, owned maxima only |
 | default | Active persisted default resolved once, profile zone | Same precedence as aggregate |
 | settings | No persisted default or legacy adapter without a repository, settings zone, null-owned rows only | Settings goal and null-owned maxima |
 
@@ -41,16 +41,15 @@ sources, plan and recipients. Its runtime ID prevents cross-command reuse and
 is excluded from the coaching document. A supplied profile ID alone does not
 authorize a read.
 
-Outside commands the DAL rechecks active default eligibility on each health
-and running query. Only that persisted profile can also see null-owned rows.
-`observation_scope` describes the read policy. It cannot attribute individual
-merged metrics to an owner. Owned Apple natural keys win before aggregation,
-and legacy Withings values can fill missing owned metrics. Structured Apple
+[Delivery 18](compatibility_retirement.md) uses `observation_scope=owned_only`
+for every persisted selection and `null_only` for settings. Old snapshot
+diagnostics retain their original scope and digest. Apple and Withings queries
+filter each source before aggregation, even for sparse metrics. Structured Apple
 workouts retain distinct UUIDs even on the same day and timestamp. There is no
 retry through global summaries, workout lists or strength history.
 
 The shared RunningGoalResolver uses the entire persisted row including nulls.
-The settings fallback is a whole goal, never a field merge. Production reads
+Only settings identity reads the settings goal. Production reads
 each TM value and its assessment UUID together under the existing Wger source
 lease. [Revision checks](scoped_strength_facts.md) protect the historical
 assessment independently of its age. No quarantined, stale or null-owned
@@ -87,9 +86,7 @@ reconstruction of historical database state.
   `unknown`.
 * Confidence describes the immediate read. It is `none` without input,
   `limited` for stale rows, settings values and TM compatibility adapters,
-  and `direct` for other available reads. A direct authorized observation can
-  include permitted compatibility rows under the declared scope. This is no
-  estimate of physiological accuracy. A partial TM set can be available while
+  and `direct` for other available reads. Confidence describes source availability and does not estimate physiological accuracy. A partial TM set can be available while
   loaded generation remains blocked.
 
 ## Serialization and operations

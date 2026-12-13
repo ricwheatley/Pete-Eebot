@@ -98,7 +98,7 @@ class NutritionService:
         return record
 
     def update_log(self, log_id: int, payload: Mapping[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
-        """Update an unrestricted row for trusted legacy callers."""
+        """Update a null-owned row for trusted legacy callers."""
 
         if not isinstance(log_id, int) or log_id <= 0:
             raise BadRequestError("Invalid nutrition log id.", code="invalid_nutrition_log_id")
@@ -317,7 +317,7 @@ def build_nutrition_context_for_profile(
     target_date: date,
     profile_id: int | None,
 ) -> dict[str, Any]:
-    """Return context from the resolved profile/default legacy ownership scope."""
+    """Return context from the resolved exact ownership scope."""
 
     getter = getattr(dal, "get_nutrition_daily_summaries_for_profile", None)
     if not callable(getter):

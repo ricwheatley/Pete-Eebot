@@ -169,18 +169,7 @@ class ProgressionService:
         if "plan_profile_id" not in first or not callable(
             getattr(self._dal, "get_health_history_for_profile", None)
         ):
-            if first.get("plan_profile_id") is not None:
-                return [], []
-            # Compatibility for genuinely legacy/test adapters that carry no
-            # plan ownership marker and predate the profile-aware boundary.
-            return (
-                self._dal.get_historical_metrics(7),
-                self._dal.get_historical_metrics(
-                    int(
-                        getattr(self._settings, "BASELINE_DAYS", settings.BASELINE_DAYS)
-                    )
-                ),
-            )
+            return [], []
 
         profile = self._resolve_plan_health_profile(first.get("plan_profile_id"))
         week_start = converters.to_date(first.get("week_start"))

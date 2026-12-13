@@ -8,9 +8,9 @@ filled from settings.
 The application does not copy `RUNNING_TARGET_RACE`, `RUNNING_RACE_DATE`,
 `RUNNING_TARGET_TIME`, or `RUNNING_WEIGHT_LOSS_TARGET_KG` into PostgreSQL during
 schema upgrade, startup, plan generation, or reporting. There is currently no
-goal-editing UI, API, or CLI bootstrap command. An installation with no row
-therefore continues to use the exact settings-backed goal and preserves Stage 1
-plan and API behavior.
+goal-editing UI, API, or CLI bootstrap command. [Delivery 18](compatibility_retirement.md) leaves a missing persisted
+goal unavailable, including for the default. Only settings identity reads
+the configured goal. Confirm each athlete's goal independently.
 
 ## Deliberate bootstrap
 
@@ -52,7 +52,7 @@ for that installation. If a field is intentionally null, keep it null; the
 resolver will not merge that field with settings. Verify `/api/v1/goal_state`
 for the authorized profile before generating the next plan.
 
-Removing a row restores settings fallback, but that is a data change and should
+Removing a row leaves the goal unavailable. Such a change should
 use the same backup and review process. This table is not the final Goal
 Portfolio or Athlete Model and should not be expanded with unrelated coaching
 state during this migration stage.

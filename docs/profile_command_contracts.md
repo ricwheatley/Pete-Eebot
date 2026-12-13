@@ -5,6 +5,9 @@ temporary global restrictions for the operations below. See also
 [profile authority](profile_authority_contracts.md), [job recovery](durable_operation_recovery.md)
 and [provider connections](provider_connection_contracts.md).
 
+[18](compatibility_retirement.md) also closes mixed reads outside commands.
+No change to target identity, lock keys, calendars, receipts or delivery.
+
 ## Selecting and recovering work
 
 ```bash

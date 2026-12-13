@@ -71,17 +71,16 @@ def test_all_nullable_persisted_fields_remain_authoritative() -> None:
     assert resolved.provenance.source is PlanGenerationSource.PERSISTED_RUNNING_GOAL
 
 
-def test_missing_row_falls_back_to_the_exact_complete_settings_goal() -> None:
+def test_missing_row_is_unavailable_for_persisted_profile() -> None:
     repository = RecordingRepository({})
 
     resolved = RunningGoalResolver(
         settings_source=_settings(), repository=repository
     ).resolve(AthleteReference(profile_id=41, profile_slug="athlete"))
 
-    assert resolved.running_goal == SETTINGS_GOAL
-    assert resolved.provenance.source is PlanGenerationSource.LEGACY_SETTINGS
-    assert resolved.provenance.record_count == 0
-    assert "no persisted" in resolved.provenance.detail
+    assert resolved.running_goal == RunningGoal()
+    assert resolved.provenance.source is PlanGenerationSource.MISSING_UNAVAILABLE
+    assert not resolved.provenance.available
     assert repository.reads == [41]
 
 
@@ -98,14 +97,14 @@ def test_absent_profile_id_uses_legacy_fallback_without_repository_access() -> N
     assert repository.reads == []
 
 
-def test_unavailable_repository_uses_legacy_fallback() -> None:
+def test_unavailable_repository_cannot_supply_personal_goal() -> None:
     resolved = RunningGoalResolver(settings_source=_settings()).resolve(
         AthleteReference(profile_id=41, profile_slug="athlete")
     )
 
-    assert resolved.running_goal == SETTINGS_GOAL
-    assert resolved.provenance.source is PlanGenerationSource.LEGACY_SETTINGS
-    assert "repository is unavailable" in resolved.provenance.detail
+    assert resolved.running_goal == RunningGoal()
+    assert resolved.provenance.source is PlanGenerationSource.MISSING_UNAVAILABLE
+    assert not resolved.provenance.available
 
 
 def test_repository_failure_is_not_misreported_as_a_missing_row() -> None:

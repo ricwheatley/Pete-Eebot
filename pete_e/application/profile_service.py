@@ -9,7 +9,6 @@ from pete_e.application.exceptions import BadRequestError, ConflictError, Forbid
 from pete_e.domain.auth import AuthenticatedPrincipal, GLOBAL_COMMAND_SCOPE
 from pete_e.domain.profile import (
     UserProfile,
-    merge_profile_with_fallback,
     profile_from_settings,
     validate_profile_slug,
 )
@@ -108,9 +107,8 @@ class ProfileService:
             self._audit_profile_access(principal, slug, outcome="denied")
             raise self._profile_not_found()
 
-        resolved = merge_profile_with_fallback(profile, fallback)
-        self._audit_profile_access(principal, slug, outcome="authorized", profile=resolved)
-        return resolved
+        self._audit_profile_access(principal, slug, outcome="authorized", profile=profile)
+        return profile
 
     def list_profiles(self, *, principal: AuthenticatedPrincipal) -> list[UserProfile]:
         fallback = self.settings_profile
@@ -124,7 +122,7 @@ class ProfileService:
             profiles = []
         if not profiles:
             return [fallback] if principal.can_read_all_profiles else []
-        return [merge_profile_with_fallback(profile, fallback) for profile in profiles]
+        return profiles
 
     def create_profile(
         self,

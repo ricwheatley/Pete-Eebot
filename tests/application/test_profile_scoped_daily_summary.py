@@ -74,14 +74,7 @@ class _ScopedNutritionDal:
         raise AssertionError("global nutrition must not be queried")
 
     def _allowed(self, row: dict[str, Any], profile_id: int | None) -> bool:
-        if row["profile_id"] == profile_id and profile_id is not None:
-            return True
-        if row["profile_id"] is not None:
-            return False
-        if profile_id is None:
-            return True
-        is_default, is_active = self.profile_state.get(profile_id, (False, False))
-        return is_default and is_active
+        return row["profile_id"] == profile_id
 
     def _summary(self, profile_id: int | None, target_date: date) -> dict[str, Any]:
         rows = [
@@ -249,7 +242,7 @@ def _orchestrator(
     return orchestrator
 
 
-def test_cli_daily_message_uses_default_owned_plus_legacy_once_and_reuses_profile() -> None:
+def test_cli_daily_message_uses_default_owned_only_once_and_reuses_profile() -> None:
     events: list[tuple[Any, ...]] = []
     profile = _profile(10)
     profile_service = _ProfileService(profile, events)
@@ -267,8 +260,8 @@ def test_cli_daily_message_uses_default_owned_plus_legacy_once_and_reuses_profil
     )
 
     nutrition_line = (
-        "Yesterday you logged 1400 kcal with macros at 100g protein, "
-        "150g carbs, and 40g fat."
+        "Yesterday you logged 950 kcal with macros at 60g protein, "
+        "100g carbs, and 30g fat."
     )
     assert message == f"Base summary\n\n{nutrition_line}"
     assert profile_service.calls == 1
@@ -287,13 +280,13 @@ def test_cli_daily_message_uses_default_owned_plus_legacy_once_and_reuses_profil
     }
     assert request.recent_context["nutrition"]["last_7d"] == {
         "logging_days": 1,
-        "meals_logged": 2,
-        "protein_g_avg": 100.0,
-        "carbs_g_avg": 150.0,
-        "fat_g_avg": 40.0,
+        "meals_logged": 1,
+        "protein_g_avg": 60.0,
+        "carbs_g_avg": 100.0,
+        "fat_g_avg": 30.0,
         "avg_alcohol_g": 0.0,
         "avg_fiber_g": 0.0,
-        "avg_estimated_calories": 1400.0,
+        "avg_estimated_calories": 950.0,
     }
     assert [fact.text for fact in request.must_include_facts] == [nutrition_line]
 
@@ -421,8 +414,8 @@ def test_telegram_summary_uses_the_authoritative_profile_scoped_builder(
     )
 
     assert listener._handle_summary() == (
-        "Base summary\n\nYesterday you logged 1400 kcal with macros at "
-        "100g protein, 150g carbs, and 40g fat."
+        "Base summary\n\nYesterday you logged 950 kcal with macros at "
+        "60g protein, 100g carbs, and 30g fat."
     )
     assert dal.daily_reads == [(10, TARGET)]
     assert dal.global_reads == 0

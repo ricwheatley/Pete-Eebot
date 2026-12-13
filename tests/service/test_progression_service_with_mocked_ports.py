@@ -122,8 +122,8 @@ def test_calibrate_plan_week_fetches_and_persists(
 
     assert captured["rows"] == plan_rows
     assert captured["lift_history"] == lift_history
-    assert captured["recent_metrics"] == metrics_recent
-    assert captured["baseline_metrics"] == metrics_baseline
+    assert captured["recent_metrics"] == []
+    assert captured["baseline_metrics"] == []
     assert dal.loaded_ids == [[501]]
     assert dal.updated_targets and dal.updated_targets[0][0]["workout_id"] == 2001
     assert dal.refresh_calls == 1

@@ -116,9 +116,8 @@ class TestPostgresDal(unittest.TestCase):
         self.assertEqual(result, [{"stage": "authorized"}])
         sql_text, params = mock_cur.execute.call_args.args
         self.assertIn("candidate.profile_id = %s", sql_text)
-        self.assertIn("candidate.profile_id IS NULL", sql_text)
-        self.assertIn("strength_programme_episodes", sql_text)
-        self.assertEqual(params, (17, 41, 41, 41))
+        self.assertNotIn("candidate.profile_id IS NULL", sql_text)
+        self.assertEqual(params, (17, 41))
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_profile_trace_read_returns_none_when_ownership_query_matches_nothing(self, mock_get_pool):
@@ -364,9 +363,8 @@ class TestPostgresDal(unittest.TestCase):
         lock_sql = mock_cur.execute.call_args_list[0].args[0]
         update_sql = mock_cur.execute.call_args_list[1].args[0]
         for sql_text in (lock_sql, update_sql):
-            self.assertIn("profile_id = %(profile_id)s::bigint", sql_text)
-            self.assertIn("requested_profile.is_default = true", sql_text)
-            self.assertIn("requested_profile.is_active = true", sql_text)
+            self.assertIn("profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint", sql_text)
+            self.assertNotIn("is_default", sql_text)
         self.assertIn("FOR UPDATE", lock_sql)
         self.assertIn("UPDATE nutrition_log", update_sql)
         self.assertEqual(mock_cur.execute.call_args_list[1].args[1]["profile_id"], 27)
@@ -408,10 +406,10 @@ class TestPostgresDal(unittest.TestCase):
         self.assertEqual(result["meals_logged"], 0)
         sql_text = mock_cur.execute.call_args.args[0]
         self.assertIn("FROM nutrition_log", sql_text)
-        self.assertEqual(mock_cur.execute.call_args.args[1], (date(2026, 5, 5), date(2026, 5, 5)))
+        self.assertEqual(mock_cur.execute.call_args.args[1], {"profile_id": None, "target_date": date(2026, 5, 5)})
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
-    def test_profile_nutrition_reads_are_ownership_filtered_by_persisted_default_state(
+    def test_profile_nutrition_reads_are_ownership_filtered_independently_of_default_state(
         self,
         mock_get_pool,
     ):
@@ -428,43 +426,20 @@ class TestPostgresDal(unittest.TestCase):
 
         self.assertEqual(result["meals_logged"], 0)
         sql_text, params = mock_cur.execute.call_args.args
-        self.assertIn("nl.profile_id = %(profile_id)s::bigint", sql_text)
-        self.assertIn("requested_profile.is_default = true", sql_text)
-        self.assertIn("requested_profile.is_active = true", sql_text)
-        self.assertIn("%(allow_legacy)s", sql_text)
-        self.assertEqual(params, {"allow_legacy": True, "profile_id": 27, "target_date": date(2026, 5, 5)})
+        self.assertIn("nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint", sql_text)
+        self.assertNotIn("is_default", sql_text)
+        self.assertEqual(params, {"profile_id": 27, "target_date": date(2026, 5, 5)})
 
 
-    @patch('pete_e.infrastructure.postgres_dal.get_pool')
-    def test_get_historical_data(self, mock_get_pool):
-        """Test that get_historical_data queries the daily_summary table."""
-        # 1. Create mocks for the pool, connection, and cursor
-        mock_pool = MagicMock()
-        mock_conn = MagicMock()
-        mock_cur = MagicMock()
-
-        # 2. Configure the mock pool to be returned by get_pool
-        mock_get_pool.return_value = mock_pool
-
-        # 3. Configure the nested context managers
-        # pool.connection() -> conn
-        mock_pool.connection.return_value.__enter__.return_value = mock_conn
-        # conn.cursor() -> cur
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
-        
-        # 4. Set the return value for the database call
-        mock_cur.fetchall.return_value = [{"date": "2025-01-15", "steps": 5000}]
-
-        # 5. Now, when we create the DAL, it will use our mock pool
-        dal = PostgresDal()
-        start = date(2025, 1, 1)
-        end = date(2025, 1, 31)
-        result = dal.get_historical_data(start, end)
-
-        # 6. Assertions remain the same
-        mock_get_pool.assert_called_once()
-        mock_cur.execute.assert_called_once()
-        self.assertEqual(result, [{"date": "2025-01-15", "steps": 5000}])
+    def test_mixed_decision_ports_are_retired(self):
+        for method in (
+            "get_historical_data", "get_historical_metrics", "get_daily_summary",
+            "get_metrics_overview", "get_global_strength_history",
+            "get_global_strength_metrics_overview", "get_recent_running_workouts",
+            "get_recent_strength_workouts", "get_actual_muscle_volume",
+            "get_plan_muscle_volume", "_exercise_difficulty_evidence",
+        ):
+            self.assertFalse(hasattr(PostgresDal, method), method)
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_refresh_daily_summary_refreshes_inputs_before_body_age(self, mock_get_pool):
@@ -720,40 +695,12 @@ class TestPostgresDal(unittest.TestCase):
         self.assertEqual(params, ([458, 1409],))
         """Perform test seed programming metadata inserts missing rows only."""
 
-    def test_difficulty_cap_stays_at_two_without_sufficient_evidence(self):
-        dal = PostgresDal(pool=MagicMock())
-        evidence = {
-            "strength_history_days": 364,
-            "completed_sessions": 24,
-            "completion_ratio": 0.9,
-            "nondeclining_exercise_count": 3,
-        }
-
-        self.assertEqual(dal._next_exercise_difficulty_cap(2, evidence), 2)
-        """Perform test difficulty cap stays at two without sufficient evidence."""
-
-    def test_difficulty_cap_unlocks_to_three_with_sufficient_evidence(self):
-        dal = PostgresDal(pool=MagicMock())
-        evidence = {
-            "strength_history_days": 365,
-            "completed_sessions": 24,
-            "completion_ratio": 0.75,
-            "nondeclining_exercise_count": 3,
-        }
-
-        self.assertEqual(dal._next_exercise_difficulty_cap(2, evidence), 3)
-        """Perform test difficulty cap unlocks to three with sufficient evidence."""
-
-    def test_difficulty_cap_rises_one_level_after_introduction_window(self):
-        dal = PostgresDal(pool=MagicMock())
-        evidence = {
-            "days_since_last_unlock": 56,
-            "completed_sessions_at_current_cap": 8,
-            "completion_ratio": 0.8,
-        }
-
-        self.assertEqual(dal._next_exercise_difficulty_cap(3, evidence), 4)
-        """Perform test difficulty cap rises one level after introduction window."""
+    def test_unowned_difficulty_cannot_infer_completion_from_warehouse(self):
+        pool = MagicMock()
+        result = PostgresDal(pool=pool).get_exercise_difficulty_cap()
+        self.assertEqual(result["current_cap"], 2)
+        self.assertFalse(result["evidence"]["available"])
+        pool.connection.assert_not_called()
 
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_get_plan_week_rows_includes_catalogue_exercise_name(self, mock_get_pool):

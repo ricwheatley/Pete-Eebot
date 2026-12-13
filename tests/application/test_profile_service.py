@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import date
 
 import pytest
 
@@ -101,7 +100,7 @@ def test_resolve_profile_without_repository_preserves_settings_backed_default() 
     assert profile.timezone == settings.USER_TIMEZONE
 
 
-def test_repository_default_is_merged_with_settings_for_backward_compatibility() -> None:
+def test_repository_default_never_inherits_personal_settings() -> None:
     repo = ProfileRepo()
     repo.profiles["default"] = UserProfile(
         id=1,
@@ -114,8 +113,8 @@ def test_repository_default_is_merged_with_settings_for_backward_compatibility()
     profile = ProfileService(repo).resolve_profile(principal=_machine())
 
     assert profile.display_name == "Pete"
-    assert profile.date_of_birth == date(1990, 1, 1)
-    assert profile.goal_weight_kg == settings.USER_GOAL_WEIGHT_KG
+    assert profile.date_of_birth is profile.height_cm is profile.goal_weight_kg is None
+    assert ProfileService(repo).list_profiles(principal=_machine()) == [profile]
 
 
 def test_unknown_non_default_profile_raises_not_found() -> None:

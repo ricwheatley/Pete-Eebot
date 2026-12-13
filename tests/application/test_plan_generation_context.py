@@ -141,7 +141,7 @@ class PersistedProfileSource:
         )
 
 
-def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
+def test_default_snapshot_collects_only_owned_inputs_with_explicit_provenance() -> None:
     source = ReadOnlyDataSource()
     profile_source = PersistedProfileSource()
     assembler = LegacyPlanGenerationContextAssembler(
@@ -157,12 +157,8 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
         profile_slug="persisted-athlete",
     )
     assert context.generation_date == GENERATION_DATE
-    assert context.running_goal == RunningGoal(
-        target_race="marathon",
-        race_date=date(2027, 4, 18),
-        target_time="03:30:00",
-        weight_loss_target_kg=12.0,
-    )
+    assert context.running_goal == RunningGoal()
+    assert context.diagnostics()["observation_scope"] == "owned_only"
     assert context.copy_training_maxes() == TRAINING_MAXES
     assert context.copy_health_observations() == source.health
     assert context.copy_running_observations() == source.running
@@ -182,7 +178,7 @@ def test_assembler_collects_legacy_inputs_with_explicit_provenance() -> None:
     provenance = context.provenance
     assert provenance.athlete_ref.source is PlanGenerationSource.PERSISTED_PROFILE
     assert provenance.generation_date.source is PlanGenerationSource.REQUEST_ARGUMENT
-    assert provenance.running_goal.source is PlanGenerationSource.LEGACY_SETTINGS
+    assert provenance.running_goal.source is PlanGenerationSource.MISSING_UNAVAILABLE
     assert (
         provenance.training_maxes.source
         is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
@@ -620,6 +616,11 @@ class StubAssembler:
         return self.context
 
 
+    def assemble_for_profile(self, *, generation_date: date, profile_id: int):
+        assert profile_id == self.context.athlete_ref.profile_id
+        return self.assemble(generation_date=generation_date)
+
+
 class PlanServiceDalGuard:
     def __init__(self) -> None:
         self.saved: dict[str, Any] | None = None
@@ -637,7 +638,8 @@ class PlanServiceDalGuard:
     ) -> list[dict[str, Any]]:  # pragma: no cover - guard
         raise AssertionError("PlanService must obtain running data from the context")
 
-    def save_full_plan(self, payload: dict[str, Any]) -> int:
+    def save_full_plan_for_profile(self, profile_id: int, payload: dict[str, Any]) -> int:
+        assert profile_id == 9
         self.saved = payload
         return 88
 
@@ -680,7 +682,7 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
 
     monkeypatch.setattr(service.factory, factory_method, build_plan)
 
-    assert getattr(service, service_method)(GENERATION_DATE) == 88
+    assert getattr(service, service_method)(GENERATION_DATE, managed_profile_id=9) == 88
     assert assembler.calls == [GENERATION_DATE]
     assert captured.pop("start_date") == GENERATION_DATE
     assert captured.pop("training_maxes") == TRAINING_MAXES

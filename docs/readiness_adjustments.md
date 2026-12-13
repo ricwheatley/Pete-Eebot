@@ -15,12 +15,9 @@ not re-resolve the current default. `ValidationService.apply_adjustment(...)`
 persists that decision for one explicit plan week.
 
 Readiness history (resting heart rate, sleep, and HRV) comes from
-`ProfileHealthReader` and the authorized source-level health rows. The active
-persisted default can use owned plus authorized null-owned legacy history;
-other persisted profiles use owned rows only; settings-only/null-plan work uses
-only null-owned rows. Owned-over-legacy precedence is applied before daily
-aggregation. Planned/actual muscle volume and adherence remain global, so this
-is a hybrid decision context rather than full profile isolation.
+`ProfileHealthReader` and the authorized source-level health rows. All persisted profiles,
+including the default, use only their owned rows. Settings-only work uses
+only null-owned history. A null plan has no source authority for adherence.
 
 A scoped failure for a profile-owned plan retains the required-read error
 contract. Optional settings/null-plan health failure produces the existing
@@ -71,7 +68,7 @@ The policy version is `READINESS_ADJUSTMENT_POLICY_VERSION` in
 that should be distinguished in audit history.
 
 The source summary names `profile_scoped_health_sources` (or the explicit
-unavailable/legacy-adapter state), not `daily_summary`. Ownership remains at
+`profile_scoped_health_unavailable` state). [18](compatibility_retirement.md) discards mixed adapter history. Ownership remains at
 `training_plans.profile_id`; plan weeks and readiness ledger rows inherit it
 through their existing foreign keys, so Stage 10 adds no redundant schema
 column.
@@ -86,8 +83,8 @@ changes and ledger marker.
 
 ## Export semantics
 
-- A normal export checks `wger_export_log` before readiness assessment. An
-  already-exported week is skipped without plan mutation.
+- Normal export uses the [owned export journal](wger_export_contracts.md).
+  Historical `wger_export_log` rows cannot authorize a skip or replacement.
 - Force overwrite means reassess/apply idempotently and replace or resend the
   wger routine. It does not apply another delta to the current prescription.
 - Dry-run assessment is non-mutating.

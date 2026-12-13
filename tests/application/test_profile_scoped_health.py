@@ -243,3 +243,10 @@ def test_message_scoped_read_failure_keeps_required_failure_contract() -> None:
         orchestrator.get_daily_summary(TARGET)
 
     assert dal.global_health_reads == 0
+
+
+def test_absent_owned_birth_date_cannot_supply_a_body_age():
+    profile = UserProfile(id=7, slug="athlete", display_name="Athlete")
+    row = ProfileHealthReader(_HealthDal(), profile, target_date=TARGET).get_daily_summary(TARGET)
+    assert row["weight_kg"] == 80
+    assert row.get("body_age_years") is None

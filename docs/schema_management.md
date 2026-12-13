@@ -1,7 +1,8 @@
 # Authoritative database schema management
 
 The current head is `20260910_explicit_profile_commands` (revision 39).
-It adds immutable command targets, private recipient bindings, message and
+[18 retirement and recovery](compatibility_retirement.md) keeps all 39 revisions and
+requires no new SQL. Revision 39 adds immutable command targets, private recipient bindings, message and
 delivery journals, nullable job links and unique owned plan receipts. Composite
 ownership checks and retention triggers reject reparenting. All 38 predecessor
 files and checksums remain unchanged. There is no historical backfill.
@@ -48,8 +49,7 @@ backfilled because the previous schema has no authoritative ownership source;
 they remain the null-owned compatibility lane. Profile/date and profile/ID
 indexes support scoped aggregation and explicit-ID updates. Fingerprint and
 client-event uniqueness are split into owned and null-owned partial indexes so
-idempotent retry lookup cannot cross profile boundaries. The application checks
-persisted active-default state before including legacy rows; no username,
+idempotent retry lookup cannot cross profile boundaries. The application now reads only exact owners. No username,
 request metadata, source label, context, or current default is used as a
 migration-time ownership guess.
 

@@ -191,6 +191,10 @@ def test_managed_plan_save_requires_context_owner_and_uses_profile_sibling() -> 
     assert dal.profile_calls == [(41, {"plan_weeks": []})]
     assert dal.legacy_calls == 0
 
+    with pytest.raises(ConflictError, match="explicit owned generation target"):
+        service._save_plan({}, context=matching, managed_profile_id=None)
+    assert dal.legacy_calls == 0
+
     mismatched = SimpleNamespace(athlete_ref=SimpleNamespace(profile_id=42))
     with pytest.raises(ConflictError) as conflict:
         service._save_plan(  # noqa: SLF001 - focused application-boundary proof

@@ -16,8 +16,9 @@ prompt; overwrite it at each closeout and use Git history for earlier versions.
 | 16: Explicit-profile jobs, delivery and coordination | complete | [16.md](16.md) |
 | 17a: Versioned coaching context | complete | [17a.md](17a.md) |
 | 17b: Prescription propagation and coordinator evidence wiring | complete | [17b.md](17b.md) |
+| 18: Retire compatibility decision paths | complete | [18.md](18.md) |
 
-Continue 18 using [the current prompt](next_prompt.md). Carry forward
+Start W03 using [the current prompt](next_prompt.md). Carry forward
 [snapshot v1](../plan_generation_context.md), the [command contract](../profile_command_contracts.md), the dated 15 completion
 and its owned onboarding and repair limits. No additional Wger execution
 or provider deployment is authorized.

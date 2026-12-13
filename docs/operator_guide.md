@@ -67,44 +67,23 @@ Planner experiments are gated by feature flags. See `docs/planner_feature_flags.
 - managed Sunday readiness uses the episode profile, and explicit plan export
   readiness uses the persisted plan owner even after the default changes
 
-Profile-facing plan context, day/week APIs, the browser plan page, weekly
-message, daily export context, target repair, and stored Wger-week replacement
-prefer the authorized/default profile's active plan, then fall back to the
-legacy plan as a whole. They never select another profile by recency. The
-one-argument SQL plan functions and no-profile DAL methods are deliberately
-legacy-only.
+Follow the [18 inventory, preservation and rollback procedure](compatibility_retirement.md).
+Profile plans, previews, replacement and explicit trace reads require exact
+ownership. There is no default-to-legacy selection. Settings-only presentation
+and trace can see only the sole active null plan. Use the application previews,
+never the historical SQL functions. A wrong-owner trace returns the same
+`404 plan_not_found` as a missing plan. Owned percentage repair remains blocked
+before synchronization. No null plan can export.
 
-`GET /plan_decision_trace` accepts an explicit `plan_id`, but knowing an ID does
-not grant access. The API first authenticates the caller and resolves the
-requested or principal-aware default profile, then the DAL filters on the
-persisted `training_plans.profile_id`. A profile can inspect its active or
-historical owned plans. It can inspect a null-owned plan only when it has no
-active owned plan, has no active managed episode conflict, and that plan is the
-sole active legacy fallback. A settings-only identity can inspect only that
-active legacy plan. Missing and wrong-profile IDs deliberately share the same
-`404 plan_not_found` response; diagnostic metadata never establishes ownership.
-
-Trusted internal flows that already derive a plan ID from exact/effective plan
-selection retain their existing methods: readiness calibration, lifecycle and
-strength-test evaluation, plan repair, weekly automation, stored-week
-replacement, and normal Wger export are unchanged. Their explicit IDs are not
-caller-controlled API read inputs.
-
-Nutrition API and browser-console access resolves the authenticated principal's
-requested or default profile before reading or writing any log data. New rows
-store the resolved persisted `user_profiles.id`; settings-only operation keeps
-the null-owned compatibility lane. The active persisted default profile may
-include and update null-owned history alongside its owned rows, while
-non-default profiles cannot access those legacy rows. This decision is checked
-from current persisted `is_default` and `is_active` state, never from a supplied
-slug, source, context, or request metadata.
+Nutrition API and console reads and writes resolve the authenticated principal's
+profile. A persisted profile, including the active default, cannot read or edit
+null history. Trusted settings-only operation selects only unassigned rows.
 
 An explicit nutrition `log_id` is a locator, not authorization. Both the locked
 read and final update carry the ownership predicate. Missing IDs, another
 profile's IDs, and unauthorized legacy IDs all produce the same
 `404 nutrition_log_not_found` response without revealing ownership. Daily
-aggregates union the default profile's owned and legacy rows once; other
-profiles aggregate only owned rows. Existing public nutrition DTOs omit
+aggregates count only the selected owner's rows. Public responses omit
 `profile_id`.
 
 Scheduled and CLI-driven messaging uses the retained command profile. `pete message --summary`, `pete
@@ -117,24 +96,16 @@ Health, nutrition and running rows with no owner are excluded from profile
 jobs. Missing authority stops the job. Optional unavailable data cannot be
 replaced with global history.
 
-The following mixed-read compatibility rules apply outside the command boundary.
-
-For an active persisted default, health reads combine its owned observations
-with authorized null-owned legacy history. An owned observation wins over a
-legacy observation at the same natural key; legacy fields fill only genuinely
-missing owned metrics. Settings-only operation (`id=None`) reads only the
-null-owned lane, and a non-default profile reads only its owned lane. The DAL
-rechecks current persisted active/default state before granting legacy access,
-so changing or deactivating the default cannot grant the new default the
-former default's rows.
+The same policy applies outside commands. Health fields and race goals
+remain missing when the athlete has no value. Review [goal migration](profile_running_goal_migration.md)
+before generating new blocks. Legacy data never fills gaps.
 
 The health natural keys are date for `withings_daily`, Withings group ID for
 `withings_measure_groups`, metric/device/timestamp for Apple `DailyMetric`, and
 device/date for Apple heart-rate and sleep summaries. Separate partial unique
 indexes make ingestion idempotent within each ownership lane while allowing an
 owned row and a legacy row to coexist. Distinct authorized observations retain
-their prior aggregate semantics; identical natural keys are counted once with
-owned precedence.
+their prior aggregate semantics; identical natural keys are counted once within that owner.
 
 If profile resolution or a profile-aware nutrition or optional health query
 fails, the affected optional content is omitted under the existing resilience
@@ -149,11 +120,8 @@ legacy plans remain settings-only. A profile-scoped health failure never falls
 back to a global summary: optional decisions use their existing insufficient-
 data behavior and required managed decisions fail under the existing contract.
 
-Structured planning runs use `Workout.profile_id`. Outside commands, the active persisted default
-may combine owned runs with null-owned legacy runs. Non-default and inactive
-profiles receive only owned runs; settings-only planning receives only legacy
-runs. Access is recalculated from current default/active state, so changing or
-deactivating the default never exposes a former default's owned runs. Apple
+Structured planning runs use exact `Workout.profile_id` on every route.
+Settings-only readers receive only unassigned runs. Apple
 `workout_id` is the provider natural identity and primary key. Exact identity
 collisions resolve to the existing row without reassignment; distinct UUIDs on
 the same date remain distinct, regardless of matching distance or activity
@@ -178,13 +146,9 @@ facts. Profile-facing health instead derives directly from authorized source
 rows and computes body age from that scoped history; it never wraps or reads a
 globally mixed derived row.
 
-The unrestricted nutrition and health summary/history methods are retained
-only for trusted legacy compatibility adapters and offline analytics that are
-genuinely non-profile-specific. The global refresh routines still maintain
-`daily_summary` and `body_age_daily` for those contracts. They are not used to
-produce scheduled, CLI, preview, Telegram, profile-aware API, managed planning,
-calibration, or readiness health output. The deferred Wger prescription work is tracked
-in `docs/wger_prescription_correctness_roadmap.md`.
+The mixed health readers have been removed. No-profile nutrition adapters
+are restricted to null rows. Keep all warehouse access separate from personal
+work. See [18](compatibility_retirement.md) for the inventory and recovery.
 
 ## 2. First-Time Setup
 
@@ -796,7 +760,7 @@ Important:
 
 - this changes future plan generation, not already persisted workouts
 - because initial episode and legacy selection are random, adding one exercise does not guarantee selection; an existing managed episode never swaps its persisted assignment automatically
-- the adaptive cap starts at `2` and is stored in `exercise_difficulty_unlock_state`
+- the adaptive cap starts at `2` and changes through [scoped grants](strength_completion_contracts.md)
 - if you want a fixed accessory prescription, change `PlanFactory` instead of just editing the pool
 
 ### 8.4 Change Core Movements
@@ -939,58 +903,16 @@ That file controls:
 - assistance set and rep defaults
 - core set and rep defaults
 
-### 8.8 Change Training Maxes
+### 8.8 Review training maxima
 
-This is a DB edit.
-
-Managed strength episodes use the latest profile-owned value per lift, then the
-latest null-profile legacy value for any missing lift. Unmanaged generation uses
-only null-profile legacy rows.
-
-Inspect current TMs:
-
-```sql
-SELECT DISTINCT ON (lift_code)
-       lift_code,
-       tm_kg,
-       source,
-       measured_at
-FROM training_max
-WHERE profile_id IS NULL
-ORDER BY lift_code, measured_at DESC;
-```
-
-Add or update a TM:
-
-```sql
-INSERT INTO training_max (lift_code, tm_kg, source, measured_at)
-VALUES ('bench', 97.5, 'manual-adjustment', CURRENT_DATE)
-ON CONFLICT (lift_code, measured_at) WHERE profile_id IS NULL
-DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;
-```
-
-For a managed profile, supply its persisted ID explicitly:
-
-```sql
-INSERT INTO training_max (profile_id, lift_code, tm_kg, source, measured_at)
-VALUES (42, 'bench', 97.5, 'manual-adjustment', CURRENT_DATE)
-ON CONFLICT (profile_id, lift_code, measured_at) WHERE profile_id IS NOT NULL
-DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;
-```
-
-Operator note:
-
-- there is a `strength_test_result` table
-- managed block generation evaluates only the assessment plan linked through
-  the episode's authoritative Stage 0 row; a newer test plan for another
-  profile is not selected
-- after you log the AMRAP test week and run sync, managed generation writes
-  profile-owned `strength_test_result` rows and upserts profile-owned
-  `training_max` rows with source `AMRAP_EPLEY`; legacy evaluation writes rows
-  with `profile_id IS NULL`
-- if a workout log arrives late or you correct reps/weight and rerun plan generation, Pete updates the same `strength_test_result` / `training_max` rows for that test week
-- if you want to override a managed automatic TM manually, insert a newer row
-  for that `profile_id`; a legacy row is only its fallback
+Use [leased assessment evidence](wger_evidence_contracts.md) and
+[the scoped strength policy](scoped_strength_facts.md). The linked Stage 0
+plan and exact input revisions govern managed assessment. Check the
+profile, connection, window coverage, omissions and exercise UUIDs before
+requesting reassessment. Exact retries preserve the original observation time.
+Changed inputs can require reassessment. Manual rows, unverified historical
+values and null-owned maxima cannot supply missing lifts. Neither loaded route
+has an onboarding exemption. Do not edit assessment rows or bypass quarantine.
 
 ## 9. Adding New Exercises to the Catalogue
 
@@ -1149,7 +1071,7 @@ Fix:
 Cause:
 
 - you changed metadata after the plan was already generated
-- or the exercise is rated above the current adaptive cap in `exercise_difficulty_unlock_state`
+- or the exercise is rated above the current profile cap in `strength_difficulty_current`
 
 Fix:
 
@@ -1209,10 +1131,10 @@ DB tables you will most likely touch:
 - `training_max`
 - `strength_test_result`
 - `exercise_programming_metadata`
-- `exercise_difficulty_unlock_state`
+- `strength_difficulty_current` and `strength_difficulty_grants`
 - `wger_exercise`
 - `wger_category`
-- `wger_export_log`
+- `wger_export_weeks` and `wger_export_intents`
 - `plan_readiness_adjustments`
 
 ## 14. Practical Default Advice
@@ -1220,5 +1142,5 @@ DB tables you will most likely touch:
 If you only remember three operating rules, use these:
 
 1. Change the DB for one-off plan edits. Change the code for generator behaviour.
-2. Update `training_max` before generating blocks if you care about target kg values.
+2. Verify current assessed maxima for the exact owner before generating loaded plans.
 3. When replacing the canonical lifts system-wide, update both `schedule_rules.py` and the SQL function surfaces that still encode the current big four.

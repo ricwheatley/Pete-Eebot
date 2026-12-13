@@ -24,11 +24,6 @@ class StubDal:
         assert profile_id == 41
         return ["day", "exercise_name"], [["Mon", "Profile Bench"]]
 
-    def get_plan_decision_trace(self, plan_id: int, week_number: int):
-        assert plan_id == 9
-        assert week_number == 2
-        return [{"week_number": 2, "stage": "constraint_heavy_strength_run_quality", "reason_code": "constraint_applied"}]
-
     def get_plan_decision_trace_for_profile(
         self,
         profile_id: int | None,
@@ -73,11 +68,15 @@ def test_load_day_context_returns_normalized_rows() -> None:
     assert rows[0]["exercise_name"] == "Squat"
 
 
-def test_decision_trace_for_week_reads_persisted_trace() -> None:
-    payload = PlanReadModel(StubDal()).decision_trace_for_week(plan_id=9, week_number=2)
-    assert payload["plan_id"] == 9
-    assert payload["week_number"] == 2
-    assert payload["trace"][0]["stage"] == "constraint_heavy_strength_run_quality"
+def test_console_missing_profile_service_cannot_use_unrestricted_trace():
+    from pete_e.application.web_console import WebConsoleReadModel
+    from pete_e.domain.auth import trusted_profile_reader
+
+    console = WebConsoleReadModel(
+        metrics_service=None, nutrition_service=None, plan_service=None, status_service=None
+    )
+    with pytest.raises(RuntimeError, match="Profile service"):
+        console.plan(target_date=date(2026, 9, 7), principal=trusted_profile_reader("test"))
 
 
 def test_profile_decision_trace_preserves_an_authorized_empty_trace() -> None:
@@ -133,7 +132,6 @@ def test_api_plan_service_fails_safely_when_profile_authorization_is_unavailable
         )
 
 
-def test_trusted_legacy_trace_method_signature_and_behavior_remain_unchanged() -> None:
-    payload = PlanService(StubDal()).decision_trace(plan_id=9, week_number=2)
-
-    assert payload["trace"][0]["stage"] == "constraint_heavy_strength_run_quality"
+def test_trace_services_have_no_unrestricted_adapter() -> None:
+    assert not hasattr(PlanService, "decision_trace")
+    assert not hasattr(PlanReadModel, "decision_trace_for_week")

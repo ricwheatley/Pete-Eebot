@@ -63,23 +63,12 @@ is recoverable only when the plan's persisted owner also matches the episode.
 Null-owned, wrong-profile, inactive, orphaned, ambiguous, or wrongly linked
 plans fail explicitly rather than being adopted or reparented.
 
-Profile-facing presentation uses a whole-plan fallback: the authorized or
-default profile's active plan first, otherwise the active legacy plan. It never
-merges plans or selects another profile. If that profile has an active managed
-episode, a missing or stage-disagreeing exact plan is a lifecycle conflict and
-the legacy fallback is not used. Legacy no-profile methods and the one-argument
-`sp_plan_for_day(DATE)` / `sp_plan_for_week(DATE)` functions read only null-owned
-plans; two-argument overloads implement profile-over-legacy selection.
-
-Explicit profile-facing plan-ID reads apply a separate persisted-owner check.
-An ID is a locator rather than proof of authorization: active and historical
-profile-owned rows require an exact `training_plans.profile_id` match, and
-metadata cannot override that owner. A null-owned row is available only when it
-is the sole active legacy plan and the resolved profile has neither an active
-owned plan nor an active managed episode. Settings-only identity has access only
-to that active legacy row. Missing and unauthorized IDs use one public
-`404 plan_not_found` response. Trusted lifecycle, readiness, replacement, and
-export paths keep their internally derived plan-ID reads.
+[Delivery 18](compatibility_retirement.md) requires exact persisted ownership
+for presentation, start-date lookup, explicit trace and stored-week selection.
+An absent plan stays absent. An inconsistent active episode is a conflict.
+Settings-only presentation and trace are limited to the sole active null plan.
+Missing and unauthorized trace IDs share `404 plan_not_found`. Neither SQL
+preview overload is used by the runtime. Export requires an owned plan.
 
 The Stage 5 migration backfills ownership only through the authoritative
 episode -> stage -> generated plan link. Unlinked historical plans, including
@@ -124,7 +113,7 @@ blocks managed assessment instead of reading global logs. Ineligible historical
 owned TMs and null-owned fallback are excluded for every persisted profile.
 
 Historical rows are deliberately not backfilled. Null-profile rows remain the
-legacy global history. Unmanaged callers retain globally latest test-week
+legacy global history. Local legacy callers retain latest null-plan test-week
 selection plus null-profile test-result and TM writes.
 
 ## Stable semantic slots
@@ -145,7 +134,8 @@ random sampling behavior.
 
 `pete lets-begin` now creates the episode, all four planned stages, the stable
 slot assignments, and the Stage 0 compatibility plan under the existing plan
-generation lock. It refuses to replace or adopt an active legacy plan.
+generation lock. Only an existing active plan for that exact owner can block a new start.
+Null and other profiles’ plans stay separate.
 
 Sunday rollover follows:
 
@@ -184,18 +174,11 @@ and coordinates newly generated blocks. Assistance counts can change while
 the assigned exercises and difficulties remain fixed. Existing plans survive. The old `training_cycle` and `training_blocks` tables are not
 authoritative and are retained only for later cleanup.
 
-Health and structured running now have profile-scoped readers, including
-planning and readiness paths (Stages 9-11). Actual strength/adherence evidence,
-exercise difficulty and remaining strength-derived consumers remain transitional.
-13a/13b/14 now own Wger source identity, exports and raw evidence/assessment inputs;
-new owned imports are not projected into the old global strength views.
-Deliverable 12 withholds strength from profile workout reports and gates
-unscoped browser/API commands; it does not change assessment algorithms. Profile-aware readers now
-cover lifecycle, weekly calibration, metrics/plan APIs, browser plan
-presentation, weekly messages, daily export context, active target repair, and
-stored-week replacement. Stage 5 does not add a general coaching-decision
-architecture, capability freshness, generalized profile-scoped observations, a
-Session aggregate, or prescription/outcome linkage.
+Health and structured running use exact-owner rows. [Scoped strength](scoped_strength_facts.md)
+supplies eligible workload and volume comparisons. Profile reports distinguish
+unavailable evidence from zero. See [18](compatibility_retirement.md) for
+retained objects and the unsupported owned repair path. Broader session and
+outcome linkage and calendar progression policy remain separate.
 
 The [15 completion contract](strength_completion_contracts.md) distinguishes an
 operator's report that an exact prescribed exercise occurrence was completed from

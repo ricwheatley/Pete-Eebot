@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from pete_e.domain.command_target import current_target
 from pete_e.domain.plan_generation_context import (
     AthleteReference,
     PlanGenerationInputProvenance,
@@ -46,6 +47,9 @@ class RunningGoalResolver:
     def resolve(self, athlete_ref: AthleteReference) -> ResolvedRunningGoal:
         """Prefer the profile row and never merge its nullable fields."""
 
+        target = current_target()
+        if target is not None and target.profile_id != athlete_ref.profile_id:
+            raise ValueError("Running goal is outside the command target")
         if athlete_ref.profile_id is not None and self._repository is not None:
             persisted = self._repository.get_for_profile(athlete_ref.profile_id)
             if persisted is not None:
@@ -58,30 +62,13 @@ class RunningGoalResolver:
                         record_count=1,
                     ),
                 )
-            detail = (
-                "no persisted running-goal row for athlete profile; "
-                "using global settings fallback"
-            )
-            record_count = 0
-        elif athlete_ref.profile_id is None:
-            detail = (
-                "athlete profile has no persisted ID; using global settings fallback"
-            )
-            record_count = None
-        else:
-            detail = (
-                "running-goal repository is unavailable; using global settings fallback"
-            )
-            record_count = None
-
-        from pete_e.domain.command_target import current_target
-        if current_target() is not None:
+        if athlete_ref.profile_id is not None:
             return ResolvedRunningGoal(
                 running_goal=RunningGoal(),
                 provenance=PlanGenerationInputProvenance(
                     source=PlanGenerationSource.MISSING_UNAVAILABLE,
                     available=False,
-                    detail="No owned running goal available for this command",
+                    detail="No owned running goal available",
                     record_count=0,
                 ),
             )
@@ -90,8 +77,8 @@ class RunningGoalResolver:
             provenance=PlanGenerationInputProvenance(
                 source=PlanGenerationSource.LEGACY_SETTINGS,
                 available=True,
-                detail=detail,
-                record_count=record_count,
+                detail="athlete profile has no persisted ID; using settings",
+                record_count=None,
             ),
         )
 

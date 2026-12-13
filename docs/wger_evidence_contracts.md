@@ -180,8 +180,8 @@ plan ownership, current bindings/defaults or export history to exempt a row.
 
 `source_assessment_id` starts null. Profile TM readers exclude owned rows without
 that provenance, so the old values cannot silently continue as authoritative
-managed maxima. Legacy null-owned TM eligibility is unchanged and remains 15's
-explicit policy decision. Existing compatibility owned-write ports can retain
+managed maxima. [15](scoped_strength_facts.md) excludes null-owned maxima for every
+persisted profile. [18](compatibility_retirement.md) retains only separate local legacy use. Existing compatibility owned-write ports can retain
 unverified values but cannot overwrite a verified result/TM; they do not make a
 value eligible. The only operational managed writer is the atomic assessment path.
 

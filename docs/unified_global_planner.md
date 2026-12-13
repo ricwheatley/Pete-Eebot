@@ -16,6 +16,9 @@ reads the same frozen inputs once for all four budgets. The optional legacy
 `ContextAssembler` remains a separately tested adapter. Production never
 calls it or discovers replacement sources when evidence is insufficient.
 Direct factory calls without a snapshot use explicit missing-snapshot defaults.
+[18](compatibility_retirement.md) excludes unassigned history and settings
+goals for all persisted selections. Only an explicit command or managed owner
+can persist those inputs. Existing baselines and trace identifiers survive.
 
 The inclusive cutoff precedes both plan start and any retained command day.
 All weeks share it. Running durability, race proximity and recovery use that

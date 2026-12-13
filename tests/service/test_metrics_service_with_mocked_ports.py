@@ -166,7 +166,11 @@ def _principal():
 
 
 def test_daily_summary_adds_units_sources_and_quality():
-    payload = MetricsService(CoachDal()).daily_summary("2024-01-08")
+    class HealthDal(CoachDal):
+        def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+            return [self.get_daily_summary(end_date)]
+
+    payload = MetricsService(HealthDal()).daily_summary_for_profile("2024-01-08", principal=_principal())
 
     assert payload["metrics"]["weight_kg"]["unit"] == "kg"
     assert payload["metrics"]["weight_kg"]["source"] == "withings_or_body_age"

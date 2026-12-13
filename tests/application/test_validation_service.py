@@ -44,6 +44,11 @@ class StubDal(MockableDal):
         return list(self._historical_rows)
         """Perform get historical data."""
 
+    def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+        if profile_id is not None:
+            raise AssertionError("unexpected owner")
+        return self._historical_rows
+
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
         return self._plan
         """Perform get active plan."""
@@ -167,7 +172,8 @@ def test_validation_service_applies_adjustment(monkeypatch: pytest.MonkeyPatch) 
 
     decision = service.apply_adjustment(assessed)
 
-    assert captured["rows"] == hist
+    assert [r["date"] for r in captured["rows"]] == sorted(r["date"] for r in hist)
+    assert all(r["hr_resting"] == 50.0 for r in captured["rows"])
     assert captured["week"] == week_start
     assert isinstance(captured["plan_context"], PlanContext)
     assert captured["plan_context"].plan_id == 5

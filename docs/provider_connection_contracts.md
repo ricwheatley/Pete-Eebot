@@ -234,8 +234,9 @@ explicit transition, UUID catalog check, retry keys, lost responses and recovery
 window coverage into separate evidence tables. Scoped empty imports retain other
 sources and all legacy history; managed assessment/calibration use leased owned
 inputs. Pre-14 owned results/TMs are retained and quarantined without attribution.
-15 still owns derived facts, remaining consumers and legacy TM eligibility;
-additional Wger execution stays disabled until all applicable gates pass. Legacy
+[15](scoped_strength_facts.md) excludes legacy TMs for every persisted profile.
+[18](compatibility_retirement.md) excludes mixed derived readers. Additional
+Wger execution stays disabled. Legacy
 strength views do not include the new owned imports. W02 UUID rules remain
 unknown-only production seeds; empty repetition evidence never proves zero activity.
 [Scoped strength](scoped_strength_facts.md) governs reports.

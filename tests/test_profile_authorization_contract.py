@@ -127,18 +127,14 @@ class _ProfileRepository:
 
 
 class _NutritionDal:
-    def __init__(self, *, default_profile_id: int = 10) -> None:
-        self.default_profile_id = default_profile_id
+    def __init__(self) -> None:
         self.rows: dict[int, dict] = {}
         self.next_id = 1
         self.profile_calls: list[tuple] = []
 
     def _allowed(self, row: dict, profile_id: int | None) -> bool:
         owner = row.get("profile_id")
-        return owner == profile_id or (
-            owner is None
-            and (profile_id is None or profile_id == self.default_profile_id)
-        )
+        return owner == profile_id
 
     def insert_nutrition_log_for_profile(self, profile_id, record):
         self.profile_calls.append(("insert", profile_id))
@@ -590,7 +586,7 @@ def test_nutrition_omitted_profile_is_principal_aware_and_global_readers_may_sel
         assert ctx.nutrition_dal.rows[response.json()["id"]]["profile_id"] == 20
 
 
-def test_default_profile_gets_legacy_plus_owned_without_double_counting(contract_context) -> None:
+def test_default_profile_cannot_read_or_modify_legacy(contract_context) -> None:
     ctx = contract_context
     service = NutritionService(ctx.nutrition_dal)
     legacy = service.log_macros_for_profile(
@@ -626,16 +622,15 @@ def test_default_profile_gets_legacy_plus_owned_without_double_counting(contract
     )
 
     assert owned.status_code == 200
-    assert alice_summary.json()["meals_logged"] == 2
-    assert alice_summary.json()["total_protein_g"] == 40.0
+    assert alice_summary.json()["meals_logged"] == 1
+    assert alice_summary.json()["total_protein_g"] == 30.0
     assert bob_summary.json()["meals_logged"] == 0
     assert _error_contract(denied_legacy_update) == (
         404,
         "nutrition_log_not_found",
         "Nutrition log not found.",
     )
-    assert default_legacy_update.status_code == 200
-    assert default_legacy_update.json()["protein_g"] == 15.0
+    assert _error_contract(default_legacy_update) == _error_contract(denied_legacy_update)
 
 
 def test_coach_state_nutrition_context_uses_the_authorized_profile_scope(

@@ -392,7 +392,7 @@ class LegacyPlanGenerationContextAssembler:
             raise ValueError(
                 "managed strength generation could not resolve its persisted profile"
             ) from exc
-        if profile is None or profile.id != profile_id:
+        if profile is None or profile.id != profile_id or not profile.is_active:
             raise ValueError(
                 "managed strength generation could not resolve its persisted profile"
             )

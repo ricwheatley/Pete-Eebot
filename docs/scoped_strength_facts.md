@@ -159,7 +159,7 @@ only describes the selected policy. New blocks use [17b coordination](unified_gl
 | Generation context, goal state and TM dates | Current owned TMs for every persisted profile; no null fallback, including a missing scoped port. Retained context enums still decode historical diagnostics. |
 | Optional `ContextAssembler` | Accepts a separately supplied `ProfileStrengthReader`; absent/failed input never calls global strength/TM/adherence DAL ports. Unknown strength workload is null with insufficient-data flags. Cutoff is the day before generation. Production instead projects the assembled snapshot and its leased strength window directly. |
 | Difficulty consumers | New factory/episode selections use exact-profile reported-completion state, or cap 2 with explicit unavailability. Existing prescriptions remain stable. |
-| Legacy DAL lift/volume/overview helpers and warehouse refreshes | Retained trusted compatibility/diagnostic adapters; no scoped consumer falls back to them. Explicit null assessment/calibration remain legacy, unverified lanes. Removal remains 18. |
+| Legacy DAL and warehouse | [18](compatibility_retirement.md) removed mixed readers and date-based unlock inference. Shared refreshes remain operator analytics. Explicit local null-plan lift history, assessment and calibration stay unverified and separate. |
 
 Revision `20260909_scoped_strength_completion` adds retained reports, correction
 pointers and scoped difficulty grants using the authoritative runner. All prior

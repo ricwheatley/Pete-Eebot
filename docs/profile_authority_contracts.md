@@ -1,4 +1,6 @@
-# Initial authority and rollout contracts
+# Profile authority and rollout contracts
+
+[Delivery 18 inventory and cutover](compatibility_retirement.md) governs all retained exceptions.
 
 15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
 Operator reports establish exact owned prescription completion; Wger observations
@@ -44,8 +46,7 @@ Public metrics overview, daily summary, health history and normal coach-state
 construction disable the narrow global strength join. Existing null/missing
 metric representations apply. Trusted in-process machine composition can still
 supply a profile-bound health reader for scheduled compatibility output; browser
-callers cannot substitute a resolved profile or reader. Retire that global
-strength compatibility in 15, along with its consumers.
+callers cannot substitute a resolved profile or reader. The optional strength reader now uses only leased scoped facts.
 
 ### Command authority after 16
 
@@ -68,9 +69,9 @@ personal goals or global strength history, even for a current default.
 
 | Data family | Current permitted null-owned access | Owner of remaining work |
 | --- | --- | --- |
-| Health and structured Apple running | Settings-only ID reads null rows; active persisted default combines owned and null rows; other profiles read owned rows only. DAL checks persisted default/active state. Deduplicate before aggregation. | 13a stable ingestion sources; 18 retirement |
-| Nutrition | Same active-default/settings-only read lane; updates check persisted owner/default eligibility and known IDs do not bypass it. | 16 explicit automation targets; 18 retirement |
-| Plans | Effective whole-plan legacy fallback only without an owned active plan or managed episode; explicit IDs require persisted owner or sole active eligible legacy plan. No merge or adoption of historical plans by metadata. | 18 retirement |
+| Health and structured Apple running | Settings-only reads null. Every persisted profile reads owned rows only before aggregation. | 18 exact selection |
+| Nutrition | Same rule for summaries, duplicate detection, reads and locked updates. | 18 exact selection |
+| Plans | Settings-only presentation and trace use the sole active null plan. Persisted IDs require exact ownership even without an owned plan. | 18 exact selection |
 | Training maxima | Source-verified owned values first; 14 retains/quarantines unproven historical owned values. 15 excludes null-owned values from every persisted profile; only exact current source-assessment values are eligible. | 15 policy in scoped_strength_facts.md; no default-based ownership inference |
 | Wger logs, strength actuals/adherence/difficulty | Legacy history has no proven profile ownership. 15 restores eligible source-owned repetitions and external-volume proxies; global personal unlocks are excluded; explicit reported completion feeds scoped grants. | 14 evidence foundation; 15 reported completion and personal unlock state |
 
@@ -150,8 +151,7 @@ Retain shared provider, token-refresh, warehouse and resource locks until the
 resources they protect are actually separated. See [16](profile_command_contracts.md) for the lock inventory.
 17a defines snapshot provenance, cutoffs and availability.
 [17b](unified_global_planner.md) projects finalized prescriptions into
-storage, previews, traces and Wger payloads. Diagnostics grant no authority. 18 retires legacy
-paths only after migration/retention/rollback evidence. No activation, deployment,
+storage, previews, traces and Wger payloads. Diagnostics grant no authority. 18 retires mixed application reads on the existing schema. No activation, deployment,
 provider mutation or historical reassignment is authorized by this document.
 
 ## 14 evidence boundary

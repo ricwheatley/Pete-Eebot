@@ -453,10 +453,11 @@ def test_retry_after_plan_save_before_link_recovers_without_duplicate_plan() -> 
     assert len(plan_service.block_calls) == 1
 
 
-def test_start_refuses_legacy_active_plan_and_manual_plan_refuses_episode() -> None:
+def test_start_refuses_owned_active_plan_and_manual_plan_refuses_episode() -> None:
     service, _, _, store = _service()
     store.active_plan = {
         "id": 9,
+        "profile_id": 41,
         "start_date": date(2023, 12, 4),
         "weeks": 4,
         "metadata": {},
@@ -472,14 +473,15 @@ def test_start_refuses_legacy_active_plan_and_manual_plan_refuses_episode() -> N
     assert manual.value.code == "active_strength_episode"
 
 
-def test_other_profiles_active_plan_neither_blocks_start_nor_drives_retry() -> None:
+@pytest.mark.parametrize("other_owner", [None, 77])
+def test_unrelated_active_plan_neither_blocks_start_nor_drives_retry(other_owner) -> None:
     service, _, plan_service, store = _service()
     other_plan = {
         "id": 900,
         "start_date": date(2024, 1, 1),
         "weeks": 4,
         "is_active": True,
-        "profile_id": 77,
+        "profile_id": other_owner,
         "metadata": {},
     }
     store.active_plan = other_plan

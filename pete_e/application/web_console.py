@@ -11,7 +11,6 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
-from pete_e.api_routes.logs_webhooks import read_recent_log_lines
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.infrastructure.cron_manager import CRON_CSV
@@ -325,33 +324,21 @@ class WebConsoleReadModel:
         *,
         target_date: date,
         week_view: str = "current",
-        principal: AuthenticatedPrincipal | None = None,
+        principal: AuthenticatedPrincipal,
     ) -> dict[str, Any]:
         week_start = current_week_start(target_date)
         selected_view = "next" if str(week_view).strip().lower() == "next" else "current"
         if selected_view == "next":
             week_start = week_start + timedelta(days=7)
-        profile_id = None
-        profile_resolved = False
-        if principal is not None and self._profile_service is not None:
-            profile_id = self._profile_service.resolve_profile(
-                None,
-                principal=principal,
-            ).id
-            profile_resolved = True
-        if profile_id is None:
-            context = _safe_load(
-                lambda: self._metrics_service.plan_context(week_start.isoformat()),
-                {"active_plan": None, "data_quality": "unavailable"},
-            )
-        else:
-            context = _safe_load(
-                lambda: self._metrics_service.plan_context(
-                    week_start.isoformat(),
-                    profile_id=profile_id,
-                ),
-                {"active_plan": None, "data_quality": "unavailable"},
-            )
+        if self._profile_service is None:
+            raise RuntimeError("Profile service is required for plan reads")
+        profile_id = self._profile_service.resolve_profile(None, principal=principal).id
+        context = _safe_load(
+            lambda: self._metrics_service.plan_context(
+                week_start.isoformat(), profile_id=profile_id
+            ),
+            {"active_plan": None, "data_quality": "unavailable"},
+        )
 
         active_plan = context.get("active_plan") if isinstance(context.get("active_plan"), dict) else {}
         active_plan_start = None
@@ -365,37 +352,20 @@ class WebConsoleReadModel:
                 except ValueError:
                     active_plan_start = None
 
-        if profile_id is None:
-            week_plan = _safe_load(
-                lambda: self._plan_service.for_week(week_start.isoformat()),
-                {"columns": [], "rows": [], "status": "unavailable"},
-            )
-        else:
-            week_plan = _safe_load(
-                lambda: self._plan_service.for_week(
-                    week_start.isoformat(),
-                    profile_id=profile_id,
-                ),
-                {"columns": [], "rows": [], "status": "unavailable"},
-            )
+        week_plan = _safe_load(
+            lambda: self._plan_service.for_week(week_start.isoformat(), profile_id=profile_id),
+            {"columns": [], "rows": [], "status": "unavailable"},
+        )
 
         plan_id = active_plan.get("id") if active_plan else None
         week_number = context.get("current_week_number")
         if plan_id and week_number:
-            def load_trace() -> dict[str, Any]:
-                if profile_resolved:
-                    return self._plan_service.decision_trace_for_profile(
-                        profile_id=profile_id,
-                        plan_id=int(plan_id),
-                        week_number=int(week_number),
-                    )
-                return self._plan_service.decision_trace(
+            trace = _safe_load(
+                lambda: self._plan_service.decision_trace_for_profile(
+                    profile_id=profile_id,
                     plan_id=int(plan_id),
                     week_number=int(week_number),
-                )
-
-            trace = _safe_load(
-                load_trace,
+                ),
                 {
                     "plan_id": plan_id,
                     "week_number": week_number,
@@ -640,6 +610,8 @@ class WebConsoleReadModel:
             requested_lines = 200
         safe_lines = max(1, min(requested_lines, 1000))
         try:
+            from pete_e.api_routes.logs_webhooks import read_recent_log_lines
+
             payload = read_recent_log_lines(safe_lines)
         except HTTPException as exc:
             return {

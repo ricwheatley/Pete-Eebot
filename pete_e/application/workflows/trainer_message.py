@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pete_e.domain.command_target import current_target, local_today
+from pete_e.domain.command_target import local_today
 
 from dataclasses import dataclass
 from datetime import date
@@ -30,15 +30,14 @@ class TrainerMessageWorkflow:
     def build_message_context(self, message_date: date | None = None) -> TrainerMessageContext:
         target = message_date or local_today(date.today)
         try:
-            reader = self.dal
-            command = current_target()
-            if command is not None:
-                from pete_e.application.profile_health import ProfileHealthReader
-                from pete_e.infrastructure.profile_repository import PostgresProfileRepository
-                profile = PostgresProfileRepository(self.dal.pool).get_default_profile()
-                if profile is None:
-                    raise DataAccessError("Command profile is unavailable")
-                reader = ProfileHealthReader(self.dal, profile, target_date=target)
+            from pete_e.application.composition import provide_profile_service
+            from pete_e.application.profile_health import ProfileHealthReader
+            from pete_e.domain.auth import trusted_profile_reader
+
+            profile = provide_profile_service(dal=self.dal).resolve_profile(
+                principal=trusted_profile_reader("trainer-message")
+            )
+            reader = ProfileHealthReader(self.dal, profile, target_date=target)
             metrics = metrics_service.get_metrics_overview(reader, reference_date=target)
         except ApplicationError:
             raise

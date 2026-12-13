@@ -207,8 +207,8 @@ def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_rea
             None,
             target_date,
         )
-        assert default_summary["meals_logged"] == 2
-        assert default_summary["protein_g"] == 80
+        assert default_summary["meals_logged"] == 1
+        assert default_summary["protein_g"] == 40
         assert other_summary["meals_logged"] == 1
         assert settings_summary["meals_logged"] == 1
         assert [
@@ -219,11 +219,10 @@ def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_rea
             )
         ] == [other_owned["id"]]
 
-        dal.update_nutrition_log_for_profile(
-            default_profile_id,
-            legacy["id"],
-            {"protein_g": 41},
-        )
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(default_profile_id, legacy["id"], {"protein_g": 41})
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log(default_owned["id"], {})
         dal.update_nutrition_log_for_profile(
             default_profile_id,
             default_owned["id"],
@@ -262,12 +261,12 @@ def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_rea
                 legacy["id"],
                 {"protein_g": 50},
             )
-        moved_default = dal.update_nutrition_log_for_profile(
-            other_profile_id,
-            legacy["id"],
-            {"protein_g": 50},
-        )
-        assert moved_default["protein_g"] == 50
+        with pytest.raises(KeyError):
+            dal.update_nutrition_log_for_profile(other_profile_id, legacy["id"], {"protein_g": 50})
+        assert dal.update_nutrition_log(legacy["id"], {})["protein_g"] == 40
+        assert dal.get_nutrition_daily_summaries_for_profile(
+            other_profile_id, target_date, target_date
+        )[0]["meals_logged"] == 1
 
         postgres_connection.execute(
             "UPDATE user_profiles SET is_active = false WHERE id = %s",
@@ -281,7 +280,7 @@ def test_profile_nutrition_ownership_summaries_updates_and_legacy_access_use_rea
             )
 
 
-def test_scheduled_summary_combines_default_owned_and_legacy_but_excludes_other_profile(
+def test_scheduled_summary_excludes_legacy_and_other_profile(
     postgres_connection,
 ) -> None:
     pool = _SingleConnectionPoolPort(postgres_connection)
@@ -350,8 +349,8 @@ def test_scheduled_summary_combines_default_owned_and_legacy_but_excludes_other_
         message = orchestrator.build_daily_summary_message(target_date)
 
         assert message == (
-            "Base summary\n\nYesterday you logged 1164 kcal with macros at "
-            "80g protein, 130g carbs, and 36g fat."
+            "Base summary\n\nYesterday you logged 582 kcal with macros at "
+            "40g protein, 65g carbs, and 18g fat."
         )
         assert coach_profiles == [default_profile_id]
         assert message_dal.global_reads == 0
@@ -618,12 +617,11 @@ def test_profile_running_ingestion_selection_and_authoritative_handoff_use_real_
         )
 
         assert {str(row["workout_id"]) for row in default_rows} == {
-            *legacy_ids,
             original_default_run,
         }
         assert [str(row["workout_id"]) for row in other_rows] == [other_run]
         assert {str(row["workout_id"]) for row in settings_rows} == set(legacy_ids)
-        assert len(default_rows) == 4
+        assert len(default_rows) == 1
         assert {row["workout_date"] for row in default_rows} == {target}
 
         preserved = postgres_connection.execute(
@@ -675,7 +673,6 @@ def test_profile_running_ingestion_selection_and_authoritative_handoff_use_real_
             original_default_run
         ]
         assert {str(row["workout_id"]) for row in moved_default} == {
-            *legacy_ids,
             other_run,
         }
 
@@ -812,8 +809,8 @@ def test_profile_health_sources_coexist_deduplicate_and_follow_default_authoriza
         settings_row = dal.get_health_history_for_profile(None, target, target)[0]
 
         assert default_row["weight_kg"] == 80
-        assert default_row["body_fat_pct"] == 20
-        assert default_row["steps"] == 150
+        assert default_row["body_fat_pct"] is None
+        assert default_row["steps"] == 120
         assert default_row["hr_resting"] == 50
         assert default_row["hr_avg"] == 50
         assert default_row["sleep_total_minutes"] == 480
@@ -875,7 +872,7 @@ def test_profile_health_sources_coexist_deduplicate_and_follow_default_authoriza
         assert former_default["body_fat_pct"] is None
         assert former_default["steps"] == 120
         assert moved_default["weight_kg"] == 200
-        assert moved_default["steps"] == 930
+        assert moved_default["steps"] == 900
 
         postgres_connection.execute(
             "UPDATE user_profiles SET is_active = false WHERE id = %s",

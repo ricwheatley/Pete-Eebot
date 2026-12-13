@@ -10,8 +10,9 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 18.** See [17b's completed record](refactor_handoffs/17b.md).
-  Explicit command identity, scoped execution and delivery are verified locally.
+- **Next deliverable: W03.** See [18's completed record](refactor_handoffs/18.md).
+  Core decision isolation is verified locally for supported entry points.
+  [Exceptions and cutover](compatibility_retirement.md) remain explicit.
   Additional Wger execution remains disabled. No live rollout is implied.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
   next delivery chat.
@@ -183,7 +184,7 @@ it does not require parallel agents.
 | 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | complete | Astra / XHigh | [16](refactor_handoffs/16.md) |
 | 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | complete | Astra / XHigh design, High implementation | [17a](refactor_handoffs/17a.md) |
 | 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | complete | Astra / XHigh | [17b](refactor_handoffs/17b.md) |
-| 11 | 18 | Retire compatibility decision paths | 16, 17b | planned | Astra / High; XHigh final review | - |
+| 11 | 18 | Retire compatibility decision paths | 16, 17b | complete | Astra / High; XHigh final review | [18](refactor_handoffs/18.md) |
 | 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | planned | Astra / High | - |
 | 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | planned | Astra / XHigh | - |
 | 14 | W05 | Profile rest policies | W03, W04 | planned | Astra / Medium | - |
@@ -468,6 +469,13 @@ Acceptance:
 - Distinguish locally verified completion from production migration/deployment.
   Record remaining Wger product-correctness and broader architecture work explicitly.
 
+2026-12-13 completion. [18](refactor_handoffs/18.md) retires mixed decision
+readers and default inheritance. Exact owned history, goals, plans and traces
+apply across supported routes. Retained settings-only history, privileged
+maintenance and warehouse analytics remain separate. The [inventory](compatibility_retirement.md)
+records exceptions, preservation, export and rollback. Revision 39 stays intact.
+No destructive retirement or production verification. Proceed to W03.
+
 ## Wger correctness deliverables
 
 The detailed product requirements remain in
@@ -529,6 +537,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-12-13 | Complete 17a with versioned coaching inputs. | Retained command calendars bound both histories. Correct timestamp filtering to local midnight. Preserve current verified maxima and loaded gates. 17b remains next. |
 | 2026-12-13 | Complete 17b. Proceed to 18. | Bind budgets to snapshot v1, project real prescriptions and prevent previews mixing weeks. Keep every historical record and provider gate. |
 | 2026-12-13 | Publish and verify each delivery branch for fresh chats. | The 17a baseline was absent from the initial checkout. Pin the tested commit and verify the handoff before starting the next step. |
+| 2026-12-13 | Complete 18 locally. W03 next. | Exact owner selection replaces default inheritance. Retain historical objects for rollback and operator analytics. No schema change. |
 
 ## Related references
 

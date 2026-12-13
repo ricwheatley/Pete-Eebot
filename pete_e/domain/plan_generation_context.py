@@ -242,10 +242,8 @@ class PlanGenerationContext:
             "window_start": self.window_start.isoformat(),
             "observation_cutoff": cutoff.isoformat(),
             "observation_scope": "owned_only"
-            if self.selection == "command"
-            else "null_only"
-            if self.athlete_ref.profile_id is None
-            else "owned_plus_legacy_if_active_default",
+            if self.athlete_ref.profile_id is not None
+            else "null_only",
             "sources": {
                 "running_goal": p.running_goal.describe(cutoff),
                 "training_maxes": p.training_maxes.describe(cutoff),

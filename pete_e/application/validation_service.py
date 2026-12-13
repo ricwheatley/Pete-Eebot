@@ -166,10 +166,11 @@ class ValidationService:
     ) -> Dict[str, object]:
         """Replace mixed summary history when source-level health is available."""
 
-        if self._profile_source is None or not callable(
+        if (profile_id is not None and self._profile_source is None) or not callable(
             getattr(self._dal, "get_health_history_for_profile", None)
         ):
-            payload["_health_source"] = "trusted_legacy_validation_adapter"
+            payload["historical_rows"] = []
+            payload["_health_source"] = "profile_scoped_health_unavailable"
             return payload
 
         try:

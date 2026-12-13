@@ -92,21 +92,6 @@ class DataAccessLayer(ABC):
     # -------------------------------------------------------------------------
     # Summaries (read-only views)
     # -------------------------------------------------------------------------
-    @abstractmethod
-    def get_daily_summary(self, target_date: date) -> Optional[Dict[str, Any]]:
-        pass
-        """Perform get daily summary."""
-
-    @abstractmethod
-    def get_historical_metrics(self, days: int) -> List[Dict[str, Any]]:
-        pass
-        """Perform get historical metrics."""
-
-    @abstractmethod
-    def get_historical_data(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
-        pass
-        """Perform get historical data."""
-
     def get_health_history_for_profile(
         self,
         profile_id: int | None,
@@ -119,24 +104,6 @@ class DataAccessLayer(ABC):
 
         raise NotImplementedError("profile-aware health persistence is unavailable")
 
-    def get_global_strength_history(
-        self,
-        start_date: date,
-        end_date: date,
-    ) -> List[Dict[str, Any]]:
-        """Return the deliberately global Wger strength-volume context."""
-
-        return []
-
-    def get_recent_running_workouts(
-        self,
-        *,
-        days: int = 14,
-        end_date: Optional[date] = None,
-    ) -> List[Dict[str, Any]]:
-        return []
-        """Perform get recent running workouts."""
-
     def get_recent_running_workouts_for_profile(
         self,
         profile_id: int | None,
@@ -148,41 +115,9 @@ class DataAccessLayer(ABC):
 
         raise NotImplementedError("profile-aware running persistence is unavailable")
 
-    def get_recent_strength_workouts(
-        self,
-        *,
-        days: int = 14,
-        end_date: Optional[date] = None,
-    ) -> List[Dict[str, Any]]:
-        return []
-        """Perform get recent strength workouts."""
-
-    def get_recent_strength_workload(
-        self,
-        *,
-        days: int = 14,
-        end_date: Optional[date] = None,
-    ) -> float:
-        workouts = self.get_recent_strength_workouts(days=days, end_date=end_date)
-        total = 0.0
-        for workout in workouts:
-            if isinstance(workout, dict):
-                total += float(workout.get("volume_kg", 0.0) or 0.0)
-        return total
-        """Perform get recent strength workload."""
-
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
         return {}
         """Perform get latest training maxes."""
-
-    def get_recent_adherence_signal(
-        self,
-        *,
-        days: int = 21,
-        end_date: Optional[date] = None,
-    ) -> Optional[float]:
-        return None
-        """Perform get recent adherence signal."""
 
     @abstractmethod
     def get_data_for_validation(self, week_start: date) -> Dict[str, Any]:
@@ -228,11 +163,6 @@ class DataAccessLayer(ABC):
         pass
 
     @abstractmethod
-    def has_any_plan(self) -> bool:
-        pass
-        """Perform has any plan."""
-
-    @abstractmethod
     def get_plan(self, plan_id: int) -> Dict[str, Any]:
         pass
         """Perform get plan."""
@@ -246,54 +176,6 @@ class DataAccessLayer(ABC):
     def mark_plan_active(self, plan_id: int) -> None:
         pass
         """Perform mark plan active."""
-
-    # -------------------------------------------------------------------------
-    # Training cycles
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def deactivate_active_training_cycles(self) -> None:
-        pass
-        """Perform deactivate active training cycles."""
-
-    @abstractmethod
-    def create_training_cycle(
-        self,
-        start_date: date,
-        *,
-        current_week: int,
-        current_block: int,
-    ) -> Dict[str, Any]:
-        pass
-        """Perform create training cycle."""
-
-    @abstractmethod
-    def get_active_training_cycle(self) -> Optional[Dict[str, Any]]:
-        pass
-        """Perform get active training cycle."""
-
-    @abstractmethod
-    def update_training_cycle_state(
-        self,
-        cycle_id: int,
-        *,
-        current_week: int,
-        current_block: int,
-    ) -> Optional[Dict[str, Any]]:
-        pass
-        """Perform update training cycle state."""
-
-    # -------------------------------------------------------------------------
-    # Muscle volume comparison
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def get_plan_muscle_volume(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
-        pass
-        """Perform get plan muscle volume."""
-
-    @abstractmethod
-    def get_actual_muscle_volume(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
-        pass
-        """Perform get actual muscle volume."""
 
     # -------------------------------------------------------------------------
     # Active plan and plan weeks
@@ -356,17 +238,6 @@ class DataAccessLayer(ABC):
     ) -> Dict[str, Any]:
         """Atomically converge effective values from baseline and record the decision."""
         pass
-
-    @abstractmethod
-    def apply_plan_backoff(
-        self,
-        week_start_date: date,
-        *,
-        set_multiplier: float,
-        rir_increment: int,
-    ) -> None:
-        pass
-        """Perform apply plan backoff."""
 
     # -------------------------------------------------------------------------
     # Wger Catalog Upserts

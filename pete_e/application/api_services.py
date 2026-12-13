@@ -204,17 +204,6 @@ class MetricsService(_DateParserMixin):
         )
         """Initialize this object."""
 
-    def overview(self, iso_date: str) -> Dict[str, Any]:
-        """Return the trusted legacy global metrics overview."""
-
-        target_date = self._parse_iso_date(iso_date, "date")
-        try:
-            columns, rows = self._dal.get_metrics_overview(target_date)
-        except Exception as exc:
-            raise DataAccessError("Failed to load metrics overview.") from exc
-        return {"columns": columns, "rows": rows}
-        """Perform overview."""
-
     def overview_for_profile(
         self,
         iso_date: str,
@@ -239,16 +228,6 @@ class MetricsService(_DateParserMixin):
         except Exception as exc:
             raise DataAccessError("Failed to load profile metrics overview.") from exc
         return {"columns": columns, "rows": rows}
-
-    def daily_summary(self, iso_date: str) -> Dict[str, Any]:
-        """Return the trusted legacy global daily-summary row."""
-
-        target_date = self._parse_iso_date(iso_date, "date")
-        try:
-            row = self._dal.get_daily_summary(target_date)
-        except Exception as exc:
-            raise DataAccessError("Failed to load daily summary.") from exc
-        return self._shape_daily_summary(row, target_date=target_date)
 
     def daily_summary_for_profile(
         self,
@@ -578,7 +557,7 @@ class MetricsService(_DateParserMixin):
                     self._latest_training_max_date(profile.id)
                 ),
             },
-            "performance_anchors": {
+            "performance_anchors": {} if profile.id is not None else {
                 "current_half_marathon_marker": "02:15:00",
                 "historical_half_marathon_pb": "01:42:30",
                 "sub_3_marathon_half_equivalent": "01:26:20",
@@ -841,12 +820,6 @@ class PlanService(_DateParserMixin):
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested week.") from exc
         """Perform for week."""
-
-    def decision_trace(self, *, plan_id: int, week_number: int) -> Dict[str, Any]:
-        try:
-            return self._read_model.decision_trace_for_week(plan_id=plan_id, week_number=week_number)
-        except Exception as exc:
-            raise DataAccessError("Failed to load decision trace for requested week.") from exc
 
     def decision_trace_for_profile(
         self,
