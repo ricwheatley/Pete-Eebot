@@ -64,11 +64,26 @@ def test_tm_current_revision_retry_recompute_and_lifecycle(runtime):
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {
         "bench": Decimal(105)
     }
+    from pete_e.application.composition import provide_plan_generation_context_assembler
+
+    assembler = provide_plan_generation_context_assembler(dal=dal)
+
+    def snapshot():
+        return assembler.assemble_for_profile(
+            generation_date=END + timedelta(days=1), profile_id=runtime.a
+        )
+
+    initial = snapshot()
+    assert initial.training_maxes == {"bench": Decimal(105)}
+    assert set(initial.provenance.training_max_assessments) == {"bench"}
+    assert not initial.can_generate_loaded_plan
     reconcile(runtime, a, [row()], import_id=identity)
+    assert snapshot().snapshot_id == initial.snapshot_id
     reconcile(runtime, b, [row(weight=900)])
     assert dal.get_latest_training_maxes_for_profile(runtime.a)["bench"] == 105
     reconcile(runtime, a, [row(weight=110)])
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
+    assert not snapshot().training_maxes
     service.evaluate_managed_test_week_and_update_tms(context)
     assert dal.get_latest_training_maxes_for_profile(runtime.a)["bench"] == 115
     assert query(runtime, "SELECT count(*) FROM wger_strength_assessments") == [(2,)]

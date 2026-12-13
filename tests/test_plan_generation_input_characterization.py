@@ -275,7 +275,7 @@ def test_persisted_goal_changes_only_the_factory_input_source(
             return self.get_default_profile()
 
         def get_default_profile(self) -> UserProfile:
-            return UserProfile(id=91, slug="persisted-runner", display_name="Runner")
+            return UserProfile(id=91, slug="persisted-runner", display_name="Runner", is_default=True)
 
     class GoalRepository:
         def get_for_profile(self, profile_id: int) -> RunningGoal | None:

@@ -553,6 +553,8 @@ def _test_context() -> PlanGenerationContext:
         record_count=1,
     )
     return PlanGenerationContext(
+        timezone_name="Europe/London",
+        selection="aggregate",
         athlete_ref=AthleteReference(profile_id=9, profile_slug="athlete-9"),
         generation_date=GENERATION_DATE,
         running_goal=RunningGoal(target_race="10k"),
@@ -563,7 +565,12 @@ def _test_context() -> PlanGenerationContext:
             athlete_ref=present,
             generation_date=present,
             running_goal=present,
-            training_maxes=present,
+            training_maxes=PlanGenerationInputProvenance(
+                PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX, True, "owned"
+            ),
+            training_max_lift_sources=dict.fromkeys(
+                TRAINING_MAXES, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            ),
             recent_health_observations=health,
             recent_running_observations=present,
         ),
@@ -686,6 +693,8 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
     }
     assert dal.saved is not None
     metadata = dal.saved["metadata"]["plan_generation_context"]
+    assert metadata["snapshot_id"] == context.snapshot_id
+    assert metadata["version"] == 1
     assert metadata["sources"]["health"]["source"] == (
         "profile_scoped_health_observations"
     )
@@ -725,3 +734,200 @@ def test_container_composes_postgres_running_goal_read_boundary() -> None:
     assert isinstance(resolver, RunningGoalResolver)
     assert isinstance(assembler, LegacyPlanGenerationContextAssembler)
     assert isinstance(assembler._running_goal_resolver, RunningGoalResolver)
+
+
+def test_versioned_snapshot_is_canonical_sensitive_and_content_addressed():
+    import json
+    from datetime import datetime
+    from decimal import Decimal
+    from hashlib import sha256
+    from uuid import UUID
+
+    source = ReadOnlyDataSource()
+    source.running[0].update(
+        workout_id=UUID(int=1),
+        start_time=datetime(2026, 9, 5, 12),
+        avg_hr=Decimal("131.10"),
+    )
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source, settings_source=_settings()
+    )
+    context = assembler.assemble(generation_date=GENERATION_DATE)
+    encoded = context.serialize()
+    document = json.loads(encoded)
+    assert document["version"] == 1
+    assert document["running"][0]["avg_hr"] == {"decimal": "131.10"}
+    assert document["running"][0]["workout_id"] == str(UUID(int=1))
+    assert document["running"][0]["start_time"] == "2026-09-05T12:00:00"
+    assert context.snapshot_id == sha256(encoded.encode()).hexdigest()
+    source.running[0] = dict(reversed(list(source.running[0].items())))
+    assert assembler.assemble(generation_date=GENERATION_DATE).serialize() == encoded
+    source.running[0]["avg_hr"] = None
+    assert (
+        assembler.assemble(generation_date=GENERATION_DATE).snapshot_id
+        != context.snapshot_id
+    )
+    summary = context.diagnostics()
+    assert summary["observation_scope"] == "null_only"
+    assert summary["sources"]["running_goal"]["compatibility"]
+    assert summary["capabilities"] == {
+        "loaded_plan": True,
+        "coordinator_evidence": False,
+    }
+    assert "avg_hr" not in json.dumps(summary)
+    assert "sleep_total_minutes" not in json.dumps(summary)
+    assert "target_time" not in json.dumps(summary)
+    summary["athlete_ref"]["profile_id"] = 41
+    assert context.athlete_ref.profile_id is None
+    assert context.serialize() == encoded
+
+
+def test_coherent_inclusive_windows_stale_and_measured_zero():
+    from datetime import timedelta
+
+    cutoff = GENERATION_DATE - timedelta(days=1)
+    first = cutoff - timedelta(days=179)
+    source = ReadOnlyDataSource()
+    source.health = [
+        {"date": day, "steps": 0}
+        for day in (first - timedelta(days=1), first, cutoff, GENERATION_DATE)
+    ]
+    source.running = [
+        {"workout_date": day, "total_distance_km": 5}
+        for day in (
+            GENERATION_DATE,
+            cutoff - timedelta(days=7),
+            first,
+            first - timedelta(days=1),
+        )
+    ]
+    context = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=PersistedProfileSource(),
+    ).assemble(generation_date=GENERATION_DATE)
+    assert context.window_start == first
+    assert context.observation_cutoff == cutoff
+    assert [r["date"] for r in context.recent_health_observations] == [first, cutoff]
+    assert context.recent_health_observations[-1]["steps"] == 0
+    assert [r["workout_date"] for r in context.recent_running_observations] == [
+        cutoff - timedelta(days=7),
+        first,
+    ]
+    entries = context.diagnostics()["sources"]
+    assert entries["health"]["status"] == "available"
+    assert entries["health"]["age_days"] == 0
+    assert entries["health"]["confidence"] == "direct"
+    assert entries["running"]["freshness"] == "stale"
+    assert entries["running"]["confidence"] == "limited"
+    assert entries["training_maxes"]["compatibility"]
+
+
+def test_empty_failed_and_unsupported_inputs_are_distinct():
+    source = ReadOnlyDataSource()
+    source.health = []
+    source.running = []
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source, settings_source=_settings()
+    )
+    empty = assembler.assemble(generation_date=GENERATION_DATE).diagnostics()["sources"]
+    assert empty["health"]["status"] == "empty"
+    assert empty["health"]["record_count"] == 0
+    assert empty["running"]["confidence"] == "none"
+
+    def fail(*args, **kwargs):
+        raise OSError("private")
+
+    source.get_health_history_for_profile = fail
+    source.get_recent_running_workouts_for_profile = None
+    missing = assembler.assemble(generation_date=GENERATION_DATE).diagnostics()[
+        "sources"
+    ]
+    assert missing["health"]["status"] == "unavailable"
+    assert missing["health"]["record_count"] is None
+    assert "private" not in missing["health"]["detail"]
+    assert missing["running"]["status"] == "unsupported"
+    assert missing["running"]["freshness"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "method", ["create_and_persist_531_block", "create_and_persist_strength_test_week"]
+)
+def test_diagnostics_cannot_authorize_injected_generation(method):
+    from pete_e.application.exceptions import ConflictError
+
+    context = _test_context()
+    summary = context.diagnostics()
+    summary["athlete_ref"]["profile_id"] = 88
+    dal = PlanServiceDalGuard()
+    generate = getattr(PlanService(dal), method)
+    with pytest.raises(ConflictError, match="ownership"):
+        generate(GENERATION_DATE, context=context, managed_profile_id=88)
+    with pytest.raises(ConflictError, match="start date"):
+        generate(date(2026, 9, 8), context=context)
+    assert dal.saved is None
+
+
+def test_command_rejects_wrong_owner_before_read_and_caps_at_earlier_start():
+    from pete_e.domain.command_target import CommandTarget, target_scope
+
+    source = ReadOnlyDataSource()
+    assembler = LegacyPlanGenerationContextAssembler(
+        data_source=source,
+        settings_source=_settings(),
+        profile_source=PersistedProfileSource(),
+    )
+    command = CommandTarget(
+        "test", 41, {}, "plan", {}, "Asia/Tokyo", date(2026, 9, 9), {}, ()
+    )
+    with target_scope(command):
+        with pytest.raises(ValueError, match="disagree"):
+            assembler.assemble_for_profile(
+                generation_date=GENERATION_DATE, profile_id=99
+            )
+        assert not source.calls
+        context = assembler.assemble(generation_date=GENERATION_DATE)
+    assert context.command_day == command.local_date
+    assert context.observation_cutoff == date(2026, 9, 6)
+    assert source.calls[1][-1] == command.timezone_name
+    assert context.diagnostics()["sources"]["running_goal"]["status"] == "unavailable"
+    assert context.diagnostics()["observation_scope"] == "owned_only"
+    from pete_e.application.exceptions import ConflictError
+
+    assert "command_id" not in context.serialize()
+    with pytest.raises(ConflictError, match="different command"):
+        PlanService(PlanServiceDalGuard()).create_and_persist_strength_test_week(
+            GENERATION_DATE, context=context
+        )
+
+
+def test_snapshot_identity_includes_profile_zone_and_assessment_but_excludes_execution():
+    from dataclasses import replace
+
+    context = _test_context()
+    changed_owner = replace(context, athlete_ref=AthleteReference(10, "athlete-9"))
+    changed_zone = replace(context, timezone_name="UTC")
+    changed_input = replace(
+        context,
+        provenance=replace(
+            context.provenance, training_max_assessments={"bench": "revision"}
+        ),
+    )
+    assert (
+        len(
+            {
+                c.snapshot_id
+                for c in (context, changed_owner, changed_zone, changed_input)
+            }
+        )
+        == 4
+    )
+    command = replace(
+        context, selection="command", command_id="a", command_day=GENERATION_DATE
+    )
+    assert replace(command, command_id="b").snapshot_id == command.snapshot_id
+    with pytest.raises(ValueError, match="owned training maxima"):
+        replace(
+            context,
+            provenance=replace(context.provenance, training_max_lift_sources={}),
+        )

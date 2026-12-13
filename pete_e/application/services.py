@@ -14,10 +14,8 @@ import math
 
 from pete_e.application.exceptions import ConflictError
 from pete_e.application.plan_generation_context import (
-    LegacyPlanGenerationContextAssembler,
     PlanGenerationContextAssembler,
 )
-from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.strength_test import (
     ManagedStrengthTestContext,
@@ -45,7 +43,6 @@ from pete_e.config import settings
 from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
-from pete_e.infrastructure.running_goal_repository import PostgresRunningGoalRepository
 from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure import log_utils
 
@@ -61,27 +58,65 @@ class PlanService:
         """Initializes the service with a data access layer."""
         self.dal = dal
         if context_assembler is None:
-            pool = getattr(dal, "pool", None)
-            profile_source = (
-                PostgresProfileRepository(pool=pool) if pool is not None else None
+            from pete_e.application.composition import (
+                provide_plan_generation_context_assembler,
             )
-            goal_repository = (
-                PostgresRunningGoalRepository(pool=pool) if pool is not None else None
-            )
-            context_assembler = LegacyPlanGenerationContextAssembler(
-                data_source=dal,
-                settings_source=settings,
-                profile_source=profile_source,
-                running_goal_resolver=RunningGoalResolver(
-                    settings_source=settings,
-                    repository=goal_repository,
-                ),
-                warning_sink=log_utils.warn,
-            )
+
+            context_assembler = provide_plan_generation_context_assembler(dal=dal)
         self.context_assembler = context_assembler
         self.factory = PlanFactory(plan_repository=self.dal)
         self.plan_mapper = PlanMapper()
         self.strength_test_service = StrengthTestService(dal)
+
+    def _generation_snapshot(
+        self,
+        start_date: date,
+        context: PlanGenerationContext | None,
+        managed_profile_id: int | None,
+    ) -> PlanGenerationContext:
+        target = current_target()
+        if (
+            target
+            and managed_profile_id is not None
+            and managed_profile_id != target.profile_id
+        ):
+            raise ConflictError(
+                "Command and managed profile disagree", code="command_profile_conflict"
+            )
+        if context is None:
+            if managed_profile_id is None:
+                context = self.context_assembler.assemble(generation_date=start_date)
+            else:
+                context = self.context_assembler.assemble_for_profile(
+                    generation_date=start_date, profile_id=managed_profile_id
+                )
+        if context.generation_date != start_date:
+            raise ConflictError(
+                "Snapshot start date mismatch", code="generation_date_conflict"
+            )
+        if (
+            managed_profile_id is not None
+            and context.athlete_ref.profile_id != managed_profile_id
+        ):
+            raise ConflictError(
+                "Managed plan ownership disagrees with the assembled athlete context.",
+                code="managed_strength_profile_conflict",
+            )
+        if context.command_id != (target.id if target else None):
+            raise ConflictError(
+                "Snapshot belongs to a different command",
+                code="command_profile_conflict",
+            )
+        if target and (
+            context.athlete_ref.profile_id != target.profile_id
+            or context.command_day != target.local_date
+            or context.timezone_name != target.timezone_name
+        ):
+            raise ConflictError(
+                "Snapshot disagrees with command", code="command_profile_conflict"
+            )
+        validate_training_maxes(context.training_maxes)
+        return context
 
     def create_and_persist_531_block(
         self,
@@ -100,9 +135,8 @@ class PlanService:
         if saved is not None:
             return saved
         log_utils.info(f"Creating new 5/3/1 block starting {start_date.isoformat()}...")
-        context = context or self.context_assembler.assemble(generation_date=start_date)
+        context = self._generation_snapshot(start_date, context, managed_profile_id)
         tms = context.copy_training_maxes()
-        validate_training_maxes(tms)
 
         # Keep adapting the immutable context to the legacy PlanFactory contract.
         generation_kwargs: Dict[str, Any] = {
@@ -172,9 +206,8 @@ class PlanService:
         if saved is not None:
             return saved
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
-        context = context or self.context_assembler.assemble(generation_date=start_date)
+        context = self._generation_snapshot(start_date, context, managed_profile_id)
         tms = context.copy_training_maxes()
-        validate_training_maxes(tms)
         plan_dict = self.factory.create_strength_test_plan(
             context.generation_date,
             tms,
@@ -354,29 +387,8 @@ class PlanService:
             # Preserve the mapper's established typed failure contract.
             return
 
-        def provenance_entry(value: Any) -> Dict[str, Any]:
-            source = getattr(value, "source", None)
-            return {
-                "source": getattr(source, "value", str(source)),
-                "available": bool(getattr(value, "available", False)),
-                "detail": str(getattr(value, "detail", "")),
-                "record_count": getattr(value, "record_count", None),
-            }
-
-        provenance = context.provenance
         metadata["plan_generation_context"] = {
-            "athlete_ref": {
-                "profile_id": context.athlete_ref.profile_id,
-                "profile_slug": context.athlete_ref.profile_slug,
-                "provenance": provenance_entry(provenance.athlete_ref),
-            },
-            "generation_date": context.generation_date.isoformat(),
-            "sources": {
-                "running_goal": provenance_entry(provenance.running_goal),
-                "training_maxes": provenance_entry(provenance.training_maxes),
-                "health": provenance_entry(provenance.recent_health_observations),
-                "running": provenance_entry(provenance.recent_running_observations),
-            },
+            **context.diagnostics(),
             "scope": {
                 "health_recovery": "profile_scoped_authorized_source_rows",
                 "running_workouts": "profile_scoped_authorized_provider_rows",

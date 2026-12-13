@@ -136,6 +136,15 @@ evidence, completion and schema regression coverage. The existing presentation
 suites use an isolated command persistence port and cannot establish database
 authority by themselves. See [command contracts](profile_command_contracts.md).
 
+### Versioned coaching context
+
+Run `python -m pytest -q tests/application/test_plan_generation_context.py tests/test_plan_generation_input_characterization.py tests/test_strength_test_service.py`
+for snapshot semantics, both factory adapters and managed evaluation. The full
+PostgreSQL lane includes retained local midnight, overlapping owners and a
+measured zero in `test_profile_commands_integration.py`, assessment revisions
+in `test_scoped_strength_facts_integration.py` and structured running isolation
+in `test_postgres_integration.py`. See [snapshot v1](plan_generation_context.md).
+
 ### Disposable PostgreSQL integration
 
 The fixture invokes the guarded development reset and authoritative runner. Start

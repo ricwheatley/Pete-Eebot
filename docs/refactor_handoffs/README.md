@@ -14,9 +14,10 @@ prompt; overwrite it at each closeout and use Git history for earlier versions.
 | 14: Profile-owned Wger evidence and assessment inputs | complete | [14.md](14.md) |
 | 15: Scoped derived training facts and legacy TM policy | complete | [15.md](15.md) |
 | 16: Explicit-profile jobs, delivery and coordination | complete | [16.md](16.md) |
+| 17a: Versioned coaching context | complete | [17a.md](17a.md) |
 
-Continue 17a using [the current prompt](next_prompt.md). Carry forward the
-[command contract](../profile_command_contracts.md), the dated 15 completion
+Continue 17b using [the current prompt](next_prompt.md). Carry forward
+[snapshot v1](../plan_generation_context.md), the [command contract](../profile_command_contracts.md), the dated 15 completion
 and its owned onboarding and repair limits. No additional Wger execution
 or provider deployment is authorized.
 

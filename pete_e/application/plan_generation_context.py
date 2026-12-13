@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Callable, Mapping, Protocol
 
@@ -9,12 +10,16 @@ from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.domain.plan_generation_context import (
+    HISTORY_DAYS,
+    Selection,
+    observation_end,
     AthleteReference,
     PlanGenerationContext,
     PlanGenerationContextProvenance,
     PlanGenerationInputProvenance,
     PlanGenerationSource,
 )
+from pete_e.domain.command_target import current_target
 from pete_e.domain.profile import UserProfile, profile_from_settings
 
 
@@ -46,10 +51,7 @@ class DefaultProfileSource(Protocol):
 
 
 class LegacyPlanGenerationContextAssembler:
-    """Gather the exact legacy inputs currently consumed by PlanService."""
-
-    HEALTH_HISTORY_ROWS = 180
-    RUNNING_HISTORY_DAYS = 180
+    """Single snapshot assembler, retaining the original public adapter name."""
 
     def __init__(
         self,
@@ -69,149 +71,134 @@ class LegacyPlanGenerationContextAssembler:
         self._warning_sink = warning_sink or (lambda _message: None)
 
     def assemble(self, *, generation_date: date) -> PlanGenerationContext:
-        from pete_e.domain.command_target import current_target
         target = current_target()
         if target is not None:
-            return self.assemble_for_profile(generation_date=generation_date, profile_id=target.profile_id)
-        profile, athlete_ref, athlete_provenance = self._resolve_athlete_profile()
-        if athlete_ref.profile_id is not None:
             return self.assemble_for_profile(
-                generation_date=generation_date, profile_id=athlete_ref.profile_id
+                generation_date=generation_date, profile_id=target.profile_id
             )
-        training_maxes = dict(self._data_source.get_latest_training_maxes())
-        running_end_date = generation_date - timedelta(days=1)
-        health, health_provenance = self._load_health_observations(
-            profile,
-            end_date=running_end_date,
-        )
-        running, running_provenance = self._load_running_observations(
-            profile,
-            end_date=running_end_date
-        )
-        resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
-
-        return PlanGenerationContext(
-            athlete_ref=athlete_ref,
-            generation_date=generation_date,
-            running_goal=resolved_running_goal.running_goal,
-            training_maxes=training_maxes,
-            recent_health_observations=tuple(health),
-            recent_running_observations=tuple(running),
-            provenance=PlanGenerationContextProvenance(
-                athlete_ref=athlete_provenance,
-                generation_date=PlanGenerationInputProvenance(
-                    source=PlanGenerationSource.REQUEST_ARGUMENT,
-                    available=True,
-                    detail="plan start date supplied to context assembly",
-                ),
-                running_goal=resolved_running_goal.provenance,
-                training_maxes=PlanGenerationInputProvenance(
-                    source=(
-                        PlanGenerationSource.PERSISTED_TRAINING_MAXES
-                        if training_maxes
-                        else PlanGenerationSource.MISSING_UNAVAILABLE
-                    ),
-                    available=bool(training_maxes),
-                    detail=(
-                        "latest persisted training max by lift"
-                        if training_maxes
-                        else "no persisted training max values returned"
-                    ),
-                    record_count=len(training_maxes),
-                ),
-                recent_health_observations=health_provenance,
-                recent_running_observations=running_provenance,
-                training_max_lift_sources={
-                    lift_code: PlanGenerationSource.PERSISTED_TRAINING_MAXES
-                    for lift_code in training_maxes
-                },
-            ),
+        profile = self._resolve_athlete_profile()
+        return self._snapshot(
+            profile, generation_date, "settings" if profile.id is None else "default"
         )
 
     def assemble_for_profile(
-        self,
-        *,
-        generation_date: date,
-        profile_id: int,
+        self, *, generation_date: date, profile_id: int
     ) -> PlanGenerationContext:
-        """Assemble managed inputs for one already-persisted episode profile."""
-
-        profile, athlete_ref, athlete_provenance = self._resolve_exact_profile(
-            profile_id
+        target = current_target()
+        if target and target.profile_id != profile_id:
+            raise ValueError("Command and requested generation profile disagree")
+        profile = self._resolve_exact_profile(profile_id)
+        if target:
+            if not profile.is_active:
+                raise ValueError("Inactive command profile")
+            profile = replace(profile, timezone=target.timezone_name)
+        return self._snapshot(
+            profile, generation_date, "command" if target else "aggregate"
         )
-        if athlete_ref.profile_id is None:
-            raise ValueError(
-                "managed strength generation requires an available persisted profile"
-            )
 
-        training_maxes, lift_sources = self._load_profile_training_maxes(profile_id)
-        running_end_date = generation_date - timedelta(days=1)
+    def _snapshot(
+        self, profile: UserProfile, generation_date: date, selection: Selection
+    ) -> PlanGenerationContext:
+        target = current_target()
+        command_day = target.local_date if target else None
+        end_date = observation_end(generation_date, command_day)
+        athlete_ref = AthleteReference(profile.id, profile.slug)
+        if profile.id is None:
+            training_maxes = dict(self._data_source.get_latest_training_maxes())
+            tm_source = PlanGenerationSource.PERSISTED_TRAINING_MAXES
+            lift_sources = dict.fromkeys(training_maxes, tm_source)
+            assessments = {}
+            detail = "latest null-owned training max by lift"
+        else:
+            training_maxes, lift_sources, assessments = (
+                self._load_profile_training_maxes(profile.id)
+            )
+            tm_source = PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            detail = f"effective per-lift training maxes: {len(training_maxes)} profile-owned, 0 legacy fallback"
+
         health, health_provenance = self._load_health_observations(
-            profile,
-            end_date=running_end_date,
+            profile, end_date=end_date
         )
         running, running_provenance = self._load_running_observations(
-            profile,
-            end_date=running_end_date
+            profile, end_date=end_date
         )
-        resolved_running_goal = self._running_goal_resolver.resolve(athlete_ref)
-        profile_count = sum(
-            source is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
-            for source in lift_sources.values()
-        )
-        fallback_count = sum(
-            source is PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK
-            for source in lift_sources.values()
-        )
-
-        if not training_maxes:
-            training_max_provenance = self._missing_provenance(
-                "no current source-verified profile training max values returned"
-            )
-        else:
-            training_max_provenance = PlanGenerationInputProvenance(
-                source=(
-                    PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
-                    if profile_count
-                    else PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK
-                    if fallback_count
-                    else PlanGenerationSource.PERSISTED_TRAINING_MAXES
-                ),
-                available=True,
-                detail=(
-                    f"effective per-lift training maxes: {profile_count} profile-owned, "
-                    f"{fallback_count} legacy fallback"
-                ),
-                record_count=len(training_maxes),
-            )
-
+        goal = self._running_goal_resolver.resolve(athlete_ref)
         return PlanGenerationContext(
             athlete_ref=athlete_ref,
             generation_date=generation_date,
-            running_goal=resolved_running_goal.running_goal,
+            timezone_name=profile.timezone,
+            command_day=command_day,
+            command_id=target.id if target else None,
+            selection=selection,
+            running_goal=goal.running_goal,
             training_maxes=training_maxes,
             recent_health_observations=tuple(health),
             recent_running_observations=tuple(running),
             provenance=PlanGenerationContextProvenance(
-                athlete_ref=athlete_provenance,
+                athlete_ref=PlanGenerationInputProvenance(
+                    source=PlanGenerationSource.PERSISTED_PROFILE
+                    if profile.id is not None
+                    else PlanGenerationSource.LEGACY_SETTINGS,
+                    available=True,
+                    detail=selection,
+                    record_count=1,
+                ),
                 generation_date=PlanGenerationInputProvenance(
                     source=PlanGenerationSource.REQUEST_ARGUMENT,
                     available=True,
                     detail="plan start date supplied to context assembly",
                 ),
-                running_goal=resolved_running_goal.provenance,
-                training_maxes=training_max_provenance,
+                running_goal=goal.provenance,
+                training_maxes=PlanGenerationInputProvenance(
+                    source=tm_source,
+                    revision_verified=bool(assessments),
+                    available=True,
+                    detail=detail,
+                    record_count=len(training_maxes),
+                )
+                if training_maxes
+                else self._missing_provenance(
+                    "no eligible training max values returned"
+                ),
                 recent_health_observations=health_provenance,
                 recent_running_observations=running_provenance,
                 training_max_lift_sources=lift_sources,
+                training_max_assessments=assessments,
             ),
         )
 
     def _load_profile_training_maxes(
         self,
         profile_id: int,
-    ) -> tuple[dict[str, float | None], dict[str, PlanGenerationSource]]:
-        getter = getattr(self._data_source, "get_latest_training_maxes_for_profile", None)
+    ) -> tuple[
+        dict[str, float | None], dict[str, PlanGenerationSource], dict[str, str]
+    ]:
+        # Production returns values and assessment identities under one source lease.
+        rows_for = getattr(
+            self._data_source, "get_training_max_evidence_for_profile", None
+        )
+        if callable(rows_for):
+            rows = rows_for(profile_id)
+            if any(
+                row["profile_id"] != profile_id
+                or row["ownership_source"] != "profile"
+                or not row["source_assessment_id"]
+                for row in rows
+            ):
+                raise ValueError("Training max evidence does not match profile")
+            values = {row["lift_code"]: row["tm_kg"] for row in rows}
+            return (
+                values,
+                dict.fromkeys(
+                    values, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+                ),
+                {row["lift_code"]: str(row["source_assessment_id"]) for row in rows},
+            )
+
+        # Compatibility ports promise an owned-only read. Reject conflicting labels.
+        getter = getattr(
+            self._data_source, "get_latest_training_maxes_for_profile", None
+        )
         if not callable(getter):
             raise ValueError(
                 "managed strength generation requires profile-aware training-max reads"
@@ -226,20 +213,15 @@ class LegacyPlanGenerationContextAssembler:
         training_maxes = {
             key: value
             for key, value in training_maxes.items()
-            if raw_sources.get(key) != "legacy_fallback"
+            if not callable(source_getter) or raw_sources.get(key) == "profile"
         }
-        source_by_name = {
-            "profile": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
-            "legacy_fallback": PlanGenerationSource.LEGACY_TRAINING_MAX_FALLBACK,
-        }
-        lift_sources = {
-            lift_code: source_by_name.get(
-                str(raw_sources.get(lift_code)),
-                PlanGenerationSource.PERSISTED_TRAINING_MAXES,
-            )
-            for lift_code in training_maxes
-        }
-        return training_maxes, lift_sources
+        return (
+            training_maxes,
+            dict.fromkeys(
+                training_maxes, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            ),
+            {},
+        )
 
     def _load_health_observations(
         self,
@@ -250,14 +232,16 @@ class LegacyPlanGenerationContextAssembler:
         if not callable(
             getattr(self._data_source, "get_health_history_for_profile", None)
         ):
-            return [], self._missing_provenance("health observation reader unavailable")
+            return [], self._missing_provenance(
+                "health observation reader unavailable", supported=False
+            )
         try:
             observations = ProfileHealthReader(
                 self._data_source,
                 profile,
                 target_date=end_date,
                 include_global_strength=False,
-            ).get_historical_metrics(self.HEALTH_HISTORY_ROWS)
+            ).get_historical_metrics(HISTORY_DAYS)
         except Exception as exc:  # pragma: no cover - environment specific
             self._warning_sink(
                 "Running planner could not load profile-scoped health metrics "
@@ -270,9 +254,10 @@ class LegacyPlanGenerationContextAssembler:
             source=PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
             available=bool(observations),
             detail=(
-                f"authorized source-level health rows from the {self.HEALTH_HISTORY_ROWS}-day "
+                f"authorized source-level health rows from the {HISTORY_DAYS}-day "
                 f"window ending {end_date.isoformat()}"
             ),
+            latest_day=max((row["date"] for row in observations), default=None),
             record_count=len(observations),
         )
 
@@ -290,16 +275,22 @@ class LegacyPlanGenerationContextAssembler:
             )
         ):
             return [], self._missing_provenance(
-                "profile-scoped running observation reader unavailable"
+                "profile-scoped running observation reader unavailable", supported=False
             )
         try:
             observations = ProfileRunningReader(
                 self._data_source,
                 profile,
             ).get_recent_running_workouts(
-                days=self.RUNNING_HISTORY_DAYS,
+                days=HISTORY_DAYS,
                 end_date=end_date,
             )
+            start = end_date - timedelta(days=HISTORY_DAYS - 1)
+            observations = [
+                row
+                for row in observations
+                if start <= row.get("workout_date", row.get("date")) <= end_date
+            ]
         except Exception as exc:  # pragma: no cover - environment specific
             self._warning_sink(
                 "Running planner could not load profile-scoped run workouts "
@@ -315,15 +306,17 @@ class LegacyPlanGenerationContextAssembler:
             available=bool(observations),
             detail=(
                 "authorized source-level provider running workouts from the "
-                f"{self.RUNNING_HISTORY_DAYS}-day window ending "
+                f"{HISTORY_DAYS}-day window ending "
                 f"{end_date.isoformat()}"
+            ),
+            latest_day=max(
+                (row.get("workout_date", row.get("date")) for row in observations),
+                default=None,
             ),
             record_count=len(observations),
         )
 
-    def _resolve_athlete_profile(
-        self,
-    ) -> tuple[UserProfile, AthleteReference, PlanGenerationInputProvenance]:
+    def _resolve_athlete_profile(self) -> UserProfile:
         if self._profile_source is not None:
             try:
                 profile = self._profile_source.get_default_profile()
@@ -331,38 +324,20 @@ class LegacyPlanGenerationContextAssembler:
                 raise ValueError(
                     "Persisted profile resolution failed; legacy personal facts are ineligible"
                 ) from exc
-            else:
-                if profile is not None:
-                    return (
-                        profile,
-                        AthleteReference(
-                            profile_id=profile.id,
-                            profile_slug=profile.slug,
-                        ),
-                        PlanGenerationInputProvenance(
-                            source=PlanGenerationSource.PERSISTED_PROFILE,
-                            available=True,
-                            detail="persisted active default athlete profile",
-                            record_count=1,
-                        ),
-                    )
+            if profile is not None:
+                if (
+                    type(profile.id) is not int
+                    or profile.id < 1
+                    or not profile.is_active
+                    or not profile.is_default
+                ):
+                    raise ValueError("Invalid persisted default profile")
+                return profile
+        return profile_from_settings(self._settings)
 
-        fallback = profile_from_settings(self._settings)
-        return (
-            fallback,
-            AthleteReference(profile_id=fallback.id, profile_slug=fallback.slug),
-            PlanGenerationInputProvenance(
-                source=PlanGenerationSource.LEGACY_SETTINGS,
-                available=True,
-                detail="legacy default profile settings fallback",
-                record_count=1,
-            ),
-        )
-
-    def _resolve_exact_profile(
-        self,
-        profile_id: int,
-    ) -> tuple[UserProfile, AthleteReference, PlanGenerationInputProvenance]:
+    def _resolve_exact_profile(self, profile_id: int) -> UserProfile:
+        if type(profile_id) is not int or profile_id < 1:
+            raise ValueError("A positive persisted profile ID is required")
         if self._profile_source is None:
             raise ValueError(
                 "managed strength generation requires an available persisted profile"
@@ -382,24 +357,17 @@ class LegacyPlanGenerationContextAssembler:
             raise ValueError(
                 "managed strength generation could not resolve its persisted profile"
             )
-        return (
-            profile,
-            AthleteReference(profile_id=profile.id, profile_slug=profile.slug),
-            PlanGenerationInputProvenance(
-                source=PlanGenerationSource.PERSISTED_PROFILE,
-                available=True,
-                detail="persisted profile inherited from the managed aggregate",
-                record_count=1,
-            ),
-        )
+        return profile
 
     @staticmethod
-    def _missing_provenance(detail: str) -> PlanGenerationInputProvenance:
+    def _missing_provenance(
+        detail: str, *, supported: bool = True
+    ) -> PlanGenerationInputProvenance:
         return PlanGenerationInputProvenance(
             source=PlanGenerationSource.MISSING_UNAVAILABLE,
             available=False,
+            supported=supported,
             detail=detail,
-            record_count=0,
         )
 
 

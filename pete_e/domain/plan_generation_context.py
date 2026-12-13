@@ -1,18 +1,35 @@
-"""Immutable inputs supplied to the legacy plan-generation workflow."""
+"""Versioned coaching evidence and the compatibility projection for PlanFactory."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import date
+import json
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from enum import Enum
+from hashlib import sha256
 from types import MappingProxyType
-from typing import Any, Mapping, cast
+from typing import Any, Literal, Mapping, cast
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
+from pete_e.domain.prescription_validation import (
+    PrescriptionValidationError,
+    validate_training_maxes,
+)
 from pete_e.domain.running_planner import RunningGoal
+
+HISTORY_DAYS = 180
+SNAPSHOT_VERSION = 1
+Selection = Literal["command", "aggregate", "default", "settings"]
+
+
+def observation_end(generation_date: date, command_day: date | None) -> date:
+    return min(generation_date, command_day or generation_date) - timedelta(days=1)
 
 
 class PlanGenerationSource(str, Enum):
-    """Coarse source categories used by the Stage 1 context seam."""
+    """Stable input sources, including historical compatibility labels."""
 
     REQUEST_ARGUMENT = "request_argument"
     PERSISTED_PROFILE = "persisted_profile"
@@ -45,6 +62,54 @@ class PlanGenerationInputProvenance:
     available: bool
     detail: str
     record_count: int | None = None
+    supported: bool = True
+    latest_day: date | None = None
+    revision_verified: bool = False
+
+    def describe(self, cutoff: date) -> dict[str, Any]:
+        age = (cutoff - self.latest_day).days if self.latest_day else None
+        compatibility = self.source in {
+            PlanGenerationSource.LEGACY_SETTINGS,
+            PlanGenerationSource.PERSISTED_TRAINING_MAXES,
+        }
+        if (
+            self.source is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            and not self.revision_verified
+        ):
+            compatibility = True
+        status = "available" if self.available else "unavailable"
+        if not self.supported:
+            status = "unsupported"
+        elif not self.available and self.source in {
+            PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
+            PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS,
+        }:
+            status = "empty"
+        if age is not None:
+            freshness = "recent" if age < 7 else "stale"
+        elif not self.available:
+            freshness = "unknown"
+        elif self.revision_verified:
+            freshness = "revision_verified"
+        else:
+            freshness = "not_dated"
+        return {
+            "source": self.source.value,
+            "detail": self.detail,
+            "record_count": self.record_count,
+            "available": self.available,
+            "status": status,
+            "compatibility": compatibility,
+            "supported": self.supported,
+            "latest_day": self.latest_day.isoformat() if self.latest_day else None,
+            "age_days": age,
+            "freshness": freshness,
+            "confidence": "none"
+            if not self.available
+            else "limited"
+            if compatibility or freshness == "stale"
+            else "direct",
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +126,12 @@ class PlanGenerationContextProvenance:
         default_factory=dict
     )
 
+    training_max_assessments: Mapping[str, str] = field(default_factory=dict)
+
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "training_max_assessments", _freeze(self.training_max_assessments)
+        )
         object.__setattr__(
             self,
             "training_max_lift_sources",
@@ -89,14 +159,31 @@ def _thaw(value: Any) -> Any:
     return value
 
 
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _json_value(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_json_value(item) for item in value), key=_canonical)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Non-finite coaching observation")
+        return {"decimal": str(value)}
+    if isinstance(value, UUID):
+        return str(value)
+    return value
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 @dataclass(frozen=True, slots=True)
 class PlanGenerationContext:
-    """Point-in-time, read-only snapshot of current plan-generation inputs.
-
-    This is a transitional boundary around the values consumed by the existing
-    planners. It deliberately does not model capability, programme lifecycle,
-    readiness decisions, prescriptions, or the future athlete state model.
-    """
+    """Immutable version 1. Only the application assembler discovers evidence."""
 
     athlete_ref: AthleteReference
     generation_date: date
@@ -105,8 +192,126 @@ class PlanGenerationContext:
     recent_health_observations: tuple[Mapping[str, Any], ...]
     recent_running_observations: tuple[Mapping[str, Any], ...]
     provenance: PlanGenerationContextProvenance
+    timezone_name: str
+    selection: Selection
+    command_day: date | None = None
+    # Runtime correlation only. Neither a coaching input nor a permission.
+    command_id: str | None = field(default=None, repr=False)
+
+    @property
+    def observation_cutoff(self) -> date:
+        return observation_end(self.generation_date, self.command_day)
+
+    @property
+    def window_start(self) -> date:
+        return self.observation_cutoff - timedelta(days=HISTORY_DAYS - 1)
+
+    @property
+    def can_generate_loaded_plan(self) -> bool:
+        try:
+            validate_training_maxes(self.training_maxes)
+        except PrescriptionValidationError:
+            return False
+        return True
+
+    def _summary(self) -> dict[str, Any]:
+        p = self.provenance
+        cutoff = self.observation_cutoff
+        return {
+            "version": SNAPSHOT_VERSION,
+            "athlete_ref": {
+                **asdict(self.athlete_ref),
+                "provenance": p.athlete_ref.describe(cutoff),
+            },
+            "selection": self.selection,
+            "generation_date": self.generation_date.isoformat(),
+            "command_day": self.command_day.isoformat() if self.command_day else None,
+            "timezone": self.timezone_name,
+            "window_start": self.window_start.isoformat(),
+            "observation_cutoff": cutoff.isoformat(),
+            "observation_scope": "owned_only"
+            if self.selection == "command"
+            else "null_only"
+            if self.athlete_ref.profile_id is None
+            else "owned_plus_legacy_if_active_default",
+            "sources": {
+                "running_goal": p.running_goal.describe(cutoff),
+                "training_maxes": p.training_maxes.describe(cutoff),
+                "health": p.recent_health_observations.describe(cutoff),
+                "running": p.recent_running_observations.describe(cutoff),
+            },
+            "lift_sources": {
+                key: source.value for key, source in p.training_max_lift_sources.items()
+            },
+            "capabilities": {
+                "loaded_plan": self.can_generate_loaded_plan,
+                "coordinator_evidence": False,
+            },
+        }
+
+    def serialize(self) -> str:
+        """Canonical sensitive input document. Never persist this in plan metadata."""
+        return _canonical(
+            _json_value(
+                {
+                    **self._summary(),
+                    "generation_date_source": self.provenance.generation_date.describe(
+                        self.observation_cutoff
+                    ),
+                    "training_max_assessments": self.provenance.training_max_assessments,
+                    "running_goal": asdict(self.running_goal),
+                    "training_maxes": self.training_maxes,
+                    "health": self.recent_health_observations,
+                    "running": self.recent_running_observations,
+                }
+            )
+        )
+
+    @property
+    def snapshot_id(self) -> str:
+        return sha256(self.serialize().encode("utf-8")).hexdigest()
+
+    def diagnostics(self) -> dict[str, Any]:
+        return {**self._summary(), "snapshot_id": self.snapshot_id}
 
     def __post_init__(self) -> None:
+        ZoneInfo(self.timezone_name)
+        if self.selection not in {"command", "aggregate", "default", "settings"}:
+            raise ValueError("Unknown profile selection")
+        owner = self.athlete_ref.profile_id
+        if owner is not None:
+            if type(owner) is not int or owner < 1:
+                raise ValueError("Invalid snapshot profile")
+            for lift in self.training_maxes:
+                if (
+                    self.provenance.training_max_lift_sources.get(lift)
+                    is not PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+                ):
+                    raise ValueError(
+                        "Persisted snapshot requires owned training maxima"
+                    )
+        if (
+            self.selection == "command"
+            and self.provenance.running_goal.source
+            is PlanGenerationSource.LEGACY_SETTINGS
+        ):
+            raise ValueError("Command snapshot cannot use a settings goal")
+        if (self.selection == "command") != bool(self.command_id):
+            raise ValueError("Command selection requires its execution identity")
+        if (self.selection == "command") != (self.command_day is not None):
+            raise ValueError("Command selection requires its retained calendar")
+        if (self.selection == "settings") != (self.athlete_ref.profile_id is None):
+            raise ValueError("Snapshot selection and profile disagree")
+        for row in (
+            *self.recent_health_observations,
+            *self.recent_running_observations,
+        ):
+            day = row.get("workout_date", row.get("date"))
+            if (
+                type(day) is not date
+                or not self.window_start <= day <= self.observation_cutoff
+            ):
+                raise ValueError("Observation outside snapshot window")
         object.__setattr__(self, "training_maxes", _freeze(self.training_maxes))
         object.__setattr__(
             self,
@@ -136,6 +341,10 @@ class PlanGenerationContext:
 
 
 __all__ = [
+    "HISTORY_DAYS",
+    "SNAPSHOT_VERSION",
+    "Selection",
+    "observation_end",
     "AthleteReference",
     "PlanGenerationContext",
     "PlanGenerationContextProvenance",

@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: 17a.** See [16's completed record](refactor_handoffs/16.md).
+- **Next deliverable: 17b.** See [17a's completed record](refactor_handoffs/17a.md).
   Explicit command identity, scoped execution and delivery are verified locally.
   Additional Wger execution remains disabled. No live rollout is implied.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
@@ -168,7 +168,7 @@ it does not require parallel agents.
 | 6 | 14 | Profile-owned Wger evidence and assessment inputs | 13a, 13b, W02 | complete | Astra / XHigh | [14](refactor_handoffs/14.md) |
 | 7 | 15 | Scoped derived training facts and legacy TM policy | 14 | complete | Astra / High | [15](refactor_handoffs/15.md) |
 | 8 | 16 | Explicit-profile jobs, delivery and coordination | 13b, 15 | complete | Astra / XHigh | [16](refactor_handoffs/16.md) |
-| 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | planned | Astra / XHigh design, High implementation | - |
+| 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | complete | Astra / XHigh design, High implementation | [17a](refactor_handoffs/17a.md) |
 | 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | planned | Astra / XHigh | - |
 | 11 | 18 | Retire compatibility decision paths | 16, 17b | planned | Astra / High; XHigh final review | - |
 | 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | planned | Astra / High | - |
@@ -401,6 +401,13 @@ Acceptance:
 Start with both plan-generation context modules, `application/services.py`,
 `domain/unified_load_coordinator.py`, and production composition.
 
+2026-12-13 completion. [Snapshot v1](plan_generation_context.md) centralizes
+selection, calendar windows, per-source status, confidence, freshness, loaded
+generation capability and compatibility. Both loaded routes consume it through
+PlanService. A canonical sensitive document and a separate diagnostic digest
+identify inputs without assigning ownership. Only diagnostics enter plan
+metadata. No new schema or coordinator behavior. See [local proof and limits](refactor_handoffs/17a.md).
+
 ### 17b: Prescription propagation and coordinator evidence wiring
 
 Scope: make coordinator decisions reach real workouts and supply its existing
@@ -499,6 +506,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-09-09 | Keep 15 in progress after implementing scoped derived facts, revision-verified owned TMs and consumer fallback closures. | Null TMs are ineligible for every persisted profile; retained history is unchanged. Workload/calibration use seven-day fetch freshness; historical assessment eligibility follows exact input revisions. Personal unlocks remain unavailable at the initial cap because completion linkage is unproven. This does not satisfy the unlock criterion or authorize 16, another Wger account, or coordinator wiring. |
 | 2026-09-10 | Complete 15 with explicit operator-reported prescription completion and scoped difficulty grants; 16 next. | Existing Wger evidence cannot prove completed prescriptions. After the recommended reporting workflow was surfaced, the user requested continuation. Exact owned reports replace date/exercise completion inference while preserving numerical thresholds, all historical records and existing episode prescriptions. Disposable PG proves scoped state, corrections, leases, constraints and failure/retry behavior. Unsupported repair now rejects before sync; default-profile lookup failures cannot select legacy TMs. No onboarding bootstrap, owned repair replacement, account activation or later-stage implementation. |
 | 2026-12-13 | Complete 16 with retained profile commands, recipient delivery and scoped worker locks. | Replace temporary global execution restrictions only for authorized targets. Keep shared resource locks, exact evidence and provider gates. Review uncertain sends manually. Step 17a is next. |
+| 2026-12-13 | Complete 17a with versioned coaching inputs. | Retained command calendars bound both histories. Correct timestamp filtering to local midnight. Preserve current verified maxima and loaded gates. 17b remains next. |
 
 ## Related references
 

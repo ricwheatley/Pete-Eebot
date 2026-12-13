@@ -4,12 +4,11 @@ This document describes the unified weekly coordinator used by Pete Eebot.
 "Global" here refers to coordination across modalities; it is not global-data
 authority or evidence of complete profile isolation. It focuses on the domain coordinator implemented in `pete_e/domain/unified_load_coordinator.py` and its integration path in `pete_e/domain/plan_factory.py`.
 
-`PlanGenerationContext` is a separate, upstream application boundary documented
-in `docs/plan_generation_context.md`. It supplies the existing `PlanFactory`
-inputs used by both generation routes. Its health and structured-running rows
-are profile-scoped while Wger/strength, adherence, difficulty, and catalogue
-facts remain global. It does not wire the coordinator's domain-level
-`ContextAssembler`.
+[PlanGenerationContext v1](plan_generation_context.md) supplies the factory
+inputs for both generation routes. Profile-owned maxima use verified assessment
+revisions and personal difficulty uses scoped grants or existing episode
+assignments. Catalogue metadata is shared. The snapshot does not supply
+coordinator evidence yet. 17b owns this wiring and prescription propagation.
 
 ## 1) Architecture overview and module map
 
@@ -31,11 +30,11 @@ facts remain global. It does not wire the coordinator's domain-level
   - stores planner metadata (`planner_version`, `plan_decision_trace`)
 - `pete_e/domain/unified_load_coordinator.py`
   - planner domain model + control logic
-  - `ContextAssembler`: optional DAL-backed context component; production
+  - `ContextAssembler`: optional scoped context component; production
     `PlanFactory` does not currently supply it, so the coordinator retains its
     existing fallback context. When supplied, health and running arrive through
-    separate already-scoped sources; the DAL supplies only explicitly global
-    training-max, Wger-strength, and adherence facts.
+    separate already-scoped sources. The optional strength reader supplies
+    training maxima, Wger strength and adherence.
   - `StressBudgetEngine`: maps context → stress budget
   - `UnifiedLoadCoordinator`: constraints + finalization + decision trace
 - `pete_e/domain/running_planner.py`
@@ -47,7 +46,7 @@ facts remain global. It does not wire the coordinator's domain-level
 
 ## 2) Data inputs and required DAL methods
 
-`ContextAssembler` accepts a global training DAL with these optional methods
+`ContextAssembler` accepts a scoped `strength_source` with these optional methods
 (missing methods degrade gracefully to defaults):
 
 - `get_latest_training_maxes() -> dict`
@@ -61,10 +60,8 @@ health and does not fall back to `daily_summary` if the scoped reader is absent
 or fails. Running is a separate, already-authorized `running_source` exposing
 `get_recent_running_workouts(days, end_date)`. A missing or failing running
 source yields empty history and never calls the global DAL's unrestricted
-method. `health_data_source`, `running_data_source`, the hybrid
-`training_data_scope`, and the trace's explicit global-source list expose the
-boundary. Training maxes, Wger strength workload, adherence, difficulty, and
-catalogue facts remain global.
+method. The constructor's compatibility DAL argument supplies no evidence.
+The trace identifies shared exercise catalogue data separately.
 
 ### Expected signal usage
 

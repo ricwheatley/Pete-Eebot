@@ -1,5 +1,10 @@
 # Strength programme episode lifecycle
 
+[Snapshot v1](plan_generation_context.md) supplies both loaded generators.
+Assessment generation checks the episode owner and command calendar.
+Blocks assemble again after assessment evaluation to pick up verified maxima.
+Diagnostic metadata cannot link plans to episodes or authorize reassessment.
+
 [Step 16 jobs](profile_command_contracts.md) resolve the persisted profile
 before generation and use that exact profile for episode selection and
 rollover. An existing owned active plan without the requested episode prevents

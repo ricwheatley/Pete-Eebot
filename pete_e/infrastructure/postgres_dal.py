@@ -1487,7 +1487,7 @@ class PostgresDal(PlanRepository):
 
         return {
             str(row["lift_code"]): row["tm_kg"]
-            for row in self._latest_training_max_rows_for_profile(profile_id)
+            for row in self.get_training_max_evidence_for_profile(profile_id)
         }
 
     def get_latest_training_max_sources_for_profile(
@@ -1498,10 +1498,10 @@ class PostgresDal(PlanRepository):
 
         return {
             str(row["lift_code"]): str(row["ownership_source"])
-            for row in self._latest_training_max_rows_for_profile(profile_id)
+            for row in self.get_training_max_evidence_for_profile(profile_id)
         }
 
-    def _latest_training_max_rows_for_profile(
+    def get_training_max_evidence_for_profile(
         self,
         profile_id: int,
     ) -> List[Dict[str, Any]]:
@@ -1534,7 +1534,7 @@ class PostgresDal(PlanRepository):
     ) -> Optional[date]:
         """Return the latest measurement date among the effective per-lift values."""
 
-        rows = self._latest_training_max_rows_for_profile(profile_id)
+        rows = self.get_training_max_evidence_for_profile(profile_id)
         dates = [row["measured_at"] for row in rows if row.get("measured_at")]
         return max(dates) if dates else None
     
@@ -2936,8 +2936,8 @@ class PostgresDal(PlanRepository):
                         ORDER BY (dm.profile_id IS NOT NULL) DESC, dm.health_record_id DESC
                     ) AS ownership_rank
                 FROM "DailyMetric" AS dm, access
-                WHERE dm.date >= %(start_date)s::date
-                  AND dm.date < (%(end_date)s::date + interval '1 day')
+                WHERE dm.date >= (%(start_date)s::timestamp AT TIME ZONE %(timezone_name)s)
+                  AND dm.date < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE %(timezone_name)s)
                   AND (
                       dm.profile_id = access.profile_id
                       OR (access.may_read_legacy AND dm.profile_id IS NULL)
@@ -3533,7 +3533,7 @@ class PostgresDal(PlanRepository):
                 w.duration_sec,
                 w.total_distance_km,
                 w.elevation_gain_m
-            ORDER BY w.start_time DESC;
+            ORDER BY w.start_time DESC, w.workout_id;
         """
         with self._get_cursor() as cur:
             cur.execute(

@@ -1155,3 +1155,53 @@ def test_schedule_failures_are_isolated_and_repeat_poll_does_not_send(
     assert calls == [runtime.a, runtime.b]
     jobs = PostgresApplicationJobRepository(runtime.pool).list_recent()
     assert {j.status for j in jobs} == {"failed", "succeeded"} and len(jobs) == 2
+
+
+def test_snapshot_uses_retained_calendar_and_owned_local_midnight(runtime):
+    from pete_e.application.composition import provide_plan_generation_context_assembler
+
+    repo = CommandTargetRepository(runtime.pool)
+    assembler = provide_plan_generation_context_assembler(
+        dal=support.PostgresDal(runtime.pool)
+    )
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE user_profiles SET timezone='America/Los_Angeles' WHERE id=%s",
+            (runtime.a,),
+        )
+    saved = target(runtime, profile=runtime.a)
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE user_profiles SET timezone='Pacific/Honolulu' WHERE id=%s",
+            (runtime.a,),
+        )
+        conn.execute("""INSERT INTO "MetricType"(name,unit) VALUES ('step_count','count')
+                        ON CONFLICT DO NOTHING""")
+        conn.execute("""INSERT INTO "Device"(name) VALUES ('snapshot')""")
+        for owner, instant, value in (
+            (runtime.a, "2026-09-10 06:59:59+00", 0),
+            (runtime.a, "2026-09-10 07:00:00+00", 777),
+            (runtime.b, "2026-09-10 06:59:59+00", 888),
+            (None, "2026-09-10 06:45:00+00", 999),
+        ):
+            conn.execute(
+                """
+                INSERT INTO "DailyMetric"(profile_id,metric_id,device_id,date,value)
+                SELECT %s,metric_id,device_id,%s,%s FROM "MetricType","Device"
+                WHERE "MetricType".name='step_count' AND "Device".name='snapshot'
+            """,
+                (owner, instant, value),
+            )
+
+    def snapshot():
+        with repo.execution(saved.id):
+            return assembler.assemble(generation_date=date(2026, 9, 14))
+
+    context = snapshot()
+    assert context.timezone_name == "America/Los_Angeles"
+    assert context.observation_cutoff == date(2026, 9, 9)
+    assert [(r["date"], r["steps"]) for r in context.recent_health_observations] == [
+        (date(2026, 9, 9), 0)
+    ]
+    assert context.diagnostics()["observation_scope"] == "owned_only"
+    assert context.snapshot_id == snapshot().snapshot_id
