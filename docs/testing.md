@@ -421,3 +421,11 @@ Under the disposable guard above run
 for retained replay, concurrency, disconnect, revoked assignment, corrections,
 moves, missing sessions, hidden logs, cache uncertainty and source isolation.
 Use only mock transport, synthetic envelopes and the test database.
+
+## J05 scoped history
+
+Run `python -m pytest -q tests/application/{test_profile_workouts,test_profile_scoped_health,test_recent_workouts_authority,test_plan_generation_context}.py tests/infrastructure/test_jefit*.py tests/domain/test_scoped_strength_facts.py tests/test_schema_migrations.py --tb=short`
+in Bash. Only authored proofs exercise eligible sessions. Include
+`tests/integration/test_jefit_evidence.py` in the guarded disposable lane
+to check that a stored audit pointer and subsequent empty attempt leave the
+authorized report unavailable and another profile inaccessible.

@@ -910,6 +910,8 @@ def test_snapshot_identity_includes_profile_zone_and_assessment_but_excludes_exe
     from dataclasses import replace
 
     context = _test_context()
+    # Verified byte-for-byte against the J04 serializer.
+    assert context.snapshot_id == "aace144e21399c982c0ae1709cb0a8f9d688bb64d9f49e6e4eeced54d76ba5e0"
     changed_owner = replace(context, athlete_ref=AthleteReference(10, "athlete-9"))
     changed_zone = replace(context, timezone_name="UTC")
     changed_input = replace(
@@ -964,14 +966,16 @@ def test_coordinator_projection_distinguishes_measured_zero_and_unusable_windows
             )
             if state == "unavailable":
                 raise OSError("missing source")
+            status = "available" if state.startswith("wrong") else state
             return dict(
                 profile_id=42 if state == "wrong_owner" else owner,
                 connection_id="scoped",
                 timezone="UTC" if state == "wrong_zone" else "Europe/London",
                 start_date=start_date,
                 end_date=end_date,
-                load_status=state,
-                workouts=[dict(volume_kg=0, reps=3)],
+                status=status,
+                load_status=status,
+                workouts=[dict(volume_kg=0, reps=3)] if status == "available" else [],
                 workload_kg=0,
             )
 

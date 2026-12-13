@@ -174,3 +174,12 @@ failure/retry and lifecycle proof use the disposable PostgreSQL lane; synthetic
 provider transport is not live verification. Only the immutable legacy Wger slot
 executes. API v2, checked-in 2.5.0 schema, pinned upstream 2.5, operator-attested
 identity, unknown-only performance rules and provider-output algorithms remain.
+
+## J05 reporting boundary
+
+The [scoped reader](jefit_evidence_contracts.md#j05-scoped-history) checks
+the returned owner, calendar, window and retained Wger connection for recent
+workouts and generation. Daily projections carry the owner and zone for
+validation before joining health. Keep the existing Wger status, freshness,
+load eligibility and repetition interpretation. The separate JEFIT window
+cannot fill a missing day, prove adherence or alter any strength decision.

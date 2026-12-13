@@ -18,10 +18,11 @@ from pete_e.domain.prescription_validation import (
     validate_training_maxes,
 )
 from pete_e.domain.running_planner import RunningGoal
+from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory
 
 HISTORY_DAYS = 180
 LOAD_DAYS = 14
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 Selection = Literal["command", "aggregate", "default", "settings"]
 
 
@@ -194,7 +195,7 @@ class StrengthWindow:
 
 @dataclass(frozen=True, slots=True)
 class PlanGenerationContext:
-    """Immutable version 1. Only the application assembler discovers evidence."""
+    """Immutable v1 or v2. Only the application assembler discovers evidence."""
 
     athlete_ref: AthleteReference
     generation_date: date
@@ -209,6 +210,7 @@ class PlanGenerationContext:
     # Runtime correlation only. Neither a coaching input nor a permission.
     command_id: str | None = field(default=None, repr=False)
     strength: StrengthWindow = StrengthWindow()
+    observed_history: ObservedHistory | None = None
 
     @property
     def observation_cutoff(self) -> date:
@@ -230,7 +232,7 @@ class PlanGenerationContext:
         p = self.provenance
         cutoff = self.observation_cutoff
         return {
-            "version": SNAPSHOT_VERSION,
+            "version": SNAPSHOT_VERSION if self.observed_history else 1,
             "athlete_ref": {
                 **asdict(self.athlete_ref),
                 "provenance": p.athlete_ref.describe(cutoff),
@@ -247,6 +249,11 @@ class PlanGenerationContext:
             "sources": {
                 "running_goal": p.running_goal.describe(cutoff),
                 "training_maxes": p.training_maxes.describe(cutoff),
+                **(
+                    {"completed_history": self.observed_history.describe()}
+                    if self.observed_history
+                    else {}
+                ),
                 "strength": {"status": self.strength.status, "days": LOAD_DAYS},
                 "health": p.recent_health_observations.describe(cutoff),
                 "running": p.recent_running_observations.describe(cutoff),
@@ -273,6 +280,11 @@ class PlanGenerationContext:
                     "running_goal": asdict(self.running_goal),
                     "training_maxes": self.training_maxes,
                     "strength": asdict(self.strength),
+                    **(
+                        {"completed_history": asdict(self.observed_history)}
+                        if self.observed_history
+                        else {}
+                    ),
                     "health": self.recent_health_observations,
                     "running": self.recent_running_observations,
                 }
@@ -291,6 +303,17 @@ class PlanGenerationContext:
         if self.selection not in {"command", "aggregate", "default", "settings"}:
             raise ValueError("Unknown profile selection")
         owner = self.athlete_ref.profile_id
+        if self.observed_history and (
+            owner is None
+            or self.observed_history.window
+            != HistoryWindow(
+                owner,
+                self.timezone_name,
+                self.observation_cutoff - timedelta(days=LOAD_DAYS - 1),
+                self.observation_cutoff,
+            )
+        ):
+            raise ValueError("Workout history outside snapshot scope")
         if owner is not None:
             if type(owner) is not int or owner < 1:
                 raise ValueError("Invalid snapshot profile")

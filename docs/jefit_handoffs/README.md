@@ -11,7 +11,8 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J02 | [Read-only connection](J02.md) · complete offline |
 | J03 | [Workout evidence and revisions](J03.md) · complete offline |
 | J04 | [Import, backfill and reconciliation](J04.md) · complete offline |
-| J05 | Pending |
+| J05 | [Scoped history and observed context](J05.md) · complete offline |
+| J06 | Pending |
 
 Add one linked `<ID>.md` here and in the register at closeout. Append dated
 updates on continuation. Keep earlier decisions and explain superseding ones.

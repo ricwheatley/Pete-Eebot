@@ -100,3 +100,42 @@ ordered winner, tombstone, completed workout or automatic retry job exists.
 Deletion would require independent positive evidence for the exact identity
 and revision. There is no such verified signal. This full-history comparison
 is for bounded synthetic testing. Revisit scale before activation.
+
+## J05 scoped history
+
+[ProfileWorkoutReader](../pete_e/application/profile_workouts.py) takes the
+already authorized active profile and inclusive calendar window. The API
+resolves the principal first. A retained target must match the profile and
+zone. Wger reads continue through the existing leased ports and must match
+the expected profile, zone, dates and any retained connection. Daily reports
+discard the whole strength projection on a conflicting day or owner and keep
+the health rows. Wger exercise groups are still observations only.
+
+The separate `completed_history` in recent workouts and nested coach state
+reports source, profile timezone, start and cutoff. It always returns
+`unavailable`, reason `verification_required`, unknown coverage and freshness,
+and null workout and set counts, kg × reps and seconds for persisted profiles.
+Settings have no owned window and return null. The response reveals no JEFIT
+account, binding, import state or session. The reader has no JEFIT persistence,
+transport or credential dependency. Even a successful offline receipt, a
+matching pointer and an empty subsequent read change nothing.
+
+The [domain model](../pete_e/domain/workout_evidence.py) exercises the positive
+case only with synthetic proof. The proof represents independent confirmation
+of the complete window, owner, source, current revision, exact final session
+set, freshness and enabled units. No issuer exists in Pete. A revision here
+identifies one immutable selection. A J03 target UUID cannot establish one.
+Reject omissions, partial coverage, conflicting repetitions of an identity,
+naive instants and out-of-window sessions. Use the full session pair within
+the source and the log and set identities within each parent. Collapse
+identical repeats. Preserve distinct equal sets and original type and side.
+No inference from position, name or timestamps.
+
+Under synthetic verified units only, convert decimal pounds by 0.45359237
+and multiply known external kg by observed reps once per untimed set.
+Keep measured zero. Unknown load withholds that total. Sum observed seconds
+separately, including timed sets with reps. Preserve both measurements there.
+No side multiplier, rest, routine default, session total, Apple workout or
+Dropbox activity enters either sum. Totals are decimal strings or null.
+The [v2 snapshot](plan_generation_context.md#j05-observed-history-v2)
+does not route these observations to any coaching or write path.

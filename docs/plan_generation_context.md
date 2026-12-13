@@ -1,4 +1,4 @@
-# Plan generation context v1
+# Plan generation context v1 and v2
 
 [17a](refactor_handoffs/17a.md) extends the immutable
 [PlanGenerationContext](../pete_e/domain/plan_generation_context.py).
@@ -129,3 +129,21 @@ Difficulty selection still uses scoped
 assignments. Catalogue data remains shared. The Goal Portfolio, Athlete
 Model/State, general Session aggregate, prescription/outcome linkage and
 changes to calendar-based lifecycle progression remain separate work.
+
+## J05 observed history v2
+
+New assemblies for persisted profiles include a separate completed-history
+window for the same 14 complete profile days as the strength summary.
+Version 2 retains the v1 fields and meanings. Its canonical document also
+includes `completed_history` with the scoped selection, evidence and proof.
+Both latter values are null under the [current gates](jefit_evidence_contracts.md#j05-scoped-history).
+Diagnostics add only `sources.completed_history` with source, status,
+reason, freshness, coverage, workout count, start, cutoff and timezone.
+The digest covers the new document. No proof, exercise or set enters metadata.
+
+A context without this window retains the v1 bytes and digest rules, including
+settings-only assembly. Never reinterpret a missing v1 field as an empty
+workout list. No rewrite, hydration, replay, cutover or new coordinator input.
+Only the leased Wger window can supply the existing strength proxy. Running,
+health, readiness, training maxima, assessment and explicit completion retain
+their existing inputs. Rollback leaves v2 metadata opaque to older readers.

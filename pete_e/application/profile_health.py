@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, cast
 
+from pete_e.application.profile_workouts import ProfileWorkoutReader
 from pete_e.domain import metrics_service as metrics_analysis
 from pete_e.domain.body_age import calculate_body_age
 from pete_e.domain.profile import UserProfile
@@ -233,29 +234,17 @@ class ProfileHealthReader:
             for row in health_rows
             if isinstance(row.get("date"), date) and row["date"] >= start_date
         }
-        strength_loader = getattr(self._dal, "get_strength_history_for_profile", None)
-        if self._include_global_strength and callable(strength_loader):
+        if self._include_global_strength:
+            for row in by_date.values():
+                row.update(strength_volume_kg=None, strength_status="unavailable")
             try:
-                strength_rows = (
-                    strength_loader(
-                        self._profile.id,
-                        start_date,
-                        end_date,
-                        timezone_name=self._profile.timezone,
-                    )
-                    or ()
-                )
+                strength_rows = ProfileWorkoutReader(
+                    self._dal, self._profile, start_date, end_date
+                ).daily()
             except Exception:
-                strength_rows = ()
-                for row in by_date.values():
-                    row["strength_volume_kg"] = None
-                    row["strength_status"] = "unavailable"
-            for raw_row in cast(Iterable[Mapping[str, Any]], strength_rows):
-                row = dict(raw_row)
-                row_date = row.get("date")
-                if not isinstance(row_date, date):
-                    continue
-                by_date.setdefault(row_date, {"date": row_date}).update(row)
+                strength_rows = []
+            for row in strength_rows:
+                by_date.setdefault(row["date"], {"date": row["date"]}).update(row)
 
         self._cache_start = start_date
         self._cache_end = end_date

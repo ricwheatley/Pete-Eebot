@@ -1149,3 +1149,12 @@ If you only remember three operating rules, use these:
 1. Change the DB for one-off plan edits. Change the code for generator behaviour.
 2. Verify current assessed maxima for the exact owner before generating loaded plans.
 3. When replacing the canonical lifts system-wide, update both `schedule_rules.py` and the SQL function surfaces that still encode the current big four.
+
+## JEFIT history availability
+
+J05 is offline only. In recent workouts, unavailable completed history means
+Pete cannot verify the requested window. Leave training volume and completion
+unknown. A successful test import cannot clear this state. Do not reconnect,
+backfill, change the active source or enable a schedule to clear it. Preserve
+all evidence and receipts. Existing Wger observations remain separate.
+See [history gates](jefit_evidence_contracts.md#j05-scoped-history).

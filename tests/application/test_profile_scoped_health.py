@@ -63,7 +63,14 @@ class _HealthDal:
     ):
         assert profile_id == 7
         assert timezone_name == "Europe/London"
-        return [{"date": TARGET, "strength_volume_kg": 1_500}]
+        return [{
+            "date": TARGET,
+            "strength_volume_kg": 1_500,
+            "profile_id": profile_id,
+            "timezone": timezone_name,
+            "connection_id": "scoped",
+            "strength_status": "available",
+        }]
 
     def get_global_strength_metrics_overview(self, target_date: date):
         columns = [
@@ -221,6 +228,8 @@ def test_message_reuses_one_resolved_profile_and_scoped_health_reader() -> None:
     assert narrative.payload["metrics"]["weight"]["yesterday_value"] == 80.0
     assert voice.request is not None
     assert voice.request.metrics_report["metrics"]["weight"]["yesterday_value"] == 80.0
+    history = voice.request.recent_context["recent_workouts"]["completed_history"]
+    assert history["status"] == "unavailable" and history["workout_count"] is None
     assert voice.request.coach_state["baselines"]["weight_avg_7d_kg"] is not None
     assert dal.global_health_reads == 0
 
@@ -250,3 +259,16 @@ def test_absent_owned_birth_date_cannot_supply_a_body_age():
     row = ProfileHealthReader(_HealthDal(), profile, target_date=TARGET).get_daily_summary(TARGET)
     assert row["weight_kg"] == 80
     assert row.get("body_age_years") is None
+
+
+def test_daily_strength_wrong_owner_preserves_health_only():
+    class OtherOwner(_HealthDal):
+        def get_strength_history_for_profile(self, *args, **kwargs):
+            rows = super().get_strength_history_for_profile(*args, **kwargs)
+            return [*rows, dict(rows[0], profile_id=8)]
+
+    reader = ProfileHealthReader(OtherOwner(), _profile(), target_date=TARGET)
+    row = reader.get_daily_summary(TARGET)
+    assert row["weight_kg"] == 80
+    assert row["strength_status"] == "unavailable"
+    assert row["strength_volume_kg"] is None

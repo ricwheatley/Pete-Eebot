@@ -257,3 +257,40 @@ def test_populated_upgrade(runtime):
     assert history.query(runtime, ledger)[:-1] == prior
     assert snapshot() == before and receipt() == saved
     assert not history.query(runtime, "SELECT * FROM jefit_imports")
+
+
+def test_report_withholds_both_audit_pointer_and_later_attempt(runtime):
+    from pete_e.application.api_services import MetricsService
+    from pete_e.application.profile_service import ProfileService
+    from pete_e.infrastructure.postgres_dal import PostgresDal
+    from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+    from tests.integration.test_jefit_import import command, Harness, page
+
+    source = identity.bind(identity.service(runtime), runtime.a)
+    actor = user(runtime, runtime.a)
+    profiles = PostgresProfileRepository(runtime.pool)
+    metrics = MetricsService(
+        PostgresDal(runtime.pool), profile_service=ProfileService(profiles)
+    )
+
+    def report():
+        return metrics.recent_workouts(7, "2027-01-16", principal=actor)[
+            "completed_history"
+        ]
+
+    before = report()
+    assert before["status"] == "unavailable" and before["workout_count"] is None
+    row = read("sessions.json")[0]
+    receipt = save(runtime, source, request_for(runtime, source), [row])
+    with runtime.pool.connection() as conn:
+        assert conn.execute(
+            "SELECT target_id FROM jefit_current_observations"
+        ).fetchone() == (receipt.revision,)
+    assert report() == before
+    attempt = command(runtime, Harness(page()))(profile_id=runtime.a)
+    assert attempt.coverage == "empty"
+    assert report() == before
+    with pytest.raises(NotFoundError):
+        metrics.recent_workouts(
+            principal=actor, profile_slug=profiles.get_profile_by_id(runtime.b).slug
+        )

@@ -99,6 +99,8 @@ def daily_strength_history(evidence, *, now=None):
         result.append(
             dict(
                 date=day["date"],
+                profile_id=facts["profile_id"],
+                timezone=facts["timezone"],
                 strength_volume_kg=facts["workload_kg"],
                 strength_status=facts["load_status"],
                 connection_id=facts["connection_id"],

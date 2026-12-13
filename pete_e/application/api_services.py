@@ -15,6 +15,7 @@ from pete_e.application.nutrition_service import build_nutrition_context_for_pro
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService, require_global_read
 from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_workouts import ProfileWorkoutReader
 from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
@@ -337,7 +338,7 @@ class MetricsService(_DateParserMixin):
         days: int,
         end_date: date,
     ) -> Dict[str, Any]:
-        """Report scoped runs; strength evidence is unavailable until 14/15."""
+        """Keep runs, Wger observations and completed history separate."""
 
         resolved_days = max(1, min(days, 90))
         try:
@@ -354,22 +355,17 @@ class MetricsService(_DateParserMixin):
             # existing insufficient-data shape without querying global runs.
             running = []
             running_status = "unavailable"
-        strength_facts = {
-            "status": "unavailable",
-            "workouts": [],
-            "load_status": "unavailable",
-        }
-        loader = getattr(self._dal, "get_strength_facts_for_profile", None)
-        if profile.id is not None and callable(loader):
-            try:
-                strength_facts = loader(
-                    profile.id,
-                    start_date=end_date - timedelta(days=resolved_days - 1),
-                    end_date=end_date,
-                )
-            except Exception:
-                pass
+        reader = ProfileWorkoutReader(
+            self._dal, profile, end_date - timedelta(days=resolved_days - 1), end_date
+        )
+        strength_facts = reader.strength()
+        reason = strength_facts["status"]
+        if reason == "unavailable":
+            reason = "profile_scoped_evidence_not_available"
+        elif strength_facts["workouts"]:
+            reason = "source_owned_repetition_evidence"
         return {
+            "completed_history": reader.completed().report() if profile.id is not None else None,
             "window": _window_payload(end_date=end_date, days=resolved_days),
             "running": _json_safe(running),
             "strength": _json_safe(strength_facts["workouts"]),
@@ -381,9 +377,7 @@ class MetricsService(_DateParserMixin):
                 "strength_available": bool(strength_facts["workouts"]),
                 "strength_status": strength_facts["status"],
                 "strength_load_status": strength_facts["load_status"],
-                "strength_reason": "profile_scoped_evidence_not_available"
-                if strength_facts["status"] == "unavailable"
-                else "source_owned_repetition_evidence",
+                "strength_reason": reason,
                 "running_status": running_status,
             },
         }

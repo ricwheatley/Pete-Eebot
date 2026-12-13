@@ -1,0 +1,116 @@
+"""Local history for a profile already resolved by the caller's authority boundary."""
+
+from datetime import date
+
+from pete_e.domain.command_target import current_target
+from pete_e.domain.profile import UserProfile
+from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory
+
+
+STATUSES = {"available", "partial", "unsupported", "stale", "empty", "unavailable"}
+
+
+class ProfileWorkoutReader:
+    def __init__(self, dal, profile: UserProfile, start: date, cutoff: date):
+        self.dal = dal
+        self.profile = profile
+        self.start = start
+        self.cutoff = cutoff
+
+    def _scope(self) -> HistoryWindow:
+        target = current_target()
+        if (
+            not self.profile.is_active
+            or self.profile.id is None
+            or (
+                target
+                and (
+                    target.profile_id != self.profile.id
+                    or target.timezone_name != self.profile.timezone
+                )
+            )
+        ):
+            raise ValueError("Workout profile unavailable")
+        return HistoryWindow(
+            self.profile.id, self.profile.timezone, self.start, self.cutoff
+        )
+
+    def completed(self) -> ObservedHistory:
+        # No live proof exists. Do not even inspect the registry or audit tables.
+        return ObservedHistory(self._scope())
+
+    def _check(self, facts, scope: HistoryWindow) -> None:
+        target = current_target()
+        if (
+            not facts["connection_id"]
+            or type(facts["profile_id"]) is not int
+            or facts["profile_id"] != scope.profile_id
+            or facts["timezone"] != scope.timezone
+            or (target and target.connections.get("wger") != facts["connection_id"])
+        ):
+            raise ValueError("Unrelated strength evidence")
+
+    def strength(self):
+        unavailable = dict(status="unavailable", load_status="unavailable", workouts=[])
+        try:
+            scope = self._scope()
+            loader = getattr(self.dal, "get_strength_facts_for_profile", None)
+            if not callable(loader):
+                return unavailable
+            facts = loader(
+                scope.profile_id, start_date=self.start, end_date=self.cutoff
+            )
+            self._check(facts, scope)
+            if facts["start_date"] != self.start or facts["end_date"] != self.cutoff:
+                return unavailable
+            if (
+                facts["status"] not in STATUSES
+                or facts["load_status"] not in STATUSES
+                or not isinstance(facts["workouts"], list)
+                or (
+                    facts["status"] not in {"available", "partial"}
+                    and facts["workouts"]
+                )
+                or (
+                    facts["status"] != "available"
+                    and facts["load_status"] == "available"
+                )
+            ):
+                return unavailable
+            return facts
+        except Exception:
+            return unavailable
+
+    def daily(self):
+        scope = self._scope()
+        rows = self.dal.get_strength_history_for_profile(
+            scope.profile_id, self.start, self.cutoff, timezone_name=scope.timezone
+        )
+        result = []
+        dates = set()
+        for row in rows:
+            self._check(row, scope)
+            if (
+                not self.start <= row["date"] <= self.cutoff
+                or row["date"] in dates
+                or (result and row["connection_id"] != result[0]["connection_id"])
+                or row["strength_status"] not in STATUSES
+                or (
+                    row["strength_status"] != "available"
+                    and row["strength_volume_kg"] is not None
+                )
+            ):
+                raise ValueError("Unrelated strength day")
+            dates.add(row["date"])
+            result.append(
+                {
+                    key: row[key]
+                    for key in (
+                        "date",
+                        "strength_volume_kg",
+                        "strength_status",
+                        "connection_id",
+                    )
+                }
+            )
+        return result
