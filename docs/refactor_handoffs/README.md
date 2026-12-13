@@ -20,8 +20,10 @@ prompt; overwrite it at each closeout and use Git history for earlier versions.
 | W03: Profile equipment and achievable loads | complete | [W03.md](W03.md) |
 | W04: Laterality, duration and body-weight semantics | complete | [W04.md](W04.md) |
 | W05: Profile rest policies | complete | [W05.md](W05.md) |
+| W06: Integrated PostgreSQL and Wger contracts | complete | [W06.md](W06.md) |
 
-Start W06 using [the current prompt](next_prompt.md). Carry forward
+The register ends here. [The current prompt](next_prompt.md) proposes a
+separate decision if requested. No further work is approved. Carry forward
 [snapshot v1](../plan_generation_context.md), the [command contract](../profile_command_contracts.md), the dated 15 completion
 and its owned onboarding and repair limits. No additional Wger execution
 or provider deployment is authorized.

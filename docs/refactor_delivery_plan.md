@@ -10,12 +10,13 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: W06.** See [W05 profile rest](refactor_handoffs/W05.md).
+- **Register complete locally.** [W06](refactor_handoffs/W06.md) closes the
+  PostgreSQL and synthetic provider gate. No further delivery is approved.
   Core decision isolation is verified locally for supported entry points.
   [Exceptions and cutover](compatibility_retirement.md) remain explicit.
   Additional Wger execution remains disabled. No live rollout is implied.
 - Use [the current opening prompt](refactor_handoffs/next_prompt.md) to start the
-  next delivery chat.
+  proposed decision review if authorized.
 - Consult the [handoff records and template](refactor_handoffs/README.md) for
   completed results and the closeout format.
 - This document owns delivery order, status, dependencies, and acceptance gates.
@@ -188,7 +189,7 @@ it does not require parallel agents.
 | 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | complete | Astra / High | [W03](refactor_handoffs/W03.md) |
 | 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | complete | Astra / XHigh | [W04](refactor_handoffs/W04.md) |
 | 14 | W05 | Profile rest policies | W03, W04 | complete | Astra / Medium | [W05](refactor_handoffs/W05.md) |
-| 15 | W06 | Complete integrated PostgreSQL/provider contract coverage | W04, W05 | planned | Astra / High | - |
+| 15 | W06 | Complete integrated PostgreSQL/provider contract coverage | W04, W05 | complete | Astra / High | [W06](refactor_handoffs/W06.md) |
 
 The table specifies the default execution order, not an immutable technical DAG.
 W03/W05 and the bounded prescription-propagation fix may move earlier if their
@@ -516,7 +517,13 @@ require explicit configuration. No live provider or rollout proof.
 2026-12-13 completion. [W05](refactor_handoffs/W05.md) adds revision 42
 and [profile rest](profile_rest.md). Owned plans freeze seconds at generation.
 Warm-ups have a separate default. Earlier rows retain historical export rules.
-W06 remains the integrated PostgreSQL and synthetic provider gate.
+
+2026-12-13 completion. [W06](refactor_handoffs/W06.md) verifies adjusted
+replacement and import across failed readback, changed authority, inventory
+and rest, lost cleanup responses and retained command retries. The
+[coverage inventory](testing.md#w06-integrated-coverage) distinguishes raw
+synthetic responses from live behavior. No runtime or migration change.
+A separate decision on isolated provider verification is proposed only.
 
 ## Deferred scope and definition of completion
 
@@ -553,6 +560,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-12-13 | Complete W03 locally. W04 next. | Preserve generation inputs and effective loads. Require explicit inventory and block incompatible replay. No changes to side, time, rest or completion rules. |
 | 2026-12-13 | Complete W04 locally. W05 next. | Preserve legacy reps and scope new seconds and side entries to reviewed UUIDs. Timed facts remain separate from external volume. |
 | 2026-12-13 | Complete W05 locally. W06 next. | Freeze profile and UUID/group rest once per prescription. Keep settings changes out of existing plans and frozen retries. |
+| 2026-12-13 | Complete W06 locally. Close the register. | Retain earlier suites and exercise the publication boundary in both directions. Live behavior remains unverified. |
 
 ## Related references
 

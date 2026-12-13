@@ -1,5 +1,11 @@
 # Connection-owned Wger export and replacement (13b)
 
+[W06](refactor_handoffs/W06.md) exercises a retained replacement after
+failed verification. Recheck live authority and equipment before resuming
+staging. If publication succeeded and the old routine deletion response was
+lost, verify the promoted resources and reconcile the exact old ID before
+closing cleanup. A synthetic 404 proves only the local recovery path.
+
 [W05 rest](profile_rest.md) projects frozen integer seconds to each entry.
 Verify the rest resource and its integer value before promotion. Replacements
 use stored intervals. An edited policy cannot change a retained intent.

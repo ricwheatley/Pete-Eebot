@@ -1,5 +1,11 @@
 # Profile-owned Wger evidence and assessment inputs (14)
 
+[W06](refactor_handoffs/W06.md) checks side attribution before and after publication.
+A staged slot cannot supply a side. Subsequent publication leaves that
+observation unchanged on command replay. A new import may resolve a side
+from a matching published entry. A conflicting routine ID still prevents
+attribution, even when the slot ID matches.
+
 [W04 outcome eligibility](exercise_performance_contracts.md#outcome-eligibility)
 supersedes the repetition-only baseline below. Revision 41 retains the rule,
 seconds and slot reference on new accepted observations. Exact journal matches

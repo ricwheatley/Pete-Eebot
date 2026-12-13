@@ -1,5 +1,30 @@
 # Testing with real dependencies
 
+## W06 integrated coverage
+
+Run the disposable PostgreSQL lane below, or use
+`python -m pytest -q --run-postgres tests/integration/test_w06_contract.py`
+with the same guarded test URL for the two new scenarios. Keep the earlier
+lanes. File names below are under `tests/integration` unless qualified.
+
+| Boundary | Retained evidence |
+| --- | --- |
+| API v2 and reviewed UUID rules | `tests/infrastructure/test_wger_payload_outcome_contract.py`, `test_exercise_performance_integration.py` and domain validation cover wire fixtures, unknown seeds, metadata and omissions. |
+| Authority and coordination | `test_profile_commands_integration.py`, `test_provider_connections_integration.py` and `test_compatibility_retirement.py` cover assignments, retained calendars, recipients, receipts, worker locks, credential rotation, leases and legacy isolation. |
+| Selection and actual prescription | `test_coordinator_prescriptions.py` exercises snapshot cutoffs, sparse/stale inputs, required work, set changes, run intensity and previews with synthetic maxima. `test_equipment_integration.py` checks overlapping inventories, calculated 33 kg to 32.5 kg and incompatible replay. |
+| Performance and rest | `test_w04_performance.py` and `test_w05_rest.py` cover generation, 30/60 seconds, zero versus unknown load, separate sides, warm-ups, overrides, adjusted output, changed settings and retained upgrades. |
+| Remote identity and recovery | `test_wger_exports_integration.py` and `test_wger_evidence_integration.py` cover overlapping IDs, UUID drift, ambiguous creates, pointer recovery, moved logs, omissions, partial pages and scoped reconciliation. |
+| Evidence consumers | `test_scoped_strength_facts_integration.py` and `test_strength_completion_integration.py` cover freshness, revision changes, unknown volume, report corrections, grants and reassessment. |
+
+[W06](refactor_handoffs/W06.md) joins the adjusted console preview to
+replacement recovery and checks prescribed side across publication and import
+replay. PostgreSQL runs the real runner, repositories and locks. The transport
+extends `tests/wger_export_support.py` with authored unit and log responses.
+It records requests and returns raw objects. It does not compute a routine,
+authenticate an account or exercise a Wger server or client UI.
+
+## Earlier coverage
+
 W05 adds `tests/domain/test_rest_policy.py` and guarded
 `tests/integration/test_w05_rest.py`. Run the lanes below with the extended
 equipment and W04 suites for generation, owner changes and synthetic readback.

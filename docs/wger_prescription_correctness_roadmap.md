@@ -1,4 +1,4 @@
-# Deferred Wger Prescription-Correctness Roadmap
+# Wger Prescription-Correctness Roadmap
 
 Delivery IDs W01-W06, status, integration dependencies and chat handoffs are
 tracked in the [working refactor delivery plan](refactor_delivery_plan.md). The
@@ -14,11 +14,13 @@ locally for reviewed UUID rules. Existing plans keep their repetition shape.
 Time requires an explicit unit conversion. Distance remains unsupported.
 Only a matching owned export can identify a prescribed side. Keep the
 single-account gate and [scoped strength availability](scoped_strength_facts.md).
-[W05 rest policies](profile_rest.md) complete section C locally. W06 is next.
+[W05 rest policies](profile_rest.md) complete section C locally. [W06](refactor_handoffs/W06.md)
+completes the local integration gate. See the [test inventory](testing.md#w06-integrated-coverage)
+for what was exercised. Actual account identity, deployed API acceptance,
+computed routines, rounding, timers and client logging remain unverified.
 All production metadata seeds are explicitly unknown until reviewed by UUID.
 
-This roadmap records future implementation stages. Stage 9 does not change the
-Wger schema, algorithms, exporter payloads, or settings.
+The following requirements describe the completed local scope.
 
 ## A. Equipment and achievable-load modelling
 
