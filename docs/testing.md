@@ -1,5 +1,10 @@
 # Testing with real dependencies
 
+W04 adds `tests/domain/test_performance_targets.py` and the guarded
+`tests/integration/test_w04_performance.py`. The latter uses synthetic unit
+catalogs, readback failures, exact retries and imported logs with real PostgreSQL.
+Run both lanes below. See [W04](refactor_handoffs/W04.md) for limits.
+
 Pete-Eebot's tests always import the installed FastAPI, Starlette, Pydantic,
 Pydantic Settings, Typer, Click, Tenacity, requests, Dropbox, psycopg, and Rich
 packages. `tests/conftest.py` isolates settings from the repository `.env` and

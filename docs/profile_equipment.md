@@ -1,5 +1,19 @@
 # Profile equipment and achievable loads
 
+## W04 generation inputs
+
+Revision 41 retains the W03 inventory format and adds optional
+`generation_seconds` (whole seconds 1–9999) and `generation_kg` (positive
+calculated kg on a loaded setup). Use the same exact-profile CLI and revision
+checks below. For a reviewed plank UUID use
+`{"kind":"none","generation_seconds":30}` or choose 60. A reviewed row can
+use `{"kind":"dumbbell","weights":[10,12],"generation_kg":11}` to select
+10 kg per side. A weighted hold needs both inputs. Missing required values
+reject generation. These fields never classify an exercise. Reviewed
+body-weight and unweighted timed targets allow zero external kg without
+a load configuration. See [performance contracts](exercise_performance_contracts.md).
+The following W03 baseline still governs conventional loads.
+
 W03 covers external kilograms on repetition prescriptions. An active persisted
 profile owns a revisioned map from a shared catalog exercise UUID to **one
 explicit setup**. Multiple bars can serve different lifts. Select the actual bar

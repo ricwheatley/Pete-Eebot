@@ -347,11 +347,16 @@ def _session_summary(items: Sequence[_PlanItem]) -> str:
 
 
 def _target_summary(items: Sequence[_PlanItem]) -> str | None:
-    targets = [
-        f"{item.name} {_format_weight(item.target_weight_kg)}"
-        for item in items
-        if item.target_weight_kg is not None
-    ]
+    targets = []
+    for item in items:
+        if item.details and "performance" in item.details:
+            from pete_e.domain.performance_display import description
+            target = description(item.details,item.sets,item.reps)
+            if item.target_weight_kg:
+                target += " " + _format_weight(item.target_weight_kg)
+            targets.append(f"{item.name} {target}")
+        elif item.target_weight_kg is not None:
+            targets.append(f"{item.name} {_format_weight(item.target_weight_kg)}")
     return "; ".join(targets[:3]) or None
 
 
@@ -359,7 +364,7 @@ def _load_change_summary(items: Sequence[_PlanItem], multiplier: float) -> str |
     changes: list[str] = []
     for item in items:
         before = item.target_weight_kg
-        if before is None:
+        if before is None or (item.details and "performance" in item.details):
             continue
         after = _round_weight(before * multiplier)
         if abs(after - before) < 0.01:

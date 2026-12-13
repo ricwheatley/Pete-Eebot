@@ -191,7 +191,7 @@ class PostgresDal(PlanRepository):
                     conn.autocommit = False
                     from pete_e.infrastructure.equipment_repository import normalize_plan
 
-                    plan = normalize_plan(conn, profile_id, plan)
+                    plan = normalize_plan(conn, profile_id, plan, plan_dict)
                     plan_id = write_full_plan_for_profile(cur, plan, profile_id)
                     if target is not None:
                         cur.execute("UPDATE training_plans SET command_target_id=%s WHERE id=%s AND profile_id=%s", (target.id, plan_id, profile_id))
@@ -2017,6 +2017,11 @@ class PostgresDal(PlanRepository):
                 metadata.laterality.value, metadata.repetition_interpretation.value,
                 metadata.metadata_source,
             ))
+
+    def generation_equipment(self, profile_id):
+        from pete_e.infrastructure.equipment_repository import read_inventory
+        with self.pool.connection() as conn:
+            return read_inventory(conn,profile_id)
 
     def get_exercise_performance_metadata(
         self, exercise_ids: Sequence[int]

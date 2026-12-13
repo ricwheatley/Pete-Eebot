@@ -6,6 +6,9 @@ from copy import deepcopy
 from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
+from pete_e.domain.exercise_performance import ExercisePerformance
+from pete_e.domain.performance_targets import snapshot, validate_target
+from pete_e.domain.performance_display import sides
 from pete_e.domain.command_target import current_target
 from pete_e.domain.equipment import EquipmentError, resolve, validate_inventory
 
@@ -70,14 +73,42 @@ def catalog(conn, ids):
         return dict(cur.fetchall())
 
 
-def normalize_plan(conn, profile_id, plan):
+def reviewed_rules(conn, ids):
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            """SELECT e.id,m.exercise_uuid,m.kind,m.performance_unit,m.load_unit,
+                m.laterality,m.repetition_interpretation,m.metadata_source
+            FROM wger_exercise e JOIN exercise_performance_metadata m ON e.uuid=m.exercise_uuid
+            WHERE e.id=ANY(%s) AND m.kind <> 'unknown' FOR SHARE""",
+            (list(ids),),
+        )
+        return {key: ExercisePerformance(*fields) for key, *fields in cur.fetchall()}
+
+
+def normalize_plan(conn, profile_id, plan, raw_plan):
     ids = {
         w.exercise_id
         for week in plan.plan_weeks
         for w in week.workouts
-        if w.target_weight_kg is not None
+        if w.exercise_id is not None or w.target_weight_kg is not None
     }
     if not ids:
+        return plan
+    rules = reviewed_rules(conn, ids)
+    # Check source numbers before the legacy mapper's permissive int coercion.
+    for week in raw_plan["plan_weeks"]:
+        for raw in week.get("workouts") or ():
+            if raw.get("exercise_id") in rules and not raw.get("is_cardio"):
+                for field in ("sets", "reps"):
+                    value = raw.get(field)
+                    if value is not None and type(value) is not int:
+                        raise ValueError("Expected integer performance counts")
+    if not rules and all(
+        w.target_weight_kg is None
+        and not ({"performance", "duration_seconds"} & (w.details or {}).keys())
+        for week in plan.plan_weeks
+        for w in week.workouts
+    ):
         return plan
     inventory = read_inventory(conn, profile_id)
     identities = catalog(conn, ids)
@@ -86,8 +117,34 @@ def normalize_plan(conn, profile_id, plan):
     for week in plan.plan_weeks:
         workouts = []
         loads = []
+        targets = []
         for row in week.workouts:
-            if row.target_weight_kg is not None:
+            details = dict(row.details or {})
+            rule = rules.get(row.exercise_id)
+            if row.is_cardio or details.get("session_type") == "stretch_routine":
+                rule = None
+            if rule:
+                if (
+                    details.get("generation_equipment_revision", inventory[0])
+                    != inventory[0]
+                ):
+                    raise EquipmentError("Inventory changed during generation")
+                expected = snapshot(rule)
+                if details.setdefault("performance", expected) != expected:
+                    raise ValueError("Changed exercise performance rule")
+                validate_target(
+                    details, row.sets, row.reps, row.target_weight_kg, row.percent_1rm
+                )
+                row = replace(row, details=details)
+            elif (
+                "performance" in details
+                or "duration_seconds" in details
+                and not row.is_cardio
+            ):
+                raise ValueError("Explicit exercise rule required")
+            if row.target_weight_kg is not None and not (
+                rule and row.target_weight_kg == 0
+            ):
                 audit = resolve(
                     inventory, identities.get(row.exercise_id), row.target_weight_kg
                 )
@@ -104,14 +161,31 @@ def normalize_plan(conn, profile_id, plan):
                     target_weight_kg=audit["prescribed_kg"],
                     details={**(row.details or {}), "load_history": [audit]},
                 )
+            if rule:
+                targets.append(
+                    dict(
+                        ordinal=len(workouts) + 1,
+                        exercise_id=row.exercise_id,
+                        day=row.day_of_week,
+                        rule=expected,
+                        sets=row.sets,
+                        reps=row.reps,
+                        duration_seconds=details.get("duration_seconds"),
+                        external_load_kg=row.target_weight_kg,
+                        sides=list(sides(expected)),
+                    )
+                )
             workouts.append(row)
-        if loads:
+        if loads or targets:
             trace = metadata.setdefault("plan_decision_trace", {}).setdefault(
                 str(week.week_number), []
             )
             if not trace:
                 trace.append({"stage": "equipment", "payload": {}})
-            trace[-1]["payload"]["loads"] = loads
+            if loads:
+                trace[-1]["payload"]["loads"] = loads
+            if targets:
+                trace[-1]["payload"]["performance_targets"] = targets
         weeks.append(replace(week, workouts=tuple(workouts)))
     return replace(plan, metadata=metadata, plan_weeks=tuple(weeks))
 

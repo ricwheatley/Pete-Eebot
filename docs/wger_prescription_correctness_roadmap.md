@@ -8,13 +8,13 @@ W01 is complete: [payload and outcome contracts](wger_payload_outcome_contracts.
 record the supported local API v2 / 2.5.0 schema baseline, pinned upstream 2.5
 evidence, synthetic contracts and unverified deployed behavior. W02 is complete:
 [performance contracts](exercise_performance_contracts.md) define UUID catalog
-rules, canonical target validation and transient omission evidence. The core sequence through [18](compatibility_retirement.md) is complete locally. [W03 equipment](profile_equipment.md) is complete locally. W04 is next.
-Timed/distance logs are currently skipped, targets/rest/session context are lost,
-and duration/side comments do not implement provider semantics. Keep the
+rules, canonical target validation and transient omission evidence. The core sequence through [18](compatibility_retirement.md) is complete locally. [W03 equipment](profile_equipment.md) is complete locally.
+[W04 performance semantics](refactor_handoffs/W04.md) complete section B
+locally for reviewed UUID rules. Existing plans keep their repetition shape.
+Time requires an explicit unit conversion. Distance remains unsupported.
+Only a matching owned export can identify a prescribed side. Keep the
 single-account gate and [scoped strength availability](scoped_strength_facts.md).
-No provider output or coaching algorithm changed in W01.
-W02 also preserves provider output and coaching algorithms. Existing plans keep
-their repetition shape; new canonical timed/side targets require W04 mapping.
+W05 rest policies are next.
 All production metadata seeds are explicitly unknown until reviewed by UUID.
 
 This roadmap records future implementation stages. Stage 9 does not change the

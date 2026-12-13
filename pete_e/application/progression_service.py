@@ -22,6 +22,11 @@ def _extract_exercise_ids(rows: Iterable[Dict[str, Any]]) -> List[int]:
     ids: List[int] = []
     seen: set[int] = set()
     for row in rows:
+        rule = (row.get("details") or {}).get("performance")
+        if rule and (
+            rule["kind"] != "weighted_repetitions" or rule["laterality"] != "bilateral"
+        ):
+            continue
         ex_id = row.get("exercise_id")
         if ex_id is None:
             continue
@@ -96,7 +101,16 @@ class ProgressionService:
                     updates=[],
                     persisted=False,
                 )
-            history = evidence.lift_history()
+            try:
+                history = evidence.lift_history()
+            except ValueError:
+                return PlanProgressionDecision(
+                    notes=[
+                        "Incompatible performance history; calibration unavailable."
+                    ],
+                    updates=[],
+                    persisted=False,
+                )
             # Unknown load must not enter the legacy progression formula as zero.
             history = {
                 key: [{**row, "weight": row["weight_kg"]} for row in entries]
@@ -133,9 +147,14 @@ class ProgressionService:
                 for item, audit in zip(updates, audits)
                 if item.before != audit["prescribed_kg"]
             ]
-            decision = replace(decision, updates=effective, notes=[
-                f"{item.name}: {item.before} kg -> {item.after} kg" for item in effective
-            ])
+            decision = replace(
+                decision,
+                updates=effective,
+                notes=[
+                    f"{item.name}: {item.before} kg -> {item.after} kg"
+                    for item in effective
+                ],
+            )
 
         if not persist or not decision.updates:
             return decision

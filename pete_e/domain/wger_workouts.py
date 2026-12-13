@@ -22,12 +22,15 @@ class WgerWorkoutSet:
     day: date
     exercise_id: int
     set_number: int
-    reps: int
+    reps: int | None
     weight_kg: Decimal | None
     rir: float | None
+    duration_seconds: Decimal | None = None
+    performance: Mapping[str, str] | None = None
 
 
 class WgerOutcomeOmissionReason(StrEnum):
+    RULE_MISMATCH = "rule_mismatch"
     TIME_UNSUPPORTED = "time_unsupported"
     DISTANCE_UNSUPPORTED = "distance_unsupported"
     REPETITIONS_MISSING = "repetitions_missing"
@@ -56,6 +59,7 @@ class WgerWorkoutOmission:
         if self.reason == WgerOutcomeOmissionReason.OUTSIDE_WINDOW:
             return "excluded"
         if self.reason in {
+            WgerOutcomeOmissionReason.RULE_MISMATCH,
             WgerOutcomeOmissionReason.TIME_UNSUPPORTED,
             WgerOutcomeOmissionReason.DISTANCE_UNSUPPORTED,
         }:
@@ -77,6 +81,7 @@ class WgerWorkoutImportSummary:
     omissions: tuple[WgerWorkoutOmission, ...] = ()
     connection_id: UUID | None = None
     import_id: UUID | None = None
+    timed: int = 0
 
     @property
     def repetition_evidence_status(self) -> str:
@@ -88,6 +93,8 @@ class WgerWorkoutImportSummary:
         """
         if self.skipped != len(self.omissions):
             return "unavailable"
+        if self.timed:
+            return "partial" if self.accepted > self.timed else "unsupported"
         if any(
             self.start_date <= omission.day <= self.end_date
             and omission.status != "excluded"
@@ -146,6 +153,10 @@ class WgerWorkoutIngestor(Protocol):
 class WgerWorkoutRepository(Protocol):
     """Persistence operations needed by the wger workout ingestor."""
 
+    def get_exercise_performance_metadata(
+        self, exercise_ids: Sequence[int]
+    ) -> Mapping[int, Any]: ...
+
     def validate_wger_exercise_ids(self, exercise_ids: Sequence[int]) -> None:
         """Raise when any remote exercise is absent from the local catalogue."""
 
@@ -186,6 +197,7 @@ class WgerLiftEvidence:
 
     @property
     def status(self) -> str:
+        """Repetition coverage only. Timed observations remain independently readable."""
         if len(self.days) != (self.end_date - self.start_date).days + 1 or any(
             not day["complete"] or day["invalidated"] for day in self.days
         ):
@@ -194,6 +206,12 @@ class WgerLiftEvidence:
             return "unavailable"
         omitted = [row for row in self.rows if row.get("omission_reason")]
         accepted = [row for row in self.rows if not row.get("omission_reason")]
+        if any(row.get("duration_seconds") is not None for row in accepted):
+            return (
+                "partial"
+                if any(row.get("reps") for row in accepted) or omitted
+                else "unsupported"
+            )
         if omitted:
             if accepted:
                 return "partial"
@@ -201,7 +219,7 @@ class WgerLiftEvidence:
                 "unsupported"
                 if all(
                     row["omission_reason"]
-                    in {"time_unsupported", "distance_unsupported"}
+                    in {"time_unsupported", "distance_unsupported", "rule_mismatch"}
                     for row in omitted
                 )
                 else "unavailable"
@@ -213,6 +231,12 @@ class WgerLiftEvidence:
             raise ValueError(f"Scoped repetition evidence is {self.status}")
         result: dict[str, list[dict[str, Any]]] = {}
         for row in self.rows:
+            rule = row.get("performance")
+            if rule and (
+                rule["kind"] != "weighted_repetitions"
+                or rule["laterality"] != "bilateral"
+            ):
+                raise ValueError("Performance rule incompatible with lift history")
             result.setdefault(str(row["exercise_id"]), []).append(dict(row))
         return result
 

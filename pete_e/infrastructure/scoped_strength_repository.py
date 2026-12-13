@@ -78,6 +78,17 @@ class ScopedStrengthRepository:
                         (plan_id, profile_id, start_date, end_date),
                     )
                     planned = cur.fetchall()
+                    if any(
+                        (row.get("details") or {}).get("performance", {}).get("kind")
+                        == "bodyweight_repetitions"
+                        and not row["target_weight_kg"]
+                        for row in planned
+                    ):
+                        return {
+                            **facts,
+                            "status": "partial",
+                            "reason": "no_external_volume_target",
+                        }
                     ids = {row["exercise_id"] for row in [*planned, *evidence.rows]}
                     cur.execute(
                         """SELECT exercise_id,muscle_id,max(factor) AS factor FROM (

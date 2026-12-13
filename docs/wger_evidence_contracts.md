@@ -1,5 +1,10 @@
 # Profile-owned Wger evidence and assessment inputs (14)
 
+[W04 outcome eligibility](exercise_performance_contracts.md#outcome-eligibility)
+supersedes the repetition-only baseline below. Revision 41 retains the rule,
+seconds and slot reference on new accepted observations. Exact journal matches
+supply prescribed side only. Gaps include incompatible rule and unit combinations.
+
 15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
 Operator reports establish exact owned prescription completion; Wger observations
 remain separate performance evidence. No provider/export mapping supplies completion

@@ -1,5 +1,11 @@
 # Scoped strength facts and training-max policy (15)
 
+[W04](exercise_performance_contracts.md#outcome-eligibility) adds separate
+timed facts and keeps mixed time windows out of repetition-only decisions.
+Physical sides multiply planned volume once. Actual logs always count once.
+Legacy assessment fingerprints omit newly added null fields so an upgrade alone
+cannot cause reassessment.
+
 [Step 16](profile_command_contracts.md) supplies the retained profile and
 source selection for operational reads. A command UUID never certifies a
 workout. Retrying a completed import preserves the original observation time

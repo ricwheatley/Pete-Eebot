@@ -19,11 +19,20 @@ def repetition_facts(evidence, *, now=None):
     """Retain unknown load and omissions; zero is only known external kg."""
     status = evidence_status(evidence, now=now)
     groups = defaultdict(list)
+    outcomes = []
     # Unavailable/stale selections are not published as current observations.
     if status not in {"unavailable", "stale"}:
         for row in evidence.rows:
             if not row.get("omission_reason"):
-                groups[(row["date"], row["exercise_id"])].append(row)
+                if row.get("performance"):
+                    outcomes.append(dict(row))
+                if row.get("duration_seconds") is None:
+                    groups[(row["date"], row["exercise_id"])].append(row)
+    durations = [
+        float(row["duration_seconds"])
+        for row in outcomes
+        if row.get("duration_seconds") is not None
+    ]
     workouts = []
     for (day, exercise_id), rows in sorted(groups.items(), reverse=True):
         known = all(row["weight_kg"] is not None for row in rows)
@@ -58,6 +67,8 @@ def repetition_facts(evidence, *, now=None):
         status=status,
         load_status=load_status,
         workouts=workouts,
+        performance_outcomes=outcomes,
+        observed_duration_seconds=sum(durations) if durations else None,
         workload_kg=sum(w["volume_kg"] for w in workouts)
         if load_status == "available"
         else None,
@@ -109,6 +120,10 @@ def muscle_volume(rows, muscles, *, planned=False):
             weight = row.get("target_weight_kg" if planned else "weight_kg")
             reps = row.get("reps")
             sets = row.get("sets") if planned else 1
+            if planned and sets:
+                from pete_e.domain.performance_display import sides
+
+                sets *= len(sides((row.get("details") or {}).get("performance", {})))
             value = (
                 None
                 if weight is None or reps is None or sets is None

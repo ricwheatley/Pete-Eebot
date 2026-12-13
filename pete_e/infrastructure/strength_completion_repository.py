@@ -153,6 +153,13 @@ class StrengthCompletionRepository:
                     "Reviewed prescription changed; review again"
                 )
             if request["status"] == "completed":
+                details = prescription["workout"].get("details") or {}
+                if (
+                    "performance" in details
+                    and details["performance"]["exercise_uuid"]
+                    != prescription["exercise_uuid"]
+                ):
+                    raise ConnectionUnavailable("Prescribed exercise identity changed")
                 # A report cannot make an invalid loaded prescription complete.
                 validate_plan_prescriptions(
                     PlanMapper().from_rows(

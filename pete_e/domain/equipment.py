@@ -39,6 +39,15 @@ def choices(spec):
     """Return reachable loads as bits indexed by hundredths of a kg."""
     if not isinstance(spec, dict):
         raise EquipmentError("Expected an equipment object")
+    spec = dict(spec)
+    if "generation_seconds" in spec:
+        seconds = spec.pop("generation_seconds")
+        if type(seconds) is not int or not 0 < seconds < 10000:
+            raise EquipmentError("Expected positive whole seconds below 10000")
+    if "generation_kg" in spec:
+        _kg(spec.pop("generation_kg"))
+        if spec.get("kind") == "none":
+            raise EquipmentError("No external load allowed")
     kind = spec.get("kind")
     if kind == "none":
         _fields(spec, "kind")
@@ -128,9 +137,24 @@ def check_payload(payload, inventory, identities, *, annotate=False):
     for day in payload.get("days", []):
         for entry in day.get("exercises", []):
             weight = entry.get("target_weight_kg")
+            identity = identities.get(str(entry.get("exercise")))
+            details = entry.get("details") or {}
+            if "performance" in details:
+                from pete_e.domain.performance_targets import validate_target
+
+                rule = validate_target(
+                    details,
+                    entry.get("sets"),
+                    entry.get("reps"),
+                    weight,
+                    entry.get("percent_1rm"),
+                )
+                if str(rule.exercise_uuid) != identity:
+                    raise EquipmentError("Performance UUID changed")
+                if weight == 0:
+                    continue
             if weight is None:
                 continue
-            identity = identities.get(str(entry.get("exercise")))
             audit = resolve(inventory, identity, weight)
             history = (entry.get("details") or {}).get("load_history")
             prior = entry.get("export_load")

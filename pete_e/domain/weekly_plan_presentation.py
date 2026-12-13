@@ -261,7 +261,12 @@ def _detail_parts(
     )
     sets = row.get("sets")
     reps = row.get("reps")
-    if sets is not None and reps is not None and not parts:
+    if isinstance(details_payload, Mapping) and "performance" in details_payload:
+        from pete_e.domain.performance_display import description
+
+        parts.append(description(details_payload, sets, reps))
+        details_payload = None
+    elif sets is not None and reps is not None and not parts:
         parts.append(f"{clean_number(sets)} x {clean_number(reps)}")
 
     weight = row.get("target_weight_kg") or row.get("weight_kg")

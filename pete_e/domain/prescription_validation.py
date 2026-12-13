@@ -151,7 +151,10 @@ def validate_plan_prescriptions(plan: Plan) -> None:
             label = f"week {week.week_number}, day {workout.day_of_week}, {exercise.name}"
             if not _positive_int(exercise.sets):
                 issues.append(f"{label}: missing or invalid sets")
-            if not _positive_int(exercise.reps):
+            if "performance" in details:
+                from pete_e.domain.performance_targets import validate_target
+                validate_target(details, exercise.sets, exercise.reps, exercise.weight_target, workout.percent_1rm)
+            elif not _positive_int(exercise.reps):
                 issues.append(f"{label}: missing or invalid reps")
             if workout.percent_1rm is not None:
                 if not _positive_number(workout.percent_1rm):
@@ -193,7 +196,10 @@ def validate_wger_payload_prescriptions(payload: Mapping[str, Any]) -> None:
             prefix = f"day {day_of_week}, {label}"
             if not _positive_int(entry.get("sets")):
                 issues.append(f"{prefix}: missing or invalid sets")
-            if not _positive_int(entry.get("reps")):
+            if "performance" in details_map:
+                from pete_e.domain.performance_targets import validate_target
+                validate_target(details_map, entry.get("sets"), entry.get("reps"), entry.get("target_weight_kg"), entry.get("percent_1rm"))
+            elif not _positive_int(entry.get("reps")):
                 issues.append(f"{prefix}: missing or invalid reps")
             if entry.get("percent_1rm") is not None:
                 if not _positive_number(entry.get("percent_1rm")):

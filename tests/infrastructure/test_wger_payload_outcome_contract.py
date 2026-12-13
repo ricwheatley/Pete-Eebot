@@ -161,7 +161,10 @@ def test_import_retains_actual_reps_weight_rir_but_loses_target_and_session_cont
         None,
     ]
     assert rows[0].reps == 5 and rows[0].rir == 2.0
+    assert rows[0].duration_seconds is None and rows[0].performance is None
     assert set(asdict(rows[0])) == {
+        "performance",
+        "duration_seconds",
         "source_id",
         "session_id",
         "performed_at",

@@ -1,7 +1,7 @@
 """Catalog performance rules, independent of provider IDs and performed evidence.
 
-The legacy Exercise/plan rows remain repetition prescriptions. These canonical
-values are the W02 foundation; adopting them in plans and Wger is W04.
+Owned plan details retain the reviewed rule alongside the canonical amount.
+Legacy repetition rows have no performance snapshot.
 """
 
 from __future__ import annotations
@@ -148,7 +148,7 @@ class PerformancePrescription:
 
     Repetitions are entered per set with the catalog's interpretation, without any
     automatic doubling/division. For unilateral holds, seconds describe one side's
-    hold; the intended/performed sides need explicit mapping in W04.
+    hold. Provider slot identity supplies only the prescribed side.
     """
 
     exercise_uuid: UUID

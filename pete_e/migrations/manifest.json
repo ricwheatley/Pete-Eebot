@@ -241,6 +241,12 @@
       "filename": "20261213_profile_equipment.sql",
       "sha256": "549d0cf2c5154046c7e7fe8de2038b3f43b7d3fad38de3f173395508a0f52154",
       "transactional": true
+    },
+    {
+      "revision": "20261213_w04_performance",
+      "filename": "20261213_w04_performance.sql",
+      "sha256": "d616bfd823234f91cf50a08106550bd3c1cc239f3d63764dd8bd33ef7a5666cc",
+      "transactional": true
     }
   ]
 }

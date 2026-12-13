@@ -1,5 +1,10 @@
 # Connection-owned Wger export and replacement (13b)
 
+[W04 projection](exercise_performance_contracts.md#api-v2-and-pinned-wger-25)
+adds explicit units and rounding, physical side entries and timed amounts
+before freezing. Changed unit bindings block retry. Existing intents without
+reviewed snapshots use the old request shape. Labels remain presentation only.
+
 15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
 Operator reports establish exact owned prescription completion; Wger observations
 remain separate performance evidence. No provider/export mapping supplies completion

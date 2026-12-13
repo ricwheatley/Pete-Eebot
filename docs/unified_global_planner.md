@@ -1,5 +1,10 @@
 # Unified weekly planning
 
+[W04 performance targets](exercise_performance_contracts.md) apply after
+effective set selection and before owned persistence. The weekly budget uses
+logical sets. Physical side entries are created at export. Snapshot v1 and
+the existing running and fallback policies remain in force.
+
 [17b](refactor_handoffs/17b.md) introduces planner version
 `unified_load_coordinator_v2` for newly generated 5/3/1 blocks. The input
 contract remains [snapshot v1](plan_generation_context.md). Coordination

@@ -158,6 +158,9 @@ class PlanService:
             plan_dict,
             start_date=context.generation_date,
         )
+        if context.athlete_ref.profile_id is not None:
+            from pete_e.domain.performance_targets import prepare_generated
+            prepare_generated(plan_dict, self.dal, context.athlete_ref.profile_id)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
@@ -218,6 +221,9 @@ class PlanService:
         )
         self._add_generation_context_metadata(plan_dict, context)
         self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
+        if context.athlete_ref.profile_id is not None:
+            from pete_e.domain.performance_targets import prepare_generated
+            prepare_generated(plan_dict, self.dal, context.athlete_ref.profile_id)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
@@ -994,6 +1000,8 @@ class WgerExportService:
             daily_adjustment,
         )
         self._annotate_adjustments_from_trace(payload=payload, plan_id=plan_id, week_number=week_number)
+        from pete_e.application.wger_performance import project
+        project(payload, self.client)
         return daily_changes
 
     def _apply_daily_strength_adjustment_to_payload(
@@ -1022,7 +1030,7 @@ class WgerExportService:
 
                 notes: list[str] = []
                 target_weight = self._to_float(entry.get("target_weight_kg"))
-                if target_weight is not None and adjustment.weight_multiplier < 0.999:
+                if target_weight and adjustment.weight_multiplier < 0.999:
                     adjusted_weight = self.export_state.daily_load(
                         entry, Decimal(str(target_weight)) * Decimal(str(adjustment.weight_multiplier))
                     )
@@ -1203,6 +1211,7 @@ class WgerExportService:
                         order=1,
                         entry_type=exercise_payload.get("entry_type"),
                         comment=self._entry_comment_for_api(exercise_payload),
+                        **({"units": exercise_payload["units"]} if "units" in exercise_payload else {}),
                     )
                     slot_entry_id = entry_response["id"]
                     configs_sent = self._apply_slot_entry_configs(
@@ -1330,6 +1339,8 @@ class WgerExportService:
                 entry["rest_seconds"] = rest_seconds
                 rest_note = schedule_rules.format_rest_seconds(rest_seconds)
 
+                if "performance" in (entry.get("details") or {}):
+                    protocol = None
                 if protocol or rest_note:
                     comment_parts = [part for part in (protocol, weight_note, rest_note) if part]
                     if comment_parts and not entry.get("comment"):
@@ -1364,7 +1375,7 @@ class WgerExportService:
             """Perform send."""
 
         target_weight = exercise_payload.get("target_weight_kg")
-        if target_weight is not None:
+        if target_weight is not None and (target_weight or "units" not in exercise_payload):
             send("weight", target_weight)
         elif schedule_rules.classify_exercise(exercise_id) == "main":
             log_utils.warn(
@@ -1382,7 +1393,7 @@ class WgerExportService:
 
         for config_type, payload_key in (
             ("sets", "sets"),
-            ("reps", "reps"),
+            ("reps", "duration_seconds" if "duration_seconds" in exercise_payload else "reps"),
             ("rir", "rir"),
             ("rest", "rest_seconds"),
         ):

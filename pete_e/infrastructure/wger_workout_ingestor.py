@@ -125,6 +125,12 @@ class WgerWorkoutLogIngestor:
         raw_logs = list(response or [])
         unit_map = self._load_weight_unit_map(raw_logs)
         repetition_unit_map = self._load_repetition_unit_map(raw_logs)
+        rules = {}
+        if self.binding and hasattr(self._repository, "get_exercise_performance_metadata"):
+            ids = {r.get("exercise", r.get("exercise_id")) for r in raw_logs if isinstance(r, Mapping)}
+            rules = self._repository.get_exercise_performance_metadata(
+                sorted(int(key) for key in ids if str(key).isdigit())
+            )
         normalized: list[WgerWorkoutSet] = []
         skipped = 0
         omissions: list[WgerWorkoutOmission] = []
@@ -139,6 +145,7 @@ class WgerWorkoutLogIngestor:
                 raw_log,
                 unit_map=unit_map,
                 repetition_unit_map=repetition_unit_map,
+                rules=rules,
             )
             if isinstance(workout_set, WgerWorkoutOmission):
                 omissions.append(workout_set)
@@ -173,6 +180,9 @@ class WgerWorkoutLogIngestor:
                 if int(remote["id"]) != exercise_id:
                     raise WgerWorkoutValidationError("Source exercise ID mismatch")
                 exercise_uuids[exercise_id] = UUID(str(remote["uuid"]))
+                rule = rules.get(exercise_id)
+                if rule and rule.exercise_uuid != exercise_uuids[exercise_id]:
+                    raise WgerWorkoutValidationError("Source exercise UUID mismatch")
 
         if dry_run:
             self._repository.validate_wger_exercise_ids(exercise_ids)
@@ -194,6 +204,7 @@ class WgerWorkoutLogIngestor:
             end_date=end_date,
             fetched=len(raw_logs),
             accepted=len(normalized),
+            timed=sum(item.duration_seconds is not None for item in normalized),
             skipped=skipped,
             stored=stored,
             dry_run=dry_run,
@@ -214,7 +225,8 @@ class WgerWorkoutLogIngestor:
         raw_log: Mapping[str, Any],
         *,
         unit_map: Mapping[str, str],
-        repetition_unit_map: Mapping[str, str],
+        repetition_unit_map: Mapping[str, Mapping[str, Any]],
+        rules=None,
     ) -> WgerWorkoutSet | WgerWorkoutOmission:
         source_id = str(raw_log.get("id") or "").strip()
         if not source_id:
@@ -259,16 +271,25 @@ class WgerWorkoutLogIngestor:
             raise WgerWorkoutValidationError(
                 f"workout log {source_id} has an unknown repetition unit"
             )
-        if repetition_unit_type != "REPETITIONS":
-            return omitted(
-                WgerOutcomeOmissionReason.TIME_UNSUPPORTED
-                if repetition_unit_type == "TIME"
-                else WgerOutcomeOmissionReason.DISTANCE_UNSUPPORTED
-            )
+        from pete_e.domain.performance_targets import snapshot
+        rule = (rules or {}).get(exercise_id)
+        explicit = rule is not None and rule.kind != "unknown"
+        timed = repetition_unit_type == "TIME"
+        if repetition_unit_type == "DISTANCE":
+            return omitted(WgerOutcomeOmissionReason.DISTANCE_UNSUPPORTED)
+        if timed:
+            unit = raw_log.get("repetitions_unit", raw_log.get("repetition_unit"))
+            if not isinstance(unit, Mapping) or "unit_type" not in unit:
+                unit = repetition_unit_map.get(self._unit_lookup_key(unit))
+            multiplier = unit.get("multiplier") if isinstance(unit,Mapping) else None
+            if not explicit or type(multiplier) is not int or multiplier <= 0 or unit.get("unit_type") != "TIME":
+                return omitted(WgerOutcomeOmissionReason.TIME_UNSUPPORTED)
+        if explicit and timed != (rule.performance_unit == "seconds"):
+            return omitted(WgerOutcomeOmissionReason.RULE_MISMATCH)
         repetitions = self._decimal(raw_repetitions, "repetitions", source_id)
         if repetitions <= 0:
             return omitted(WgerOutcomeOmissionReason.REPETITIONS_NONPOSITIVE)
-        if repetitions != repetitions.to_integral_value():
+        if not timed and repetitions != repetitions.to_integral_value():
             raise WgerWorkoutValidationError(
                 f"workout log {source_id} has fractional repetitions"
             )
@@ -279,6 +300,8 @@ class WgerWorkoutLogIngestor:
             unit_map=unit_map,
             source_id=source_id,
         )
+        if explicit and rule.load_unit == "none" and weight_kg:
+            return omitted(WgerOutcomeOmissionReason.RULE_MISMATCH)
         raw_rir = raw_log.get("rir")
         rir = None
         if raw_rir not in (None, ""):
@@ -301,7 +324,9 @@ class WgerWorkoutLogIngestor:
             day=local_day,
             exercise_id=exercise_id,
             set_number=0,
-            reps=int(repetitions),
+            reps=None if timed else int(repetitions),
+            duration_seconds=repetitions * multiplier if timed else None,
+            performance=snapshot(rule) if explicit else None,
             weight_kg=weight_kg,
             rir=rir,
         )
@@ -393,7 +418,7 @@ class WgerWorkoutLogIngestor:
     def _load_repetition_unit_map(
         self,
         raw_logs: Sequence[Mapping[str, Any]],
-    ) -> dict[str, str]:
+    ) -> dict[str, Mapping[str, Any]]:
         raw_units = [
             item.get("repetitions_unit", item.get("repetition_unit"))
             for item in raw_logs
@@ -409,21 +434,23 @@ class WgerWorkoutLogIngestor:
             return {}
 
         units = list(self._client.get_repetition_units() or [])
-        mapped: dict[str, str] = {}
+        mapped: dict[str, Mapping[str, Any]] = {}
         for raw_unit in units:
             if not isinstance(raw_unit, Mapping):
                 continue
             key = self._unit_lookup_key(raw_unit.get("id"))
             unit_type = self._direct_repetition_unit_type(raw_unit)
             if key is not None and unit_type is not None:
-                mapped[key] = unit_type
+                if key in mapped:
+                    raise WgerWorkoutValidationError("Duplicate repetition unit")
+                mapped[key] = raw_unit
         return mapped
 
     @classmethod
     def _resolve_repetition_unit_type(
         cls,
         raw_unit: Any,
-        unit_map: Mapping[str, str],
+        unit_map: Mapping[str, Mapping[str, Any]],
     ) -> str | None:
         if raw_unit in (None, ""):
             return "REPETITIONS"
@@ -434,7 +461,7 @@ class WgerWorkoutLogIngestor:
             lookup = cls._unit_lookup_key(raw_unit.get("id"))
         else:
             lookup = cls._unit_lookup_key(raw_unit)
-        return unit_map.get(lookup) if lookup is not None else None
+        return cls._direct_repetition_unit_type(unit_map.get(lookup)) if lookup is not None else None
 
     @classmethod
     def _direct_repetition_unit_type(cls, raw_unit: Any) -> str | None:

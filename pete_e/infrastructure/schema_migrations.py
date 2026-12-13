@@ -45,6 +45,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260909_scoped_strength_completion",
     "20260910_explicit_profile_commands",
     "20261213_profile_equipment",
+    "20261213_w04_performance",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -655,6 +656,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT EXISTS (SELECT 1 FROM pg_trigger
           WHERE tgrelid=to_regclass('public.profile_equipment')
             AND tgname='profile_equipment_immutable')""",
+    ),
+    SchemaProbe(
+        "20261213_w04_performance",
+        "Canonical plan and outcome dimensions",
+        """SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE
+            conrelid=to_regclass('public.training_plan_workouts') AND conname='plan_performance_dimension')
+          AND EXISTS (SELECT 1 FROM pg_constraint WHERE
+            conrelid=to_regclass('public.wger_evidence_rows') AND conname='evidence_performance_dimension')""",
     ),
 )
 

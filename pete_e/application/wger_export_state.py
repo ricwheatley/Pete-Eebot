@@ -187,6 +187,8 @@ class WgerWriteJournal:
                 )
 
     def verify_catalog(self):
+        from pete_e.application.wger_performance import bind_units
+        bind_units(self.intent["payload"], self.client, replay=True)
         for remote_id, exercise_uuid in self.intent["exercise_uuids"].items():
             actual = self.read(f"/exercise/{remote_id}/")
             if not matches(actual, {"id": int(remote_id), "uuid": exercise_uuid}):
@@ -334,6 +336,7 @@ class WgerExportCoordinator:
                 )
             return self.result(intent, routine_id)
         if intent["phase"] in ("building", "verified"):
+            journal.verify_catalog()
             check_payload(intent["payload"], self.inventory(), intent["exercise_uuids"])
         with self.client.export_requests(journal):
             if intent["phase"] == "published":
@@ -341,7 +344,6 @@ class WgerExportCoordinator:
                 # when the new one has subsequently disappeared or changed.
                 journal.verify(promoted=True)
             if intent["phase"] == "building":
-                journal.verify_catalog()
                 payload = deepcopy(intent["payload"])
                 # Custom catalog creates share this journal. Never discover/patch them by name.
                 self.service._resolve_export_ids(payload)

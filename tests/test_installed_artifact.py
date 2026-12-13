@@ -119,6 +119,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20260909_scoped_strength_completion.sql",
         "pete_e/migrations/20260910_explicit_profile_commands.sql",
         "pete_e/migrations/20261213_profile_equipment.sql",
+        "pete_e/migrations/20261213_w04_performance.sql",
     }
     assert required <= members, sorted(required - members)
 
@@ -348,7 +349,7 @@ assert CRON_CSV.is_file()
 assert 'pete profile-jobs scheduled daily' in build_crontab_from_csv()
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
-assert head_revision() == '20261213_profile_equipment'
+assert head_revision() == "20261213_w04_performance"
 
 schema = app.openapi()
 assert schema['info']['title'] == 'Pete-Eebot API'

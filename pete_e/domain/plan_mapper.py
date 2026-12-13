@@ -42,6 +42,7 @@ class PlanMapper:
                         "type": workout.type,
                         "percent_1rm": workout.percent_1rm,
                         "intensity": workout.intensity,
+                        **({"details": workout.details} if workout.details else {}),
                         "exercise_id": exercise.id if exercise else None,
                         "exercise_name": exercise.name if exercise else None,
                         "sets": exercise.sets if exercise else None,
@@ -129,6 +130,7 @@ class PlanMapper:
             percent_1rm=percent,
             exercise=exercise,
             intensity=intensity,
+            details=details,
         )
         """Perform build workout."""
 

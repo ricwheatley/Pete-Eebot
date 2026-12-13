@@ -159,6 +159,9 @@ class Workout:
         if not self.is_weights_session() or self.exercise is None:
             return []
 
+        rule = (self.details or {}).get("performance")
+        if isinstance(rule, dict) and (rule["kind"] != "weighted_repetitions" or rule["laterality"] != "bilateral"):
+            return []
         exercise_id = self.exercise.id
         if exercise_id is None:
             entries: Sequence[Mapping[str, object]] = []

@@ -1,5 +1,10 @@
 # Reported strength completion and scoped difficulty (15)
 
+[W04](exercise_performance_contracts.md) keeps one report per logical
+workout. Both sides are part of the same per-side prescription. Review the
+stored UUID, seconds or reps, sides and load before reporting. Provider slots
+and logs grant no completion or unlock authority.
+
 Decision date: 2026-09-09. The user asked to continue after the recommended
 explicit-confirmation approach was presented. Completion is **operator-reported**;
 Wger observations do not certify it. This is a new local reporting workflow, not

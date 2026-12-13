@@ -74,7 +74,7 @@ def test_upgrade_and_retry_keep_warehouse_out_of_profile_reads(
                 ).fetchall() == [(99,)]
                 assert conn.execute(
                     "SELECT count(*) FROM petee_schema_migrations"
-                ).fetchone() == (40,)
+                ).fetchone() == (41,)
             dal = PostgresDal(pool)
             assert (
                 dal.get_health_history_for_profile(None, day, day)[0]["weight_kg"]

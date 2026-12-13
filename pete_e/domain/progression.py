@@ -103,6 +103,7 @@ def _normalise_plan_week(rows: List[Dict[str, Any]]) -> Tuple[Week, Dict[int, Wo
             percent_1rm=converters.to_float(row.get("percent_1rm")),
             exercise=exercise,
             intensity=row.get("intensity"),
+            details=row.get("details"),
         )
 
         workouts.append(workout)

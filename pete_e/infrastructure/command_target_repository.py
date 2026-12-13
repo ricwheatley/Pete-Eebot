@@ -53,10 +53,11 @@ def retained_wger_import(pool, binding, import_id, start_date, end_date):
         if not row:
             return None
         cur.execute(
-            "SELECT count(*) AS accepted FROM wger_evidence_rows WHERE import_id=%s AND omission_reason IS NULL",
+            "SELECT count(*) AS accepted,count(duration_seconds) AS timed FROM wger_evidence_rows WHERE import_id=%s AND omission_reason IS NULL",
             (import_id,),
         )
-        accepted = cur.fetchone()["accepted"]
+        counts = cur.fetchone()
+        accepted = counts["accepted"]
     omissions = tuple(
         WgerWorkoutOmission(
             source_id=o["source_id"],
@@ -76,6 +77,7 @@ def retained_wger_import(pool, binding, import_id, start_date, end_date):
             end_date=end_date,
             fetched=len(row["raw_logs"]),
             accepted=accepted,
+            timed=counts["timed"],
             skipped=len(omissions),
             stored=accepted,
             omissions=omissions,

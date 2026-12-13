@@ -30,6 +30,45 @@ def remote_id(value):
     return int(value)
 
 
+def prescribed_side(cur, binding, raw, row, slot):
+    """Recover only an acknowledged entry's intended side, never completion.
+
+    Resolve exact journal parents. Day/slot orders address the immutable
+    intent arrays, including any custom entries, irrespective of names.
+    """
+    if not slot or not row.performance or row.performance["laterality"] != "unilateral":
+        return None
+    cur.execute("""
+        WITH objects AS (
+            SELECT o.intent_id,o.remote_id,o.resource_type,p.request
+            FROM wger_export_objects o
+            JOIN wger_export_operations p USING(intent_id,operation_key)
+            WHERE o.connection_id=%s AND o.installation_id=%s AND p.state='done'
+        )
+        SELECT i.payload->'days'->((d.request->>'order')::int-1)
+                     ->'exercises'->((s.request->>'order')::int-1) AS entry,
+               r.remote_id AS routine
+        FROM objects e
+        JOIN objects s ON s.intent_id=e.intent_id AND s.resource_type='slot'
+            AND s.remote_id=(e.request->>'slot')::bigint
+        JOIN objects d ON d.intent_id=e.intent_id AND d.resource_type='day'
+            AND d.remote_id=(s.request->>'day')::bigint
+        JOIN objects r ON r.intent_id=e.intent_id AND r.resource_type='routine'
+            AND r.remote_id=(d.request->>'routine')::bigint
+        JOIN wger_export_intents i ON i.id=e.intent_id
+        WHERE i.phase IN ('published','complete') AND i.profile_id=%s
+          AND e.resource_type='slot-entry' AND e.remote_id=%s
+          AND (e.request->>'exercise')::int=%s
+    """,(binding.id,binding.installation_id,binding.profile_id,slot,row.exercise_id))
+    match = cur.fetchone()
+    if not match or raw.get("routine") not in (None,match["routine"]):
+        return None
+    entry = match["entry"] or {}
+    if entry.get("exercise") != row.exercise_id or (entry.get("details") or {}).get("performance") != row.performance:
+        return None
+    return entry.get("side")
+
+
 class PostgresWgerEvidenceRepository:
     def __init__(self, pool):
         self.pool = pool
@@ -235,6 +274,9 @@ class PostgresWgerEvidenceRepository:
                   AND c.connection_id=%s AND (r.date BETWEEN %s AND %s OR c.remote_id=ANY(%s))""",
                 (binding.id, start_date, end_date, ids),
             )
+            from pete_e.infrastructure.equipment_repository import reviewed_rules
+            from pete_e.domain.performance_targets import snapshot
+            rules = reviewed_rules(cur.connection, {r.exercise_id for r in workout_sets})
             for row in records:
                 log_id = self._key(cur, binding, "workoutlog", row.source_id)
                 raw_session = raw_by_id[log_id].get(
@@ -246,11 +288,19 @@ class PostgresWgerEvidenceRepository:
                     else None
                 )
                 omitted = getattr(row, "reason", None)
+                raw = raw_by_id[log_id]
+                slot = remote_id(raw["slot_entry"]) if raw.get("slot_entry") is not None else None
+                if not omitted:
+                    rule = rules.get(row.exercise_id)
+                    if row.performance != (snapshot(rule) if rule else None):
+                        raise ValueError("Performance metadata changed during import")
+                side = None if omitted else prescribed_side(cur,binding,raw,row,slot)
                 cur.execute(
                     """INSERT INTO wger_evidence_rows
                     (import_id,connection_id,remote_id,session_id,date,performed_at,exercise_id,
-                     exercise_uuid,set_number,reps,weight_kg,rir,omission_reason)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                     exercise_uuid,set_number,reps,weight_kg,rir,omission_reason,
+                     duration_seconds,performance,prescribed_side,slot_entry_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (
                         import_id,
                         binding.id,
@@ -265,6 +315,9 @@ class PostgresWgerEvidenceRepository:
                         None if omitted else row.weight_kg,
                         None if omitted else row.rir,
                         str(omitted) if omitted else None,
+                        None if omitted else row.duration_seconds,
+                        None if omitted or not row.performance else Jsonb(row.performance),
+                        side,slot,
                     ),
                 )
                 cur.execute(
@@ -306,6 +359,11 @@ class PostgresWgerEvidenceRepository:
             (binding.id, list(exercise_ids), start_date, end_date),
         )
         rows = tuple(cur.fetchall())
+        # Preserve revision fingerprints for unchanged pre-W04 assessments.
+        for row in rows:
+            for key in ("duration_seconds","performance","prescribed_side","slot_entry_id"):
+                if row[key] is None:
+                    del row[key]
         cur.execute(
             """SELECT d.date,d.import_id,d.invalidated,i.complete,i.status,i.observed_at
             FROM wger_evidence_days d JOIN wger_evidence_imports i
@@ -467,6 +525,7 @@ class PostgresWgerEvidenceRepository:
                 raise ConnectionUnavailable(
                     "Assessment input evidence changed or is unavailable"
                 )
+            current.lift_history()
             cur.execute(
                 "SELECT profile_id FROM training_plans WHERE id=%s FOR SHARE",
                 (plan_id,),
@@ -586,6 +645,7 @@ class PostgresWgerEvidenceRepository:
                 raise ConnectionUnavailable(
                     "Calibration input evidence changed or is stale"
                 )
+            current.lift_history()
             ids = [item.workout_id for item in updates]
             cur.execute(
                 """SELECT w.id,w.exercise_id,w.details,w.target_weight_kg FROM training_plan_workouts w
@@ -613,6 +673,10 @@ class PostgresWgerEvidenceRepository:
                     raise ConnectionUnavailable("Missing calibration load provenance")
                 audit = resolve(inventory, identities.get(item.exercise_id), Decimal(item.load_audit["calculated_kg"]))
                 details = row["details"] or {}
+                rule = details.get("performance")
+                if rule and (rule["exercise_uuid"] != audit["exercise_uuid"] or
+                             rule["kind"] != "weighted_repetitions" or rule["laterality"] != "bilateral"):
+                    raise ConnectionUnavailable("Incompatible calibration prescription")
                 history = details.setdefault("load_history", [])
                 if audit != item.load_audit or audit["prescribed_kg"] != item.after or (
                     history and (history[-1]["exercise_uuid"] != audit["exercise_uuid"] or history[-1]["kind"] != audit["kind"])

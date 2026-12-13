@@ -1,4 +1,109 @@
-# Exercise performance metadata and validation (W02)
+# Exercise performance contracts
+
+## W04 implementation, 2026-12-13
+
+[W02](#identity-storage-and-seeding) defines the UUID vocabulary below. This
+section supersedes its historical limits on persistence, export and evidence.
+No production UUID was classified automatically. Operators must review each
+UUID against the selected installation before enabling a rule. See the
+[W04 handoff](refactor_handoffs/W04.md) for proof and operational limits.
+
+### Prescription and display
+
+For owned generation, [performance targets](../pete_e/domain/performance_targets.py)
+apply after the coordinator selects effective sets. A reviewed rule is stored
+in workout `details.performance`, including the UUID and provenance. The same
+row carries sets, external kg and either integer reps or
+`details.duration_seconds` with SQL NULL reps. Timed prescriptions support
+positive seconds below 10,000 with at most two decimal places. The
+[save transaction](../pete_e/infrastructure/equipment_repository.py) rechecks
+the rule, inventory revision when supplied, and achievable load. A changed
+rule or generation revision fails the save. The final week trace records
+`performance_targets` and the W03 load history remains separate. Effective
+day/week reads, weekly text and the console use the stored target. The console
+shows physical set and rep totals alongside the logical per-set instruction.
+
+Only a reviewed UUID makes an ordinary strength template timed. Supply
+[explicit generation inputs](profile_equipment.md) for weighted accessories
+and seconds. The generic rep range never supplies seconds. Generated
+body-weight reps start at zero external kg. An explicit added load uses the
+same achievable-load gate as weighted work. Zero and null require no weight
+config for body-weight and unweighted timed work. Weighted holds and weighted
+reps require positive targets. A percentage row with a known rule requires
+bilateral weighted repetitions. Managed progression and assessment accept
+legacy repetitions or bilateral weighted reps only. Other targets stay fixed
+during calibration. Weekly and daily adjustments still affect effective sets
+and RIR, and daily load reductions resolve positive kg before side expansion.
+Existing run and stretch prescriptions retain their separate paths.
+
+Unknown rules keep conventional repetition handling and W03 equipment
+checks. Missing sides remain unknown. Old rows without snapshots keep their
+original shape even after catalog edits. Re-importing a window creates new
+observations under current rules without modifying old revisions. Mismatches
+with an old slot snapshot cannot establish a side. No rule grants ownership,
+reporting authority or access to another Wger slot.
+
+### API v2 and pinned Wger 2.5
+
+Rechecked [schema 2.5.0](wger_openapi.yaml), the pinned
+[slot computation](https://github.com/wger-project/wger/blob/c1fca6bdf77d8ed80048d1b73a8da80cf36ee751/wger/manager/models/slot_entry.py),
+[serializers](https://github.com/wger-project/wger/blob/c1fca6bdf77d8ed80048d1b73a8da80cf36ee751/wger/manager/api/serializers.py),
+[units](https://github.com/wger-project/wger/blob/c1fca6bdf77d8ed80048d1b73a8da80cf36ee751/wger/manager/consts.py),
+[routine iteration](https://github.com/wger-project/wger/blob/c1fca6bdf77d8ed80048d1b73a8da80cf36ee751/wger/manager/models/routine.py)
+and [logging](https://github.com/wger-project/wger/blob/c1fca6bdf77d8ed80048d1b73a8da80cf36ee751/wger/manager/models/log.py).
+The amount field is shared. The entry's singular `repetition_unit`
+distinguishes seconds from counts. Logs carry plural `repetitions_unit` and
+nullable routine and slot-entry IDs. There is no native side field.
+
+[Projection](../pete_e/application/wger_performance.py) resolves one TIME
+unit with multiplier 1 or one ordinary REPETITIONS unit using the supported
+English unit labels, and kg for positive external loads. Missing or ambiguous
+units block publication. The intent freezes these IDs and explicit rounding
+(0.01 seconds or kg, 1 repetition) to avoid account defaults. Iteration 1
+replacement configs carry sets and the numeric amount. A 60-second hold
+sends value 60 on the repetitions-config endpoint with a seconds entry.
+The journal verifies these fields and rechecks unit bindings on replay.
+No deployed rounding, schedule or client UI behavior has been established.
+
+* Unilateral per-side reps and unilateral holds prescribe both sides. Each
+  logical row yields two slots with separate entries, the same effective sets,
+  amount and per-implement load, and distinct side labels. Only an exact
+  acknowledged slot-entry ID on the source installation and connection can
+  recover the **prescribed** side. Follow its journal parents into the
+  published intent, check exercise and rule, and require a matching routine
+  if supplied. An unmatched log retains unknown side. No label, ordinal in
+  fetched logs or reconstructed set number establishes performance or completion.
+* Bilateral and total-count work use one entry. A unilateral total does not
+  allocate counts. Alternating totals count single actions, including odd
+  totals. Alternating per-side counts use one alternating sequence with one
+  left/right pair per count. No starting side is assumed. The external-volume
+  proxy uses the recorded count once for this sequence.
+* Example for a dumbbell row at 10 kg, three sets of eight per side.
+  The plan contributes 3 × 8 × 10 × 2 = 480 kg to the external-load proxy.
+  Six actual eight-rep logs contribute 6 × 8 × 10 = 480 kg. Three logs only
+  contribute 240 kg. No missing set or side is synthesized.
+
+### Outcome eligibility
+
+The bound importer multiplies positive TIME amounts by the catalog's positive
+integer seconds multiplier only for reviewed timed rules. It preserves
+observed kg including unknown or zero. Distance, missing time conversion,
+unknown timed rules, incompatible dimensions or unexpected positive kg on
+unweighted time stay omissions. Missing and nonpositive amounts remain gaps.
+Invalid units or malformed accepted values fail the window. Source UUID
+checks, raw retention, moved IDs and exact command retry receipts still apply.
+
+Leased facts expose reviewed `performance_outcomes` and the sum of observed
+seconds, null if absent. Seven-day freshness applies. Repetition coverage is
+unsupported for time alone and partial for mixed reps and time. No timed
+work feeds kg × reps, nondeclining counts, TMs or empty-window decisions.
+A body-weight target without added load cannot provide an adherence denominator.
+Observed zero external kg never quantifies body mass or effort. Completion
+reports still reference one exact owned logical workout including its rule.
+
+---
+
+## Historical W02 baseline
 
 15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).
 Operator reports establish exact owned prescription completion; Wger observations

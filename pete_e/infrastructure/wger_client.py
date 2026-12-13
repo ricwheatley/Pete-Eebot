@@ -506,8 +506,11 @@ class WgerClient:
         *,
         entry_type: str | None = None,
         comment: str | None = None,
+        units: dict | None = None,
     ) -> Dict[str, Any]:
         payload = {"slot": slot_id, "exercise": exercise_id, "order": order}
+        if units:
+            payload.update(units)
         if entry_type:
             payload["type"] = entry_type
         if comment:

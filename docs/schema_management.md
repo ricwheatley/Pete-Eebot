@@ -1,6 +1,16 @@
 # Authoritative database schema management
 
-The current head is `20261213_profile_equipment` (revision 40).
+The current head is `20261213_w04_performance` (revision 41).
+All 40 previous SQL files and manifest checksums are unchanged.
+The transactional migration permits null plan reps only for structured timed
+prescriptions and enforces separate repetition, time and omission shapes on
+owned evidence. Existing rows stay unchanged. See [W04](exercise_performance_contracts.md).
+Drain workers and back up before upgrade. For rollback keep writes disabled,
+reconcile pending provider operations and restore the matching backup in
+isolation. Preserve subsequent observations, command receipts and journals for
+reconciliation before cutover. Older binaries cannot interpret timed rows.
+
+Revision 40 is `20261213_profile_equipment`.
 It adds the append-only [profile equipment](profile_equipment.md) table.
 All 39 previous SQL files and checksums stay intact. Verify head and configure
 equipment before enabling loaded generation or Wger export.

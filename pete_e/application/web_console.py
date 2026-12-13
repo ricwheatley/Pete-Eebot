@@ -211,11 +211,16 @@ def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
     grouped: dict[tuple[Any, Any, str], dict[str, Any]] = {}
     order: list[tuple[Any, Any, str]] = []
 
-    for row in rows:
+    for position, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
         exercise_name = str(row.get("exercise_name") or row.get("name") or "Planned session").strip()
-        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"), exercise_name)
+        details = row.get("details") or {}
+        canonical = isinstance(details, dict) and "performance" in details
+        if canonical:
+            from pete_e.domain.performance_display import description
+            exercise_name += " · " + description(details, row.get("sets"), row.get("reps"))
+        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"), f"performance:{position}" if canonical else exercise_name)
         if key not in grouped:
             grouped[key] = {
                 **row,
@@ -236,18 +241,21 @@ def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
         reps = _to_float(row.get("reps"))
         weight = _to_float(row.get("target_weight_kg"))
 
+        from pete_e.domain.performance_display import sides
+        rule = details["performance"] if canonical else {}
+        count = len(sides(rule))
         if sets is not None and sets > 0:
-            target["_sets_total"] += sets
+            target["_sets_total"] += sets * count
             target["_has_sets"] = True
         if reps is not None and reps > 0:
             target["_has_reps"] = True
-            target["_reps_total"] += (sets if sets is not None and sets > 0 else 1.0) * reps
+            target["_reps_total"] += (sets if sets is not None and sets > 0 else 1.0) * reps * count
         if weight is not None:
             target["_has_weight"] = True
             current_max = _to_float(target.get("max_target_weight_kg"))
             target["max_target_weight_kg"] = weight if current_max is None else max(current_max, weight)
             if sets is not None and sets > 0 and reps is not None and reps > 0:
-                target["_volume_total"] += sets * reps * weight
+                target["_volume_total"] += sets * reps * weight * count
 
     preview_rows: list[dict[str, Any]] = []
     for key in order:
