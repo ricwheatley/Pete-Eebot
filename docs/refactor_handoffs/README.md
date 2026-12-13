@@ -87,6 +87,8 @@ git log -1 --format="%h %s" -- docs/refactor_handoffs/<ID>.md
 If implementation was committed separately, list those existing hashes here.
 ```
 
-Do not create an extra amend loop to embed a commit's own hash inside itself.
-Report the final actual commit hash in the chat's final response. Keep the next
-prompt and this record in the same task's commit so the next chat gets both.
+Follow the [delivery protocol](../refactor_delivery_plan.md#closing-a-delivery-chat).
+Commit the deliverable and record first. Pin that commit in the next prompt,
+then commit the prompt separately on the same branch. Push the delivery
+branch and verify its remote tip before reporting a fresh-chat handoff.
+Return the full checked-in prompt. A merge or deployment is unnecessary.

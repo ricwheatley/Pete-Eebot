@@ -26,6 +26,12 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ### Opening a delivery chat
 
+Fetch the branch named in the supplied prompt from origin and verify its
+baseline before starting. Inspect Git state first and preserve unrelated work.
+Use the verified tip as the base for a new delivery branch. A fresh checkout
+may start on an older main. If verification fails, report the discrepancy and
+stop before implementation.
+
 1. Read applicable `AGENTS.md` instructions, this plan, the current opening
    prompt, and the preceding handoff records relevant to the deliverable.
 2. Inspect `git status`, the current commit, and the actual implementation. Check
@@ -50,19 +56,26 @@ Before the final response:
    next-deliverable pointer, and the handoff index. Add a handoff record using the
    linked template, including decisions, evidence, remaining risks, and the next
    deliverable recommendation.
-3. Rewrite `refactor_handoffs/next_prompt.md` as a concrete, self-contained opening
-   prompt based on the resulting code and records. Name the next deliverable,
-   prerequisites, relevant files, accepted decisions, acceptance criteria, checks,
-   and closeout requirements. Do not merely say "continue the roadmap".
-4. Commit the task's implementation, tests, documentation, and handoff together
-   when using this workflow. Stage only task-owned changes. The workflow's
-   standard opening prompt explicitly requests this commit. Do not push, deploy,
-   send coaching messages, or mutate live provider accounts merely to close out a
-   deliverable; those actions require applicable session authorization.
-5. In the final response, state what changed, verification and its limits, the
-   commit hash, and any outstanding issues. End with the exact copyable next
-   opening prompt, matching the checked-in file. Do not start the next deliverable
-   automatically in the same chat.
+3. Commit only task-owned implementation, tests, documentation and handoff.
+   Record the full commit SHA for the next prompt.
+4. Write a self-contained `refactor_handoffs/next_prompt.md`. Name the repo,
+   delivery branch, full SHA from step 3, next deliverable, prerequisites,
+   relevant files, decisions, acceptance criteria, checks and this closeout
+   protocol. Commit only the prompt in a final documentation commit. Tell the
+   next chat to fetch the branch, verify that its tip has the named SHA as
+   its sole parent and changes only the prompt, then start from that tip.
+5. Leave each handoff ready for a fresh chat. The user authorizes pushing
+   the task's delivery branch to origin for this purpose unless the current
+   request says otherwise. Use a normal push and verify the exact remote
+   branch SHA against local HEAD with `git ls-remote --heads origin`.
+   Prefer a fresh branch if a name is already occupied. Never force-push.
+   A verified branch suffices. No merge into main, deployment, provider
+   mutation or coaching message is needed or authorized by this protocol.
+6. Report the branch, implementation and verified tip SHAs, results, limits
+   and outstanding issues. End with the complete copyable prompt matching
+   the published file. Do not start the next deliverable. If publication or
+   verification is blocked, explain why and identify the local commits.
+   Do not claim a handoff is ready until the remote check succeeds.
 
 If necessary information prevents completion, record `blocked` or `in_progress`,
 explain the specific blocker, and leave a continuation prompt for the same
@@ -515,6 +528,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-12-13 | Complete 16 with retained profile commands, recipient delivery and scoped worker locks. | Replace temporary global execution restrictions only for authorized targets. Keep shared resource locks, exact evidence and provider gates. Review uncertain sends manually. Step 17a is next. |
 | 2026-12-13 | Complete 17a with versioned coaching inputs. | Retained command calendars bound both histories. Correct timestamp filtering to local midnight. Preserve current verified maxima and loaded gates. 17b remains next. |
 | 2026-12-13 | Complete 17b. Proceed to 18. | Bind budgets to snapshot v1, project real prescriptions and prevent previews mixing weeks. Keep every historical record and provider gate. |
+| 2026-12-13 | Publish and verify each delivery branch for fresh chats. | The 17a baseline was absent from the initial checkout. Pin the tested commit and verify the handoff before starting the next step. |
 
 ## Related references
 
