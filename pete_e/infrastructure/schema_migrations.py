@@ -44,6 +44,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260908_wger_owned_evidence",
     "20260909_scoped_strength_completion",
     "20260910_explicit_profile_commands",
+    "20261213_profile_equipment",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -647,6 +648,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND to_regclass('public.profile_delivery_recipients') IS NOT NULL
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_name='application_jobs' AND column_name='command_target_id')""",
+    ),
+    SchemaProbe(
+        "20261213_profile_equipment",
+        "Immutable profile equipment revisions",
+        """SELECT EXISTS (SELECT 1 FROM pg_trigger
+          WHERE tgrelid=to_regclass('public.profile_equipment')
+            AND tgname='profile_equipment_immutable')""",
     ),
 )
 

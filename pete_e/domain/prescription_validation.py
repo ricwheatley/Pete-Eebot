@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -100,14 +101,17 @@ def required_training_max_codes() -> tuple[str, ...]:
     return tuple(sorted(codes))
 
 
-def calculate_target_weight(training_max: Any, percent_1rm: Any) -> float:
-    """Calculate a 2.5 kg-rounded target from already validated inputs."""
+def calculate_target_weight(training_max: Any, percent_1rm: Any, *, legacy_grid: bool = True) -> float:
+    """Owned plans defer rounding until the inventory is locked for persistence."""
 
     if not _positive_number(training_max) or not _positive_number(percent_1rm):
         raise PrescriptionValidationError(
             ["training max and percentage must both be finite positive numbers"]
         )
-    target = round((float(training_max) * float(percent_1rm) / 100.0) / 2.5) * 2.5
+    if legacy_grid:
+        target = round((float(training_max) * float(percent_1rm) / 100.0) / 2.5) * 2.5
+    else:
+        target = float(Decimal(str(training_max)) * Decimal(str(percent_1rm)) / 100)
     if not _positive_number(target):
         raise PrescriptionValidationError(
             ["training max and percentage produce a non-positive target weight"]

@@ -1,6 +1,10 @@
 # Authoritative database schema management
 
-The current head is `20260910_explicit_profile_commands` (revision 39).
+The current head is `20261213_profile_equipment` (revision 40).
+It adds the append-only [profile equipment](profile_equipment.md) table.
+All 39 previous SQL files and checksums stay intact. Verify head and configure
+equipment before enabling loaded generation or Wger export.
+
 [18 retirement and recovery](compatibility_retirement.md) keeps all 39 revisions and
 requires no new SQL. Revision 39 adds immutable command targets, private recipient bindings, message and
 delivery journals, nullable job links and unique owned plan receipts. Composite

@@ -10,7 +10,7 @@ Created: 2026-09-06. Reviewed baseline: `ea33ac3`.
 
 ## Start here
 
-- **Next deliverable: W03.** See [18's completed record](refactor_handoffs/18.md).
+- **Next deliverable: W04.** See [W03 equipment and loads](refactor_handoffs/W03.md).
   Core decision isolation is verified locally for supported entry points.
   [Exceptions and cutover](compatibility_retirement.md) remain explicit.
   Additional Wger execution remains disabled. No live rollout is implied.
@@ -185,7 +185,7 @@ it does not require parallel agents.
 | 9 | 17a | Versioned coaching context contract and implementation | 15, 16 | complete | Astra / XHigh design, High implementation | [17a](refactor_handoffs/17a.md) |
 | 10 | 17b | Prescription propagation and coordinator evidence wiring | 17a | complete | Astra / XHigh | [17b](refactor_handoffs/17b.md) |
 | 11 | 18 | Retire compatibility decision paths | 16, 17b | complete | Astra / High; XHigh final review | [18](refactor_handoffs/18.md) |
-| 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | planned | Astra / High | - |
+| 12 | W03 | Profile equipment and achievable loads | W02, 13a, 17b | complete | Astra / High | [W03](refactor_handoffs/W03.md) |
 | 13 | W04 | Laterality, duration and body-weight import/export semantics | W03, 14, 15, 17b | planned | Astra / XHigh | - |
 | 14 | W05 | Profile rest policies | W03, W04 | planned | Astra / Medium | - |
 | 15 | W06 | Complete integrated PostgreSQL/provider contract coverage | W04, W05 | planned | Astra / High | - |
@@ -506,6 +506,11 @@ ownership work and the second-account gate. 17b now coordinates effective prescr
 | W05 | Add profile rest policies with exercise override > profile group > application default precedence. Distinguish warm-up, main lift, assistance and core. The same effective rest must appear in preview, persistence and export. |
 | W06 | Complete integrated PostgreSQL and Wger contract scenarios across ownership, semantics, achievable loads, rest and partial-failure retries. Inventory coverage delivered earlier, fill remaining gaps, and identify any unverified live-provider behaviour precisely. Do not replace earlier per-stage tests with this final gate. |
 
+2026-12-13 completion. [W03](refactor_handoffs/W03.md) adds
+[profile equipment](profile_equipment.md), revision 40 and audited achievable
+loads for owned generation, calibration and export. Prepare inventory explicitly
+before use. W04 owns performance semantics. No live provider or rollout proof.
+
 ## Deferred scope and definition of completion
 
 Core ownership completion means supported coaching workflows select, derive,
@@ -538,6 +543,7 @@ items instead of assuming 17a implements them implicitly.
 | 2026-12-13 | Complete 17b. Proceed to 18. | Bind budgets to snapshot v1, project real prescriptions and prevent previews mixing weeks. Keep every historical record and provider gate. |
 | 2026-12-13 | Publish and verify each delivery branch for fresh chats. | The 17a baseline was absent from the initial checkout. Pin the tested commit and verify the handoff before starting the next step. |
 | 2026-12-13 | Complete 18 locally. W03 next. | Exact owner selection replaces default inheritance. Retain historical objects for rollback and operator analytics. No schema change. |
+| 2026-12-13 | Complete W03 locally. W04 next. | Preserve generation inputs and effective loads. Require explicit inventory and block incompatible replay. No changes to side, time, rest or completion rules. |
 
 ## Related references
 

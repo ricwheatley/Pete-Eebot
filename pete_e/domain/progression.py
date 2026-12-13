@@ -44,6 +44,7 @@ class WorkoutProgression:
     name: str
     before: float | None
     after: float | None
+    load_audit: dict | None = None
 
 
 @dataclass(frozen=True)

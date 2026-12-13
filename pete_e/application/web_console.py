@@ -254,7 +254,7 @@ def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
         row = grouped[key]
         row["sets"] = _display_number(row["_sets_total"]) if row["_has_sets"] else None
         row["reps"] = _display_number(row["_reps_total"]) if row["_has_reps"] else None
-        row["target_weight_kg"] = _display_number(row.get("max_target_weight_kg")) if row["_has_weight"] else None
+        row["target_weight_kg"] = round(row["max_target_weight_kg"], 2) if row["_has_weight"] else None
         row["max_target_weight_kg"] = row["target_weight_kg"]
         row["target_volume_kg"] = _display_number(row["_volume_total"]) if row["_volume_total"] > 0 else None
         row["source_row_count"] = row["_row_count"]

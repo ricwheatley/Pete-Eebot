@@ -113,7 +113,7 @@ def test_upgrade_retains_history_and_creates_no_authority(disposable_database_fa
             == before
         )
     assert (
-        inspect_database(dsn).current_revision == "20260910_explicit_profile_commands"
+        inspect_database(dsn).current_revision == "20261213_profile_equipment"
     )
 
 

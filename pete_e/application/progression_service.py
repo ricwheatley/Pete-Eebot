@@ -121,6 +121,22 @@ class ProgressionService:
             baseline_metrics=baseline_metrics,
         )
 
+        if evidence is not None and decision.updates:
+            from pete_e.infrastructure.equipment_repository import calibration_load
+
+            # A null target is not permission to invent a weighted prescription.
+            updates = [item for item in decision.updates if item.before is not None]
+            with self._dal.pool.connection() as conn:
+                audits = calibration_load(conn, evidence.binding.profile_id, updates)
+            effective = [
+                replace(item, after=audit["prescribed_kg"], load_audit=audit)
+                for item, audit in zip(updates, audits)
+                if item.before != audit["prescribed_kg"]
+            ]
+            decision = replace(decision, updates=effective, notes=[
+                f"{item.name}: {item.before} kg -> {item.after} kg" for item in effective
+            ])
+
         if not persist or not decision.updates:
             return decision
 

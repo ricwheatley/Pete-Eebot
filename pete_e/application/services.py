@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import copy
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any, Dict, List, Mapping
 import json
 import math
@@ -24,6 +25,7 @@ from pete_e.application.strength_test import (
 from pete_e.domain.validation import ValidationDecision
 from pete_e.domain.command_target import current_target
 from pete_e.domain.entities import Plan, Week
+from pete_e.domain.equipment import EquipmentError
 from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.domain.plan_factory import PlanFactory
 from pete_e.domain.plan_generation_context import PlanGenerationContext
@@ -208,6 +210,7 @@ class PlanService:
         plan_dict = self.factory.create_strength_test_plan(
             context.generation_date,
             tms,
+            profile_id=context.athlete_ref.profile_id,
             observation_cutoff=context.observation_cutoff,
             running_goal=context.running_goal,
             health_metrics=context.copy_health_observations(),
@@ -724,6 +727,7 @@ class WgerExportService:
             plan_start_date=start_date,
         )
         validate_wger_payload_prescriptions(initial_payload)
+        self.export_state.check_loads(initial_payload)
 
         # Force overwrite means reassess idempotently and resend to wger. It does
         # not mean applying another delta to the effective prescription.
@@ -791,6 +795,7 @@ class WgerExportService:
         )
 
         validate_wger_payload_prescriptions(payload)
+        self.export_state.check_loads(payload)
         if daily_adjustment is not None and daily_changes == 0:
             log_utils.warn(
                 "Skipping morning Wger update because today's prescription has "
@@ -971,6 +976,7 @@ class WgerExportService:
         daily_adjustment: DailyWgerAdjustment | None = None,
     ) -> int:
         is_test_week = any(bool(row.get("is_test")) for row in rows)
+        self.export_state.check_loads(payload)
         self._annotate_week_payload(payload, week_number, is_test=is_test_week)
         if bool(getattr(settings, "WGER_EXPAND_STRETCH_ROUTINES", False)):
             self._expand_stretch_routines_for_export(payload)
@@ -1017,9 +1023,18 @@ class WgerExportService:
                 notes: list[str] = []
                 target_weight = self._to_float(entry.get("target_weight_kg"))
                 if target_weight is not None and adjustment.weight_multiplier < 0.999:
-                    adjusted_weight = self._round_weight(target_weight * adjustment.weight_multiplier)
-                    if abs(adjusted_weight - target_weight) >= 0.01:
+                    adjusted_weight = self.export_state.daily_load(
+                        entry, Decimal(str(target_weight)) * Decimal(str(adjustment.weight_multiplier))
+                    )
+                    if adjusted_weight != target_weight:
                         entry["target_weight_kg"] = adjusted_weight
+                        if entry.get("comment"):
+                            # Replace only a standalone generated protocol field.
+                            old_note = schedule_rules.format_weight_kg(target_weight)
+                            entry["comment"] = " | ".join(
+                                schedule_rules.format_weight_kg(adjusted_weight) if field == old_note else field
+                                for field in entry["comment"].split(" | ")
+                            )
                         changes += 1
                         notes.append(
                             f"{self._format_weight(target_weight)} -> {self._format_weight(adjusted_weight)}"
@@ -1088,10 +1103,6 @@ class WgerExportService:
                 return int(float(value))
             except (TypeError, ValueError):
                 return None
-
-    @staticmethod
-    def _round_weight(weight_kg: float) -> float:
-        return round(round(float(weight_kg) * 2) / 2, 2)
 
     @staticmethod
     def _format_weight(weight_kg: float) -> str:
@@ -1235,6 +1246,14 @@ class WgerExportService:
         plan_start_date: date | None = None,
     ) -> Dict[str, Any]:
         """Transforms flat DB rows into the nested payload structure for export."""
+
+        for row in rows:
+            if row.get("target_weight_kg") is None:
+                continue
+            details = row.get("details") or {}
+            if (not row.get("exercise_id") or row.get("is_cardio")
+                    or str(details.get("session_type", "")).strip().lower() == schedule_rules.STRETCH_SESSION_TYPE):
+                raise EquipmentError("Weighted rows require an explicit strength exercise")
 
         if not rows:
             plan = Plan(

@@ -690,6 +690,7 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
         assert captured == {"profile_id": 9, "snapshot": context}
     else:
         assert captured == {
+            "profile_id": 9,
             "observation_cutoff": date(2026, 9, 6),
             "running_goal": RunningGoal(target_race="10k"),
             "health_metrics": [{"date": date(2026, 9, 6)}],

@@ -53,11 +53,7 @@ class PlanFactory:
         k = min(k, len(items))
         return random.sample(items, k)
 
-    def _round_to_2p5(self, value: float) -> float:
-        """Rounds a weight value to the nearest 2.5kg."""
-        return round(value / 2.5) * 2.5
-
-    def _get_target_weight(self, tms: Dict[str, float], lift_id: int, percent: float) -> Optional[float]:
+    def _get_target_weight(self, tms: Dict[str, float], lift_id: int, percent: float, *, profile_id: int | None) -> Optional[float]:
         """Calculates the target weight from a training max and percentage."""
         lift_code = schedule_rules.LIFT_CODE_BY_ID.get(lift_id)
         if not lift_code:
@@ -67,7 +63,7 @@ class PlanFactory:
         if training_max is None:
             return None
             
-        return calculate_target_weight(training_max, percent)
+        return calculate_target_weight(training_max, percent, legacy_grid=profile_id is None)
 
     def _workout_sort_key(self, workout: Dict[str, Any]) -> tuple[int, int, str]:
         details = workout.get("details")
@@ -177,7 +173,7 @@ class PlanFactory:
                 slot_str = slot_time.strftime("%H:%M:%S") if slot_time else None
                 for set_scheme in schedule_rules.get_main_set_scheme(week_num):
                     percent = set_scheme["percent"]
-                    target_weight = self._get_target_weight(training_maxes, main_lift_id, percent)
+                    target_weight = self._get_target_weight(training_maxes, main_lift_id, percent, profile_id=profile_id)
                     week_workouts.append({
                         "day_of_week": dow,
                         "exercise_id": main_lift_id,
@@ -686,6 +682,7 @@ class PlanFactory:
         health_metrics: List[Dict[str, Any]] | None = None,
         recent_runs: List[Dict[str, Any]] | None = None,
         observation_cutoff: date | None = None,
+        profile_id: int | None = None,
     ) -> Dict[str, Any]:
         """Builds a 1-week AMRAP strength test plan. Returns a structured dictionary."""
         week_workouts: List[Dict[str, Any]] = []
@@ -700,7 +697,7 @@ class PlanFactory:
         # Add AMRAP test main lifts
         for dow, ex_id in zip([1, 2, 4, 5], schedule_rules.TEST_WEEK_LIFT_ORDER):
             percent = schedule_rules.TEST_WEEK_PCTS[ex_id]
-            target_weight = self._get_target_weight(training_maxes, ex_id, percent)
+            target_weight = self._get_target_weight(training_maxes, ex_id, percent, profile_id=profile_id)
             week_workouts.append({
                 "day_of_week": dow, "exercise_id": ex_id, "sets": 1, "reps": 1, "slot": "main",
                 "percent_1rm": percent, "target_weight_kg": target_weight, "is_cardio": False,

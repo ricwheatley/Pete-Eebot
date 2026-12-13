@@ -15,6 +15,7 @@ from pete_e.domain import schedule_rules
 from pete_e.domain.weekly_plan_presentation import render_treadmill_instruction
 from pete_e.infrastructure.command_target_repository import CommandTargetRepository
 from pete_e.infrastructure.postgres_dal import PostgresDal
+from pete_e.infrastructure.equipment_repository import update_inventory
 from tests.integration import test_wger_evidence_integration as support
 from tests.integration.test_profile_commands_integration import target
 from tests.wger_export_support import WgerServer
@@ -96,6 +97,25 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
     monkeypatch.setattr(dal, "get_exercise_difficulty_cap", difficulty)
     for command in commands:
         owner = command.profile_id
+        inventory = {
+            str(identity): dict(
+                kind="bar",
+                empty=20,
+                symmetric=True,
+                plates=[dict(kg=1.25, quantity=120)],
+            )
+            for ex, identity in support.query(
+                runtime, "SELECT id,uuid FROM wger_exercise"
+            )
+            if ex in schedule_rules.LIFT_CODE_BY_ID
+        }
+        update_inventory(
+            runtime.pool,
+            principal=support.connections.PRINCIPAL,
+            profile_id=owner,
+            expected_revision=0,
+            inventory=inventory,
+        )
         with CommandTargetRepository(runtime.pool).execution(command.id):
             plan = service.create_and_persist_531_block(START)
             assert service.create_and_persist_531_block(START) == plan

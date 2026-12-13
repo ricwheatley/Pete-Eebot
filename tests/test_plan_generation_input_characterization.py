@@ -296,6 +296,7 @@ def test_persisted_goal_changes_only_the_factory_input_source(
         PlanFactory(expected_dal).create_unified_531_block_plan(
             START_DATE,
             dict(TRAINING_MAXES),
+            profile_id=91,
             running_goal=persisted_goal,
             health_metrics=[dict(item) for item in HEALTH_OBSERVATIONS],
             recent_runs=[dict(item) for item in RUNNING_OBSERVATIONS],

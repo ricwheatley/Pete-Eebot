@@ -299,3 +299,19 @@ def test_final_layout_applies_explicit_pipe_compatibility_without_day_reparsing(
         ],
         ["Tuesday", "Thursday", "Friday", "Saturday", "Sunday"],
     )
+
+
+def test_load_audit_preserves_exercise_and_exact_weight():
+    model = _build(
+        [
+            dict(
+                day_of_week=1,
+                exercise_name="Lift",
+                target_weight_kg=31.25,
+                details={"load_history": [{"calculated_kg": "31.3"}]},
+            )
+        ]
+    )
+    session = model.days[0].sessions[0]
+    assert session.name == "Lift"
+    assert "31.25 kg" in session.details

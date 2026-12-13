@@ -605,6 +605,17 @@ def test_calibration_uses_owned_observations_and_unknown_load_cannot_reduce_targ
         "UPDATE training_plan_workouts SET target_weight_kg=100 WHERE week_id IN (SELECT id FROM training_plan_weeks WHERE plan_id=%s) RETURNING id",
         (context.assessment_plan_id,),
     )
+    from pete_e.infrastructure.equipment_repository import update_inventory
+
+    update_inventory(
+        runtime.pool,
+        principal=connections.PRINCIPAL,
+        profile_id=runtime.a,
+        expected_revision=0,
+        inventory={
+            str(CATALOG): dict(kind="machine", minimum=10, maximum=200, increment=1)
+        },
+    )
     previous = START - timedelta(days=1)
     reconcile(runtime, a, [row(day=previous)], start=previous, end=previous)
     reconcile(runtime, b, [row(day=previous, weight=5)], start=previous, end=previous)
@@ -615,6 +626,12 @@ def test_calibration_uses_owned_observations_and_unknown_load_cannot_reduce_targ
     assert len(decision.updates) == 1 and decision.updates[0].after > 100
     applied = ProgressionService(dal).calibrate_plan_week(context.assessment_plan_id, 1)
     assert applied.persisted
+    history = dal.get_plan_week_rows(context.assessment_plan_id, 1)[0]["details"][
+        "load_history"
+    ]
+    assert history[-1]["before_kg"] == 100
+    assert history[-1]["prescribed_kg"] == decision.updates[0].after
+    assert history[-1]["revision"] == 1
     assert (
         dal.get_plan_week_rows(context.assessment_plan_id, 1)[0]["target_weight_kg"]
         > 100

@@ -8,7 +8,7 @@ W01 is complete: [payload and outcome contracts](wger_payload_outcome_contracts.
 record the supported local API v2 / 2.5.0 schema baseline, pinned upstream 2.5
 evidence, synthetic contracts and unverified deployed behavior. W02 is complete:
 [performance contracts](exercise_performance_contracts.md) define UUID catalog
-rules, canonical target validation and transient omission evidence. The core sequence through [18](compatibility_retirement.md) is complete locally. W03 is next.
+rules, canonical target validation and transient omission evidence. The core sequence through [18](compatibility_retirement.md) is complete locally. [W03 equipment](profile_equipment.md) is complete locally. W04 is next.
 Timed/distance logs are currently skipped, targets/rest/session context are lost,
 and duration/side comments do not implement provider semantics. Keep the
 single-account gate and [scoped strength availability](scoped_strength_facts.md).

@@ -12,6 +12,8 @@ import hashlib
 import json
 from uuid import uuid4
 
+from pete_e.domain.equipment import check_payload, resolve
+from pete_e.infrastructure.equipment_repository import read_inventory
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.infrastructure.wger_client import WgerError
 from pete_e.infrastructure import log_utils
@@ -251,8 +253,25 @@ class WgerExportCoordinator:
             and self.current_is_valid(current)
         )
 
+    def inventory(self):
+        # The operational connection lease holds FOR SHARE on this profile.
+        with self.repository.pool.connection() as conn:
+            return read_inventory(conn, self.binding.profile_id)
+
+    def check_loads(self, payload):
+        identities = self.repository.catalog_identity(payload)
+        self._checked_inventory = self.inventory()
+        check_payload(payload, self._checked_inventory, identities, annotate=True)
+        return identities
+
+    def daily_load(self, entry, calculated):
+        identity = entry["export_load"]["exercise_uuid"]
+        audit = resolve(self._checked_inventory, identity, calculated)
+        entry["daily_load"] = audit
+        return audit["prescribed_kg"]
+
     def submit(self, *, plan_id, week_number, start, payload, request_key=None):
-        exercise_uuids = self.repository.catalog_identity(payload)
+        exercise_uuids = self.check_loads(payload)
         digest = hashlib.sha256(
             json.dumps(
                 {"payload": payload, "exercise_uuids": exercise_uuids}, sort_keys=True
@@ -314,6 +333,8 @@ class WgerExportCoordinator:
                     "Completed export is superseded or changed; use a new request key"
                 )
             return self.result(intent, routine_id)
+        if intent["phase"] in ("building", "verified"):
+            check_payload(intent["payload"], self.inventory(), intent["exercise_uuids"])
         with self.client.export_requests(journal):
             if intent["phase"] == "published":
                 # A crash after local publication must not retire the old routine

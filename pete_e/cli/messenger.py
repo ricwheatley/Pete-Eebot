@@ -123,6 +123,7 @@ from pete_e.infrastructure.apple_health_ingestor import AppleIngestError
 from pete_e.infrastructure.withings_client import configured_withings_token_file
 from pete_e.cli.profile_jobs import ProfileCommandGroup, app as profile_jobs_app, root_options
 from pete_e.cli.connections import app as connections_app
+from pete_e.cli.equipment import app as equipment_app
 from pete_e.cli.strength_completion import app as strength_completion_app
 from pete_e.cli.telegram import telegram as telegram_command
 from pete_e.config import settings
@@ -445,6 +446,7 @@ app = typer.Typer(
 
 app.add_typer(connections_app, name="connections")
 app.add_typer(profile_jobs_app, name="profile-jobs")
+app.add_typer(equipment_app, name="equipment")
 app.add_typer(strength_completion_app, name="strength-completion")
 
 @app.command("bootstrap-owner")

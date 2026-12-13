@@ -216,6 +216,11 @@ From a non-repository working directory it smokes `pete --help`, `pete status
 migrations, API lifespan startup, and OpenAPI generation. It also asserts that
 the installed package did not resolve from the source checkout.
 
+W03 uses `tests/domain/test_equipment.py` and the guarded
+`tests/integration/test_equipment_integration.py`. Run alongside the coordinator,
+Wger evidence and export suites. The synthetic server checks decimal configuration
+bodies and exact-ID readback. See [equipment policy](profile_equipment.md).
+
 ## Wider validation
 
 Run all non-database lanes together with:

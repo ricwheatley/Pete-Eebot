@@ -189,6 +189,9 @@ class PostgresDal(PlanRepository):
             with conn.cursor(row_factory=None) as cur:
                 try:
                     conn.autocommit = False
+                    from pete_e.infrastructure.equipment_repository import normalize_plan
+
+                    plan = normalize_plan(conn, profile_id, plan)
                     plan_id = write_full_plan_for_profile(cur, plan, profile_id)
                     if target is not None:
                         cur.execute("UPDATE training_plans SET command_target_id=%s WHERE id=%s AND profile_id=%s", (target.id, plan_id, profile_id))

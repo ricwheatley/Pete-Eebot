@@ -19,6 +19,9 @@ The following W02 descriptions preserve its original bounded behavior. New owned
 observations do not feed the old global derived views; 15 owns those consumers.
 No known-kind production rules, duration/side adoption or provider output changed.
 
+[Profile equipment](profile_equipment.md) now constrains external load by
+UUID and exact owner. It does not assert a performance kind or laterality.
+
 ## Identity, storage and seeding
 
 `domain/exercise_performance.py::ExercisePerformance` is an immutable catalog

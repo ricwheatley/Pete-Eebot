@@ -18,6 +18,13 @@ This contract supersedes W01/13a's export-state and null-plan compatibility gaps
 [API v2 / 2.5 baseline](wger_payload_outcome_contracts.md) and
 [W02 performance semantics](exercise_performance_contracts.md) remain applicable.
 
+## Equipment gate
+
+[W03](profile_equipment.md) checks achievable loads before readiness, new
+submission and unpublished resume. It preserves the frozen payload and the
+existing ownership, recovery and cleanup rules. The old W01 wire example
+with 33 kg does not establish operational eligibility.
+
 ## Selection and explicit historical transition
 
 `WgerExportService` loads `training_plans.profile_id` before selecting a client,

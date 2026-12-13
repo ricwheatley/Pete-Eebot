@@ -47,7 +47,7 @@ PAYLOAD = {
                     "exercise": 615,
                     "sets": 3,
                     "reps": 5,
-                    "target_weight_kg": 33.0,
+                    "target_weight_kg": 32.5,
                     "rir": 2,
                     "rest_seconds": 150,
                 }
@@ -63,6 +63,22 @@ def configured(runtime, profile, *, legacy=True, server=None, installation=None)
             "INSERT INTO wger_exercise (id,uuid,name) VALUES (615,%s,'Synthetic catalog') ON CONFLICT (id) DO UPDATE SET uuid=EXCLUDED.uuid",
             (UUID(CATALOG_UUID),),
         )
+    from pete_e.infrastructure.equipment_repository import update_inventory
+
+    update_inventory(
+        runtime.pool,
+        principal=PRINCIPAL,
+        profile_id=profile,
+        expected_revision=0,
+        inventory={
+            CATALOG_UUID: {
+                "kind": "bar",
+                "empty": 20,
+                "symmetric": True,
+                "plates": [{"kg": 1.25, "quantity": 12}],
+            }
+        },
+    )
     source = binding(profile, "wger", legacy=legacy)
     source = replace(
         source,

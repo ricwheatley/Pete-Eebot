@@ -297,6 +297,10 @@ def normalize_weekly_plan_row(
     if day_number is None:
         return None
     details_payload = row.get("details")
+    if isinstance(details_payload, Mapping) and "load_history" in details_payload:
+        details_payload = {
+            k: v for k, v in details_payload.items() if k != "load_history"
+        } or None
     details = details_payload if isinstance(details_payload, Mapping) else None
     order = workout_display_order(
         is_cardio=bool(row.get("is_cardio")),

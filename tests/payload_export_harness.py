@@ -21,6 +21,16 @@ class RecordingPayloadSubmission:
     def __init__(self, service):
         self.service = service
 
+    def check_loads(self, payload):
+        pass
+
+    def daily_load(self, entry, calculated):
+        from pete_e.domain.equipment import prescribe
+
+        return prescribe(
+            dict(kind="machine", minimum=0.5, maximum=500, increment=0.5), calculated
+        )
+
     def pending(self, *args):
         return None
 

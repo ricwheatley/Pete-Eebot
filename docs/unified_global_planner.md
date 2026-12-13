@@ -63,6 +63,10 @@ capacity can influence the template when recent load is unknown.
 
 ## Effective prescriptions
 
+[W03](profile_equipment.md) resolves raw owned percentage loads after
+coordination in the plan transaction. The week trace records both values.
+Calibration history and daily export overrides have separate audit records.
+
 The [coordinator](../pete_e/domain/unified_load_coordinator.py) counts each
 scheduled main lift with its warmups, assistance and core as one session.
 Each structured run is another. Blaze and mobility remain fixed outside
