@@ -32,9 +32,9 @@ START = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def runtime(disposable_database_factory, tmp_path):
+def runtime(disposable_database_factory, tmp_path, request):
     dsn = disposable_database_factory("connections")
-    upgrade_database(dsn)
+    upgrade_database(dsn, target_revision=getattr(request, "param", "head"))
     with ConnectionPool(dsn, min_size=1, max_size=5) as pool:
         with pool.connection() as conn:
             conn.execute("UPDATE user_profiles SET is_default=false")

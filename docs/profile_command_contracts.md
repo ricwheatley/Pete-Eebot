@@ -151,3 +151,11 @@ reloads the persisted target and checks the exact profile and source under
 the source lease. It holds live actor, profile and assignment checks through
 the request. Default changes cannot move it. Outside command scope trusted
 callers must give an explicit profile or connection. There is no JEFIT job.
+
+## J03 · Storage test scope
+
+Only the offline harness prepares `jefit_evidence_offline` with ISO date
+parameters `start` and `end`. The [storage boundary](jefit_evidence_contracts.md)
+requires this exact retained selection under lease on every attempt. No job
+or dispatch support exists. An observation receipt grants no execution,
+provider access, delivery, coverage or completion authority.

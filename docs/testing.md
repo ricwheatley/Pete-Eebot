@@ -403,3 +403,11 @@ synthetic transport, identity, scope and secret refusal cases. Use the guarded
 PostgreSQL lane above with `tests/integration/test_jefit_connection_integration.py`
 for lifecycle races, retained command authorization, overlapping sources and
 W05 upgrade evidence. These tests require no provider settings or live requests.
+
+## J03 storage evidence
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_evidence_contract.py`
+for synthetic trees and omission handling. Use the guarded PostgreSQL lane
+above with `tests/integration/test_jefit_evidence.py` for authority, isolation,
+immutable revisions, rollback, readiness drift and populated J02 upgrade.
+The Wger transport and J02 proof are synthetic. No live verification.

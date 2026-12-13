@@ -267,3 +267,7 @@ only the account ID. A revoked PAT fails the operation without another request.
 Disconnect stops further use and retains ownership. Provider revocation is
 separate. No sync, scheduler registration, write, session storage or historical
 adoption. All Wger execution restrictions continue.
+
+[J03](jefit_evidence_contracts.md) adds separate synthetic storage under
+the J02 lease. The probe continues to discard its body. No production caller,
+activation, credential change or additional provider permission.

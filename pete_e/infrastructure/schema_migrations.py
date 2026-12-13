@@ -48,6 +48,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261213_w04_performance",
     "20261213_w05_rest",
     "20261214_j02_connection",
+    "20261215_j03_evidence",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -682,6 +683,18 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             conrelid=to_regclass('public.provider_connections') AND convalidated
             AND conname IN ('jefit_explicit_account', 'provider_connections_provider_check')
             AND pg_get_constraintdef(oid) LIKE '%jefit%'""",
+    ),
+    SchemaProbe(
+        "20261215_j03_evidence",
+        "Immutable JEFIT evidence and audit projections",
+        """SELECT to_regclass('public.jefit_current_observations') IS NOT NULL
+          AND to_regclass('public.jefit_logs') IS NOT NULL
+          AND to_regclass('public.jefit_sets') IS NOT NULL
+          AND (SELECT count(*) = 5 FROM pg_trigger WHERE tgenabled = 'O'
+            AND tgrelid IN (to_regclass('public.jefit_imports'), to_regclass('public.jefit_sessions'))
+            AND tgname IN ('jefit_count','jefit_ordinal','jefit_target','jefit_import_immutable','jefit_session_immutable'))
+          AND (SELECT count(*) = 3 FROM pg_constraint WHERE convalidated AND contype='f'
+            AND conrelid IN (to_regclass('public.jefit_imports'), to_regclass('public.jefit_sessions')))""",
     ),
 )
 

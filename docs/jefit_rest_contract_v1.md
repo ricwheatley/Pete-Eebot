@@ -215,3 +215,9 @@ This checks identity only. It confers no completeness, metric, checkpoint
 or completion authority. The size check applies to the supplied offline body.
 Any future live transport must bound the stream before buffering and meet
 all verification and retry limits above.
+
+## J03 offline evidence boundary
+
+[Storage](jefit_evidence_contracts.md) retains synthetic projected observations
+and local audit pointers only. Every completion, coverage, ownership and unit
+verification requirement above still applies. No direct observations added.

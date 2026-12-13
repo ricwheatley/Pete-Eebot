@@ -195,7 +195,7 @@ def test_upgrade_preserves_registry_history_and_ledger(disposable_database_facto
         assert (
             conn.execute(
                 "SELECT revision,checksum FROM petee_schema_migrations ORDER BY position"
-            ).fetchall()[:-1]
+            ).fetchall()[: len(before)]
             == before
         )
         assert conn.execute("SELECT * FROM provider_connections").fetchall() == registry

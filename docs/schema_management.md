@@ -312,3 +312,24 @@ keys and provider-specific shapes remain in force. Verify both constraints
 with the manifest runner. Keep workers drained on mismatch. For rollback
 restore a matched pre-upgrade backup, credential directory and release
 after preserving later evidence. Never reset or edit the ledger.
+
+## J03 offline evidence
+
+Transactional revision 44, `20261215_j03_evidence`, adds one registry
+unique key, two empty tables, three views and retention, target and seal
+triggers. It makes no attribution, source registration, grant or backfill.
+The readiness probe checks all views, enabled triggers and validated foreign
+keys. Use the [evidence contract](jefit_evidence_contracts.md) for access rules.
+
+Keep sync off. Drain writers, protect a matched database and credential
+backup and rehearse on an isolated restore. Compare the ledger and source,
+Wger journal, receipt and history snapshots. On DDL failure verify rollback,
+fix the underlying cause and retry the authoritative upgrade and verify
+commands on the clone. On drift stop and prepare a reviewed forward repair.
+After a lost storage acknowledgement reauthorize the same target and retry
+the identical projected observation. Stop on conflict. Keep corrections as
+new revisions. Never rewind a pointer or replay an uncertain Wger operation.
+For rollback preserve post-backup observations separately and restore the
+matched earlier database, protected files and release in isolation. Verify the
+ledger and reconcile intervening work before resuming. No reset, manual stamp,
+trigger bypass, downgrade SQL or deletion of source reservations.
