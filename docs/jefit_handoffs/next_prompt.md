@@ -1,42 +1,46 @@
-In ricwheatley/Pete-Eebot, deliver J02 only. Inspect Git state, origin
-and applicable AGENTS.md. Preserve unrelated work. Fetch delivery/J01
+In ricwheatley/Pete-Eebot, deliver J03 only. Inspect Git state, origin
+and applicable AGENTS.md. Preserve unrelated work. Fetch delivery/J02
 from origin. Verify the tip matches the remote, has sole parent
-79405e1393446cbe4f8f397a8892a7ef9472fae5
+ac99fdca8ac28ce616d575abfc5c0de4dabe2e65
 and changes only docs/jefit_handoffs/next_prompt.md. Compare the fetched
 prompt with this one. Stop and report any mismatch. Check subsequent main
-changes and start a fresh delivery/J02 branch from the verified tip.
+changes and start a fresh delivery/J03 branch from the verified tip.
 
-Read docs/jefit_delivery_plan.md, the JEFIT index, planning and J01 records,
-docs/jefit_rest_contract_v1.md, docs/jefit-mcp.md, docs/testing.md,
+Read docs/jefit_delivery_plan.md, the JEFIT index, planning, J01 and J02
+records, docs/jefit_rest_contract_v1.md, docs/jefit-mcp.md, docs/testing.md,
 docs/schema_management.md, W06 and the profile authority, provider connection,
-profile command and Wger evidence contracts. Inspect pete_e/domain/provider_connection.py,
-application/provider_connections.py and infrastructure/connection_credentials.py,
-connection_repository.py and command_target_repository.py under pete_e,
-composition, registry migrations, .env.sample and relevant tests.
+profile command, Wger export and evidence contracts. Inspect the J02 registry,
+credential, lease and command paths, Wger evidence domain and repository,
+migrations, manifest, schema probes, fixtures and relevant tests under
+pete_e and tests.
 
-Deliver the J02 read-only connection only. Extend registry constraints,
-protected credentials, lifecycle and retained command selection. Allow only
-GET on the fixed JEFIT HTTPS API origin with a protected read-only personal
-access token. Reject redirects, other hosts and non-GET requests. No password
-login, token exposure, global fallback or remote writes. Correct the sample
-and resolve the three baseline settings failures recorded in J01.
+Deliver J03 workout evidence storage and revisions only. Design profile-owned
+imports, sessions, exercise logs, individual sets, exercise references,
+immutable observations and current pointers. Separate provider evidence
+from a shared workout read model. Scope keys by source, resource type and
+parent where required. Retain source timestamps, original audit fields,
+units, omissions and coverage under documented access and retention rules.
+Keep ambiguous observations separate. Preserve corrections and retries.
+Prove foreign keys reject mixed owners, colliding local IDs remain distinct,
+edits retain prior revisions and a failed transaction cannot publish part
+of a session. Document recovery without destructive reset.
 
-Prove same-account rotation, active leases, revocation, default changes,
-wrong-owner denial and overlapping profile isolation. Pin verified identity
-and reject conflicts. Empty reads cannot establish ownership. J01 is offline
-only. Keep unverified connections inactive and live sync off by default.
-Preserve all J01 gates, Wger restrictions, history and retry protections.
+J01 and J02 are offline only. Preserve every verification gate, protected
+read-only access, inactive unverified sources, retained command authority,
+Wger restrictions, history, journals and receipts. Keep live sync disabled.
 JEFIT controls strength training. Pete records completed workouts only.
+Do not infer completion, deletion, coverage or ownership from absent data.
 
 Use synthetic offline tests and guarded disposable PostgreSQL. No live
 provider access, real data or credentials, messages, merge, deployment or
-production migration. Use new manifest revisions for schema changes, preserve
-checksums and prove clean and retained upgrades. Run focused and applicable
-testing lanes, review the diff and report passed, failed and unrun checks.
+production migration. Use new manifest revisions, preserve checksums and
+prove clean and populated upgrades with Wger history, journals and receipts
+unchanged. Run focused and applicable testing lanes, review the diff and
+report passed, failed and unrun checks.
 
-Follow the plan’s two-commit closeout. Update contracts, plan, index and J02
+Follow the plan’s two-commit closeout. Update contracts, plan, index and J03
 record with evidence. Commit task-owned work first, then commit only the
 next prompt pinning that full SHA. Push the delivery branch normally,
 verify its remote tip, parent and prompt-only diff, report both hashes
-and return the complete checked-in prompt. Continue J02 if blocked.
-Stop before J03.
+and return the complete checked-in prompt. Continue J03 if blocked.
+Stop before J04.
