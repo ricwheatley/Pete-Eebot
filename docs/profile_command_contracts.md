@@ -182,3 +182,20 @@ returns the same withheld receipt without transport or updates. After rollback
 a retry can read again. For a new observation after correction or restored
 access select a new target. Never change earlier command inputs or bypass
 disconnect. Preserve the database, credentials and history together on recovery.
+
+## J06 offline commands
+
+New requests store the rehearsal or rollback phase and boundary date in
+immutable actor metadata alongside the existing authority. Absence means
+pre-switch. Recheck on identity reuse, admission, worker execution under
+the profile barrier and retained JEFIT access. A phase mismatch conflicts
+even for a previously successful command. Receipt visibility remains
+subject to existing authorization. Never change a scheduled slot key to
+evade a conflict.
+
+Allow only scoped health sync, local daily and morning previews, Sunday
+review without strength work, and the explicit synthetic observation
+harness before rollback. Deny plan, adjustment, repair, export, replacement,
+Wger sync and resend paths. No new scheduler registration. Daily health
+success is independent of unavailable JEFIT. The shared warehouse refresh
+is skipped because scoped reporting derives from owned source rows.

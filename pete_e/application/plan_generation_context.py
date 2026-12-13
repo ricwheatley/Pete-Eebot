@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from math import isfinite
 from typing import Any, Callable, Mapping, Protocol
 
+from pete_e.domain.workout_switch import switch_for
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_workouts import ProfileWorkoutReader
 from pete_e.application.profile_running import ProfileRunningReader
@@ -107,7 +108,12 @@ class LegacyPlanGenerationContextAssembler:
         command_day = target.local_date if target else None
         end_date = observation_end(generation_date, command_day)
         athlete_ref = AthleteReference(profile.id, profile.slug)
-        if profile.id is None:
+        switch = switch_for(self._data_source, profile.id)
+        if switch:
+            training_maxes, lift_sources, assessments = {}, {}, {}
+            tm_source = PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            detail = "strength programming disabled"
+        elif profile.id is None:
             training_maxes = dict(self._data_source.get_latest_training_maxes())
             tm_source = PlanGenerationSource.PERSISTED_TRAINING_MAXES
             lift_sources = dict.fromkeys(training_maxes, tm_source)
@@ -138,7 +144,7 @@ class LegacyPlanGenerationContextAssembler:
             command_id=target.id if target else None,
             selection=selection,
             running_goal=goal.running_goal,
-            strength=self._strength_window(history),
+            strength=StrengthWindow("unavailable") if switch else self._strength_window(history),
             observed_history=history.completed() if profile.id is not None else None,
             training_maxes=training_maxes,
             recent_health_observations=tuple(health),

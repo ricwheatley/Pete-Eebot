@@ -70,3 +70,22 @@ If deploys appear blocked:
 1. Open `/console/jobs` and inspect active `running` job heartbeat age.
 2. If `lease_expires_at` is in the past, recovery will mark it abandoned.
 3. Re-trigger deploy; concurrent requests still return `409 operation_in_progress` while active lease is valid.
+
+## J06 source fence
+
+The [rehearsal checklist](operator_guide.md#j06-offline-rehearsal-checklist)
+supersedes retry advice across a switch. Quarantine prior command IDs,
+including timed-out children and deterministic scheduler slots. Inspect
+receipts and reconcile unknown external effects under the original source
+contract. Never replay, relabel or create substitute requests to bypass a
+phase conflict. Keep Wger source reservations, export mappings and journals.
+
+Rollback is an appended stop marker on the isolated J06 database. It
+disables further synthetic JEFIT imports and preserves the Wger cutoff,
+later observations and all receipts. It does not reconnect or re-enable
+Wger. Verify fresh health/report requests independently. If the release
+must be reverted, keep workers and network delivery disabled. An older
+binary cannot enforce these barriers. Restore the matched backup to a
+separate isolated database, preserve the later database intact, and
+reconcile every intervening revision and operation before any separately
+approved recovery. Never overwrite the only copy of newer evidence.

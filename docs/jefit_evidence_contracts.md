@@ -139,3 +139,24 @@ No side multiplier, rest, routine default, session total, Apple workout or
 Dropbox activity enters either sum. Totals are decimal strings or null.
 The [v2 snapshot](plan_generation_context.md#j05-observed-history-v2)
 does not route these observations to any coaching or write path.
+
+## J06 source selection
+
+A retained fence is per persisted profile. Its aware instant must map to
+a unique midnight in the named source zone because Wger publishes date
+buckets. For example, 2026-09-09 23:00 UTC is September 10 midnight in
+Europe/London. Wger ends September 9 inclusive. Independently proven
+JEFIT sessions start at the instant inclusive. Reject calendar mismatches.
+Use local dates for daily projections and UTC instants for comparisons.
+
+The scoped reader clips the Wger request before taking the history lease.
+The existing legacy-slot, connection, activity, owner, calendar, coverage
+and freshness gates still apply. No post-boundary Wger query on outage.
+A crossing report exposes only the eligible Wger prefix and withholds
+whole-window load. Excluded Wger rows stay in their source revisions.
+The synthetic selector validates the full J05 proof before partitioning
+sessions. It returns earlier JEFIT sessions separately for review. Never
+deduplicate between providers, add their totals or infer exercise links.
+The operational completed window remains unavailable for all actual reads.
+No audit view, attempt, account connection or elapsed time grants eligibility.
+Rollback retains only the frozen Wger prefix for reporting.

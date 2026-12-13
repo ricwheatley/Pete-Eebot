@@ -271,3 +271,13 @@ adoption. All Wger execution restrictions continue.
 [J03](jefit_evidence_contracts.md) adds separate synthetic storage under
 the J02 lease. The probe continues to discard its body. No production caller,
 activation, credential change or additional provider permission.
+
+## J06 offline fence
+
+The legacy Wger slot remains reserved. The source lease rejects execution
+for a fenced owner before credentials are loaded. Only a local history read
+ending strictly before the source day may use the existing connected,
+active legacy slot under lease. No credential or fallback is required for
+the switched health/report graph. JEFIT verification, protected token
+access and inactive unverified bindings are unchanged. See the
+[rehearsal checklist](operator_guide.md#j06-offline-rehearsal-checklist).

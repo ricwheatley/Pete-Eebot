@@ -49,6 +49,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261213_w05_rest",
     "20261214_j02_connection",
     "20261215_j03_evidence",
+    "20261216_j06_fence",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -695,6 +696,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             AND tgname IN ('jefit_count','jefit_ordinal','jefit_target','jefit_import_immutable','jefit_session_immutable'))
           AND (SELECT count(*) = 3 FROM pg_constraint WHERE convalidated AND contype='f'
             AND conrelid IN (to_regclass('public.jefit_imports'), to_regclass('public.jefit_sessions')))""",
+    ),
+    SchemaProbe(
+        "20261216_j06_fence",
+        "Retained workout source and rollback fences",
+        """SELECT count(*) = 2 FROM pg_trigger WHERE tgenabled = 'O'
+          AND (tgrelid, tgname) IN (
+            (to_regclass('public.workout_source_fences'), 'retain_workout_fence'),
+            (to_regclass('public.workout_source_rollbacks'), 'retain_workout_rollback'))""",
     ),
 )
 

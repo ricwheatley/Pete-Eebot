@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from pete_e.domain.workout_switch import switch_for
 from pete_e.domain.command_target import current_target
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory
@@ -35,7 +36,36 @@ class ProfileWorkoutReader:
             self.profile.id, self.profile.timezone, self.start, self.cutoff
         )
 
-    def completed(self) -> ObservedHistory:
+    def switch(self):
+        scope = self._scope()
+        switch = switch_for(self.dal, scope.profile_id)
+        if switch and switch.source_zone != scope.timezone:
+            raise ValueError("Workout calendar changed")
+        return switch
+
+    def _wger_end(self):
+        switch = self.switch()
+        return min(self.cutoff, switch.last_wger_day) if switch else self.cutoff
+
+    def selected_history(self, history: ObservedHistory):
+        """Tests supply a proven window. Runtime has no eligible JEFIT reader."""
+        if history.window != self._scope():
+            raise ValueError("Unrelated history")
+        target = current_target()
+        if (
+            history.evidence
+            and target
+            and target.connections.get("jefit") != str(history.evidence.connection_id)
+        ):
+            raise ValueError("Unrelated source")
+        switch = self.switch()
+        if switch is None:
+            return ObservedHistory(history.window), ()
+        return switch.partition(history)
+
+    def completed(self, *, synthetic: ObservedHistory | None = None) -> ObservedHistory:
+        if synthetic is not None:
+            return self.selected_history(synthetic)[0]
         # No live proof exists. Do not even inspect the registry or audit tables.
         return ObservedHistory(self._scope())
 
@@ -54,14 +84,15 @@ class ProfileWorkoutReader:
         unavailable = dict(status="unavailable", load_status="unavailable", workouts=[])
         try:
             scope = self._scope()
+            end = self._wger_end()
+            if end < self.start:
+                return unavailable
             loader = getattr(self.dal, "get_strength_facts_for_profile", None)
             if not callable(loader):
                 return unavailable
-            facts = loader(
-                scope.profile_id, start_date=self.start, end_date=self.cutoff
-            )
+            facts = loader(scope.profile_id, start_date=self.start, end_date=end)
             self._check(facts, scope)
-            if facts["start_date"] != self.start or facts["end_date"] != self.cutoff:
+            if facts["start_date"] != self.start or facts["end_date"] != end:
                 return unavailable
             if (
                 facts["status"] not in STATUSES
@@ -77,21 +108,31 @@ class ProfileWorkoutReader:
                 )
             ):
                 return unavailable
+            if end < self.cutoff:
+                if any(
+                    not self.start <= w["workout_date"] <= end
+                    for w in facts["workouts"]
+                ):
+                    return unavailable
+                return {**facts, "load_status": "unavailable", "workload_kg": None}
             return facts
         except Exception:
             return unavailable
 
     def daily(self):
         scope = self._scope()
+        end = self._wger_end()
+        if end < self.start:
+            return []
         rows = self.dal.get_strength_history_for_profile(
-            scope.profile_id, self.start, self.cutoff, timezone_name=scope.timezone
+            scope.profile_id, self.start, end, timezone_name=scope.timezone
         )
         result = []
         dates = set()
         for row in rows:
             self._check(row, scope)
             if (
-                not self.start <= row["date"] <= self.cutoff
+                not self.start <= row["date"] <= end
                 or row["date"] in dates
                 or (result and row["connection_id"] != result[0]["connection_id"])
                 or row["strength_status"] not in STATUSES

@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Mapping
 import json
 import math
 
+from pete_e.domain.workout_switch import require_programming
 from pete_e.application.exceptions import ConflictError
 from pete_e.application.plan_generation_context import (
     PlanGenerationContextAssembler,
@@ -117,6 +118,7 @@ class PlanService:
             raise ConflictError(
                 "Snapshot disagrees with command", code="command_profile_conflict"
             )
+        require_programming(self.dal, context.athlete_ref.profile_id)
         validate_training_maxes(context.training_maxes)
         return context
 
@@ -133,6 +135,7 @@ class PlanService:
         Creates and persists a new 4-week 5/3/1 block.
         Orchestrates fetching TMs, building the plan object, and saving it.
         """
+        require_programming()
         saved = self._retained_command_plan()
         if saved is not None:
             return saved
@@ -204,6 +207,7 @@ class PlanService:
         managed_profile_id: int | None = None,
     ) -> int:
         """Creates and persists a new 1-week strength test plan."""
+        require_programming()
         saved = self._retained_command_plan()
         if saved is not None:
             return saved
@@ -246,6 +250,7 @@ class PlanService:
     ) -> int:
         """Create the next block in the macrocycle and persist it."""
 
+        require_programming()
         log_utils.info(
             "Creating next macrocycle block via PlanService.create_next_plan_for_cycle..."
         )
@@ -429,6 +434,7 @@ class PlanService:
         This preflight grants no write authority. The repair operation repeats it
         after any intervening sync; owned repair still needs a separate contract.
         """
+        require_programming()
         owner_loader = getattr(self.dal, "get_plan_owner", None)
         owner = owner_loader(plan_id) if callable(owner_loader) else None
         if (
@@ -454,6 +460,7 @@ class PlanService:
         single bulk update, so an unrepairable row cannot leave a partial fix.
         """
 
+        require_programming()
         if plan_id < 1 or weeks < 1:
             raise PrescriptionValidationError(
                 ["plan_id and weeks must both be positive integers"]
@@ -585,6 +592,7 @@ class WgerExportService:
             raise ConnectionUnavailable(
                 "Export requires an owned plan; null plans and historical export logs cannot select an account"
             )
+        require_programming(self.dal, owner["profile_id"])
         target = current_target()
         if target is not None and owner["profile_id"] != target.profile_id:
             raise ConnectionUnavailable("Export plan is outside the retained command target")
@@ -627,6 +635,7 @@ class WgerExportService:
         daily_adjustment=None,
         request_key=None,
     ):
+        require_programming()
         target = current_target()
         if target is not None:
             request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
@@ -645,6 +654,7 @@ class WgerExportService:
     def replace_stored_plan_week(
         self, *, plan_id, week_number, start_date, request_key=None
     ):
+        require_programming()
         target = current_target()
         if target is not None:
             request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
@@ -657,6 +667,7 @@ class WgerExportService:
             )
 
     def abort_staged_export(self, *, plan_id, week_number, start_date, intent_id):
+        require_programming()
         with self._owned_export(plan_id) as worker:
             intent = worker.export_state.repository.get(
                 worker.client.binding, intent_id

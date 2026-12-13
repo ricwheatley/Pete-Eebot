@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable, Protocol, cast
 
+from pete_e.domain.workout_switch import require_programming
 from pete_e.application.exceptions import ConflictError, NotFoundError, ValidationError
 from pete_e.application.services import WgerExportService
 from pete_e.infrastructure.postgres_dal import PostgresDal
@@ -77,6 +78,7 @@ class WgerWeekReplacementService:
     def replace_week(self, week_start: date) -> WgerWeekReplacementResult:
         """Verify or replace the exact stored week through its owned export intent."""
 
+        require_programming(self._dal, self._profile_id)
         if not isinstance(week_start, date) or week_start.weekday() != 0:
             raise ValidationError(
                 "week_start must be a Monday so the stored plan week can be matched exactly.",
@@ -168,8 +170,10 @@ def run_wger_week_replacement(
 ) -> WgerWeekReplacementResult:
     """Composition boundary used by the web operation."""
 
+    require_programming()
     dal = (dal_factory or PostgresDal)()
     try:
+        require_programming(dal, profile_id)
         service = WgerWeekReplacementService(
             dal=dal,
             wger_client=wger_client_factory() if wger_client_factory else None,

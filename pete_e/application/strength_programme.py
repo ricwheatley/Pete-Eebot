@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Mapping, Protocol, Sequence
 
+from pete_e.domain.workout_switch import require_programming
 from pete_e.application.exceptions import ConflictError, PlanRolloverError
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.services import PlanService
@@ -591,6 +592,7 @@ class StrengthProgrammeEpisodeService:
                 "settings fallback is insufficient.",
                 code="persisted_profile_required",
             )
+        require_programming(self.active_plan_source, profile_id)
         return context, profile_id
 
     @staticmethod

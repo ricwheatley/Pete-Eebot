@@ -698,6 +698,8 @@ class PostgresDal(PlanRepository):
             )
             columns = [column.name for column in cur.description]
             rows = cur.fetchall()
+        if active["profile_id"] is not None and self.get_workout_switch(active["profile_id"]):
+            rows = [row for row in rows if row[columns.index("is_cardio")] is True]
         if days == 1:
             return columns[:1] + columns[2:], [row[:1] + row[2:] for row in rows]
         return columns, rows
@@ -817,6 +819,7 @@ class PostgresDal(PlanRepository):
                         FROM training_plan_weeks tw
                         JOIN training_plans tp ON tp.id = tw.plan_id
                         WHERE tw.plan_id = %s AND tw.week_number = %s
+                          AND NOT EXISTS (SELECT FROM workout_source_fences f WHERE f.profile_id=tp.profile_id)
                           AND (%s::bigint IS NULL OR tp.profile_id = %s)
                         FOR UPDATE OF tw;
                         """,
@@ -2527,6 +2530,13 @@ class PostgresDal(PlanRepository):
                 },
             )
             return [dict(row) for row in cur.fetchall()]
+
+    def get_workout_switch(self, profile_id):
+        from pete_e.infrastructure.workout_switch import load_switch
+
+        self._require_profile_id(profile_id)
+        with self._get_cursor() as cur:
+            return load_switch(cur, profile_id)
 
     def get_strength_facts_for_profile(self, profile_id, *, start_date, end_date):
         from pete_e.infrastructure.scoped_strength_repository import (

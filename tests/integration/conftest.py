@@ -47,11 +47,17 @@ def disposable_database_factory(postgres_test_dsn: str):
     admin_dsn = psycopg.conninfo.make_conninfo(postgres_test_dsn, dbname="postgres")
     created: list[str] = []
 
-    def create(label: str) -> str:
+    def create(label: str, *, template_dsn: str | None = None) -> str:
         safe_label = "".join(character for character in label.lower() if character.isalnum())[:16]
         database_name = f"pete_e_test_{safe_label}_{uuid4().hex[:8]}"
         with psycopg.connect(admin_dsn, autocommit=True) as connection:
-            connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name)))
+            statement = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name))
+            if template_dsn:
+                source = psycopg.conninfo.conninfo_to_dict(template_dsn)["dbname"]
+                if source not in created:
+                    raise ValueError("Only this test's disposable databases may be cloned")
+                statement += sql.SQL(" TEMPLATE {}").format(sql.Identifier(source))
+            connection.execute(statement)
         created.append(database_name)
         return psycopg.conninfo.make_conninfo(postgres_test_dsn, dbname=database_name)
 

@@ -265,6 +265,12 @@
       "filename": "20261215_j03_evidence.sql",
       "sha256": "2bbe0d1d9d1c3c21c6d8e5bff42b43338a86b493df742e88caeabe2edcc07d71",
       "transactional": true
+    },
+    {
+      "revision": "20261216_j06_fence",
+      "filename": "20261216_j06_fence.sql",
+      "sha256": "1fe38baa79fbaed4b8075814b922cd0d69d77a53220e7745a13a4a35f628464f",
+      "transactional": true
     }
   ]
 }

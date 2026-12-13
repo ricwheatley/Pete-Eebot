@@ -147,3 +147,11 @@ workout list. No rewrite, hydration, replay, cutover or new coordinator input.
 Only the leased Wger window can supply the existing strength proxy. Running,
 health, readiness, training maxima, assessment and explicit completion retain
 their existing inputs. Rollback leaves v2 metadata opaque to older readers.
+
+## J06 fenced profiles
+
+A new fenced snapshot keeps scoped health, running and goal inputs and
+the v2 unavailable completed window. It has no usable strength load or
+training maxima. Generation is separately prohibited. The dated Wger
+prefix is for history only. Existing v1 and v2 bytes, hashes and retained
+plans remain unchanged. Operational plan previews retain cardio rows only.

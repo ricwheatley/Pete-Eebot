@@ -12,6 +12,7 @@ from pete_e.application.exceptions import ConflictError, ForbiddenError, NotFoun
 from pete_e.domain.auth import GLOBAL_COMMAND_SCOPE
 from pete_e.domain.command_target import CommandTarget, date_in_zone, target_scope
 from pete_e.infrastructure.postgres_dal import get_pool
+from pete_e.infrastructure.workout_switch import command_phase
 
 
 PLAN_OPERATIONS = frozenset(
@@ -263,6 +264,9 @@ class CommandTargetRepository:
                     profile_id = candidate["id"]
                     break
             profile = self._authorize(cur, actor, profile_id)
+            phase = command_phase(cur, profile_id, profile["timezone"], operation, parameters)
+            if phase:
+                actor["workout_phase"] = phase
             if expected_zone is not None and expected_zone != profile["timezone"]:
                 raise ConflictError(
                     "Schedule timezone changed during selection",
@@ -337,6 +341,9 @@ class CommandTargetRepository:
 
     def _authorize_request(self, cur, target):
         profile = self._authorize(cur, target.actor, target.profile_id)
+        phase = command_phase(cur, target.profile_id, profile["timezone"], target.operation, target.parameters)
+        if phase != target.actor.get("workout_phase"):
+            raise ConflictError("Workout source changed", code="workout_phase_changed")
         reply = target.parameters.get("reply_recipient")
         if reply:
             self._authorize_sender(cur, target.profile_id, target.actor, reply)

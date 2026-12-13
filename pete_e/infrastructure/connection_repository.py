@@ -114,7 +114,7 @@ class PostgresConnectionRepository:
                 return result
 
     @contextmanager
-    def lease(self, binding, *, require_connected=True, execution=True):
+    def lease(self, binding, *, require_connected=True, execution=True, history_end=None):
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
@@ -142,6 +142,13 @@ class PostgresConnectionRepository:
                     raise ConnectionUnavailable(
                         "Additional Wger execution is disabled until all selection, export, evidence and consumer gates pass"
                     )
+                if execution and binding.provider == "wger":
+                    from pete_e.infrastructure.workout_switch import load_switch
+
+                    switch = load_switch(cur, binding.profile_id)
+                    if switch and (history_end is None or history_end >= switch.first_day
+                                   or binding.timezone_name != switch.source_zone):
+                        raise ConnectionUnavailable("Wger execution fenced")
                 if execution and binding.provider == "jefit":
                     from pete_e.domain.command_target import current_target
                     from pete_e.infrastructure.command_target_repository import CommandTargetRepository

@@ -8,6 +8,7 @@ from typing import Callable
 
 import psycopg
 
+from pete_e.domain.workout_switch import require_programming
 from pete_e.application.services import PlanService, WgerExportService
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.postgres_dal import PostgresDal
@@ -28,6 +29,7 @@ class PlanGenerationService:
 
     def run(self, start_date: dt.date, dry_run: bool = False) -> int:
         """Create a 5/3/1 block starting at ``start_date`` and export week one."""
+        require_programming()
         dal = self._dal_factory()
         wger_client = self._wger_client_factory() if self._wger_client_factory else None
         try:

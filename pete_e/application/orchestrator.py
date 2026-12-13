@@ -4,6 +4,7 @@ Main orchestrator for Pete-Eebot's core logic.
 Delegates tasks to specialized services for clarity and maintainability.
 """
 from __future__ import annotations
+from pete_e.domain.workout_switch import fenced, require_programming, switch_for
 from pete_e.domain.command_target import current_target, local_today
 
 from contextlib import nullcontext
@@ -148,14 +149,14 @@ class Orchestrator:
             if dal is not None
             else self._resolve_profile_service(container)
         )
-        self.wger_client = container.resolve(WgerClient)
+        self.wger_client = None if fenced() else container.resolve(WgerClient)
         self.plan_service = plan_service or container.resolve(PlanService)
-        self.export_service = export_service or container.resolve(WgerExportService)
+        self.export_service = None if fenced() else export_service or container.resolve(WgerExportService)
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
         self.validation_service = validation_service or self._resolve_validation_service(container)
         self.cycle_service = cycle_service or self._resolve_cycle_service(container)
         self.strength_programme_service = strength_programme_service
-        if self.strength_programme_service is None and isinstance(
+        if not fenced() and self.strength_programme_service is None and isinstance(
             self.dal, PostgresDal
         ):
             try:
@@ -250,6 +251,7 @@ class Orchestrator:
         profile_id: int | None = None,
     ) -> WeeklyCalibrationResult:
         """Runs validation and progression on the upcoming week."""
+        require_programming()
         return self.weekly_calibration_workflow.run(
             reference_date,
             profile_id=profile_id,
@@ -263,6 +265,7 @@ class Orchestrator:
         strength_episode_managed: bool = False,
     ) -> CycleRolloverResult:
         """Handles end-of-cycle logic by delegating to the workflow module."""
+        require_programming()
         return self.cycle_rollover_workflow.run(
             reference_date,
             validation_decision=validation_decision,
@@ -281,6 +284,11 @@ class Orchestrator:
                 f"anchoring cadence checks to Sunday {review_anchor.isoformat()}."
             )
 
+        if fenced():
+            return WeeklyAutomationResult(
+                WeeklyCalibrationResult("Strength review disabled during source rehearsal"),
+                None, False,
+            )
         self._sync_wger_before_weekly_review(review_anchor)
 
         strength_state = None
@@ -456,6 +464,7 @@ class Orchestrator:
         before refreshing Wger logs, which can invalidate assessment revisions.
         """
 
+        require_programming()
         run_date = reference_date or local_today(date.today)
         active_plan = self._load_default_effective_active_plan()
         if not active_plan:
@@ -561,6 +570,7 @@ class Orchestrator:
     ) -> int:
         """Create the next 4-week plan block and export week one."""
 
+        require_programming()
         validate_plan_weeks(weeks)
 
         log_utils.info(
@@ -594,6 +604,7 @@ class Orchestrator:
     def generate_strength_test_week(self, start_date: date | None = None) -> bool:
         """Create and export a one-week strength-test block."""
 
+        require_programming()
         if start_date is None:
             today = local_today(date.today)
             days_until_monday = (0 - today.weekday()) % 7
@@ -646,6 +657,8 @@ class Orchestrator:
     def build_daily_summary_message(self, target_date: date | None = None) -> str:
         """Return the Telegram-ready daily summary, using Ollama when enabled."""
 
+        if fenced():
+            return self.get_daily_summary(target_date)
         draft = self._build_daily_summary_draft(target_date=target_date)
         request = self._build_daily_voice_request(draft)
         composer = getattr(self.voice_service, "compose", None)
@@ -1025,6 +1038,8 @@ class Orchestrator:
     def send_telegram_message(self, message: str) -> bool:
         """Proxy to the Telegram client while providing defensive logging."""
 
+        if fenced():
+            return False
         if not message or not message.strip():
             log_utils.warn("Skipping Telegram send because the message was empty.")
             return False
@@ -1048,6 +1063,8 @@ class Orchestrator:
     ) -> str | None:
         """Return session-specific coaching advice for the morning report."""
 
+        if fenced() or (resolved_profile and switch_for(self.dal, resolved_profile.id)):
+            return None
         dal = getattr(self, "dal", None)
         if dal is None:
             return None
@@ -1239,6 +1256,7 @@ class Orchestrator:
     ) -> str:
         """Push today's scoped readiness adjustment into the current wger week."""
 
+        require_programming()
         if export_context is None:
             return "unavailable"
         wger_adjustment = getattr(adjustment, "wger_adjustment", None)
@@ -1451,6 +1469,7 @@ class Orchestrator:
     ) -> None:
         """Push the upcoming training week to wger for the active plan."""
 
+        require_programming()
         if not active_plan:
             log_utils.warn(
                 "Skipping weekly export because no active plan was available.",

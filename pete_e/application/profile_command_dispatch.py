@@ -2,6 +2,8 @@
 
 from datetime import date
 
+from pete_e.domain.workout_switch import fenced
+
 
 def execute_saved(target):
     """Reconstruct only supported commands from retained inputs; never accept shell text."""
@@ -85,7 +87,7 @@ def execute_saved(target):
                 target_date=date.fromisoformat(p["target_date"])
                 if p.get("target_date")
                 else None,
-                send=target.operation in {"morning_report_send", "daily"},
+                send=not fenced() and target.operation in {"morning_report_send", "daily"},
             )
         if target.operation in {"message_preview", "message_resend"}:
             from pete_e.application.composition import provide_message_preview_service

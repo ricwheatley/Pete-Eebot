@@ -6,6 +6,7 @@ import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
+from pete_e.domain.workout_switch import require_programming
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
@@ -477,6 +478,7 @@ class ValidationService:
     ) -> ValidationDecision:
         """Converge one plan week to a durable readiness decision."""
 
+        require_programming()
         target_plan_id = plan_id if plan_id is not None else decision.plan_id
         target_week_number = week_number if week_number is not None else decision.week_number
         target_week_start = week_start or decision.week_start

@@ -227,3 +227,10 @@ unavailable; a transient diagnostic or empty repetition window is not proof of
 zero activity. Additional-account execution remains disabled. 16 supplies durable job targets, keys and delivery. [17b](unified_global_planner.md) exports projected assistance sets and steady-run
 instructions from stored rows. Only finalized changes supply generation notes. See [13b's handoff](refactor_handoffs/13b.md)
 for exact test results and remaining verification limits.
+
+## J06 switch and rollback
+
+Keep all Wger journal rows and source reservations. A fenced profile cannot
+export, replace, abort a staged export or retry an old command. Resolve
+uncertain effects before rehearsal. Rollback leaves execution disabled.
+See [source fence recovery](durable_operation_recovery.md#j06-source-fence).

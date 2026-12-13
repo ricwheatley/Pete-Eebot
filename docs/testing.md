@@ -429,3 +429,12 @@ in Bash. Only authored proofs exercise eligible sessions. Include
 `tests/integration/test_jefit_evidence.py` in the guarded disposable lane
 to check that a stored audit pointer and subsequent empty attempt leave the
 authorized report unavailable and another profile inaccessible.
+
+## J06 source switch
+
+Run `python -m pytest -q tests/application/test_workout_switch_boundary.py tests/application/test_profile_workouts.py tests/test_daily_sync_service.py --tb=short`.
+Use the guarded PostgreSQL lane above for
+`python -m pytest -q --run-postgres -m integration tests/integration/test_workout_switch.py tests/integration/test_profile_commands_integration.py tests/integration/test_jefit_evidence.py --tb=short`.
+The backup exercise clones only databases created by that test's factory.
+The scheduler is enumerated in process with synthetic dates and providers.
+No cron, external delivery, live identity or production switch is tested.

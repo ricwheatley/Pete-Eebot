@@ -15,6 +15,7 @@ class DeferredService:
 
 
 def command_container():
+    from pete_e.domain.workout_switch import fenced
     from pete_e.infrastructure.di_container import build_container
     from pete_e.domain.daily_sync import DailySyncService, AppleHealthIngestor
     from pete_e.domain.wger_workouts import WgerWorkoutIngestor
@@ -36,7 +37,7 @@ def command_container():
             repository=c.resolve(PostgresDal),
             withings_source=DeferredService(lambda: c.resolve(WithingsClient)),
             apple_ingestor=DeferredService(lambda: c.resolve(AppleHealthIngestor)),
-            wger_ingestor=DeferredService(lambda: c.resolve(WgerWorkoutIngestor)),
+            wger_ingestor=None if fenced() else DeferredService(lambda: c.resolve(WgerWorkoutIngestor)),
             profile_service=provide_profile_service(dal=c.resolve(PostgresDal)),
         ),
     )

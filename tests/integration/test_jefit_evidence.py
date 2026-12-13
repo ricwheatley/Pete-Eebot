@@ -206,7 +206,24 @@ def test_source_and_retained_authority(runtime):
 
 
 @pytest.mark.parametrize("runtime", ["20261214_j02_connection"], indirect=True)
-def test_populated_upgrade(runtime):
+def test_populated_upgrade(runtime, monkeypatch):
+    # Populate with the pre-fence selection policy on the old schema.
+    from pete_e.infrastructure import workout_switch
+    patch = monkeypatch.context()
+    with patch as legacy:
+        legacy.setattr(workout_switch, "load_switch", lambda cur, profile_id: None)
+        before, saved, snapshot, receipt = populate_legacy(runtime)
+    ledger = "SELECT revision,checksum FROM petee_schema_migrations ORDER BY position"
+    prior = history.query(runtime, ledger)
+    upgrade_database(runtime.dsn)
+    upgrade_database(runtime.dsn)
+    assert inspect_database(runtime.dsn).compatible
+    assert history.query(runtime, ledger)[:len(prior)] == prior
+    assert snapshot() == before and receipt() == saved
+    assert not history.query(runtime, "SELECT * FROM jefit_imports")
+
+
+def populate_legacy(runtime):
     source = exports.configured(runtime, runtime.a)
     engine = exports.engine(runtime, source, exports.WgerServer())
     exports.submit(engine, exports.plan(runtime, runtime.a), key="retained")
@@ -249,14 +266,7 @@ def test_populated_upgrade(runtime):
     before = snapshot()
     saved = receipt()
     assert all(before.values()) and saved
-    ledger = "SELECT revision,checksum FROM petee_schema_migrations ORDER BY position"
-    prior = history.query(runtime, ledger)
-    upgrade_database(runtime.dsn)
-    upgrade_database(runtime.dsn)
-    assert inspect_database(runtime.dsn).compatible
-    assert history.query(runtime, ledger)[:-1] == prior
-    assert snapshot() == before and receipt() == saved
-    assert not history.query(runtime, "SELECT * FROM jefit_imports")
+    return before, saved, snapshot, receipt
 
 
 def test_report_withholds_both_audit_pointer_and_later_attempt(runtime):

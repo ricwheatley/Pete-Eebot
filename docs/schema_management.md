@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261213_w05_rest` (revision 42).
+The current head is `20261216_j06_fence` (revision 45). This transactional
+revision adds empty per-profile switch and rollback tables and probes their
+retention triggers. No backfill, activation or change to the 44 existing
+checksums. Only disposable fixtures insert rows. Use the
+[drain, backup and recovery checklist](operator_guide.md#j06-offline-rehearsal-checklist).
+Older binaries lack the execution fence. Keep workers stopped on rollback.
+
+Revision 42 is `20261213_w05_rest`.
 It adds immutable [profile rest revisions](profile_rest.md) and checks
 workout rest groups and seconds without backfill. All 41 predecessors and
 manifest checksums remain intact. Drain workers and preserve a verified

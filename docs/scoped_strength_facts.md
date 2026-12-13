@@ -183,3 +183,12 @@ workouts and generation. Daily projections carry the owner and zone for
 validation before joining health. Keep the existing Wger status, freshness,
 load eligibility and repetition interpretation. The separate JEFIT window
 cannot fill a missing day, prove adherence or alter any strength decision.
+
+## J06 history lease
+
+For a [fenced profile](jefit_evidence_contracts.md#j06-source-selection)
+the only Wger reporting window is the eligible pre-boundary prefix. The
+lease still requires an active owner, connected immutable legacy slot,
+matching calendar and retained target. No training maxima, calibration,
+reconciliation or difficulty selection is unlocked by historical access.
+Keep the original rows, coverage revisions and explicit reports intact.

@@ -80,6 +80,10 @@ class PostgresWgerEvidenceRepository:
                 yield cur
 
     def _source(self, cur, binding):
+        from pete_e.infrastructure.workout_switch import load_switch
+
+        if load_switch(cur, binding.profile_id):
+            raise ConnectionUnavailable("Wger reconciliation and assessments fenced")
         # Serialize even trusted direct repository writes; normal ingest additionally
         # holds 13a's lifecycle lease across the provider fetch.
         cur.execute(
@@ -396,7 +400,7 @@ class PostgresWgerEvidenceRepository:
             raise ValueError("Invalid strength observation window")
         registry = PostgresConnectionRepository(self.pool)
         binding = registry.select("wger", profile_id=profile_id)
-        with registry.lease(binding):
+        with registry.lease(binding, history_end=end_date):
             with self.cursor() as cur:
                 yield self._read(cur, binding, None, start_date, end_date)
 

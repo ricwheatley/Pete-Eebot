@@ -113,7 +113,7 @@ def test_upgrade_retains_history_and_creates_no_authority(disposable_database_fa
             == before
         )
     assert (
-        inspect_database(dsn).current_revision == "20261215_j03_evidence"
+        inspect_database(dsn).current_revision == "20261216_j06_fence"
     )
 
 
@@ -567,7 +567,12 @@ def test_exact_command_import_retry_keeps_revision_and_observation_time(runtime)
     )
 
 
-def test_http_and_cli_use_real_authorized_target_jobs(runtime, monkeypatch):
+@pytest.mark.parametrize("switched", [False, True])
+def test_http_and_cli_use_real_authorized_target_jobs(runtime, monkeypatch, switched):
+    if switched:
+        from tests.integration.test_workout_switch import stage
+
+        stage(runtime)
     from types import SimpleNamespace
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -597,6 +602,7 @@ def test_http_and_cli_use_real_authorized_target_jobs(runtime, monkeypatch):
     seen = []
 
     def sync(**kw):
+        assert ("workout_phase" in current_target().actor) == switched
         seen.append(current_target())
         return SyncResult(True, 1, [], {}, "synthetic", [])
 

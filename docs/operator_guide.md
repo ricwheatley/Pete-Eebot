@@ -1158,3 +1158,43 @@ unknown. A successful test import cannot clear this state. Do not reconnect,
 backfill, change the active source or enable a schedule to clear it. Preserve
 all evidence and receipts. Existing Wger observations remain separate.
 See [history gates](jefit_evidence_contracts.md#j05-scoped-history).
+
+## J06 offline rehearsal checklist
+
+Use only the [guarded synthetic exercise](testing.md#j06-source-switch).
+There is no supported live switch or scheduler change. The earlier programme
+and repair instructions do not apply to a fenced profile.
+
+- [ ] Confirm an isolated disposable test server, synthetic profiles, stub
+  transports and disabled sends. Identify the exact owner, source IDs,
+  attested accounts and matching source/profile IANA zone. Record the
+  boundary in UTC and local time. Stop on conflicting calendars or accounts.
+- [ ] Stop new requests, scheduler polling, listeners and retries. Drain
+  queued and running jobs, child processes and source leases. Obtain the
+  exclusive installation and profile barriers. An expired heartbeat alone
+  cannot establish a drain.
+- [ ] Inventory retained targets including unstarted and failed requests,
+  application locks, plan receipts, pending deliveries, import attempts,
+  revisions, Wger intents, objects and operations. Preserve identities and
+  original payloads. Stop on any unresolved delivery, create, replacement
+  or ownership question. Follow [recovery](durable_operation_recovery.md#j06-source-fence).
+- [ ] Protect a consistent backup of database, release, manifest and matched
+  synthetic credential directory separately. Restore a clone in isolation.
+  Compare ledger checksums, profiles, bindings, histories, grants, plans,
+  journals and receipts. Upgrade with the authoritative runner and verify
+  probes. Keep the backup immutable.
+- [ ] In the disposable fixture only, stage one profile. Check before, at
+  and after midnight, wrong owner, overlap and outage. Keep excluded rows
+  for review by provider, connection and revision. Leave JEFIT unavailable
+  without independent proof. Never infer completion or transfer ownership.
+- [ ] Rehearse startup, weekdays and Sunday without Wger credentials.
+  Inspect scoped runs, health, meals, daily previews and job receipts.
+  Verify no strength instructions, new plan, readiness change, Wger sync,
+  exported operation or sent message. Verify a sibling remains unchanged.
+- [ ] Drain again, preserve new observations, exercise the one-way rollback
+  and verify both earlier command generations fail. Keep outbound writes
+  and production schedules off. Record exceptions and retain both snapshots.
+
+**Stop here.** Actual activation requires separate provider verification,
+a reviewed recovery plan and an explicit operator decision. Retirement
+also requires documented cutover and a reviewed rollback window.

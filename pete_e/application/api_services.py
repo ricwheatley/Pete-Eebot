@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Dict, Mapping
 
+from pete_e.domain.workout_switch import switch_for
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
@@ -578,6 +579,9 @@ class MetricsService(_DateParserMixin):
         profile_id: int | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
+        if switch_for(self._dal, profile_id):
+            return {"date": target_date.isoformat(), "active_plan": None,
+                    "deload_due": False, "data_quality": "strength_disabled"}
         active_plan_fn = getattr(
             self._dal,
             (
