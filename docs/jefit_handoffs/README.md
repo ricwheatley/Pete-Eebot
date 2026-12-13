@@ -1,0 +1,20 @@
+# JEFIT handoffs
+
+The [delivery plan](../jefit_delivery_plan.md) owns status, dependencies and
+acceptance. Start from the [current prompt](next_prompt.md). The prior
+[refactor records](../refactor_handoffs/README.md) remain historical.
+
+| ID | Record |
+| --- | --- |
+| Planning | [Plan baseline](planning.md) |
+| J01 | Pending |
+
+Add one linked `<ID>.md` here and in the register at closeout. Append dated
+updates on continuation. Keep earlier decisions and explain superseding ones.
+Use the [refactor record template](../refactor_handoffs/README.md) with the
+JEFIT paths and [two-commit protocol](../jefit_delivery_plan.md#closing-a-delivery-chat).
+Include date, status, starting SHA, prerequisites, outcome, decisions, evidence
+per criterion, exact commands and results, failures, unrun checks, migrations,
+rollback, outstanding risks and next ID. Separate synthetic, database and
+authorized live evidence. Never include secrets or private workout data.
+Resolve the record commit with `git log -1 --format=%H -- docs/jefit_handoffs/<ID>.md`.
