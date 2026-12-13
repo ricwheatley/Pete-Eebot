@@ -242,3 +242,28 @@ unknown-only production seeds; empty repetition evidence never proves zero activ
 [Scoped strength](scoped_strength_facts.md) governs reports.
 [17b coordination](unified_global_planner.md) reads the leased window without
 adding a credential, changing account eligibility or contacting Wger. See [13a's handoff](refactor_handoffs/13a.md) for exact verification.
+
+## J02 · JEFIT offline connection
+
+Revision `20261214_j02_connection` admits one explicit JEFIT account per
+profile. The fixed service has no configurable server or installation.
+Reserve a positive canonical decimal account for life, even after disconnect.
+No legacy slot, default selection, environment PAT, login or password.
+Do not supply a real token. No operational verifier or transport is installed.
+
+The profile management service's `bind_jefit` accepts an expected account,
+profile, source zone and candidate PAT in memory. Only an independently
+corroborated account and explicitly read-only scope for that token can reach
+the [offline identity probe](jefit_rest_contract_v1.md). Every returned owner
+must agree. A failed first check creates no reservation. Registration starts
+inactive. Activation installs only the PAT in the protected UUID envelope.
+Use the same authority and proof for explicit same-account rotation or
+reconnection. A failed rotation leaves the previous file intact if verification
+fails. Recover interrupted file/DB changes by checking that same reservation
+under lease. Never delete, transfer or edit identity to resolve a conflict.
+
+The client checks the current envelope and repeats proof under lease, returning
+only the account ID. A revoked PAT fails the operation without another request.
+Disconnect stops further use and retains ownership. Provider revocation is
+separate. No sync, scheduler registration, write, session storage or historical
+adoption. All Wger execution restrictions continue.

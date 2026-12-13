@@ -47,6 +47,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261213_profile_equipment",
     "20261213_w04_performance",
     "20261213_w05_rest",
+    "20261214_j02_connection",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -673,6 +674,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             tgrelid=to_regclass('public.profile_rest_policy') AND tgname='rest_policy_immutable')
           AND EXISTS (SELECT FROM pg_constraint WHERE
             conrelid=to_regclass('public.training_plan_workouts') AND conname='plan_rest_seconds')""",
+    ),
+    SchemaProbe(
+        "20261214_j02_connection",
+        "JEFIT explicit account and provider allowlist",
+        """SELECT count(*) = 2 FROM pg_constraint WHERE
+            conrelid=to_regclass('public.provider_connections') AND convalidated
+            AND conname IN ('jefit_explicit_account', 'provider_connections_provider_check')
+            AND pg_get_constraintdef(oid) LIKE '%jefit%'""",
     ),
 )
 

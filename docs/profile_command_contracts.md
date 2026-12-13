@@ -142,3 +142,12 @@ For rollback pause triggers and drain workers, reconcile external effects, then
 restore a matched pre-upgrade backup and release if necessary. Database restore
 cannot undo a provider mutation or Telegram send. No deployment or live account
 verification was performed.
+
+## J02 · Retained JEFIT selection
+
+The existing provider map freezes the JEFIT UUID with the command. A retry
+cannot pick up a later binding. The identity probe rejects context changes,
+reloads the persisted target and checks the exact profile and source under
+the source lease. It holds live actor, profile and assignment checks through
+the request. Default changes cannot move it. Outside command scope trusted
+callers must give an explicit profile or connection. There is no JEFIT job.

@@ -202,3 +202,16 @@ J07 retirement remain separately gated by the plan.
    status classes and pass/unknown decisions. No headers, tokens, IDs, dates,
    names, private values, screenshots or raw logs in records or fixtures.
    Stop and follow incident handling on exposure. Review gates before any use.
+
+## J02 offline identity boundary
+
+[J02](jefit_handoffs/J02.md) exercises a single prepared sessions GET with
+synthetic ISO date bounds. The injected attestation for the exact PAT and
+the injected single-response transport are test dependencies. No such
+attestation API, encoding or proof has been verified on JEFIT. Require HTTP
+200, JSON up to 1 MiB, an unambiguous data-only envelope, nonempty rows,
+positive integer ID pairs and matching integer owners. Discard the body.
+This checks identity only. It confers no completeness, metric, checkpoint
+or completion authority. The size check applies to the supplied offline body.
+Any future live transport must bound the stream before buffering and meet
+all verification and retry limits above.

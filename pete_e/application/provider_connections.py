@@ -11,6 +11,7 @@ from pete_e.infrastructure.connection_credentials import (
     ConnectionCredentials,
 )
 from pete_e.infrastructure.connection_repository import PostgresConnectionRepository
+from pete_e.infrastructure.jefit_connection import JefitConnection
 from pete_e.infrastructure.wger_url_policy import WgerUrlPolicy
 
 
@@ -36,7 +37,8 @@ def _folder(value):
 
 
 class ProviderConnectionService:
-    def __init__(self, repository=None, credentials=None):
+    def __init__(self, repository=None, credentials=None, *, jefit_probe=None):
+        self.jefit_probe = jefit_probe
         self.repository = (
             repository if repository is not None else PostgresConnectionRepository()
         )
@@ -50,6 +52,30 @@ class ProviderConnectionService:
             raise PermissionError(
                 "Connection management requires profile management authority"
             )
+
+    def bind_jefit(self, *, principal, profile_id, timezone_name, account_id, pat):
+        """Verify before reserving an immutable source. Rebinding never rotates."""
+        self._authorize(principal)
+        binding = ProviderConnection(
+            id=uuid5(NAMESPACE_URL, f"pete-e/jefit//{account_id}"),
+            profile_id=profile_id,
+            provider="jefit",
+            account_id=account_id,
+            timezone_name=timezone_name,
+            connected=False,
+        )
+        credentials = {"pat": pat}
+        self._validate_credentials(binding, credentials)
+        saved = self.repository.register(binding)
+        if not saved.connected:
+            with self.repository.lease(saved, require_connected=False) as conn:
+                # A concurrent bind may have activated or rotated this source.
+                active = conn.execute(
+                    "SELECT connected FROM provider_connections WHERE id=%s", (saved.id,)
+                ).fetchone()[0]
+                if not active:
+                    self._activate(conn, saved, credentials)
+        return self.repository.select("jefit", connection_id=saved.id)
 
     def bind_configured(
         self,
@@ -204,6 +230,12 @@ class ProviderConnectionService:
             ) from None
 
     def _validate_credentials(self, binding, credentials):
+        if binding.provider == "jefit":
+            if self.jefit_probe is None:
+                raise ConnectionUnavailable("JEFIT verification disabled")
+            if self.jefit_probe.verify(binding, credentials) != binding.account_id:
+                raise ConnectionUnavailable("JEFIT account mismatch")
+            return
         if binding.provider == "withings":
             if str(credentials.get("userid", "")) != binding.account_id or not all(
                 credentials.get(k)
@@ -241,14 +273,19 @@ class ProviderConnectionService:
     def rotate(self, *, principal, binding, credentials):
         self._authorize(principal)
         with self.repository.lease(
-            binding, require_connected=False, execution=False
+            binding, require_connected=False, execution=binding.provider == "jefit"
         ) as conn:
+            if binding.provider == "jefit":
+                credentials = dict(credentials)
             self._validate_credentials(binding, credentials)
-            self.credentials.write(binding, credentials)
-            conn.execute(
-                "UPDATE provider_connections SET connected=true WHERE id=%s",
-                (binding.id,),
-            )
+            self._activate(conn, binding, credentials)
+
+    def _activate(self, conn, binding, credentials):
+        self.credentials.write(binding, credentials)
+        conn.execute(
+            "UPDATE provider_connections SET connected=true WHERE id=%s",
+            (binding.id,),
+        )
 
     def disconnect(self, *, principal, binding):
         self._authorize(principal)
@@ -266,6 +303,8 @@ class ProviderConnectionService:
     ):
         """Trusted explicit-source manual execution; scheduled profile jobs remain in 16."""
         self._authorize(principal)
+        if provider == "jefit":
+            raise ConnectionUnavailable("JEFIT sync disabled")
         if days < 1:
             raise ValueError("days must be positive")
         client = self.client(provider, connection_id=connection_id)
@@ -308,6 +347,8 @@ class ProviderConnectionService:
         # Fail the Wger rollout gate and disconnected/inactive checks before reading secrets.
         with access.lease():
             credentials = access.read_tokens()
+            if provider == "jefit":
+                return JefitConnection(access, self.jefit_probe)
             if provider == "withings":
                 from pete_e.infrastructure.withings_client import WithingsClient
 

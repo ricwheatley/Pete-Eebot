@@ -29,7 +29,7 @@ class ProviderConnection:
     connected: bool = True
 
     def __post_init__(self) -> None:
-        if self.provider not in {"withings", "dropbox", "wger"}:
+        if self.provider not in {"withings", "dropbox", "wger", "jefit"}:
             raise ValueError("Unsupported provider")
         if (
             isinstance(self.profile_id, bool)
@@ -38,6 +38,13 @@ class ProviderConnection:
         ):
             raise ValueError("A persisted profile and stable account ID are required")
         ZoneInfo(self.timezone_name)
+        if self.provider == "jefit" and (
+            self.legacy_default
+            or not self.account_id.isascii()
+            or not self.account_id.isdecimal()
+            or self.account_id.startswith("0")
+        ):
+            raise ValueError("JEFIT requires an explicit canonical account")
         if self.provider == "wger":
             if not self.installation_id or not self.server_url:
                 raise ValueError("Wger requires an installation UUID and server URL")

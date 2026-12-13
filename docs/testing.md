@@ -395,3 +395,11 @@ ruff format --check \
 
 See [Incremental maintainability tranches](maintainability_tranches.md) for the
 selected boundary, before/after measurements, and future tranche order.
+
+## J02 connection evidence
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_connection.py` for
+synthetic transport, identity, scope and secret refusal cases. Use the guarded
+PostgreSQL lane above with `tests/integration/test_jefit_connection_integration.py`
+for lifecycle races, retained command authorization, overlapping sources and
+W05 upgrade evidence. These tests require no provider settings or live requests.

@@ -302,3 +302,13 @@ It accepts only loopback connections, development/test environments, and databas
 names beginning `pete_e_dev` or `pete_e_test`. It drops the `public` schema and
 rebuilds empty-to-head. The exact database name must be repeated on the command
 line. Data is recoverable only from a backup.
+
+## J02 registry upgrade
+
+`20261214_j02_connection` extends the provider allowlist and requires a
+canonical explicit JEFIT account without a legacy slot. It creates no binding,
+credentials or evidence. The existing immutable identity trigger, ownership
+keys and provider-specific shapes remain in force. Verify both constraints
+with the manifest runner. Keep workers drained on mismatch. For rollback
+restore a matched pre-upgrade backup, credential directory and release
+after preserving later evidence. Never reset or edit the ledger.

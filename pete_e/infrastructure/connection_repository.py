@@ -24,6 +24,8 @@ class PostgresConnectionRepository:
             if not selected or (profile_id is not None and profile_id != target.profile_id) or (connection_id is not None and str(connection_id) != selected):
                 raise ConnectionUnavailable("Source is outside the retained command target")
             profile_id, connection_id = target.profile_id, selected
+        if provider == "jefit" and profile_id is None and connection_id is None:
+            raise ConnectionUnavailable("Explicit JEFIT source required")
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 if connection_id is not None:
@@ -74,6 +76,13 @@ class PostgresConnectionRepository:
                     if saved.identity() != binding.identity():
                         raise ConnectionUnavailable("Source rebinding is unsupported")
                     return saved
+                if binding.provider == "jefit":
+                    cur.execute(
+                        "SELECT 1 FROM provider_connections WHERE provider='jefit' AND account_id=%s",
+                        (binding.account_id,),
+                    )
+                    if cur.fetchone():
+                        raise ConnectionUnavailable("JEFIT account already reserved")
                 if binding.provider == "wger":
                     cur.execute(
                         "SELECT installation_id FROM provider_connections WHERE provider='wger' AND server_url=%s",
@@ -122,7 +131,8 @@ class PostgresConnectionRepository:
                     (binding.profile_id,),
                 )
                 profile = cur.fetchone()
-                if require_connected and (not profile or not profile["is_active"]):
+                require_active = require_connected or (binding.provider == "jefit" and execution)
+                if require_active and (not profile or not profile["is_active"]):
                     raise ConnectionUnavailable("Connection profile is inactive")
                 if (
                     execution
@@ -132,6 +142,13 @@ class PostgresConnectionRepository:
                     raise ConnectionUnavailable(
                         "Additional Wger execution is disabled until all selection, export, evidence and consumer gates pass"
                     )
+                if execution and binding.provider == "jefit":
+                    from pete_e.domain.command_target import current_target
+                    from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+
+                    target = current_target()
+                    if target is not None:
+                        CommandTargetRepository(self.pool).authorize_jefit(cur, target, binding)
                 yield conn
 
     def disconnect(self, binding):

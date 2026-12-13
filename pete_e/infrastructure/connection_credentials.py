@@ -42,6 +42,15 @@ class ConnectionCredentials:
     def __init__(self, root):
         self.root = Path(root).expanduser().resolve()
 
+    @staticmethod
+    def _check_fields(binding, credentials):
+        if binding.provider == "jefit" and (
+            set(credentials) != {"pat"}
+            or not isinstance(credentials["pat"], str)
+            or not credentials["pat"]
+        ):
+            raise ConnectionUnavailable("Only a JEFIT PAT is supported")
+
     def read(self, binding):
         try:
             path = self.root / f"{binding.id}.json"
@@ -52,6 +61,7 @@ class ConnectionCredentials:
                 payload["credentials"], dict
             ):
                 raise ValueError("Identity mismatch")
+            self._check_fields(binding, payload["credentials"])
             return payload["credentials"]
         except Exception:
             raise ConnectionUnavailable(
@@ -59,6 +69,7 @@ class ConnectionCredentials:
             ) from None
 
     def write(self, binding, credentials):
+        self._check_fields(binding, credentials)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.root / f"{binding.id}.json"
         fd, temporary = tempfile.mkstemp(prefix=f".{binding.id}.", dir=self.root)

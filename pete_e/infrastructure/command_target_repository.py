@@ -355,6 +355,24 @@ class CommandTargetRepository:
         if not live:
             raise ConflictError("Command claim expired", code="command_claim_expired")
 
+    def authorize_jefit(self, cur, target, binding):
+        """Hold live assignment locks in the same transaction as the source."""
+        from pete_e.domain.provider_connection import ConnectionUnavailable
+
+        cur.execute(
+            "SELECT * FROM profile_command_targets WHERE id=%s FOR SHARE",
+            (UUID(str(target.id)),),
+        )
+        row = cur.fetchone()
+        if (
+            not row
+            or self._target(row) != target
+            or target.profile_id != binding.profile_id
+            or target.connections.get("jefit") != str(binding.id)
+        ):
+            raise ConnectionUnavailable("JEFIT source outside retained target")
+        self._authorize_request(cur, target)
+
     def authorize_execution(self, target_id):
         target = self.get(target_id)
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
