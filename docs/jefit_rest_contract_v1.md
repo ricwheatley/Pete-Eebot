@@ -1,0 +1,204 @@
+# JEFIT completed workout reads · offline contract v1
+
+2026-12-13 · [J01](jefit_delivery_plan.md#j01--characterize-completed-workout-reads)
+· [Guide](jefit-mcp.md) Git blob `87d593412bf62ef8ba473079e990bf50f1b03092`
+· [Fixtures](../tests/fixtures/jefit/) · [Executable examples](../tests/infrastructure/test_jefit_rest_contract.py)
+
+**No completed session can be admitted on current evidence.** JEFIT controls
+strength training. Pete may eventually record finished observations. This
+contract authorizes no request, persistence, source switch or prescription.
+Revisit the version and tests when raw REST evidence changes. MCP descriptions,
+transformed data and successful writes cannot validate a read contract.
+
+## Evidence and decisions
+
+Direct provider observations are **none for every row**. Section numbers cite
+the supplied beta guide. Tests exercise authored JSON and local policy only.
+Even the envelope, counts, IDs, timestamps and parent convention in the fixtures
+are hypotheses. Each no-go stays closed until direct evidence or an explicitly
+approved conservative policy covers that assumption. Production still requires
+verified identity, completion, window coverage and every enabled metric's units.
+
+| Boundary | Guide | Synthetic result (test name fragment) | Unknown and gate |
+| --- | --- | --- | --- |
+| Access | §§1–2,11 bearer identifies account, example has user_id | empty_truncated rejects missing or mixed owners | Stability, presence and independent ownership proof unknown. J02 may build inactive bindings only until verified |
+| Range | §§7,9 two different filter families | distinct_filter, source_day separate exclusive seconds and 23/25-hour local days | Session encoding, edges, zone, DST and selection clock unknown. No J04 checkpoints |
+| Shape | §§6,11 most reads wrap data, nested logs and log_sets shown | malformed, incomplete, empty_truncated distinguish structural failures and empty observations | Envelope, defaults, page termination, caps and count meaning unknown. No complete or zero-activity claim |
+| Finish | §§7,9,11 session can precede logs, no finish flag shown | no_completion excludes ambiguous, active and changed revisions | No verified finality rule. No completed history or J05 consumption |
+| Keys | §§10–11 global/local session and local children | parent_conflict, missing_session, scoped_keys reject mismatches or separate collisions | Set parent namespace and replacement stability unknown. J03 may retain scoped versions without automatic merging |
+| Exercise | §§3,10 list global vs detail local | custom_detail resolves only a unique catalog match | Catalog freshness and coverage unknown. No inferred joins |
+| Metrics | §§4,11–12 five kinds, pounds and rest seconds | mixed_session, unsupported_and_missing preserve types, zero and omissions | Local conversion allowed for tests. No live metrics or aggregate interpretation |
+| Revisions | §12 replacement can drop logs, deletion hides logs, cached 200 possible | correction_move, deleted_custom retain prior evidence even when counts agree | No reliable ordering, tombstone or cache horizon. No deletion by absence |
+| Failures | §2 status, body and account limits | failure_is_unavailable, account_backoff bound retries | Read quota, header availability and deployed error shapes unknown. No fallback |
+
+## Smallest read surface
+
+Only direct HTTPS GET on the exact origin and path below, with **both** bounds.
+Use a protected, explicitly read-only personal access token as bearer. Elite is
+checked on every request. Reject redirects, alternate hosts, userinfo, non-GET
+methods and scope uncertainty (null scope can grant full access). Never put
+secrets into URLs, commands, exceptions or logs.
+
+```text
+GET https://www.jefit.com/api/v2/user/sessions?startDate=…&endDate=…
+```
+
+Expect sessions → logs → log_sets. Start without select/expand. A misspelled
+path can silently omit a collection. Never repair this by assuming an empty list.
+No routine, plan, social, write or exercise-history request is needed.
+`/api/v2/user/exercises/{global_id}/logs` uses **exclusive** Unix seconds
+`start_date` and `end_date`. Omitting the lower bound can return all history.
+Do not transfer that syntax to sessions or infer it from integer example dates.
+
+Optional diagnostics under separate scope, same origin and GET only:
+
+* `/api/v2/user/sessions/{local_id}` for one known session to compare missing
+  children. `/api/v2/logs/{log_id}` for one known log to check parent and ID
+  forms (§10 suggests integer local ID, verify before relying on routing).
+  Neither establishes complete list coverage. Never guess IDs.
+* Only if a custom join is needed, §10 suggests
+  `/api/v2/exercises?select=id,local_id,name&limit=2000`. Minimize to IDs
+  where supported. §5 describes a library list and separate user exercises.
+  Verify inclusion of owned rows, offset/end semantics and freshness before
+  trusting a mapping. A fixed limit proves nothing about completeness.
+  Leave unresolved if this broader read is outside scope.
+
+Freeze source IANA zone and retained command calendar. Internally represent
+inclusive dates by [first local midnight, midnight after last date), converted
+independently to instants. Reject reversed or unbounded ranges. Verify ambiguous
+or nonexistent boundaries, overnight sessions, session vs child dates, edit
+clock and out-of-window returns before assigning days. Never assume 86,400
+seconds per day. Proposed seven/30-day overlaps cannot prove coverage or find
+arbitrary old edits. No automatic widening.
+
+Validate status, media type, bounded size and complete JSON before inspecting
+each page. Empty body, missing/null/wrong-shaped arrays, stubs, invalid rows,
+unresolved parents, unexpected metadata, partial pages and count discrepancies
+block publication. Treat empty logs or sets as incomplete. A valid empty data
+array is an empty observation only. Even matching exercise_count may hide loss.
+No documented session pagination or truncation guarantee. Do not borrow routine
+counts or benchmark has_more. Require verified end conditions, same-origin
+bounded continuation, cycle/count/duplicate checks and consistent snapshots.
+If unverifiable, retain partial or unavailable coverage. Never advance a
+watermark, renew freshness or replace history from such reads.
+
+## Authority, identity and completion
+
+Follow [connections](provider_connection_contracts.md) and
+[commands](profile_command_contracts.md). Preserve one lifetime owner per
+account and one binding per provider/profile. Pin persisted profile, connection,
+provider origin, verified account, source zone and target. Check original actor,
+assignment, active profile, enabled binding and credential envelope under lease
+through fetch and reconciliation, including retries and rotations. No default,
+global credential or other profile fallback. Require independent owner
+corroboration and one matching user_id on every session across all pages.
+A token, display name, first row or empty result alone cannot establish identity.
+Stop on conflict. Do not retain foreign data.
+
+Within that scope keep resource kinds separate. Preserve session id and integer
+local_id as a pair. Compare log session_id and local_session_id to both.
+Scope log local_id by session and set local_id by log. Preserve exercise_log_id
+verbatim. Its equality to log local_id in the fixture is provisional. Keep
+date, edit_time, original order, set index and type. Index supports presentation,
+never identity. Reordering, ties, changed parent, reused IDs, or changed global
+to local pairing cannot prove continuity. Preserve full opaque d_ and u_ strings
+including zeros. Resolve a detail-local custom ID only via a unique authoritative
+same-account catalog pair consistent with the list and parent. No padding,
+prefix removal, numeric coercion, display-name matching or Wger equivalence.
+
+A finished session requires a verified provider final state or a verified
+finished-only endpoint invariant that distinguishes active, paused, abandoned
+and draft sessions. Bind that proof to this owner, exact session and revision.
+Require validated shape, coverage, freshness and coherent children before
+publication. The test's independent proof is hypothetical. No field in these
+fixtures supplies it. Even an apparent completed flag, elapsed time, routine,
+nonempty logs, old date or repeat read cannot substitute. Withhold ambiguous
+observations separately and re-evaluate after edits. Never infer Pete plan
+completion, side, calibration, maxima or adjustments.
+
+## Logged sets and units
+
+Use log record_type and §11 logged fields. §4's abbreviated “only” and
+day-exercise applicable_set_fields or defaults do not define logged metrics.
+Every set has local_id, exercise_log_id, index, type and date. Preserve default,
+warm-up, drop and failure separately. Unknown types stay unsupported.
+
+| record_type | Candidate fields | Limits |
+| --- | --- | --- |
+| weight_and_reps | weight, reps, interval | Keep pounds even with metric display. Decimal pounds × 0.45359237 gives kg without early rounding |
+| reps | reps, interval | No assumed external load |
+| duration | duration | Keep raw, no kg × reps |
+| reps_and_duration | reps, duration | Preserve both without inferring pace or load |
+| cardio | duration, calories, distance, speed, laps | Keep separate, no conversion or inferred totals |
+
+Interval is rest in seconds. Null means unrecorded. Preserve absent, null and
+measured zero distinctly. Planned weight_lbs, log record and session total_weight
+cannot fill missing weight. Duration scale, distance, speed, calorie conventions,
+aggregate time/load units and inclusion rules remain open. Preserve original
+values and unit_system at each level. Never double unilateral work. Flag missing
+core fields, conflicting units, malformed numbers, unsupported fields or kinds
+as omissions. Keep valid siblings distinguishable without claiming a complete
+aggregate. No automatic cross-source summing with Apple or Dropbox.
+
+## Failure and revision policy
+
+* 400 single error, errors array or empty body requires request review.
+  401 invalid_token stops for same-account reauthorization. On 403 distinguish
+  entitlement_required (Elite lapse), insufficient_scope (stop, never escalate)
+  and forbidden_resource (ownership review). Unknown failures stop too.
+* Coordinate account-wide reads. On 429 wait at least Retry-After seconds.
+  Stop if absent, invalid or outside the time budget. Allow at most one extra
+  GET shared across throttling and 5xx, rechecking authority. No write retries.
+  Timeout, redirect, malformed success, 404 or exhausted budget leaves coverage
+  unavailable. Keep sanitized reason codes only.
+* Append immutable observations with source, bounds, observed time, raw facts,
+  omissions and provenance under restricted access. Exact retained target,
+  source and window replay returns its receipt without refetch or republication.
+  Changed inputs conflict. Deduplicate identical rows within one observation.
+  Quarantine conflicting duplicates. A new authorized observation can supersede
+  only after identity and ordering checks, atomically with coverage. edit_time
+  resolution, monotonicity and propagation to children are unverified.
+* Preserve both revisions on corrections. Invalidate old and new day coverage
+  on possible moves until reconciled. A shorter replacement, disappeared session,
+  hidden custom log, stale 200 or reappearance is inconclusive. Require positive
+  verified deletion evidence before changing current deletion state. Retain
+  history even then. No such signal is established.
+
+## Pete boundaries
+
+`pete_e/domain/daily_sync.py` currently refreshes after successful Withings,
+Apple and Wger steps and uses eight Wger dates. Keep other sources independent.
+`infrastructure/wger_workout_ingestor.py` under `pete_e` leases the source,
+reuses target-derived imports, normalizes units and reconstructs set numbers.
+`infrastructure/wger_evidence_repository.py` can replace current pointers for
+an entire successful window. Reuse its transaction, retry and failure isolation
+principles. JEFIT has nested sets and silent omissions, so window replacement
+is unsafe. See [Wger evidence](wger_evidence_contracts.md) and the daily sync,
+workout ingestor and integration evidence suites. Preserve the immutable
+attested Wger slot even after disconnect, uncertain-create journal, UUID gates,
+quarantine, explicit reports and both loaded generator gates. No additional
+execution, historical attribution, bootstrap or repair. J06 activation and
+J07 retirement remain separately gated by the plan.
+
+## Separately authorized read-only verification only
+
+1. Obtain explicit operator consent for one known account, a fixed source zone,
+   exact dates, evidence handling and a request cap. Confirm Elite, read-only
+   scope and independent owner reference privately. Require current documented
+   safe bound encoding before sending anything. Disable redirects, tracing,
+   body capture, proxy logging and automatic retries.
+2. Limit to two adjacent preselected local dates and three list GETs maximum
+   (each date and their union). Start with the smallest known populated date.
+   Inspect raw HTTP in memory. Compare owner, envelope, child keys, boundary
+   membership, counts, units and terminal metadata with independently known
+   observations. Stop on any access error, throttle, unexpected owner, shape,
+   pagination, out-of-range data, ambiguity or budget exhaustion.
+3. Compare existing known finished and unfinished examples only if already
+   present. Do not create, edit, delete or induce failures. Absent controls,
+   DST, high-volume limits, replacement and cache behavior remain unknown.
+   Further dates, repeat probes or optional detail/catalog reads need separate
+   authorization. A small sample cannot certify universal completeness.
+4. Discard payloads. Record only reviewed, non-identifying field/type findings,
+   status classes and pass/unknown decisions. No headers, tokens, IDs, dates,
+   names, private values, screenshots or raw logs in records or fixtures.
+   Stop and follow incident handling on exposure. Review gates before any use.

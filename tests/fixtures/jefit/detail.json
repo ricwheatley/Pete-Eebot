@@ -1,0 +1,7 @@
+{
+  "data": {
+    "local_id": 42, "session_id": 901, "local_session_id": 31,
+    "exercise_id": "u_9", "record_type": "reps", "date": 1800000480,
+    "log_sets": [{"local_id": 51, "exercise_log_id": 42, "index": 0, "date": 1800000480, "type": "default", "reps": 8, "interval": 30}]
+  }
+}

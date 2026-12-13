@@ -91,6 +91,11 @@ Generic message preview/resend has the same installed-framework coverage in
 `tests/test_message_preview_fastapi_contract.py`, including deferred preview
 callbacks and the exact durable `pete message --<type> --send` subprocess.
 
+Run `python -m pytest -q tests/infrastructure/test_jefit_rest_contract.py`
+for the [J01 offline contract](jefit_rest_contract_v1.md). Keep the JSON in
+`tests/fixtures/jefit` synthetic. These examples test local decisions only.
+Do not refresh from an account or treat passing tests as provider evidence.
+
 Wger's offline payload/outcome characterization is in
 `tests/infrastructure/test_wger_payload_outcome_contract.py`, using authored
 fixtures in `tests/fixtures/wger` and the checked-in OpenAPI snapshot. It runs

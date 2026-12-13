@@ -7,7 +7,8 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | ID | Record |
 | --- | --- |
 | Planning | [Plan baseline](planning.md) |
-| J01 | Pending |
+| J01 | [Offline REST characterization](J01.md) · complete |
+| J02 | Pending |
 
 Add one linked `<ID>.md` here and in the register at closeout. Append dated
 updates on continuation. Keep earlier decisions and explain superseding ones.

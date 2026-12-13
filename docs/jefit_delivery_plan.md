@@ -3,7 +3,9 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**Next delivery is J01.** This plan changes no running service. The
+**Next delivery is J02.** [J01 v1](jefit_rest_contract_v1.md) closes offline
+characterization. Keep unverified connections inactive and sync off. Account
+identity, finality, window coverage and enabled units still require verification. The
 [refactor](refactor_delivery_plan.md) remains closed at [W06](refactor_handoffs/W06.md).
 Its disposable Wger compatibility experiment is out of scope.
 
@@ -18,7 +20,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 
 | ID | Deliverable | Requires | Status | Record |
 | --- | --- | --- | --- | --- |
-| J01 | Characterize completed workout reads | Guide and W06 baseline | planned | — |
+| J01 | Characterize completed workout reads | Guide and W06 baseline | complete | [J01](jefit_handoffs/J01.md) |
 | J02 | Bind a read-only JEFIT connection | J01 | planned | — |
 | J03 | Store workout evidence and revisions | J02 | planned | — |
 | J04 | Import, backfill and reconcile | J03 | planned | — |

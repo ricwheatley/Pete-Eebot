@@ -1,0 +1,41 @@
+{
+  "data": [{
+    "id": 901, "local_id": 31, "user_id": 701,
+    "date": 1800000000, "edit_time": 1800003600,
+    "day_id": "u_80001", "total_time": 3600, "workout_time": 3000,
+    "exercise_count": 5, "unit_system": "metric", "total_weight": 900,
+    "logs": [
+      {
+        "local_id": 41, "session_id": 901, "local_session_id": 31,
+        "exercise_id": "d_70123", "record_type": "weight_and_reps",
+        "date": 1800000000, "unit_system": "metric", "record": 100,
+        "log_sets": [
+          {"local_id": 51, "exercise_log_id": 41, "index": 0, "date": 1800000000, "type": "warm-up", "weight": 0, "reps": 10, "interval": null},
+          {"local_id": 52, "exercise_log_id": 41, "index": 1, "date": 1800000120, "type": "default", "weight": 100.5, "reps": 6, "interval": 90},
+          {"local_id": 53, "exercise_log_id": 41, "index": 2, "date": 1800000240, "type": "drop", "weight": 75, "reps": 4, "interval": 0},
+          {"local_id": 54, "exercise_log_id": 41, "index": 3, "date": 1800000360, "type": "failure", "weight": 50, "reps": 0}
+        ]
+      },
+      {
+        "local_id": 42, "session_id": 901, "local_session_id": 31,
+        "exercise_id": "u_70123", "record_type": "reps", "date": 1800000480,
+        "log_sets": [{"local_id": 51, "exercise_log_id": 42, "index": 0, "date": 1800000480, "type": "default", "reps": 8, "interval": 30}]
+      },
+      {
+        "local_id": 43, "session_id": 901, "local_session_id": 31,
+        "exercise_id": "d_70124", "record_type": "duration", "date": 1800000600,
+        "log_sets": [{"local_id": 51, "exercise_log_id": 43, "index": 0, "date": 1800000600, "type": "default", "duration": 60}]
+      },
+      {
+        "local_id": 44, "session_id": 901, "local_session_id": 31,
+        "exercise_id": "d_70125", "record_type": "reps_and_duration", "date": 1800000720,
+        "log_sets": [{"local_id": 51, "exercise_log_id": 44, "index": 0, "date": 1800000720, "type": "default", "duration": 40, "reps": 5}]
+      },
+      {
+        "local_id": 45, "session_id": 901, "local_session_id": 31,
+        "exercise_id": "d_70126", "record_type": "cardio", "date": 1800000840,
+        "log_sets": [{"local_id": 51, "exercise_log_id": 45, "index": 0, "date": 1800000840, "type": "default", "duration": 500, "calories": 50, "distance": 1.5, "speed": 10, "laps": 3}]
+      }
+    ]
+  }]
+}
