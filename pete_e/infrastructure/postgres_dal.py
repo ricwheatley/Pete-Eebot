@@ -5,8 +5,9 @@ This class implements the DataAccessLayer interface and handles all database
 reads, writes, and catalog management.
 """
 from __future__ import annotations
+
+from pete_e.domain.command_target import current_target, local_today
 import json
-import hashlib
 import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -20,11 +21,14 @@ from psycopg_pool import ConnectionPool
 from pete_e.config import settings
 from pete_e.infrastructure.db_conn import get_database_url
 from pete_e.infrastructure import log_utils
-from pete_e.infrastructure.plan_persistence import normalize_full_plan, write_full_plan
+from pete_e.infrastructure.plan_persistence import (
+    normalize_full_plan,
+    write_full_plan,
+    write_full_plan_for_profile,
+)
 from pete_e.domain import schedule_rules
+from pete_e.domain.exercise_performance import ExercisePerformance
 from pete_e.domain.repositories import PlanRepository
-from pete_e.domain.validation import MAX_BASELINE_WINDOW_DAYS
-from pete_e.domain.wger_workouts import WgerWorkoutSet
 
 # --- Connection Pool Management ---
 _pool: ConnectionPool | None = None
@@ -39,11 +43,6 @@ _ASSISTANCE_METADATA_FLAG_BY_MAIN_LIFT = {
 }
 
 _EXERCISE_DIFFICULTY_INITIAL_CAP = 2
-_EXERCISE_DIFFICULTY_MIN_COMPLETION_RATIO = 0.75
-_EXERCISE_DIFFICULTY_FIRST_UNLOCK_DAYS = 365
-_EXERCISE_DIFFICULTY_FIRST_UNLOCK_SESSIONS = 24
-_EXERCISE_DIFFICULTY_NEXT_UNLOCK_DAYS = 56
-_EXERCISE_DIFFICULTY_NEXT_UNLOCK_SESSIONS = 8
 
 
 def _json_dumps_safe(value: Any) -> str:
@@ -55,7 +54,7 @@ def _is_pool_closed(pool: ConnectionPool | None) -> bool:
 
 def _create_pool() -> ConnectionPool:
     db_url = get_database_url()
-    return ConnectionPool(conninfo=db_url, min_size=1, max_size=5)
+    return ConnectionPool(conninfo=db_url, min_size=1, max_size=32)
     """Perform create pool."""
 
 def get_pool() -> ConnectionPool:
@@ -111,33 +110,6 @@ class PostgresDal(PlanRepository):
         """Perform close."""
 
     @staticmethod
-    def _ensure_single_active_plan_invariant(cur) -> None:
-        cur.execute(
-            """
-            WITH ranked_active_plans AS (
-                SELECT id, ROW_NUMBER() OVER (ORDER BY id DESC) AS row_num
-                FROM training_plans
-                WHERE is_active = true
-            )
-            UPDATE training_plans
-            SET is_active = false
-            WHERE id IN (
-                SELECT id
-                FROM ranked_active_plans
-                WHERE row_num > 1
-            );
-            """
-        )
-        cur.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS ux_training_plans_single_active
-            ON training_plans (is_active)
-            WHERE is_active = true;
-            """
-        )
-        """Perform ensure single active plan invariant."""
-
-    @staticmethod
     def _core_pool_table_exists(cur) -> bool:
         cur.execute("SELECT to_regclass('public.core_pool');")
         row = cur.fetchone()
@@ -155,18 +127,14 @@ class PostgresDal(PlanRepository):
         return bool(row[0])
         """Perform programming metadata table exists."""
 
-    @staticmethod
-    def _difficulty_unlock_state_table_exists(cur) -> bool:
-        cur.execute("SELECT to_regclass('public.exercise_difficulty_unlock_state');")
-        row = cur.fetchone()
-        if not row:
-            return False
-        return bool(row[0])
-        """Perform difficulty unlock state table exists."""
-
     @contextmanager
     def hold_plan_generation_lock(self):
         """Serialize plan generation and export across processes."""
+
+        if current_target() is not None:
+            # The outer durable execution holds the non-expiring profile barrier.
+            yield
+            return
 
         with self.pool.connection() as conn:
             conn.autocommit = True
@@ -187,6 +155,8 @@ class PostgresDal(PlanRepository):
     # --- Plan & Block Management ---
     # ----------------------------------------------
     def save_full_plan(self, plan_dict: Dict[str, Any]) -> int:
+        if current_target() is not None:
+            raise ValueError("Profile commands cannot persist null-owned plans")
         plan = normalize_full_plan(plan_dict)
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=None) as cur:
@@ -202,6 +172,59 @@ class PostgresDal(PlanRepository):
                     conn.rollback()
                     raise
         """Perform save full plan."""
+
+    def save_full_plan_for_profile(
+        self,
+        profile_id: int,
+        plan_dict: Dict[str, Any],
+    ) -> int:
+        """Atomically replace only one persisted profile's active plan."""
+
+        self._require_profile_id(profile_id)
+        target = current_target()
+        if target is not None and profile_id != target.profile_id:
+            raise ValueError("Command cannot write another profile's plan")
+        plan = normalize_full_plan(plan_dict)
+        with self.pool.connection() as conn:
+            with conn.cursor(row_factory=None) as cur:
+                try:
+                    conn.autocommit = False
+                    from pete_e.infrastructure.equipment_repository import normalize_plan
+
+                    plan = normalize_plan(conn, profile_id, plan, plan_dict)
+                    from pete_e.infrastructure.rest_repository import freeze_rest
+
+                    plan = freeze_rest(conn, profile_id, plan)
+                    plan_id = write_full_plan_for_profile(cur, plan, profile_id)
+                    if target is not None:
+                        cur.execute("UPDATE training_plans SET command_target_id=%s WHERE id=%s AND profile_id=%s", (target.id, plan_id, profile_id))
+                    conn.commit()
+                    log_utils.info(
+                        "Persisted training plan "
+                        f"{plan_id} for profile {profile_id} starting "
+                        f"{plan.start_date} spanning {plan.total_weeks} week(s)."
+                    )
+                    return plan_id
+                except Exception:
+                    conn.rollback()
+                    raise
+
+    @staticmethod
+    def _require_profile_id(profile_id: object) -> int:
+        if (
+            not isinstance(profile_id, int)
+            or isinstance(profile_id, bool)
+            or profile_id < 1
+        ):
+            raise ValueError("profile_id must be a positive persisted profile ID")
+        PostgresDal._check_command_profile(profile_id)
+        return profile_id
+
+    @staticmethod
+    def _check_command_profile(profile_id: object) -> None:
+        command = current_target()
+        if command is not None and command.profile_id != profile_id:
+            raise ValueError("Profile is outside the command target")
 
     def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
         cap_state = self.get_exercise_difficulty_cap()
@@ -321,328 +344,171 @@ class PostgresDal(PlanRepository):
         return schedule_rules.default_core_candidates()
         """Perform default core candidates."""
 
-    def get_exercise_difficulty_cap(self, as_of_date: date | None = None) -> Dict[str, Any]:
-        evaluation_date = as_of_date or date.today()
-        with self._get_cursor(use_dict_row=False) as cur:
-            if not (
-                self._programming_metadata_table_exists(cur)
-                and self._difficulty_unlock_state_table_exists(cur)
-            ):
-                return {
-                    "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
-                    "source": "schema-missing-default",
-                    "evidence": {"available": False},
-                }
-
-        with self._get_cursor(use_dict_row=True) as cur:
-            cur.execute(
-                """
-                SELECT *
-                FROM exercise_difficulty_unlock_state
-                WHERE scope = 'global'
-                """
-            )
-            state = cur.fetchone()
-            if not state:
-                cur.execute(
-                    """
-                    INSERT INTO exercise_difficulty_unlock_state (scope, current_cap)
-                    VALUES ('global', %s)
-                    RETURNING *
-                    """,
-                    (_EXERCISE_DIFFICULTY_INITIAL_CAP,),
-                )
-                state = cur.fetchone()
-
-        current_cap = max(
-            1,
-            min(
-                10,
-                int(
-                    (state or {}).get(
-                        "current_cap",
-                        _EXERCISE_DIFFICULTY_INITIAL_CAP,
-                    )
-                ),
-            ),
-        )
-        evidence = self._exercise_difficulty_evidence(
-            as_of_date=evaluation_date,
-            current_cap=current_cap,
-            last_unlocked_at=(state or {}).get("last_unlocked_at"),
-        )
-        next_cap = self._next_exercise_difficulty_cap(current_cap, evidence)
-
-        with self._get_cursor(use_dict_row=True) as cur:
-            if next_cap > current_cap:
-                cur.execute(
-                    """
-                    UPDATE exercise_difficulty_unlock_state
-                    SET current_cap = %s,
-                        last_evaluated_at = now(),
-                        last_unlocked_at = now(),
-                        unlock_evidence = %s,
-                        updated_at = now()
-                    WHERE scope = 'global'
-                    """,
-                    (next_cap, Json(evidence)),
-                )
-            else:
-                cur.execute(
-                    """
-                    UPDATE exercise_difficulty_unlock_state
-                    SET last_evaluated_at = now(),
-                        unlock_evidence = %s,
-                        updated_at = now()
-                    WHERE scope = 'global'
-                    """,
-                    (Json(evidence),),
-                )
-
-        return {
-            "current_cap": next_cap,
-            "source": "exercise_difficulty_unlock_state",
-            "evidence": evidence,
-        }
-        """Perform get exercise difficulty cap."""
-
-    def _exercise_difficulty_evidence(
-        self,
-        *,
-        as_of_date: date,
-        current_cap: int,
-        last_unlocked_at: datetime | None,
+    def get_exercise_difficulty_cap(
+        self, as_of_date: date | None = None, *, profile_id: int | None = None
     ) -> Dict[str, Any]:
-        window_start = as_of_date - timedelta(weeks=26)
-        window_end = as_of_date - timedelta(days=1)
-        comparison_cap = min(current_cap, 2) if current_cap < 3 else current_cap
-
-        with self._get_cursor(use_dict_row=True) as cur:
-            cur.execute("SELECT MIN(date) AS first_log_date FROM wger_logs;")
-            first_log_row = cur.fetchone() or {}
-            first_log_date = first_log_row.get("first_log_date")
-
-            cur.execute(
-                """
-                WITH planned AS (
-                    SELECT
-                        (tp.start_date + (((tw.week_number - 1) * 7) + (tpw.day_of_week - 1)))::date AS workout_date,
-                        tpw.exercise_id,
-                        COALESCE(tpw.programmed_difficulty, epm.difficulty) AS difficulty
-                    FROM training_plan_workouts tpw
-                    JOIN training_plan_weeks tw ON tw.id = tpw.week_id
-                    JOIN training_plans tp ON tp.id = tw.plan_id
-                    JOIN exercise_programming_metadata epm ON epm.exercise_id = tpw.exercise_id
-                    WHERE tpw.exercise_id IS NOT NULL
-                      AND (
-                          epm.eligible_core
-                          OR epm.eligible_bench_assistance
-                          OR epm.eligible_squat_assistance
-                          OR epm.eligible_ohp_assistance
-                          OR epm.eligible_deadlift_assistance
-                      )
-                )
-                SELECT
-                    COUNT(*) FILTER (
-                        WHERE workout_date BETWEEN %s AND %s
-                          AND difficulty BETWEEN 1 AND %s
-                    )::int AS planned_sessions,
-                    COUNT(*) FILTER (
-                        WHERE workout_date BETWEEN %s AND %s
-                          AND difficulty BETWEEN 1 AND %s
-                          AND EXISTS (
-                              SELECT 1
-                              FROM wger_logs wl
-                              WHERE wl.date = planned.workout_date
-                                AND wl.exercise_id = planned.exercise_id
-                          )
-                    )::int AS completed_sessions,
-                    COUNT(*) FILTER (
-                        WHERE workout_date BETWEEN %s AND %s
-                          AND difficulty = %s
-                          AND EXISTS (
-                              SELECT 1
-                              FROM wger_logs wl
-                              WHERE wl.date = planned.workout_date
-                                AND wl.exercise_id = planned.exercise_id
-                          )
-                    )::int AS completed_sessions_at_current_cap
-                FROM planned;
-                """,
-                (
-                    window_start,
-                    window_end,
-                    comparison_cap,
-                    window_start,
-                    window_end,
-                    comparison_cap,
-                    window_start,
-                    window_end,
-                    current_cap,
-                ),
-            )
-            completion_row = cur.fetchone() or {}
-
-            cur.execute(
-                """
-                SELECT
-                    wl.exercise_id,
-                    wl.date,
-                    SUM(wl.reps)::float AS total_reps,
-                    SUM(COALESCE(wl.weight_kg, 0) * wl.reps)::float AS total_volume
-                FROM wger_logs wl
-                JOIN exercise_programming_metadata epm ON epm.exercise_id = wl.exercise_id
-                WHERE wl.date BETWEEN %s AND %s
-                  AND epm.difficulty BETWEEN 1 AND %s
-                  AND (
-                      epm.eligible_core
-                      OR epm.eligible_bench_assistance
-                      OR epm.eligible_squat_assistance
-                      OR epm.eligible_ohp_assistance
-                      OR epm.eligible_deadlift_assistance
-                  )
-                GROUP BY wl.exercise_id, wl.date
-                ORDER BY wl.exercise_id, wl.date;
-                """,
-                (window_start, window_end, comparison_cap),
-            )
-            progress_rows = cur.fetchall()
-
-        planned_sessions = int(completion_row.get("planned_sessions") or 0)
-        completed_sessions = int(completion_row.get("completed_sessions") or 0)
-        completed_current_cap = int(
-            completion_row.get("completed_sessions_at_current_cap") or 0
-        )
-        completion_ratio = (
-            completed_sessions / planned_sessions
-            if planned_sessions > 0
-            else 0.0
-        )
-        nondeclining_count = self._nondeclining_exercise_count(progress_rows)
-        history_days = (
-            (as_of_date - first_log_date).days
-            if isinstance(first_log_date, date)
-            else 0
-        )
-        if last_unlocked_at is None:
-            days_since_last_unlock = 999999
-        else:
-            days_since_last_unlock = max(
-                0,
-                (as_of_date - last_unlocked_at.date()).days,
+        """Select reported-completion grants for the exact persisted profile."""
+        if profile_id is not None:
+            self._require_profile_id(profile_id)
+            from pete_e.infrastructure.strength_completion_repository import (
+                StrengthCompletionRepository,
             )
 
+            return StrengthCompletionRepository(self.pool).difficulty(
+                profile_id, as_of_date=as_of_date
+            )
         return {
-            "as_of_date": as_of_date.isoformat(),
-            "window_start": window_start.isoformat(),
-            "window_end": window_end.isoformat(),
-            "first_strength_log_date": first_log_date.isoformat()
-            if isinstance(first_log_date, date)
-            else None,
-            "strength_history_days": history_days,
-            "planned_sessions": planned_sessions,
-            "completed_sessions": completed_sessions,
-            "completion_ratio": round(completion_ratio, 3),
-            "nondeclining_exercise_count": nondeclining_count,
-            "completed_sessions_at_current_cap": completed_current_cap,
-            "days_since_last_unlock": days_since_last_unlock,
+            "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
+            "profile_id": profile_id,
+            "source": "scoped_initial_cap",
+            "evidence": {
+                "available": False,
+                "status": "unavailable",
+                "reason": "prescription_completion_linkage_unavailable",
+            },
         }
-        """Perform exercise difficulty evidence."""
-
-    def _nondeclining_exercise_count(self, rows: List[Dict[str, Any]]) -> int:
-        by_exercise: Dict[int, List[Dict[str, Any]]] = {}
-        for row in rows:
-            exercise_id = row.get("exercise_id")
-            if exercise_id is None:
-                continue
-            by_exercise.setdefault(int(exercise_id), []).append(row)
-
-        count = 0
-        for exercise_rows in by_exercise.values():
-            if len(exercise_rows) < 2:
-                continue
-            first = exercise_rows[0]
-            last = exercise_rows[-1]
-            first_volume = float(first.get("total_volume") or 0.0)
-            last_volume = float(last.get("total_volume") or 0.0)
-            first_reps = float(first.get("total_reps") or 0.0)
-            last_reps = float(last.get("total_reps") or 0.0)
-            if max(first_volume, last_volume) > 0:
-                if last_volume >= first_volume:
-                    count += 1
-            elif last_reps >= first_reps:
-                count += 1
-        return count
-        """Perform nondeclining exercise count."""
-
-    def _next_exercise_difficulty_cap(
-        self,
-        current_cap: int,
-        evidence: Dict[str, Any],
-    ) -> int:
-        completion_ratio = float(evidence.get("completion_ratio") or 0.0)
-        if current_cap < 3:
-            if (
-                int(evidence.get("strength_history_days") or 0)
-                >= _EXERCISE_DIFFICULTY_FIRST_UNLOCK_DAYS
-                and int(evidence.get("completed_sessions") or 0)
-                >= _EXERCISE_DIFFICULTY_FIRST_UNLOCK_SESSIONS
-                and completion_ratio >= _EXERCISE_DIFFICULTY_MIN_COMPLETION_RATIO
-                and int(evidence.get("nondeclining_exercise_count") or 0) >= 3
-            ):
-                return 3
-            return current_cap
-
-        if current_cap >= 10:
-            return current_cap
-
-        if (
-            int(evidence.get("days_since_last_unlock") or 0)
-            >= _EXERCISE_DIFFICULTY_NEXT_UNLOCK_DAYS
-            and int(evidence.get("completed_sessions_at_current_cap") or 0)
-            >= _EXERCISE_DIFFICULTY_NEXT_UNLOCK_SESSIONS
-            and completion_ratio >= _EXERCISE_DIFFICULTY_MIN_COMPLETION_RATIO
-        ):
-            return current_cap + 1
-        return current_cap
-        """Perform next exercise difficulty cap."""
-
-    def create_block_and_plan(self, start_date: date, weeks: int = 4) -> Tuple[int, List[int]]:
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=None) as cur:
-                try:
-                    conn.autocommit = False
-                    self._ensure_single_active_plan_invariant(cur)
-                    cur.execute("UPDATE training_plans SET is_active = false WHERE is_active = true;")
-                    cur.execute("INSERT INTO training_plans(start_date, weeks, is_active) VALUES (%s, %s, true) RETURNING id;", (start_date, weeks))
-                    plan_id = cur.fetchone()[0]
-                    week_ids: List[int] = []
-                    for w in range(1, weeks + 1):
-                        cur.execute("INSERT INTO training_plan_weeks(plan_id, week_number) VALUES (%s, %s) RETURNING id;", (plan_id, w))
-                        week_ids.append(cur.fetchone()[0])
-                    conn.commit()
-                    return plan_id, week_ids
-                except Exception:
-                    conn.rollback()
-                    raise
-        """Perform create block and plan."""
-
-    def insert_workout(self, **kwargs) -> None:
-        sql = "INSERT INTO training_plan_workouts (week_id, day_of_week, exercise_id, sets, baseline_sets, reps, rir, baseline_rir, percent_1rm, target_weight_kg, scheduled_time, is_cardio, comment, optional, recovery_focused, details, programmed_difficulty) VALUES (%(week_id)s, %(day_of_week)s, %(exercise_id)s, %(sets)s, %(sets)s, %(reps)s, %(rir_cue)s, %(rir_cue)s, %(percent_1rm)s, %(target_weight_kg)s, %(scheduled_time)s, %(is_cardio)s, %(comment)s, %(optional)s, %(recovery_focused)s, %(details)s, %(programmed_difficulty)s);"
-        kwargs.setdefault("programmed_difficulty", None)
-        with self._get_cursor() as cur:
-            cur.execute(sql, kwargs)
-        """Perform insert workout."""
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
-        sql = "SELECT * FROM training_plans WHERE is_active = true ORDER BY id DESC LIMIT 1;"
+        """Return only the active null-profile legacy plan."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+
+        return self._get_single_active_plan(
+            "profile_id IS NULL",
+            (),
+            lane="legacy",
+        )
+
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return only the active plan owned by exactly one profile."""
+
+        self._require_profile_id(profile_id)
+        return self._get_single_active_plan(
+            "profile_id = %s",
+            (profile_id,),
+            lane=f"profile {profile_id}",
+        )
+
+    def get_plan_owner(self, plan_id: int) -> Dict[str, Any] | None:
+        """Return only the ownership key required by internal readiness routing."""
+
         with self._get_cursor() as cur:
-            cur.execute(sql)
-            return cur.fetchone()
-        """Perform get active plan."""
+            cur.execute(
+                "SELECT profile_id FROM training_plans WHERE id = %s LIMIT 1;",
+                (plan_id,),
+            )
+            row = cur.fetchone()
+        return {"profile_id": row.get("profile_id")} if isinstance(row, dict) else None
+
+    def _get_single_active_plan(
+        self,
+        ownership_predicate: str,
+        params: tuple[object, ...],
+        *,
+        lane: str,
+    ) -> Optional[Dict[str, Any]]:
+        query = f"""
+            SELECT *
+            FROM training_plans
+            WHERE is_active = true
+              AND {ownership_predicate}
+            ORDER BY id DESC
+        """
+        with self._get_cursor() as cur:
+            cur.execute(query, params)
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError(f"multiple active training plans exist in the {lane} lane")
+        return rows[0] if rows else None
+
+    def get_effective_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Require exact ownership and validate the active episode link."""
+
+        self._require_profile_id(profile_id)
+        owned = self.get_active_plan_for_profile(profile_id)
+        lifecycle = self._get_active_strength_plan_link(profile_id)
+        if lifecycle is not None:
+            if owned is None:
+                raise RuntimeError(
+                    f"active strength episode {lifecycle['episode_id']} has no "
+                    f"active plan for profile {profile_id}"
+                )
+            linked_plan_id = lifecycle.get("generated_training_plan_id")
+            if linked_plan_id is None or int(linked_plan_id) != int(owned["id"]):
+                raise RuntimeError(
+                    f"active plan {owned['id']} for profile {profile_id} does not "
+                    "match the active strength episode stage"
+                )
+        return owned
+
+    def get_default_profile_id(self) -> int | None:
+        """Return the persisted active default profile, if one exists."""
+
+        target = current_target()
+        if target is not None:
+            return target.profile_id
+
+        with self._get_cursor(use_dict_row=False) as cur:
+            cur.execute(
+                """
+                SELECT id
+                FROM user_profiles
+                WHERE is_default = true AND is_active = true
+                ORDER BY id
+                """
+            )
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError("multiple active default profiles exist")
+        return int(rows[0][0]) if rows else None
+
+    def get_effective_active_plan_for_default_profile(
+        self,
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve the trusted operator default profile, or use legacy only."""
+
+        profile_id = self.get_default_profile_id()
+        if profile_id is None:
+            return self.get_active_plan()
+        return self.get_effective_active_plan_for_profile(profile_id)
+
+    def _get_active_strength_plan_link(
+        self,
+        profile_id: int,
+    ) -> Dict[str, Any] | None:
+        with self._get_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    episode.id AS episode_id,
+                    stage.id AS stage_id,
+                    stage.generated_training_plan_id
+                FROM strength_programme_episodes AS episode
+                LEFT JOIN strength_episode_stages AS stage
+                  ON stage.episode_id = episode.id
+                 AND stage.status = 'active'
+                WHERE episode.profile_id = %s
+                  AND episode.status = 'active'
+                ORDER BY episode.id, stage.id
+                """,
+                (profile_id,),
+            )
+            rows = cur.fetchall()
+        if len(rows) > 1:
+            raise RuntimeError(
+                f"profile {profile_id} has ambiguous active strength lifecycle state"
+            )
+        return rows[0] if rows else None
 
     def get_plan_week_reference(self, week_start: date) -> Optional[Dict[str, Any]]:
         """Resolve an existing stored plan week without changing plan state."""
+        self._check_command_profile(None)
 
         sql = """
             SELECT
@@ -656,6 +522,7 @@ class PostgresDal(PlanRepository):
             FROM training_plans tp
             JOIN training_plan_weeks tw ON tw.plan_id = tp.id
             WHERE (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date = %s
+              AND tp.profile_id IS NULL
             ORDER BY tp.is_active DESC, tp.id DESC
             LIMIT 1;
         """
@@ -663,15 +530,54 @@ class PostgresDal(PlanRepository):
             cur.execute(sql, (week_start,))
             return cur.fetchone()
 
+    def get_plan_week_reference_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve an exact week from the profile's effective active plan."""
+
+        plan = self.get_effective_active_plan_for_profile(profile_id)
+        if plan is None:
+            return None
+        sql = """
+            SELECT
+                tp.id AS plan_id,
+                tp.start_date AS plan_start_date,
+                tp.weeks,
+                tp.is_active,
+                tw.id AS week_id,
+                tw.week_number,
+                (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date AS week_start
+            FROM training_plans tp
+            JOIN training_plan_weeks tw ON tw.plan_id = tp.id
+            WHERE tp.id = %s AND tp.profile_id = %s AND tp.is_active
+              AND (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date = %s
+            ORDER BY tw.week_number
+            LIMIT 1;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql, (int(plan["id"]), profile_id, week_start))
+            return cur.fetchone()
+
     def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
         main_lift_ids = ", ".join(str(exercise_id) for exercise_id in schedule_rules.MAIN_LIFT_IDS)
         sql = f"""
-            SELECT tpw.*, tw.week_number, tw.is_test, ex.name AS exercise_name
+            SELECT
+                tpw.*,
+                tw.week_number,
+                tw.is_test,
+                tp.profile_id AS plan_profile_id,
+                (tp.start_date + ((tw.week_number - 1) * INTERVAL '7 days'))::date
+                    AS week_start,
+                ex.name AS exercise_name
             FROM training_plan_workouts tpw
             JOIN training_plan_weeks tw ON tw.id = tpw.week_id
+            JOIN training_plans tp ON tp.id = tw.plan_id
             LEFT JOIN wger_exercise ex ON ex.id = tpw.exercise_id
             WHERE tw.plan_id = %s
               AND tw.week_number = %s
+              AND (%s::bigint IS NULL OR tp.profile_id = %s)
             ORDER BY
                 tpw.day_of_week,
                 COALESCE(
@@ -686,15 +592,71 @@ class PostgresDal(PlanRepository):
                 tpw.id;
         """
         with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id, week_number))
+            target = current_target()
+            owner = target.profile_id if target else None
+            cur.execute(sql, (plan_id, week_number, owner, owner))
             return cur.fetchall()
         """Perform get plan week rows."""
 
     def get_plan_decision_trace(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
+        """Internal export annotation after plan selection. Never authorize by metadata."""
+        target = current_target()
+        if target is not None:
+            return self.get_plan_decision_trace_for_profile(target.profile_id, plan_id, week_number) or []
         with self._get_cursor(use_dict_row=True) as cur:
             cur.execute("SELECT metadata FROM training_plans WHERE id = %s;", (plan_id,))
             row = cur.fetchone() or {}
         metadata = row.get("metadata") if isinstance(row, dict) else None
+        return self._decision_trace_from_metadata(metadata, week_number)
+        """Perform get plan decision trace."""
+
+    def get_plan_decision_trace_for_profile(
+        self,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ) -> List[Dict[str, Any]] | None:
+        """Return a trace only through persisted plan ownership in one lane."""
+
+        self._check_command_profile(profile_id)
+
+        if profile_id is None:
+            query = """
+                SELECT candidate.metadata
+                FROM training_plans AS candidate
+                WHERE candidate.id = %s
+                  AND candidate.profile_id IS NULL
+                  AND candidate.is_active = true
+                  AND (
+                      SELECT count(*)
+                      FROM training_plans AS active_legacy
+                      WHERE active_legacy.profile_id IS NULL
+                        AND active_legacy.is_active = true
+                  ) = 1
+            """
+            params: tuple[object, ...] = (plan_id,)
+        else:
+            self._require_profile_id(profile_id)
+            query = """
+                SELECT candidate.metadata
+                FROM training_plans AS candidate
+                WHERE candidate.id = %s
+                  AND candidate.profile_id = %s
+            """
+            params = (plan_id, profile_id)
+
+        with self._get_cursor(use_dict_row=True) as cur:
+            cur.execute(query, params)
+            row = cur.fetchone()
+        if not isinstance(row, dict):
+            return None
+        return self._decision_trace_from_metadata(row.get("metadata"), week_number)
+
+    @staticmethod
+    def _decision_trace_from_metadata(
+        metadata: object,
+        week_number: int,
+    ) -> List[Dict[str, Any]]:
         if not isinstance(metadata, dict):
             return []
         trace_by_week = metadata.get("plan_decision_trace")
@@ -704,41 +666,106 @@ class PostgresDal(PlanRepository):
         if not isinstance(traces, list):
             return []
         return [item for item in traces if isinstance(item, dict)]
-        """Perform get plan decision trace."""
+
+    def _preview_rows(self, active, start, *, days):
+        """Read only the selected active plan and exact prescription dates.
+
+        Historical sp_plan_for_* functions return later weeks too and omit
+        structured instructions. Keep their leading columns for consumers.
+        """
+        if active is None:
+            return [], []
+        with self._get_cursor(use_dict_row=False) as cur:
+            cur.execute(
+                """
+                SELECT p.start_date + (w.week_number-1)*7 + r.day_of_week-1 AS workout_date,
+                       r.day_of_week, r.scheduled_time,
+                       COALESCE(r.details->>'display_name', NULLIF(r.comment,''), e.name,
+                                'Planned session') AS exercise_name,
+                       r.sets, r.reps, r.target_weight_kg, r.programmed_difficulty,
+                       r.details, r.is_cardio, r.exercise_id, r.optional
+                FROM training_plans p
+                JOIN training_plan_weeks w ON w.plan_id=p.id
+                JOIN training_plan_workouts r ON r.week_id=w.id
+                LEFT JOIN wger_exercise e ON e.id=r.exercise_id
+                WHERE p.id=%s AND p.is_active AND p.profile_id IS NOT DISTINCT FROM %s
+                  AND p.start_date + (w.week_number-1)*7 + r.day_of_week-1 BETWEEN %s AND %s
+                ORDER BY workout_date,
+                         COALESCE((r.details->>'sequence_order')::int, CASE WHEN r.is_cardio THEN 15 ELSE 20 END),
+                         r.scheduled_time, r.id
+                """,
+                (active["id"], active["profile_id"], start, start + timedelta(days=days - 1)),
+            )
+            columns = [column.name for column in cur.description]
+            rows = cur.fetchall()
+        if days == 1:
+            return columns[:1] + columns[2:], [row[:1] + row[2:] for row in rows]
+        return columns, rows
 
     def get_plan_for_day(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
-        return self._call_function("sp_plan_for_day", target_date)
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+        return self._preview_rows(self.get_active_plan(), target_date, days=1)
         """Perform get plan for day."""
 
     def get_plan_for_week(self, start_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
-        return self._call_function("sp_plan_for_week", start_date)
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+        return self._preview_rows(self.get_active_plan(), start_date, days=7)
         """Perform get plan for week."""
 
-    def get_week_ids_for_plan(self, plan_id: int) -> Dict[int, int]:
-        sql = "SELECT id, week_number FROM training_plan_weeks WHERE plan_id = %s;"
-        out: Dict[int, int] = {}
-        with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id,))
-            for r in cur.fetchall():
-                out[r["week_number"]] = r["id"]
-        return out
-        """Perform get week ids for plan."""
+    def get_plan_for_day_for_profile(
+        self,
+        profile_id: int,
+        target_date: date,
+    ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        self._require_profile_id(profile_id)
+        active = self.get_effective_active_plan_for_profile(profile_id)
+        return self._preview_rows(active, target_date, days=1)
+
+    def get_plan_for_week_for_profile(
+        self,
+        profile_id: int,
+        start_date: date,
+    ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        self._require_profile_id(profile_id)
+        active = self.get_effective_active_plan_for_profile(profile_id)
+        return self._preview_rows(active, start_date, days=7)
 
     def find_plan_by_start_date(self, start_date: date) -> Optional[Dict[str, Any]]:
-        sql = "SELECT * FROM training_plans WHERE start_date = %s ORDER BY id DESC LIMIT 1;"
+        self._check_command_profile(None)
+        sql = """
+            SELECT *
+            FROM training_plans
+            WHERE start_date = %s AND profile_id IS NULL
+            ORDER BY id DESC
+            LIMIT 1;
+        """
         with self._get_cursor() as cur:
             cur.execute(sql, (start_date,))
             return cur.fetchone()
         """Perform find plan by start date."""
 
-    def has_any_plan(self) -> bool:
-        with self._get_cursor(use_dict_row=False) as cur:
-            cur.execute("SELECT EXISTS (SELECT 1 FROM training_plans);")
-            row = cur.fetchone()
-            return bool(row[0]) if row else False
-        """Perform has any plan."""
+    def find_plan_by_start_date_for_profile(
+        self,
+        profile_id: int,
+        start_date: date,
+    ) -> Optional[Dict[str, Any]]:
+        self._require_profile_id(profile_id)
+        sql = """
+            SELECT *
+            FROM training_plans
+            WHERE start_date = %s
+              AND profile_id = %s
+            ORDER BY id DESC
+            LIMIT 1;
+        """
+        with self._get_cursor() as cur:
+            cur.execute(sql, (start_date, profile_id))
+            return cur.fetchone()
 
     def update_workout_targets(self, updates: List[Dict[str, Any]]) -> None:
+        self._check_command_profile(None)
         if not updates:
             return
         payload = [
@@ -750,10 +777,17 @@ class PostgresDal(PlanRepository):
             return
         with self._get_cursor() as cur:
             cur.executemany(
-                "UPDATE training_plan_workouts SET target_weight_kg = %s WHERE id = %s",
+                """
+                UPDATE training_plan_workouts AS workout SET target_weight_kg = %s
+                FROM training_plan_weeks AS week
+                JOIN training_plans AS plan ON plan.id = week.plan_id
+                WHERE workout.id = %s AND workout.week_id = week.id
+                  AND plan.profile_id IS NULL
+                """,
                 payload,
             )
-        """Perform update workout targets."""
+            if cur.rowcount != len(payload):
+                raise ValueError("Not all workout targets belong to legacy plans")
 
     def apply_plan_adjustment(
         self,
@@ -771,6 +805,9 @@ class PostgresDal(PlanRepository):
     ) -> Dict[str, Any]:
         """Atomically apply a readiness decision from immutable workout baselines."""
 
+        target = current_target()
+        owner = target.profile_id if target else None
+
         with self.pool.connection() as conn:
             with conn.transaction():
                 with conn.cursor(row_factory=dict_row) as cur:
@@ -778,10 +815,12 @@ class PostgresDal(PlanRepository):
                         """
                         SELECT tw.id
                         FROM training_plan_weeks tw
+                        JOIN training_plans tp ON tp.id = tw.plan_id
                         WHERE tw.plan_id = %s AND tw.week_number = %s
+                          AND (%s::bigint IS NULL OR tp.profile_id = %s)
                         FOR UPDATE OF tw;
                         """,
-                        (plan_id, week_number),
+                        (plan_id, week_number, owner, owner),
                     )
                     week = cur.fetchone()
                     if not week:
@@ -919,132 +958,242 @@ class PostgresDal(PlanRepository):
         )
         return {"adjustment_id": adjustment_id, "created": created}
 
-    def apply_plan_backoff(
-        self,
-        week_start_date: date,
-        set_multiplier: float,
-        rir_increment: int,
-    ) -> None:
-        """Compatibility wrapper using a stable legacy adjustment identity."""
-
-        with self._get_cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, start_date, weeks
-                FROM training_plans
-                WHERE is_active = true
-                ORDER BY id DESC
-                LIMIT 1;
-                """
-            )
-            plan = cur.fetchone()
-            if not plan:
-                cur.execute(
-                    """
-                    SELECT id, start_date, weeks
-                    FROM training_plans
-                    WHERE start_date <= %s
-                    ORDER BY start_date DESC
-                    LIMIT 1;
-                    """,
-                    (week_start_date,),
-                )
-                plan = cur.fetchone()
-        if not plan:
-            log_utils.warn(
-                f"Skipped plan back-off: no plan matched week starting {week_start_date.isoformat()}."
-            )
-            return
-        week_number = ((week_start_date - plan["start_date"]).days // 7) + 1
-        if not (1 <= week_number <= plan["weeks"]):
-            log_utils.warn(
-                f"Skipped plan back-off: computed week {week_number} outside plan bounds for plan_id={plan['id']}."
-            )
-            return
-        rows = self.get_plan_week_rows(int(plan["id"]), week_number)
-        baseline = [
-            {
-                "workout_id": row.get("id"),
-                "baseline_sets": row.get("baseline_sets", row.get("sets")),
-                "baseline_rir": row.get("baseline_rir", row.get("rir")),
-            }
-            for row in rows
-        ]
-        baseline_hash = hashlib.sha256(
-            json.dumps(baseline, default=str, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-        source_hash = hashlib.sha256(
-            f"legacy:{week_start_date}:{set_multiplier}:{rir_increment}".encode("utf-8")
-        ).hexdigest()
-        self.apply_plan_adjustment(
-            plan_id=int(plan["id"]),
-            week_number=week_number,
-            week_start_date=week_start_date,
-            policy_version="legacy-apply-plan-backoff-v1",
-            source_data_hash=source_hash,
-            baseline_prescription_hash=baseline_hash,
-            set_multiplier=set_multiplier,
-            rir_increment=rir_increment,
-            source_summary={"legacy_call": True},
-            decision_payload={
-                "set_multiplier": set_multiplier,
-                "rir_increment": rir_increment,
-            },
-        )
-        """Perform apply plan backoff."""
-
-    # ----------------------------------------------
-    # --- Strength Test & Training Max Management ---
-    # ----------------------------------------------
-    def create_test_week_plan(self, start_date: date) -> Tuple[int, int]:
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=None) as cur:
-                try:
-                    conn.autocommit = False
-                    self._ensure_single_active_plan_invariant(cur)
-                    cur.execute("UPDATE training_plans SET is_active = false WHERE is_active = true;")
-                    cur.execute("INSERT INTO training_plans(start_date, weeks, is_active) VALUES (%s, 1, true) RETURNING id;", (start_date,))
-                    plan_id = cur.fetchone()[0]
-                    cur.execute("INSERT INTO training_plan_weeks(plan_id, week_number, is_test) VALUES (%s, 1, true) RETURNING id;", (plan_id,))
-                    week_id = cur.fetchone()[0]
-                    conn.commit()
-                    return plan_id, week_id
-                except Exception:
-                    conn.rollback()
-                    raise
-        """Perform create test week plan."""
-
     def get_latest_test_week(self) -> Optional[Dict[str, Any]]:
-        sql = "SELECT tw.id AS week_id, tw.week_number, tw.is_test, tp.id AS plan_id, tp.start_date, tp.weeks FROM training_plan_weeks tw JOIN training_plans tp ON tp.id = tw.plan_id WHERE tw.is_test = true ORDER BY tp.start_date DESC LIMIT 1;"
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+        sql = """
+            SELECT
+                tw.id AS week_id,
+                tw.week_number,
+                tw.is_test,
+                tp.id AS plan_id,
+                tp.start_date,
+                tp.weeks
+            FROM training_plan_weeks tw
+            JOIN training_plans tp ON tp.id = tw.plan_id
+            WHERE tw.is_test = true
+              AND tp.profile_id IS NULL
+            ORDER BY tp.start_date DESC, tp.id DESC
+            LIMIT 1;
+        """
         with self._get_cursor() as cur:
             cur.execute(sql)
             return cur.fetchone()
         """Perform get latest test week."""
 
-    def insert_strength_test_result(self, **kwargs) -> None:
-        sql = "INSERT INTO strength_test_result (plan_id, week_number, lift_code, test_date, test_reps, test_weight_kg, e1rm_kg, tm_kg) VALUES (%(plan_id)s, %(week_number)s, %(lift_code)s, %(test_date)s, %(test_reps)s, %(test_weight_kg)s, %(e1rm_kg)s, %(tm_kg)s) ON CONFLICT (plan_id, week_number, lift_code) DO UPDATE SET test_date = EXCLUDED.test_date, test_reps = EXCLUDED.test_reps, test_weight_kg = EXCLUDED.test_weight_kg, e1rm_kg = EXCLUDED.e1rm_kg, tm_kg = EXCLUDED.tm_kg;"
+    def get_strength_assessment_plan_context(
+        self,
+        plan_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Return authoritative episode/stage ownership for one assessment plan."""
+
+        sql = """
+            SELECT
+                tp.id AS plan_id,
+                tp.start_date,
+                tp.weeks,
+                count(tw.id) AS persisted_week_count,
+                min(tw.week_number) AS week_number,
+                bool_and(tw.is_test) AS is_test,
+                stage.id AS stage_id,
+                stage.episode_id,
+                stage.ordinal AS stage_ordinal,
+                stage.stage_kind,
+                stage.status AS stage_status,
+                tp.profile_id AS plan_profile_id,
+                episode.profile_id AS episode_profile_id,
+                episode.status AS episode_status
+            FROM training_plans AS tp
+            LEFT JOIN training_plan_weeks AS tw
+              ON tw.plan_id = tp.id
+            LEFT JOIN strength_episode_stages AS stage
+              ON stage.generated_training_plan_id = tp.id
+            LEFT JOIN strength_programme_episodes AS episode
+              ON episode.id = stage.episode_id
+            WHERE tp.id = %s
+            GROUP BY tp.id, stage.id, episode.id
+        """
         with self._get_cursor() as cur:
-            cur.execute(sql, kwargs)
-        """Perform insert strength test result."""
+            cur.execute(sql, (plan_id,))
+            return cur.fetchone()
+
+    def insert_strength_test_result(self, **kwargs) -> None:
+        """Idempotently persist legacy null-profile strength-test evidence."""
+        self._check_command_profile(None)
+
+        self._insert_strength_test_result(profile_id=None, values=kwargs)
+
+    def insert_profile_strength_test_result(
+        self,
+        *,
+        profile_id: int,
+        **kwargs: Any,
+    ) -> None:
+        """Idempotently persist strength-test evidence owned by one profile."""
+
+        if profile_id < 1:
+            raise ValueError("managed strength-test evidence requires a profile_id")
+        self._insert_strength_test_result(profile_id=profile_id, values=kwargs)
+
+    def _insert_strength_test_result(
+        self,
+        *,
+        profile_id: int | None,
+        values: Dict[str, Any],
+    ) -> None:
+        sql = """
+            INSERT INTO strength_test_result (
+                profile_id,
+                plan_id,
+                week_number,
+                lift_code,
+                test_date,
+                test_reps,
+                test_weight_kg,
+                e1rm_kg,
+                tm_kg
+            ) VALUES (
+                %(profile_id)s,
+                %(plan_id)s,
+                %(week_number)s,
+                %(lift_code)s,
+                %(test_date)s,
+                %(test_reps)s,
+                %(test_weight_kg)s,
+                %(e1rm_kg)s,
+                %(tm_kg)s
+            )
+            ON CONFLICT (plan_id, week_number, lift_code) DO UPDATE SET
+                test_date = EXCLUDED.test_date,
+                test_reps = EXCLUDED.test_reps,
+                test_weight_kg = EXCLUDED.test_weight_kg,
+                e1rm_kg = EXCLUDED.e1rm_kg,
+                tm_kg = EXCLUDED.tm_kg
+            WHERE strength_test_result.profile_id
+                  IS NOT DISTINCT FROM EXCLUDED.profile_id
+              AND strength_test_result.source_assessment_id IS NULL
+            RETURNING id
+        """
+        params = dict(values)
+        params["profile_id"] = profile_id
+        with self._get_cursor() as cur:
+            cur.execute(sql, params)
+            if cur.fetchone() is None:
+                raise ValueError(
+                    "strength-test result ownership conflicts with the existing row"
+                )
 
     def upsert_training_max(self, lift_code: str, tm_kg: float, measured_at: date, source: str) -> None:
-        sql = "INSERT INTO training_max (lift_code, tm_kg, source, measured_at) VALUES (%s, %s, %s, %s) ON CONFLICT (lift_code, measured_at) DO UPDATE SET tm_kg = EXCLUDED.tm_kg, source = EXCLUDED.source;"
+        """Idempotently persist one legacy null-profile training max."""
+        self._check_command_profile(None)
+
+        sql = """
+            INSERT INTO training_max (
+                profile_id, lift_code, tm_kg, source, measured_at
+            )
+            VALUES (NULL, %s, %s, %s, %s)
+            ON CONFLICT (lift_code, measured_at)
+                WHERE profile_id IS NULL
+            DO UPDATE SET
+                tm_kg = EXCLUDED.tm_kg,
+                source = EXCLUDED.source
+        """
         with self._get_cursor() as cur:
             cur.execute(sql, (lift_code, tm_kg, source, measured_at))
-        """Perform upsert training max."""
+
+    def upsert_profile_training_max(
+        self,
+        *,
+        profile_id: int,
+        lift_code: str,
+        tm_kg: float,
+        measured_at: date,
+        source: str,
+    ) -> None:
+        """Idempotently persist one profile-owned training max."""
+
+        if profile_id < 1:
+            raise ValueError("managed training-max writes require a profile_id")
+        sql = """
+            INSERT INTO training_max (
+                profile_id, lift_code, tm_kg, source, measured_at
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (profile_id, lift_code, measured_at)
+                WHERE profile_id IS NOT NULL
+            DO UPDATE SET
+                tm_kg = EXCLUDED.tm_kg,
+                source = EXCLUDED.source
+            WHERE training_max.source_assessment_id IS NULL
+            RETURNING id
+        """
+        with self._get_cursor() as cur:
+            cur.execute(
+                sql,
+                (profile_id, lift_code, tm_kg, source, measured_at),
+            )
+            if cur.fetchone() is None:
+                raise ValueError("Unverified write cannot replace source-owned evidence")
 
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
-        sql = "SELECT DISTINCT ON (lift_code) lift_code, tm_kg FROM training_max ORDER BY lift_code, measured_at DESC;"
+        """Return only the deterministic legacy null-profile training maxes."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+
+        sql = """
+            SELECT DISTINCT ON (lift_code) lift_code, tm_kg
+            FROM training_max
+            WHERE profile_id IS NULL
+            ORDER BY lift_code, measured_at DESC, id DESC
+        """
         out: Dict[str, Optional[float]] = {}
         with self._get_cursor() as cur:
             cur.execute(sql)
             for row in cur.fetchall():
                 out[row["lift_code"]] = row["tm_kg"]
         return out
-        """Perform get latest training maxes."""
+
+    def get_latest_training_maxes_for_profile(
+        self,
+        profile_id: int,
+    ) -> Dict[str, Optional[float]]:
+        """Return current source-verified owned maxima; no null-owned fallback."""
+
+        return {
+            str(row["lift_code"]): row["tm_kg"]
+            for row in self.get_training_max_evidence_for_profile(profile_id)
+        }
+
+    def get_latest_training_max_sources_for_profile(
+        self,
+        profile_id: int,
+    ) -> Dict[str, str]:
+        """Return the ownership source selected for each effective lift value."""
+
+        return {
+            str(row["lift_code"]): str(row["ownership_source"])
+            for row in self.get_training_max_evidence_for_profile(profile_id)
+        }
+
+    def get_training_max_evidence_for_profile(
+        self,
+        profile_id: int,
+    ) -> List[Dict[str, Any]]:
+        self._require_profile_id(profile_id)
+        from pete_e.infrastructure.wger_evidence_repository import (
+            PostgresWgerEvidenceRepository,
+        )
+
+        return PostgresWgerEvidenceRepository(self.pool).latest_training_max_rows(
+            profile_id
+        )
 
     def get_latest_training_max_date(self) -> Optional[date]:
-        sql = "SELECT MAX(measured_at) AS latest FROM training_max;"
+        """Return the latest date in legacy null-profile training-max history."""
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+
+        sql = "SELECT MAX(measured_at) AS latest FROM training_max WHERE profile_id IS NULL;"
         with self._get_cursor() as cur:
             cur.execute(sql)
             row = cur.fetchone()
@@ -1052,7 +1201,16 @@ class PostgresDal(PlanRepository):
                 return None
             latest = row["latest"]
             return latest.date() if isinstance(latest, datetime) else latest
-        """Perform get latest training max date."""
+
+    def get_latest_training_max_date_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[date]:
+        """Return the latest measurement date among the effective per-lift values."""
+
+        rows = self.get_training_max_evidence_for_profile(profile_id)
+        dates = [row["measured_at"] for row in rows if row.get("measured_at")]
+        return max(dates) if dates else None
     
     # ----------------------------------------------
     # --- Wger & Withings Log Management ---
@@ -1075,8 +1233,88 @@ class PostgresDal(PlanRepository):
         nerve_health_score_feet: Optional[float] = None,
         metabolic_age_years: Optional[float] = None,
     ) -> None:
+        """Persist into the NULL-owned lane for trusted legacy callers."""
+        self._check_command_profile(None)
+
+        self._save_withings_daily(
+            None,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg=fat_free_mass_kg,
+            fat_mass_kg=fat_mass_kg,
+            muscle_mass_kg=muscle_mass_kg,
+            water_mass_kg=water_mass_kg,
+            bone_mass_kg=bone_mass_kg,
+            visceral_fat_index=visceral_fat_index,
+            bmr_kcal_day=bmr_kcal_day,
+            nerve_health_score_feet=nerve_health_score_feet,
+            metabolic_age_years=metabolic_age_years,
+        )
+
+    def save_withings_daily_for_profile(
+        self,
+        profile_id: int | None,
+        day: date,
+        weight_kg: Optional[float],
+        body_fat_pct: Optional[float],
+        muscle_pct: Optional[float],
+        water_pct: Optional[float],
+        *,
+        fat_free_mass_kg: Optional[float] = None,
+        fat_mass_kg: Optional[float] = None,
+        muscle_mass_kg: Optional[float] = None,
+        water_mass_kg: Optional[float] = None,
+        bone_mass_kg: Optional[float] = None,
+        visceral_fat_index: Optional[float] = None,
+        bmr_kcal_day: Optional[float] = None,
+        nerve_health_score_feet: Optional[float] = None,
+        metabolic_age_years: Optional[float] = None,
+    ) -> None:
+        """Persist one Withings day into exactly the resolved ownership lane."""
+
+        self._save_withings_daily(
+            profile_id,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg=fat_free_mass_kg,
+            fat_mass_kg=fat_mass_kg,
+            muscle_mass_kg=muscle_mass_kg,
+            water_mass_kg=water_mass_kg,
+            bone_mass_kg=bone_mass_kg,
+            visceral_fat_index=visceral_fat_index,
+            bmr_kcal_day=bmr_kcal_day,
+            nerve_health_score_feet=nerve_health_score_feet,
+            metabolic_age_years=metabolic_age_years,
+        )
+
+    def _save_withings_daily(
+        self,
+        profile_id: int | None,
+        day: date,
+        weight_kg: Optional[float],
+        body_fat_pct: Optional[float],
+        muscle_pct: Optional[float],
+        water_pct: Optional[float],
+        *,
+        fat_free_mass_kg: Optional[float] = None,
+        fat_mass_kg: Optional[float] = None,
+        muscle_mass_kg: Optional[float] = None,
+        water_mass_kg: Optional[float] = None,
+        bone_mass_kg: Optional[float] = None,
+        visceral_fat_index: Optional[float] = None,
+        bmr_kcal_day: Optional[float] = None,
+        nerve_health_score_feet: Optional[float] = None,
+        metabolic_age_years: Optional[float] = None,
+    ) -> None:
         sql = """
             INSERT INTO withings_daily (
+                profile_id,
                 date,
                 weight_kg,
                 body_fat_pct,
@@ -1092,42 +1330,66 @@ class PostgresDal(PlanRepository):
                 nerve_health_score_feet,
                 metabolic_age_years
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (date) DO UPDATE SET
-                weight_kg = EXCLUDED.weight_kg,
-                body_fat_pct = EXCLUDED.body_fat_pct,
-                muscle_pct = EXCLUDED.muscle_pct,
-                water_pct = EXCLUDED.water_pct,
-                fat_free_mass_kg = EXCLUDED.fat_free_mass_kg,
-                fat_mass_kg = EXCLUDED.fat_mass_kg,
-                muscle_mass_kg = EXCLUDED.muscle_mass_kg,
-                water_mass_kg = EXCLUDED.water_mass_kg,
-                bone_mass_kg = EXCLUDED.bone_mass_kg,
-                visceral_fat_index = EXCLUDED.visceral_fat_index,
-                bmr_kcal_day = EXCLUDED.bmr_kcal_day,
-                nerve_health_score_feet = EXCLUDED.nerve_health_score_feet,
-                metabolic_age_years = EXCLUDED.metabolic_age_years;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT DO NOTHING
+            RETURNING health_record_id
         """
+        update_sql = """
+            UPDATE withings_daily
+               SET weight_kg = %s,
+                   body_fat_pct = %s,
+                   muscle_pct = %s,
+                   water_pct = %s,
+                   fat_free_mass_kg = %s,
+                   fat_mass_kg = %s,
+                   muscle_mass_kg = %s,
+                   water_mass_kg = %s,
+                   bone_mass_kg = %s,
+                   visceral_fat_index = %s,
+                   bmr_kcal_day = %s,
+                   nerve_health_score_feet = %s,
+                   metabolic_age_years = %s
+             WHERE profile_id IS NOT DISTINCT FROM %s
+               AND date = %s
+        """
+        values = (
+            profile_id,
+            day,
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg,
+            fat_mass_kg,
+            muscle_mass_kg,
+            water_mass_kg,
+            bone_mass_kg,
+            visceral_fat_index,
+            bmr_kcal_day,
+            nerve_health_score_feet,
+            metabolic_age_years,
+        )
+        update_values = (
+            weight_kg,
+            body_fat_pct,
+            muscle_pct,
+            water_pct,
+            fat_free_mass_kg,
+            fat_mass_kg,
+            muscle_mass_kg,
+            water_mass_kg,
+            bone_mass_kg,
+            visceral_fat_index,
+            bmr_kcal_day,
+            nerve_health_score_feet,
+            metabolic_age_years,
+            profile_id,
+            day,
+        )
         with self._get_cursor() as cur:
-            cur.execute(
-                sql,
-                (
-                    day,
-                    weight_kg,
-                    body_fat_pct,
-                    muscle_pct,
-                    water_pct,
-                    fat_free_mass_kg,
-                    fat_mass_kg,
-                    muscle_mass_kg,
-                    water_mass_kg,
-                    bone_mass_kg,
-                    visceral_fat_index,
-                    bmr_kcal_day,
-                    nerve_health_score_feet,
-                    metabolic_age_years,
-                ),
-            )
+            cur.execute(sql, values)
+            if cur.fetchone() is None:
+                cur.execute(update_sql, update_values)
         """Perform save withings daily."""
 
     @staticmethod
@@ -1146,11 +1408,39 @@ class PostgresDal(PlanRepository):
         day: date,
         measure_groups: List[Dict[str, Any]],
     ) -> None:
+        """Persist NULL-owned raw groups for trusted legacy callers."""
+        self._check_command_profile(None)
+
+        self._save_withings_measure_groups(None, day=day, measure_groups=measure_groups)
+
+    def save_withings_measure_groups_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: List[Dict[str, Any]],
+    ) -> None:
+        """Persist raw groups into exactly the resolved ownership lane."""
+
+        self._save_withings_measure_groups(
+            profile_id,
+            day=day,
+            measure_groups=measure_groups,
+        )
+
+    def _save_withings_measure_groups(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: List[Dict[str, Any]],
+    ) -> None:
         if not measure_groups:
             return
 
         sql_text = """
             INSERT INTO withings_measure_groups (
+                profile_id,
                 grpid,
                 day,
                 measured_at,
@@ -1166,30 +1456,37 @@ class PostgresDal(PlanRepository):
                 timezone_name,
                 raw_payload_json
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )
-            ON CONFLICT (grpid) DO UPDATE SET
-                day = EXCLUDED.day,
-                measured_at = EXCLUDED.measured_at,
-                created_at_source = EXCLUDED.created_at_source,
-                modified_at_source = EXCLUDED.modified_at_source,
-                category = EXCLUDED.category,
-                attrib = EXCLUDED.attrib,
-                comment = EXCLUDED.comment,
-                device_id = EXCLUDED.device_id,
-                hash_device_id = EXCLUDED.hash_device_id,
-                model = EXCLUDED.model,
-                model_id = EXCLUDED.model_id,
-                timezone_name = EXCLUDED.timezone_name,
-                raw_payload_json = EXCLUDED.raw_payload_json;
+            ON CONFLICT DO NOTHING;
+        """
+        update_sql = """
+            UPDATE withings_measure_groups
+               SET day = %s,
+                   measured_at = %s,
+                   created_at_source = %s,
+                   modified_at_source = %s,
+                   category = %s,
+                   attrib = %s,
+                   comment = %s,
+                   device_id = %s,
+                   hash_device_id = %s,
+                   model = %s,
+                   model_id = %s,
+                   timezone_name = %s,
+                   raw_payload_json = %s
+             WHERE profile_id IS NOT DISTINCT FROM %s
+               AND grpid = %s;
         """
         values: List[tuple[Any, ...]] = []
+        update_values: List[tuple[Any, ...]] = []
         for group in measure_groups:
             grpid = group.get("grpid")
             if grpid is None:
                 continue
             values.append(
                 (
+                    profile_id,
                     int(grpid),
                     day,
                     self._epoch_to_timestamp(group.get("date")),
@@ -1206,20 +1503,62 @@ class PostgresDal(PlanRepository):
                     Json(group),
                 )
             )
+            update_values.append(
+                (
+                    day,
+                    self._epoch_to_timestamp(group.get("date")),
+                    self._epoch_to_timestamp(group.get("created")),
+                    self._epoch_to_timestamp(group.get("modified")),
+                    group.get("category"),
+                    group.get("attrib"),
+                    group.get("comment"),
+                    group.get("deviceid"),
+                    group.get("hash_deviceid"),
+                    group.get("model"),
+                    group.get("modelid"),
+                    group.get("timezone"),
+                    Json(group),
+                    profile_id,
+                    int(grpid),
+                )
+            )
 
         if not values:
             return
 
         with self._get_cursor() as cur:
             cur.executemany(sql_text, values)
+            cur.executemany(update_sql, update_values)
         """Perform save withings measure groups."""
 
     def insert_nutrition_log(self, record: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
-        """Insert an immutable nutrition event, returning an existing row on duplicate."""
+        """Insert a null-owned nutrition event for trusted legacy callers."""
+
+        return self._insert_nutrition_log(record, profile_id=None)
+
+    def insert_nutrition_log_for_profile(
+        self,
+        profile_id: int | None,
+        record: Dict[str, Any],
+    ) -> tuple[Dict[str, Any], bool]:
+        """Insert a nutrition event into exactly the resolved ownership lane."""
+
+        return self._insert_nutrition_log(record, profile_id=profile_id)
+
+    def _insert_nutrition_log(
+        self,
+        record: Dict[str, Any],
+        *,
+        profile_id: int | None,
+    ) -> tuple[Dict[str, Any], bool]:
+        """Insert an event, returning only a duplicate from the same owner lane."""
+
+        self._check_command_profile(profile_id)
 
         sql_text = """
             WITH inserted AS (
                 INSERT INTO nutrition_log (
+                    profile_id,
                     client_event_id,
                     dedupe_fingerprint,
                     eaten_at,
@@ -1238,6 +1577,7 @@ class PostgresDal(PlanRepository):
                     notes,
                     raw_payload_json
                 ) VALUES (
+                    %(profile_id)s,
                     %(client_event_id)s,
                     %(dedupe_fingerprint)s,
                     %(eaten_at)s,
@@ -1265,6 +1605,7 @@ class PostgresDal(PlanRepository):
             SELECT nl.*, true AS duplicate
             FROM nutrition_log nl
             WHERE NOT EXISTS (SELECT 1 FROM inserted)
+              AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s
               AND (
                   nl.dedupe_fingerprint = %(dedupe_fingerprint)s
                   OR (
@@ -1276,6 +1617,7 @@ class PostgresDal(PlanRepository):
             LIMIT 1;
         """
         params = dict(record)
+        params["profile_id"] = profile_id
         params["raw_payload_json"] = Json(record.get("raw_payload_json") or {})
         with self._get_cursor() as cur:
             cur.execute(sql_text, params)
@@ -1290,9 +1632,25 @@ class PostgresDal(PlanRepository):
 
 
     def update_nutrition_log(self, log_id: int, patch: Dict[str, Any]) -> Dict[str, Any]:
+        return self.update_nutrition_log_for_profile(None, log_id, patch)
+
+    def update_nutrition_log_for_profile(
+        self,
+        profile_id: int | None,
+        log_id: int,
+        patch: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Lock and update only an exact owner match, including null-only maintenance."""
+
+        self._check_command_profile(profile_id)
+        ownership_sql = "id = %(id)s AND profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint"
+        params = {"id": log_id, "profile_id": profile_id}
         if not patch:
             with self._get_cursor() as cur:
-                cur.execute("SELECT * FROM nutrition_log WHERE id = %s", (log_id,))
+                cur.execute(
+                    f"SELECT * FROM nutrition_log WHERE {ownership_sql}",
+                    params,
+                )
                 row = cur.fetchone()
             if not row:
                 raise KeyError(log_id)
@@ -1302,32 +1660,49 @@ class PostgresDal(PlanRepository):
 
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
-                cur.execute("SELECT * FROM nutrition_log WHERE id = %s FOR UPDATE", (log_id,))
-                existing = cur.fetchone()
-                if not existing:
+                cur.execute(
+                    f"SELECT * FROM nutrition_log WHERE {ownership_sql} FOR UPDATE",
+                    params,
+                )
+                existing_row = cur.fetchone()
+                if not existing_row:
                     raise KeyError(log_id)
-                existing = dict(existing)
+                existing = dict(existing_row)
 
                 values = dict(existing)
                 values.update(patch)
                 calories = values.get("estimated_total_calories")
                 if calories is None:
-                    calories = (values["protein_g"] * 4) + (values["carbs_g"] * 4) + (values["fat_g"] * 9)
+                    calories = (
+                        (values["protein_g"] * 4)
+                        + (values["carbs_g"] * 4)
+                        + (values["fat_g"] * 9)
+                    )
                     if values.get("alcohol_g") is not None:
                         calories += values["alcohol_g"] * 7
                 values["calories_est"] = calories
 
                 set_fields = [
-                    "protein_g","carbs_g","fat_g","alcohol_g","fiber_g","estimated_total_calories",
-                    "calories_est","source","context","confidence","meal_label","notes","eaten_at","local_date"
+                    "protein_g", "carbs_g", "fat_g", "alcohol_g", "fiber_g",
+                    "estimated_total_calories", "calories_est", "source", "context",
+                    "confidence", "meal_label", "notes", "eaten_at", "local_date",
                 ]
                 set_sql = ", ".join(f"{field} = %({field})s" for field in set_fields)
                 values["id"] = log_id
+                values["profile_id"] = profile_id
                 cur.execute(
-                    f"UPDATE nutrition_log SET {set_sql}, updated_at = now() WHERE id = %(id)s RETURNING *",
+                    f"""
+                    UPDATE nutrition_log
+                    SET {set_sql}, updated_at = now()
+                    WHERE {ownership_sql}
+                    RETURNING *
+                    """,
                     values,
                 )
-                updated = dict(cur.fetchone())
+                updated_row = cur.fetchone()
+                if not updated_row:
+                    raise KeyError(log_id)
+                updated = dict(updated_row)
                 updated["previous_local_date"] = existing.get("local_date")
                 return updated
 
@@ -1338,19 +1713,30 @@ class PostgresDal(PlanRepository):
         start_date = valid_dates[0]
         end_date = valid_dates[-1]
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
 
     def get_nutrition_daily_summary(self, target_date: date) -> Dict[str, Any]:
-        """Return aggregate nutrition totals for one local date."""
+        """Settings-only adapter. Never aggregate across owners."""
+        return self.get_nutrition_daily_summary_for_profile(None, target_date)
 
+    def get_nutrition_daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+    ) -> Dict[str, Any]:
+        """Aggregate one ownership lane."""
+
+        self._check_command_profile(profile_id)
         sql_text = """
             WITH entries AS (
-                SELECT *
-                FROM nutrition_log
-                WHERE local_date = %s
+                SELECT nl.*
+                FROM nutrition_log AS nl
+                WHERE nl.local_date = %(target_date)s
+                  AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
             )
             SELECT
-                %s::date AS local_date,
+                %(target_date)s::date AS local_date,
                 COALESCE(SUM(protein_g), 0)::numeric AS protein_g,
                 COALESCE(SUM(carbs_g), 0)::numeric AS carbs_g,
                 COALESCE(SUM(fat_g), 0)::numeric AS fat_g,
@@ -1383,44 +1769,81 @@ class PostgresDal(PlanRepository):
                 MAX(created_at) AS last_logged_at
             FROM entries;
         """
+        params = {"profile_id": profile_id, "target_date": target_date}
         with self._get_cursor() as cur:
-            cur.execute(sql_text, (target_date, target_date))
+            cur.execute(sql_text, params)
             row = cur.fetchone() or {}
         return dict(row)
 
     def get_nutrition_logs(self, target_date: date, *, limit: int = 25) -> List[Dict[str, Any]]:
+        """Settings-only adapter. Never aggregate across owners."""
+        return self.get_nutrition_logs_for_profile(None, target_date, limit=limit)
+
+    def get_nutrition_logs_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+        *,
+        limit: int = 25,
+    ) -> List[Dict[str, Any]]:
+        """Return only logs in the resolved ownership lane."""
+
+        self._check_command_profile(profile_id)
         safe_limit = max(1, min(int(limit or 25), 100))
         sql_text = """
-            SELECT *
-            FROM nutrition_log
-            WHERE local_date = %s
-            ORDER BY eaten_at DESC, id DESC
-            LIMIT %s
+            SELECT nl.*
+            FROM nutrition_log AS nl
+            WHERE nl.local_date = %(target_date)s
+              AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+            ORDER BY nl.eaten_at DESC, nl.id DESC
+            LIMIT %(limit)s
         """
         with self._get_cursor() as cur:
-            cur.execute(sql_text, (target_date, safe_limit))
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "target_date": target_date,
+                    "limit": safe_limit,
+                },
+            )
             return [dict(row) for row in cur.fetchall()]
 
     def get_nutrition_daily_summaries(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
-        """Return one nutrition aggregate row per local date in the requested range."""
+        """Settings-only adapter. Never aggregate across owners."""
+        return self.get_nutrition_daily_summaries_for_profile(None, start_date, end_date)
 
+    def get_nutrition_daily_summaries_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+    ) -> List[Dict[str, Any]]:
+        """Return date aggregates within one resolved profile/default scope."""
+
+        self._check_command_profile(profile_id)
         sql_text = """
             WITH days AS (
-                SELECT generate_series(%s::date, %s::date, interval '1 day')::date AS local_date
+                SELECT generate_series(
+                    %(start_date)s::date,
+                    %(end_date)s::date,
+                    interval '1 day'
+                )::date AS local_date
             ),
             aggregates AS (
                 SELECT
-                    local_date,
-                    SUM(protein_g)::numeric AS protein_g,
-                    SUM(carbs_g)::numeric AS carbs_g,
-                    SUM(fat_g)::numeric AS fat_g,
-                    SUM(alcohol_g)::numeric AS alcohol_g,
-                    SUM(fiber_g)::numeric AS fiber_g,
-                    SUM(calories_est)::numeric AS calories_est,
+                    nl.local_date,
+                    SUM(nl.protein_g)::numeric AS protein_g,
+                    SUM(nl.carbs_g)::numeric AS carbs_g,
+                    SUM(nl.fat_g)::numeric AS fat_g,
+                    SUM(nl.alcohol_g)::numeric AS alcohol_g,
+                    SUM(nl.fiber_g)::numeric AS fiber_g,
+                    SUM(nl.calories_est)::numeric AS calories_est,
                     COUNT(*)::int AS meals_logged
-                FROM nutrition_log
-                WHERE local_date BETWEEN %s AND %s
-                GROUP BY local_date
+                FROM nutrition_log AS nl
+                WHERE nl.local_date BETWEEN %(start_date)s AND %(end_date)s
+                  AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+                GROUP BY nl.local_date
             )
             SELECT
                 days.local_date AS date,
@@ -1436,10 +1859,18 @@ class PostgresDal(PlanRepository):
             ORDER BY days.local_date ASC;
         """
         with self._get_cursor() as cur:
-            cur.execute(sql_text, (start_date, end_date, start_date, end_date))
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+            )
             return cur.fetchall()
 
     def save_wger_log(self, day: date, exercise_id: int, set_number: int, reps: int, weight_kg: Optional[float], rir: Optional[float]) -> None:
+        self._check_command_profile(None)
         sql = "INSERT INTO wger_logs (date, exercise_id, set_number, reps, weight_kg, rir) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (date, exercise_id, set_number) DO UPDATE SET reps = EXCLUDED.reps, weight_kg = EXCLUDED.weight_kg, rir = EXCLUDED.rir;"
         with self._get_cursor() as cur:
             cur.execute(sql, (day, exercise_id, set_number, reps, weight_kg, rir))
@@ -1472,66 +1903,68 @@ class PostgresDal(PlanRepository):
                 f"{missing_text}. Run the Wger catalogue sync first."
             )
 
-    def reconcile_wger_logs(
-        self,
-        *,
-        start_date: date,
-        end_date: date,
-        workout_sets: Sequence[WgerWorkoutSet],
-    ) -> int:
-        """Atomically replace one inclusive Wger source window."""
+    @staticmethod
+    def _require_wger_evidence_source(binding):
+        from pete_e.domain.provider_connection import ConnectionUnavailable
+        if binding is None or binding.provider != "wger" or not binding.legacy_default:
+            raise ConnectionUnavailable("Wger evidence requires the executable immutable source")
 
-        if start_date > end_date:
-            raise ValueError("start_date must be on or before end_date")
+    def reconcile_wger_logs(self, *, binding, import_id, start_date, end_date,
+                            workout_sets, omissions, raw_logs, exercise_uuids) -> int:
+        """Bound ingestion only; the caller holds its source lease across fetch/write."""
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        self._require_wger_evidence_source(binding)
+        return PostgresWgerEvidenceRepository(self.pool).reconcile(
+            binding=binding, import_id=import_id, start_date=start_date, end_date=end_date,
+            workout_sets=workout_sets, omissions=omissions, raw_logs=raw_logs, exercise_uuids=exercise_uuids,
+        )
 
-        exercise_ids = sorted({item.exercise_id for item in workout_sets})
-        values = [
-            (
-                item.day,
-                item.exercise_id,
-                item.set_number,
-                item.reps,
-                item.weight_kg,
-                item.rir,
-                item.source_id,
-                item.session_id,
-                item.performed_at,
-            )
-            for item in workout_sets
-        ]
-        insert_sql = """
-            INSERT INTO wger_logs (
-                date,
-                exercise_id,
-                set_number,
-                reps,
-                weight_kg,
-                rir,
-                wger_log_id,
-                wger_session_id,
-                performed_at
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+    def record_wger_import_failure(self, *, binding, start_date, end_date):
+        self._require_wger_evidence_source(binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        PostgresWgerEvidenceRepository(self.pool).failure(
+            binding=binding, start_date=start_date, end_date=end_date,
+        )
+
+    def wger_evidence_for_plan(self, plan_id, *, exercise_ids, start_date, end_date):
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).for_plan(
+            plan_id, exercise_ids=exercise_ids, start_date=start_date, end_date=end_date,
+        )
+
+    def persist_managed_strength_assessment(self, evidence, *, plan_id, week_number, results):
+        self._require_wger_evidence_source(evidence.binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).save_assessment(
+            evidence, plan_id=plan_id, week_number=week_number, results=results,
+        )
+
+    def persist_wger_calibration(self, evidence, *, plan_id, updates):
+        self._require_wger_evidence_source(evidence.binding)
+        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+        return PostgresWgerEvidenceRepository(self.pool).save_calibration(
+            evidence, plan_id=plan_id, updates=updates,
+        )
+
+    def load_lift_log(self, exercise_ids: List[int], start_date: Optional[date] = None, end_date: Optional[date] = None, *, profile_id: int | None = None) -> Dict[str, Any]:
+        """Explicit profile reads use only scoped evidence; omitted/null is retained legacy history.
+
+        Managed decisions must use wger_evidence_for_plan to retain the lease and
+        availability through their writes. This compatibility reader never unions owners.
         """
-
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                missing = self._missing_wger_exercise_ids(cur, exercise_ids)
-                if missing:
-                    missing_text = ", ".join(str(exercise_id) for exercise_id in missing)
-                    raise ValueError(
-                        "Wger catalogue is missing exercise id(s): "
-                        f"{missing_text}. Run the Wger catalogue sync first."
-                    )
-                cur.execute(
-                    "DELETE FROM wger_logs WHERE date BETWEEN %s AND %s;",
-                    (start_date, end_date),
+        if profile_id is not None:
+            from pete_e.infrastructure.connection_repository import PostgresConnectionRepository
+            from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
+            registry = PostgresConnectionRepository(self.pool)
+            binding = registry.select("wger", profile_id=profile_id)
+            with registry.lease(binding):
+                evidence = PostgresWgerEvidenceRepository(self.pool).read(
+                    binding, exercise_ids=exercise_ids,
+                    start_date=start_date, end_date=end_date or local_today(date.today),
                 )
-                if values:
-                    cur.executemany(insert_sql, values)
-        return len(values)
-
-    def load_lift_log(self, exercise_ids: List[int], start_date: Optional[date] = None, end_date: Optional[date] = None) -> Dict[str, Any]:
+                return evidence.lift_history()
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
         out: Dict[str, List[Dict[str, Any]]] = {}
         sql_parts = ["SELECT * FROM wger_logs WHERE exercise_id = ANY(%s)"]
         params: List[Any] = [exercise_ids]
@@ -1553,6 +1986,77 @@ class PostgresDal(PlanRepository):
     # ----------------------------------------------
     # --- Wger Catalog & Seeding ---
     # ----------------------------------------------
+    def seed_exercise_performance_metadata(self) -> None:
+        """Seed unknown UUID rules, preserving every existing reviewed value."""
+        with self._get_cursor() as cur:
+            cur.execute("""
+                INSERT INTO exercise_performance_metadata (exercise_uuid)
+                SELECT uuid FROM wger_exercise
+                ON CONFLICT (exercise_uuid) DO NOTHING
+            """)
+
+    def save_exercise_performance_metadata(self, metadata: ExercisePerformance) -> None:
+        """Store explicitly supplied catalog rules; never infer them from names.
+
+        This trusted DAL boundary is not a public edit API or ownership binding.
+        UUID rules may be curated before the exercise is present locally.
+        """
+        with self._get_cursor() as cur:
+            cur.execute("""
+                INSERT INTO exercise_performance_metadata (
+                    exercise_uuid, kind, performance_unit, load_unit, laterality,
+                    repetition_interpretation, metadata_source
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (exercise_uuid) DO UPDATE SET
+                    kind = EXCLUDED.kind,
+                    performance_unit = EXCLUDED.performance_unit,
+                    load_unit = EXCLUDED.load_unit,
+                    laterality = EXCLUDED.laterality,
+                    repetition_interpretation = EXCLUDED.repetition_interpretation,
+                    metadata_source = EXCLUDED.metadata_source
+            """, (
+                metadata.exercise_uuid, metadata.kind.value,
+                metadata.performance_unit.value, metadata.load_unit.value,
+                metadata.laterality.value, metadata.repetition_interpretation.value,
+                metadata.metadata_source,
+            ))
+
+    def generation_equipment(self, profile_id):
+        from pete_e.infrastructure.equipment_repository import read_inventory
+        with self.pool.connection() as conn:
+            return read_inventory(conn,profile_id)
+
+    def get_exercise_performance_metadata(
+        self, exercise_ids: Sequence[int]
+    ) -> Dict[int, ExercisePerformance]:
+        """Resolve current single-installation IDs through UUID, never by name.
+
+        Missing catalog IDs are absent from the result. A known catalog exercise
+        without rules gets explicit unknown metadata. DB failures propagate.
+        This lookup does not retrofit metadata onto historical plans or outcomes.
+        """
+        if not exercise_ids:
+            return {}
+        with self._get_cursor() as cur:
+            cur.execute("""
+                SELECT e.id, e.uuid, m.kind, m.performance_unit, m.load_unit,
+                       m.laterality, m.repetition_interpretation, m.metadata_source
+                FROM wger_exercise e
+                LEFT JOIN exercise_performance_metadata m ON m.exercise_uuid = e.uuid
+                WHERE e.id = ANY(%s)
+            """, (list(exercise_ids),))
+            rows = cur.fetchall()
+        return {
+            row["id"]: ExercisePerformance(
+                exercise_uuid=row["uuid"],
+                **({key: row[key] for key in (
+                    "kind", "performance_unit", "load_unit", "laterality",
+                    "repetition_interpretation", "metadata_source",
+                )} if row["kind"] is not None else {}),
+            )
+            for row in rows
+        }
+
     def upsert_wger_categories(self, categories: List[Dict[str, Any]]) -> None:
         rows = [
             {"id": item["id"], "name": item.get("name") or ""}
@@ -1837,35 +2341,273 @@ class PostgresDal(PlanRepository):
     # ----------------------------------------------
     # --- Metrics, Summaries & Views ---
     # ----------------------------------------------
-    def get_daily_summary(self, target_date: date) -> Optional[Dict[str, Any]]:
-        """Return the daily_summary row for a specific date."""
-        if not isinstance(target_date, date):
-            raise TypeError("target_date must be a date instance")
+    def get_health_history_for_profile(
+        self,
+        profile_id: int | None,
+        start_date: date,
+        end_date: date,
+        *,
+        timezone_name: str = "Europe/London",
+    ) -> List[Dict[str, Any]]:
+        """Derive health rows from exactly one authorized ownership scope.
 
-        sql = "SELECT * FROM daily_summary WHERE date = %s LIMIT 1;"
+        Filter each source before aggregation. Null only matches null.
+        """
+
+        command = current_target()
+        if command is not None and profile_id != command.profile_id:
+            raise ValueError("Command health profile mismatch")
+        if start_date > end_date:
+            return []
+        sql_text = """
+            WITH withings AS (
+                SELECT w.*
+                FROM withings_daily AS w
+                WHERE w.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+                  AND w.date BETWEEN %(start_date)s AND %(end_date)s
+            ),
+            apple_authorized AS (
+                SELECT
+                    dm.*,
+                    row_number() OVER (
+                        PARTITION BY dm.metric_id, dm.device_id, dm.date
+                        ORDER BY (dm.profile_id IS NOT NULL) DESC, dm.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailyMetric" AS dm
+                WHERE dm.date >= (%(start_date)s::timestamp AT TIME ZONE %(timezone_name)s)
+                  AND dm.date < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE %(timezone_name)s)
+                  AND dm.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+            ),
+            apple_metrics AS (
+                SELECT
+                    (dm.date AT TIME ZONE %(timezone_name)s)::date AS date,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'step_count') AS steps,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'apple_exercise_time')
+                        AS exercise_minutes,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'active_energy') * 0.239006
+                        AS calories_active,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'basal_energy_burned') * 0.239006
+                        AS calories_resting,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'apple_stand_time')
+                        AS stand_minutes,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'distance_walking_running') * 1000
+                        AS distance_m,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'flights_climbed')
+                        AS flights_climbed,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'respiratory_rate')
+                        AS respiratory_rate,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'walking_heart_rate_average')
+                        AS walking_hr_avg,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'blood_oxygen_saturation')
+                        AS blood_oxygen_saturation,
+                    AVG(dm.value) FILTER (
+                        WHERE mt.name = 'apple_sleeping_wrist_temperature'
+                    ) AS wrist_temperature,
+                    SUM(dm.value) FILTER (WHERE mt.name = 'time_in_daylight')
+                        AS time_in_daylight,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'cardio_recovery')
+                        AS cardio_recovery,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'resting_heart_rate')
+                        AS hr_resting,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'hrv_sdnn_ms') AS hrv_sdnn_ms,
+                    AVG(dm.value) FILTER (WHERE mt.name = 'vo2_max') AS vo2_max
+                FROM apple_authorized AS dm
+                JOIN "MetricType" AS mt ON mt.metric_id = dm.metric_id
+                WHERE dm.ownership_rank = 1
+                GROUP BY (dm.date AT TIME ZONE %(timezone_name)s)::date
+            ),
+            hr_authorized AS (
+                SELECT
+                    hr.*,
+                    row_number() OVER (
+                        PARTITION BY hr.device_id, hr.date
+                        ORDER BY (hr.profile_id IS NOT NULL) DESC, hr.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailyHeartRateSummary" AS hr
+                WHERE hr.date BETWEEN %(start_date)s AND %(end_date)s
+                  AND hr.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+            ),
+            heart_rate AS (
+                SELECT
+                    date,
+                    MIN(hr_min) AS hr_min,
+                    AVG(hr_avg) AS hr_avg,
+                    MAX(hr_max) AS hr_max
+                FROM hr_authorized
+                WHERE ownership_rank = 1
+                GROUP BY date
+            ),
+            sleep_authorized AS (
+                SELECT
+                    sleep.*,
+                    row_number() OVER (
+                        PARTITION BY sleep.device_id, sleep.date
+                        ORDER BY
+                            (sleep.profile_id IS NOT NULL) DESC,
+                            sleep.health_record_id DESC
+                    ) AS ownership_rank
+                FROM "DailySleepSummary" AS sleep
+                WHERE sleep.date BETWEEN %(start_date)s AND %(end_date)s
+                  AND sleep.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+            ),
+            sleep AS (
+                SELECT DISTINCT ON (date)
+                    date,
+                    total_sleep_hrs,
+                    core_hrs,
+                    deep_hrs,
+                    rem_hrs,
+                    awake_hrs
+                FROM sleep_authorized
+                WHERE ownership_rank = 1
+                ORDER BY date, total_sleep_hrs DESC, health_record_id DESC
+            ),
+            dates AS (
+                SELECT date FROM withings
+                UNION SELECT date FROM apple_metrics
+                UNION SELECT date FROM heart_rate
+                UNION SELECT date FROM sleep
+            )
+            SELECT
+                dates.date,
+                w.weight_kg,
+                w.body_fat_pct,
+                w.muscle_pct,
+                w.water_pct,
+                w.fat_free_mass_kg,
+                w.fat_mass_kg,
+                w.muscle_mass_kg,
+                w.water_mass_kg,
+                w.bone_mass_kg,
+                w.visceral_fat_index,
+                w.bmr_kcal_day,
+                w.nerve_health_score_feet,
+                w.metabolic_age_years,
+                am.steps,
+                am.exercise_minutes,
+                am.calories_active,
+                am.calories_resting,
+                am.stand_minutes,
+                am.distance_m,
+                am.flights_climbed,
+                am.respiratory_rate,
+                am.walking_hr_avg,
+                am.blood_oxygen_saturation,
+                am.wrist_temperature,
+                am.time_in_daylight,
+                am.cardio_recovery,
+                am.hr_resting,
+                am.hrv_sdnn_ms,
+                am.vo2_max,
+                hr.hr_avg,
+                hr.hr_max,
+                hr.hr_min,
+                (sleep.total_sleep_hrs * 60)::numeric AS sleep_total_minutes,
+                ((sleep.core_hrs + sleep.deep_hrs + sleep.rem_hrs) * 60)::numeric
+                    AS sleep_asleep_minutes,
+                (sleep.rem_hrs * 60)::numeric AS sleep_rem_minutes,
+                (sleep.deep_hrs * 60)::numeric AS sleep_deep_minutes,
+                (sleep.core_hrs * 60)::numeric AS sleep_core_minutes,
+                (sleep.awake_hrs * 60)::numeric AS sleep_awake_minutes
+            FROM dates
+            LEFT JOIN withings AS w USING (date)
+            LEFT JOIN apple_metrics AS am USING (date)
+            LEFT JOIN heart_rate AS hr USING (date)
+            LEFT JOIN sleep USING (date)
+            ORDER BY dates.date ASC;
+        """
         with self._get_cursor() as cur:
-            cur.execute(sql, (target_date,))
-            row = cur.fetchone()
+            cur.execute(
+                sql_text,
+                {
+                    "profile_id": profile_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "timezone_name": timezone_name,
+                },
+            )
+            return [dict(row) for row in cur.fetchall()]
 
-        if not row:
-            return None
-        return dict(row)
+    def get_strength_facts_for_profile(self, profile_id, *, start_date, end_date):
+        from pete_e.infrastructure.scoped_strength_repository import (
+            ScopedStrengthRepository,
+        )
 
-    def get_historical_data(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM daily_summary WHERE date BETWEEN %s AND %s ORDER BY date ASC;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (start_date, end_date))
-            return cur.fetchall()
-        """Perform get historical data."""
+        return ScopedStrengthRepository(self.pool).facts(
+            profile_id, start_date, end_date
+        )
+
+    def get_strength_history_for_profile(
+        self, profile_id, start_date, end_date, *, timezone_name
+    ):
+        from pete_e.infrastructure.scoped_strength_repository import (
+            ScopedStrengthRepository,
+        )
+
+        return ScopedStrengthRepository(self.pool).history(
+            profile_id, start_date, end_date, timezone_name=timezone_name
+        )
 
     def get_data_for_validation(self, week_start: date) -> Dict[str, Any]:
-        """Return all historical, planned, and actual data required for validation."""
+        """Return validation data for the null-profile legacy plan lane."""
 
+        if current_target() is not None:
+            raise ValueError("Explicit profile commands cannot read global personal facts")
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=None,
+            plan_id=None,
+        )
+
+    def get_data_for_validation_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        """Return validation data selected from exactly one profile plan lane."""
+
+        self._require_profile_id(profile_id)
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=profile_id,
+            plan_id=None,
+        )
+
+    def get_data_for_validation_for_plan(
+        self,
+        plan_id: int,
+        week_start: date,
+    ) -> Dict[str, Any]:
+        """Return scoped training comparisons for exactly one persisted plan."""
+
+        owner = self.get_plan_owner(plan_id)
+        if owner is None:
+            raise ValueError("plan is unavailable")
+        raw_profile_id = owner.get("profile_id")
+        profile_id = int(raw_profile_id) if raw_profile_id is not None else None
+        return self._get_data_for_validation(
+            week_start,
+            profile_id=profile_id,
+            plan_id=plan_id,
+        )
+
+    def _get_data_for_validation(
+        self,
+        week_start: date,
+        *,
+        profile_id: int | None,
+        plan_id: int | None,
+    ) -> Dict[str, Any]:
+        """Select the plan before obtaining source-owned training comparisons.
+
+        Health is deliberately absent here. ``ValidationService`` adds it from
+        the profile-scoped source boundary after the plan owner is known.
+        """
+
+        self._check_command_profile(profile_id)
         if not isinstance(week_start, date):
             raise TypeError("week_start must be a date instance")
 
-        observation_end = week_start - timedelta(days=1)
-        baseline_start = observation_end - timedelta(days=MAX_BASELINE_WINDOW_DAYS - 1)
         previous_week_start = week_start - timedelta(days=7)
         previous_week_end = week_start - timedelta(days=1)
 
@@ -1873,14 +2615,21 @@ class PostgresDal(PlanRepository):
             WITH candidate_plan AS (
                 SELECT id, start_date, weeks
                 FROM training_plans
-                WHERE is_active = TRUE
+                WHERE profile_id IS NOT DISTINCT FROM %(profile_id)s
+                  AND (
+                      (%(plan_id)s IS NULL AND is_active = TRUE)
+                      OR id = %(plan_id)s
+                  )
                 ORDER BY id DESC
                 LIMIT 1
             ),
             fallback_plan AS (
                 SELECT id, start_date, weeks
                 FROM training_plans
-                WHERE start_date = %(week_start)s
+                WHERE %(plan_id)s IS NULL
+                  AND %(profile_id)s IS NULL
+                  AND start_date = %(week_start)s
+                  AND profile_id IS NULL
                 ORDER BY id DESC
                 LIMIT 1
             ),
@@ -1904,41 +2653,18 @@ class PostgresDal(PlanRepository):
                     %(previous_week_start)s::date AS prior_week_start,
                     %(previous_week_end)s::date AS prior_week_end
                 FROM selected_plan sp
-            ),
-            historical AS (
-                SELECT ds.*
-                FROM daily_summary ds
-                WHERE ds.date BETWEEN %(baseline_start)s AND %(observation_end)s
-                ORDER BY ds.date ASC
-            ),
-            planned AS (
-                SELECT pmv.*
-                FROM plan_context pc
-                JOIN plan_muscle_volume pmv
-                  ON pmv.plan_id = pc.plan_id
-                 AND pmv.week_number = pc.prior_week_number
-                WHERE pc.prior_week_number > 0
-                ORDER BY pmv.muscle_id
-            ),
-            actual AS (
-                SELECT amv.*
-                FROM plan_context pc
-                JOIN actual_muscle_volume amv
-                  ON amv.date BETWEEN %(previous_week_start)s AND %(previous_week_end)s
-                WHERE pc.prior_week_number > 0
-                ORDER BY amv.date, amv.muscle_id
             )
             SELECT
-                COALESCE((SELECT json_agg(h) FROM historical h), '[]'::json) AS historical_rows,
-                COALESCE((SELECT json_agg(p) FROM planned p), '[]'::json) AS planned_rows,
-                COALESCE((SELECT json_agg(a) FROM actual a), '[]'::json) AS actual_rows,
+                '[]'::json AS historical_rows,
+                '[]'::json AS planned_rows,
+                '[]'::json AS actual_rows,
                 (SELECT row_to_json(pc) FROM plan_context pc) AS plan
         """
 
         params = {
+            "profile_id": profile_id,
+            "plan_id": plan_id,
             "week_start": week_start,
-            "baseline_start": baseline_start,
-            "observation_end": observation_end,
             "previous_week_start": previous_week_start,
             "previous_week_end": previous_week_end,
         }
@@ -1995,31 +2721,61 @@ class PostgresDal(PlanRepository):
                     except ValueError:
                         continue
 
+        strength = {
+            "status": "unavailable",
+            "reason": "legacy_plan_has_no_source_authority",
+        }
+        planned_rows, actual_rows = [], []
+        if profile_id is not None and isinstance(plan_info, dict):
+            from pete_e.infrastructure.scoped_strength_repository import (
+                ScopedStrengthRepository,
+            )
+
+            strength = ScopedStrengthRepository(self.pool).comparison(
+                profile_id, plan_info["plan_id"], previous_week_start, previous_week_end
+            )
+            if strength["status"] == "available":
+                planned_rows, actual_rows = (
+                    strength["planned_rows"],
+                    strength["actual_rows"],
+                )
         return {
             "plan": plan_info,
+            "strength_evidence": strength,
             "historical_rows": historical_rows,
             "planned_rows": planned_rows,
             "actual_rows": actual_rows,
         }
 
-    def get_historical_metrics(self, days: int) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM daily_summary ORDER BY date DESC LIMIT %s;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (days,))
-            return list(reversed(cur.fetchall()))
-        """Perform get historical metrics."""
-
-    def get_recent_running_workouts(
+    def get_recent_running_workouts_for_profile(
         self,
+        profile_id: int | None,
         *,
         days: int = 180,
         end_date: date | None = None,
     ) -> List[Dict[str, Any]]:
-        """Return recent Apple workouts that are explicitly running sessions."""
+        """Return Apple running sessions from one authorized ownership scope.
 
-        resolved_end = end_date or date.today()
+        Each owner is independent of default selection. Apple workout UUID
+        is the source natural identity, so distinct same-day sessions remain
+        distinct and an exact identity can be returned at most once.
+        """
+
+        self._check_command_profile(profile_id)
+        resolved_end = end_date or local_today(date.today)
         resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
         sql = """
+            WITH authorized_workouts AS (
+                SELECT
+                    w.*,
+                    row_number() OVER (
+                        PARTITION BY w.workout_id
+                        ORDER BY (w.profile_id IS NOT NULL) DESC
+                    ) AS ownership_rank
+                FROM "Workout" AS w
+                WHERE w.start_time::date BETWEEN %(start_date)s AND %(end_date)s
+                  AND w.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+            )
             SELECT
                 w.workout_id,
                 w.start_time::date AS workout_date,
@@ -2035,10 +2791,10 @@ class PostgresDal(PlanRepository):
                 ROUND(avg(hr.hr_avg)::numeric, 1) AS avg_hr,
                 max(hr.hr_max) AS max_hr,
                 ROUND(w.elevation_gain_m::numeric, 1) AS elevation_gain_m
-            FROM "Workout" w
-            JOIN "WorkoutType" wt ON wt.type_id = w.type_id
-            LEFT JOIN "WorkoutHeartRate" hr ON hr.workout_id = w.workout_id
-            WHERE w.start_time::date BETWEEN %s AND %s
+            FROM authorized_workouts AS w
+            JOIN "WorkoutType" AS wt ON wt.type_id = w.type_id
+            LEFT JOIN "WorkoutHeartRate" AS hr ON hr.workout_id = w.workout_id
+            WHERE w.ownership_rank = 1
               AND w.total_distance_km IS NOT NULL
               AND w.total_distance_km > 0
               AND (
@@ -2052,45 +2808,18 @@ class PostgresDal(PlanRepository):
                 w.duration_sec,
                 w.total_distance_km,
                 w.elevation_gain_m
-            ORDER BY w.start_time DESC;
+            ORDER BY w.start_time DESC, w.workout_id;
         """
         with self._get_cursor() as cur:
-            cur.execute(sql, (resolved_start, resolved_end))
+            cur.execute(
+                sql,
+                {
+                    "profile_id": profile_id,
+                    "start_date": resolved_start,
+                    "end_date": resolved_end,
+                },
+            )
             return cur.fetchall()
-
-    def get_recent_strength_workouts(
-        self,
-        *,
-        days: int = 14,
-        end_date: date | None = None,
-    ) -> List[Dict[str, Any]]:
-        """Return recent strength logs grouped by day and exercise."""
-
-        resolved_end = end_date or date.today()
-        resolved_start = resolved_end - timedelta(days=max(1, days) - 1)
-        sql = """
-            SELECT
-                wl.date AS workout_date,
-                wl.exercise_id,
-                ex.name AS exercise_name,
-                COUNT(*)::int AS sets,
-                SUM(wl.reps)::int AS reps,
-                ROUND(SUM(COALESCE(wl.weight_kg, 0) * wl.reps)::numeric, 1) AS volume_kg,
-                ROUND(MAX(wl.weight_kg)::numeric, 1) AS top_weight_kg,
-                ROUND(AVG(wl.rir)::numeric, 1) AS avg_rir
-            FROM wger_logs wl
-            LEFT JOIN wger_exercise ex ON ex.id = wl.exercise_id
-            WHERE wl.date BETWEEN %s AND %s
-            GROUP BY wl.date, wl.exercise_id, ex.name
-            ORDER BY wl.date DESC, volume_kg DESC NULLS LAST, wl.exercise_id;
-        """
-        with self._get_cursor() as cur:
-            cur.execute(sql, (resolved_start, resolved_end))
-            return cur.fetchall()
-
-    def get_metrics_overview(self, target_date: date) -> Tuple[List[str], List[Tuple[Any, ...]]]:
-        return self._call_function("sp_metrics_overview", target_date)
-        """Perform get metrics overview."""
 
     def record_coach_voice_payload(
         self,
@@ -2143,78 +2872,35 @@ class PostgresDal(PlanRepository):
         """Perform record coach voice payload."""
     
     def refresh_daily_summary(self, days: int = 7) -> None:
-        start_date = date.today() - timedelta(days=days)
-        end_date = date.today()
+        end_date = local_today(date.today)
+        start_date = end_date - timedelta(days=days)
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
-        with self._get_cursor() as cur:
             cur.execute("SELECT sp_upsert_body_age_range(%s, %s, %s);", (start_date, end_date, settings.USER_DATE_OF_BIRTH))
-        with self._get_cursor() as cur:
             cur.execute("SELECT sp_refresh_daily_summary(%s, %s);", (start_date, end_date))
         log_utils.info(f"Refreshed body_age_daily and daily_summary for last {days} days.")
         """Perform refresh daily summary."""
 
-    def get_plan_muscle_volume(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM plan_muscle_volume WHERE plan_id = %s AND week_number = %s;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id, week_number))
-            return cur.fetchall()
-        """Perform get plan muscle volume."""
-
-    def get_actual_muscle_volume(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
-        sql = "SELECT * FROM actual_muscle_volume WHERE date BETWEEN %s AND %s;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (start_date, end_date))
-            return cur.fetchall()
-        """Perform get actual muscle volume."""
 
     def refresh_plan_view(self) -> None:
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW plan_muscle_volume;")
         """Perform refresh plan view."""
     
     def refresh_actual_view(self) -> None:
         with self._get_cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW actual_muscle_volume;")
         """Perform refresh actual view."""
 
     # ----------------------------------------------
     # --- Export & Validation Logging ---
     # ----------------------------------------------
-    def was_week_exported(self, plan_id: int, week_number: int) -> bool:
-        sql = "SELECT 1 FROM wger_export_log WHERE plan_id = %s AND week_number = %s LIMIT 1;"
-        with self._get_cursor(use_dict_row=False) as cur:
-            cur.execute(sql, (plan_id, week_number))
-            return cur.fetchone() is not None
-        """Perform was week exported."""
-
-    def record_wger_export(self, plan_id: int, week_number: int, payload: Dict[str, Any], response: Optional[Dict[str, Any]] = None, routine_id: Optional[int] = None):
-        body = json.dumps(payload, sort_keys=True)
-        checksum = hashlib.sha1(f"{plan_id}:{week_number}:{body}".encode("utf-8")).hexdigest()
-        sql = "INSERT INTO wger_export_log(plan_id, week_number, payload_json, response_json, checksum, routine_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (plan_id, week_number, checksum) DO NOTHING;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id, week_number, Json(payload), Json(response or {}), checksum, routine_id))
-        """Perform record wger export."""
-    
+    # Historical wger_export_log rows are retained by migration only. Operational
+    # exports use PostgresWgerExportRepository; unscoped skip/write ports are retired.
     def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
         # This was just a log message, so we'll keep it that way.
         log_utils.info(f"[VALIDATION] {tag}: {adjustments}")
         """Perform save validation log."""
-    def _call_function(self, function_name: str, *params: Any) -> Tuple[List[str], List[Tuple[Any, ...]]]:
-        """Execute a SQL function and return column names and rows."""
-        with self._get_cursor(use_dict_row=False) as cur:
-            if params:
-                placeholders = sql.SQL(", ").join(sql.Placeholder() for _ in params)
-                stmt = sql.SQL("SELECT * FROM {function_name}({params});").format(
-                    function_name=sql.Identifier(function_name),
-                    params=placeholders,
-                )
-            else:
-                stmt = sql.SQL("SELECT * FROM {function_name}();").format(
-                    function_name=sql.Identifier(function_name)
-                )
-
-            cur.execute(stmt, params)
-            rows = cur.fetchall()
-            columns = [desc[0] for desc in cur.description]
-        return columns, rows

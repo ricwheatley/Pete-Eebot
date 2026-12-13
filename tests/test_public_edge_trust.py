@@ -118,10 +118,10 @@ def test_repeated_public_readyz_never_constructs_external_clients(
     monkeypatch.setattr(status_checks, "inspect_database", inspect_database)
     monkeypatch.setattr(status_checks, "get_database_url", lambda: "postgresql://local/readiness")
     for name in (
-        "AppleDropboxClient",
-        "WithingsClient",
+        "provide_apple_dropbox_client",
+        "provide_withings_client",
         "TelegramClient",
-        "WgerClient",
+        "provide_wger_client",
         "OllamaChatClient",
     ):
         monkeypatch.setattr(status_checks, name, external_client)

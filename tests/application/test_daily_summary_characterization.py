@@ -55,6 +55,14 @@ class _SnapshotDal:
     def get_nutrition_daily_summary(self, target: date):
         return {"meals_logged": 0}
 
+    def get_health_history_for_profile(self, profile_id, start, end, **kwargs):
+        rows: dict[date, dict[str, object]] = {}
+        for source_row in [*self.history, *self.metrics]:
+            row_date = source_row["date"]
+            if start <= row_date <= end:
+                rows.setdefault(row_date, {"date": row_date}).update(source_row)
+        return [rows[key] for key in sorted(rows)]
+
 
 class _Narrative:
     def build_daily_narrative(self, payload: dict[str, object]) -> str:
@@ -81,7 +89,7 @@ def _production_orchestrator(dal: object) -> Orchestrator:
         orchestrator,
     )
     orchestrator._build_nutrition_summary_line = MethodType(
-        lambda self, target: None,
+        lambda self, target, *, profile_id: None,
         orchestrator,
     )
     return orchestrator
@@ -184,9 +192,9 @@ def test_default_yesterday_and_explicit_target_are_loaded_in_production_path(
             return cls(2026, 8, 24)
 
     class _Dal:
-        def get_metrics_overview(self, target: date):
-            requested.append(target)
-            return [], []
+        def get_health_history_for_profile(self, profile_id, start, end, **kwargs):
+            requested.append(end)
+            return []
 
         def get_nutrition_daily_summary(self, target: date):
             return {}

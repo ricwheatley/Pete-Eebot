@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pete_e.domain.command_target import local_today
+
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict
@@ -26,9 +28,17 @@ class TrainerMessageWorkflow:
         return self.build_message_context(message_date).fallback_message
 
     def build_message_context(self, message_date: date | None = None) -> TrainerMessageContext:
-        target = message_date or date.today()
+        target = message_date or local_today(date.today)
         try:
-            metrics = metrics_service.get_metrics_overview(self.dal, reference_date=target)
+            from pete_e.application.composition import provide_profile_service
+            from pete_e.application.profile_health import ProfileHealthReader
+            from pete_e.domain.auth import trusted_profile_reader
+
+            profile = provide_profile_service(dal=self.dal).resolve_profile(
+                principal=trusted_profile_reader("trainer-message")
+            )
+            reader = ProfileHealthReader(self.dal, profile, target_date=target)
+            metrics = metrics_service.get_metrics_overview(reader, reference_date=target)
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover

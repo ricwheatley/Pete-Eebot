@@ -105,6 +105,22 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20260822_trust_public_edge.sql",
         "pete_e/migrations/20260823_restore_wger_workout_ingest.sql",
         "pete_e/migrations/20260825_require_percentage_targets.sql",
+        "pete_e/migrations/20260831_add_profile_running_goals.sql",
+        "pete_e/migrations/20260902_add_strength_programme_episodes.sql",
+        "pete_e/migrations/20260902_profile_scope_strength_evidence.sql",
+        "pete_e/migrations/20260903_profile_scope_training_plans.sql",
+        "pete_e/migrations/20260904_profile_scope_nutrition_logs.sql",
+        "pete_e/migrations/20260905_profile_scope_health_sources.sql",
+        "pete_e/migrations/20260906_profile_scope_structured_running.sql",
+        "pete_e/migrations/20260906_w02_exercise_performance.sql",
+        "pete_e/migrations/20260907_profile_provider_connections.sql",
+        "pete_e/migrations/20260907_wger_connection_exports.sql",
+        "pete_e/migrations/20260908_wger_owned_evidence.sql",
+        "pete_e/migrations/20260909_scoped_strength_completion.sql",
+        "pete_e/migrations/20260910_explicit_profile_commands.sql",
+        "pete_e/migrations/20261213_profile_equipment.sql",
+        "pete_e/migrations/20261213_w04_performance.sql",
+        "pete_e/migrations/20261213_w05_rest.sql",
     }
     assert required <= members, sorted(required - members)
 
@@ -331,10 +347,10 @@ assert (files('pete_e') / 'migrations' / 'manifest.json').is_file()
 assert settings.phrases_path.is_file()
 assert len(load_phrases()) > 100
 assert CRON_CSV.is_file()
-assert 'pete morning-report --send' in build_crontab_from_csv()
+assert 'pete profile-jobs scheduled daily' in build_crontab_from_csv()
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
-assert head_revision() == '20260825_require_percentage_targets'
+assert head_revision() == "20261213_w05_rest"
 
 schema = app.openapi()
 assert schema['info']['title'] == 'Pete-Eebot API'

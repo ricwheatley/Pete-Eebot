@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 from typing import Any, Dict, List
 
 import pytest
 
+from pete_e.application.exceptions import ConflictError
 from pete_e.application.services import PlanService
 from pete_e.domain.plan_factory import PlanFactory
 from pete_e.domain import schedule_rules
@@ -155,6 +157,55 @@ def test_plan_service_persists_full_plan(monkeypatch: pytest.MonkeyPatch) -> Non
     """Perform test plan service persists full plan."""
 
 
+def test_managed_plan_save_requires_context_owner_and_uses_profile_sibling() -> None:
+    class StubDal(StubPlanRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.legacy_calls = 0
+            self.profile_calls: list[tuple[int, Dict[str, Any]]] = []
+
+        def save_full_plan(self, plan_dict: Dict[str, Any]) -> int:
+            self.legacy_calls += 1
+            return 1
+
+        def save_full_plan_for_profile(
+            self,
+            profile_id: int,
+            plan_dict: Dict[str, Any],
+        ) -> int:
+            self.profile_calls.append((profile_id, plan_dict))
+            return 73
+
+    dal = StubDal()
+    service = PlanService(dal=dal)
+    matching = SimpleNamespace(athlete_ref=SimpleNamespace(profile_id=41))
+
+    assert (
+        service._save_plan(  # noqa: SLF001 - focused application-boundary proof
+            {"plan_weeks": []},
+            context=matching,
+            managed_profile_id=41,
+        )
+        == 73
+    )
+    assert dal.profile_calls == [(41, {"plan_weeks": []})]
+    assert dal.legacy_calls == 0
+
+    with pytest.raises(ConflictError, match="explicit owned generation target"):
+        service._save_plan({}, context=matching, managed_profile_id=None)
+    assert dal.legacy_calls == 0
+
+    mismatched = SimpleNamespace(athlete_ref=SimpleNamespace(profile_id=42))
+    with pytest.raises(ConflictError) as conflict:
+        service._save_plan(  # noqa: SLF001 - focused application-boundary proof
+            {"plan_weeks": []},
+            context=mismatched,
+            managed_profile_id=41,
+        )
+    assert conflict.value.code == "managed_strength_profile_conflict"
+    assert len(dal.profile_calls) == 1
+
+
 def test_plan_service_refuses_to_persist_when_a_training_max_is_missing() -> None:
     class StubDal(StubPlanRepository):
         def __init__(self) -> None:
@@ -180,6 +231,9 @@ def test_plan_service_refuses_to_persist_when_a_training_max_is_missing() -> Non
 
 def test_plan_service_repairs_missing_percentage_targets_as_one_bulk_update() -> None:
     class RepairDal(StubPlanRepository):
+        def get_plan_owner(self, plan_id):
+            return {"profile_id": None}
+
         def __init__(self) -> None:
             super().__init__()
             self.updates: list[dict[str, Any]] = []
@@ -234,6 +288,9 @@ def test_plan_service_repairs_missing_percentage_targets_as_one_bulk_update() ->
 
 def test_plan_service_does_not_write_a_partial_target_repair() -> None:
     class InvalidRepairDal(StubPlanRepository):
+        def get_plan_owner(self, plan_id):
+            return {"profile_id": None}
+
         def __init__(self) -> None:
             super().__init__()
             self.updates: list[dict[str, Any]] = []

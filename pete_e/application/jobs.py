@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextvars
+from contextlib import contextmanager
 import concurrent.futures
 from datetime import datetime, timedelta, timezone
 import os
@@ -18,6 +19,7 @@ from pete_e.application import alerts
 from pete_e.application.concurrency_guard import OperationInProgress, high_risk_operation_guard
 from pete_e import observability
 from pete_e.domain.auth import AuthUser
+from pete_e.domain.command_target import current_target
 from pete_e.domain.jobs import (
     ApplicationJob,
     CommandHistoryEntry,
@@ -392,16 +394,45 @@ class ApplicationJobService:
         auth_scheme: str | None = None,
     ) -> ApplicationJob:
         self._ensure_open()
+        target = current_target()
+        target_fields = {"command_target_id": target.id} if target else {}
         return self.repository.create(
             job_id=job_id,
             operation=operation,
-            requester_user_id=requester.id if requester is not None else None,
-            requester_username=requester.username if requester is not None else None,
+            requester_user_id=requester.id if requester is not None else (target.actor.get("user_id") if target else None),
+            requester_username=requester.username if requester is not None else (target.actor.get("username") if target else None),
             auth_scheme=auth_scheme,
             request_id=request_id,
             correlation_id=correlation_id,
             request_summary=safe_summary(request_summary),
+            **target_fields,
         )
+
+    @contextmanager
+    def _execution(self, claim, *, subprocess_worker=False):
+        if claim.command_target_id:
+            from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+            if subprocess_worker:
+                # The child acquires the non-expiring barrier itself, so parent death
+                # cannot expose a still-running child to another recovered worker.
+                CommandTargetRepository(pool=self.repository.pool).authorize_execution(claim.command_target_id)
+                self._reject_completed_target(claim.command_target_id)
+                yield
+                return
+            repository = CommandTargetRepository(pool=self.repository.pool)
+            with repository.execution(claim.command_target_id):
+                repository.require_live_claim(claim.command_target_id, claim.id, claim.ownership_token)
+                self._reject_completed_target(claim.command_target_id)
+                yield
+        else:
+            # Genuine shared maintenance/deployment work retains installation exclusion.
+            pool = getattr(self.repository, "pool", None)
+            if pool is None:
+                yield
+            else:
+                with pool.connection() as conn:
+                    conn.execute("SELECT pg_advisory_xact_lock(1600160016)")
+                    yield
 
     def _claim_job(self, job: ApplicationJob) -> ApplicationJob:
         claim = self.repository.claim(
@@ -423,8 +454,23 @@ class ApplicationJobService:
         )
         return claim
 
-    def _create_claim_and_lock(self, **kwargs) -> tuple[ApplicationJob, ApplicationJob]:
-        job = self._create_job(**kwargs)
+    def _reject_completed_target(self, target_id):
+        from pete_e.application.exceptions import ConflictError
+        with self.repository.pool.connection() as conn:
+            previous = conn.execute("SELECT id FROM application_jobs WHERE command_target_id=%s AND status='succeeded' ORDER BY created_at LIMIT 1", (target_id,)).fetchone()
+        if previous:
+            raise ConflictError(f"Command already completed; inspect job {previous[0]}", code="command_completed")
+
+    def _create_claim_and_lock(self, command_target=None, **kwargs) -> tuple[ApplicationJob, ApplicationJob]:
+        from pete_e.domain.command_target import target_scope
+        if command_target is None:
+            job = self._create_job(**kwargs)
+        else:
+            from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+            command_target = CommandTargetRepository(self.repository.pool).authorize_execution(command_target.id)
+            self._reject_completed_target(command_target.id)
+            with target_scope(command_target):
+                job = self._create_job(**kwargs)
         claim = self._claim_job(job)
         try:
             self._acquire_operation_lock(job.operation, claim)
@@ -559,6 +605,7 @@ class ApplicationJobService:
         duration_seconds: float,
         exit_code: int | None = None,
         failure_reason: str | None = None,
+        command_target_id: str | None = None,
     ) -> None:
         observability.record_job_completed(
             operation=operation,
@@ -568,12 +615,17 @@ class ApplicationJobService:
         context = {"duration_ms": round(duration_seconds * 1000, 2)}
         if exit_code is not None:
             context["return_code"] = exit_code
-        alerts.record_operation_outcome(
-            operation=operation,
-            outcome=status,
-            job_id=job_id,
-            context=context,
-        )
+        from contextlib import nullcontext
+        from pete_e.domain.command_target import target_scope
+        from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+        scope = target_scope(CommandTargetRepository(self.repository.pool).get(command_target_id)) if command_target_id else nullcontext()
+        with scope:
+            alerts.record_operation_outcome(
+                operation=operation,
+                outcome=status,
+                job_id=job_id,
+                context=context,
+            )
         _log_job_event(
             operation=operation,
             job_id=job_id,
@@ -597,10 +649,12 @@ class ApplicationJobService:
         request_summary: dict[str, Any],
         timeout_seconds: float | None,
         auth_scheme: str | None = None,
+        command_target=None,
         result_summary_builder=None,
         result_output_builder=None,
     ):
         job, claim = self._create_claim_and_lock(
+            command_target=command_target,
             job_id=job_id,
             operation=operation,
             requester=requester,
@@ -656,10 +710,12 @@ class ApplicationJobService:
         request_summary: dict[str, Any],
         timeout_seconds: float | None,
         auth_scheme: str | None = None,
+        command_target=None,
         result_summary_builder=None,
         result_output_builder=None,
     ) -> ApplicationJob:
         job, claim = self._create_claim_and_lock(
+            command_target=command_target,
             job_id=job_id,
             operation=operation,
             requester=requester,
@@ -705,8 +761,9 @@ class ApplicationJobService:
         result: Any = None
         callback_error: Exception | None = None
         try:
-            result = callback()
-            status = JOB_STATUS_FAILED if getattr(result, "success", True) is False else JOB_STATUS_SUCCEEDED
+            with self._execution(claim):
+                result = callback()
+            status = JOB_STATUS_FAILED if result is False or getattr(result, "success", True) is False else JOB_STATUS_SUCCEEDED
             if callable(result_summary_builder):
                 result_summary = str(result_summary_builder(result))
             else:
@@ -714,6 +771,7 @@ class ApplicationJobService:
             if callable(result_output_builder):
                 stdout_summary = _safe_output_summary(str(result_output_builder(result)))
         except Exception as exc:
+            status = JOB_STATUS_FAILED
             callback_error = exc
             failure_reason = str(exc)
             result_summary = f"{operation} failed: {failure_reason}"
@@ -735,6 +793,7 @@ class ApplicationJobService:
                 f"Job {claim.id} lost ownership token {claim.ownership_token} before completion"
             ) from callback_error
         self._record_completion(
+            command_target_id=claim.command_target_id,
             operation=operation,
             job_id=claim.id,
             status=status,
@@ -744,6 +803,11 @@ class ApplicationJobService:
         if callback_error is not None:
             raise callback_error
         return result
+
+    def run_subprocess(self, *, command, timeout_seconds, **kwargs):
+        _job, claim = self._create_claim_and_lock(**kwargs)
+        persisted = self._run_subprocess_job(claim, claim.operation, command, timeout_seconds)
+        return persisted and self.repository.get(claim.id).status == JOB_STATUS_SUCCEEDED
 
     def enqueue_subprocess(
         self,
@@ -757,8 +821,10 @@ class ApplicationJobService:
         request_summary: dict[str, Any],
         timeout_seconds: float | None,
         auth_scheme: str | None = None,
+        command_target=None,
     ) -> ApplicationJob:
         job, claim = self._create_claim_and_lock(
+            command_target=command_target,
             job_id=job_id,
             operation=operation,
             requester=requester,
@@ -963,39 +1029,44 @@ class ApplicationJobService:
         process: subprocess.Popen | None = None
 
         try:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env={**os.environ, **dict(environment or {})},
-            )
-            with self._active_processes_lock:
-                self._active_processes[claim.id] = process
-            try:
-                stdout, stderr = process.communicate(
-                    timeout=timeout_seconds if timeout_seconds and timeout_seconds > 0 else None
+            with self._execution(claim, subprocess_worker=True):
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env={**os.environ, **dict(environment or {}), **({
+                        "PETEEEBOT_COMMAND_TARGET_ID": claim.command_target_id,
+                        "PETEEEBOT_COMMAND_JOB_ID": claim.id,
+                        "PETEEEBOT_COMMAND_JOB_TOKEN": str(claim.ownership_token),
+                    } if claim.command_target_id else {})},
                 )
-                exit_code = process.returncode
-                stdout_summary = _safe_output_summary(stdout)
-                stderr_summary = _safe_output_summary(stderr)
-                status = JOB_STATUS_SUCCEEDED if exit_code == 0 else JOB_STATUS_FAILED
-                if exit_code == 0:
-                    result_summary = f"{operation} completed successfully."
-                else:
-                    failure_reason = f"Process exited with code {exit_code}."
-                    result_summary = f"{operation} failed with exit code {exit_code}."
-            except subprocess.TimeoutExpired:
-                status = JOB_STATUS_TIMEOUT
-                failure_reason = f"Process exceeded {timeout_seconds:g}s timeout."
-                process.kill()
-                stdout, stderr = process.communicate()
-                exit_code = process.returncode
-                stdout_summary = _safe_output_summary(stdout)
-                stderr_summary = _safe_output_summary(stderr)
-                result_summary = f"{operation} timed out after {timeout_seconds:g}s."
+                with self._active_processes_lock:
+                    self._active_processes[claim.id] = process
+                try:
+                    stdout, stderr = process.communicate(
+                        timeout=timeout_seconds if timeout_seconds and timeout_seconds > 0 else None
+                    )
+                    exit_code = process.returncode
+                    stdout_summary = _safe_output_summary(stdout)
+                    stderr_summary = _safe_output_summary(stderr)
+                    status = JOB_STATUS_SUCCEEDED if exit_code == 0 else JOB_STATUS_FAILED
+                    if exit_code == 0:
+                        result_summary = f"{operation} completed successfully."
+                    else:
+                        failure_reason = f"Process exited with code {exit_code}."
+                        result_summary = f"{operation} failed with exit code {exit_code}."
+                except subprocess.TimeoutExpired:
+                    status = JOB_STATUS_TIMEOUT
+                    failure_reason = f"Process exceeded {timeout_seconds:g}s timeout."
+                    process.kill()
+                    stdout, stderr = process.communicate()
+                    exit_code = process.returncode
+                    stdout_summary = _safe_output_summary(stdout)
+                    stderr_summary = _safe_output_summary(stderr)
+                    result_summary = f"{operation} timed out after {timeout_seconds:g}s."
         except Exception as exc:
             status = JOB_STATUS_FAILED
             failure_reason = str(exc)
@@ -1017,6 +1088,7 @@ class ApplicationJobService:
         )
         if persisted:
             self._record_completion(
+                command_target_id=claim.command_target_id,
                 operation=operation,
                 job_id=claim.id,
                 status=status,

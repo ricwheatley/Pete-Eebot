@@ -31,6 +31,22 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20260822_safe_job_ownership",
     "20260823_restore_wger_workout_ingest",
     "20260825_require_percentage_targets",
+    "20260831_add_profile_running_goals",
+    "20260902_add_strength_programme_episodes",
+    "20260902_profile_scope_strength_evidence",
+    "20260903_profile_scope_training_plans",
+    "20260904_profile_scope_nutrition_logs",
+    "20260905_profile_scope_health_sources",
+    "20260906_profile_scope_structured_running",
+    "20260906_w02_exercise_performance",
+    "20260907_profile_provider_connections",
+    "20260907_wger_connection_exports",
+    "20260908_wger_owned_evidence",
+    "20260909_scoped_strength_completion",
+    "20260910_explicit_profile_commands",
+    "20261213_profile_equipment",
+    "20261213_w04_performance",
+    "20261213_w05_rest",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -123,10 +139,15 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
     ),
     SchemaProbe(
         "20260401_harden_plan_generation",
-        "core pool and single-active-plan index",
+        "core pool and migration-owned active-plan invariant",
         """
         SELECT to_regclass('public.core_pool') IS NOT NULL
-           AND to_regclass('public.ux_training_plans_single_active') IS NOT NULL
+           AND (
+               to_regclass('public.ux_training_plans_single_active') IS NOT NULL
+               OR to_regclass(
+                   'public.ux_training_plans_one_active_profile'
+               ) IS NOT NULL
+           )
         """,
     ),
     SchemaProbe(
@@ -362,6 +383,296 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
               AND conrelid = 'public.training_plan_workouts'::regclass
         )
         """,
+    ),
+    SchemaProbe(
+        "20260831_add_profile_running_goals",
+        "profile-scoped running goals",
+        """
+        SELECT to_regclass('public.profile_running_goals') IS NOT NULL
+           AND EXISTS (
+               SELECT 1
+               FROM pg_constraint
+               WHERE conname = 'profile_running_goals_pkey'
+                 AND conrelid = to_regclass('public.profile_running_goals')
+           )
+        """,
+    ),
+    SchemaProbe(
+        "20260902_add_strength_programme_episodes",
+        "profile-owned strength programme lifecycle",
+        """
+        SELECT to_regclass('public.strength_programme_episodes') IS NOT NULL
+           AND to_regclass('public.strength_episode_stages') IS NOT NULL
+           AND to_regclass('public.strength_slot_assignments') IS NOT NULL
+           AND to_regclass(
+               'public.ux_strength_programme_episodes_one_active_profile'
+           ) IS NOT NULL
+           AND to_regclass(
+               'public.ux_strength_episode_stages_generated_plan'
+           ) IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260902_profile_scope_strength_evidence",
+        "profile-owned strength evidence with deterministic legacy history",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'training_max'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'strength_test_result'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND to_regclass(
+                   'public.ux_training_max_profile_lift_measured_at'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_max_legacy_lift_measured_at'
+               ) IS NOT NULL
+           AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'training_max_lift_code_measured_at_key'
+                     AND conrelid = 'public.training_max'::regclass
+               )
+           AND (
+                   SELECT count(*) = 2
+                   FROM pg_constraint
+                   WHERE conname IN (
+                       'fk_training_max_profile',
+                       'fk_strength_test_result_profile'
+                   )
+                     AND confdeltype = 'c'
+               )
+        """,
+    ),
+    SchemaProbe(
+        "20260903_profile_scope_training_plans",
+        "profile-owned plans with exact active-lane constraints",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'training_plans'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND to_regclass(
+                   'public.ux_training_plans_one_active_profile'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_plans_one_active_legacy'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_training_plans_single_active'
+               ) IS NULL
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_training_plans_profile'
+                     AND conrelid = to_regclass('public.training_plans')
+                     AND confdeltype = 'c'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname =
+                       'strength_episode_stages_generated_training_plan_id_fkey'
+                     AND conrelid = to_regclass('public.strength_episode_stages')
+                     AND confdeltype = 'a'
+                     AND condeferrable
+                     AND condeferred
+               )
+           AND to_regprocedure(
+                   'public.sp_plan_for_day(date,bigint)'
+               ) IS NOT NULL
+           AND to_regprocedure(
+                   'public.sp_plan_for_week(date,bigint)'
+               ) IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260904_profile_scope_nutrition_logs",
+        "profile-owned nutrition logs with scoped idempotency and lookup indexes",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'nutrition_log'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_nutrition_log_profile'
+                     AND conrelid = to_regclass('public.nutrition_log')
+                     AND confdeltype = 'c'
+               )
+           AND to_regclass('public.ux_nutrition_log_profile_dedupe') IS NOT NULL
+           AND to_regclass('public.ux_nutrition_log_legacy_dedupe') IS NOT NULL
+           AND to_regclass(
+                   'public.ux_nutrition_log_profile_client_event'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ux_nutrition_log_legacy_client_event'
+               ) IS NOT NULL
+           AND to_regclass(
+                   'public.ix_nutrition_log_profile_local_date'
+               ) IS NOT NULL
+           AND to_regclass('public.ix_nutrition_log_profile_id') IS NOT NULL
+           AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'ux_nutrition_log_dedupe_fingerprint'
+                     AND conrelid = to_regclass('public.nutrition_log')
+               )
+           AND to_regclass(
+                   'public.ux_nutrition_log_client_event_id'
+               ) IS NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260905_profile_scope_health_sources",
+        "profile-owned health source observations",
+        """
+        SELECT count(*) = 5
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND column_name = 'profile_id'
+          AND table_name IN (
+              'withings_daily',
+              'withings_measure_groups',
+              'DailyMetric',
+              'DailyHeartRateSummary',
+              'DailySleepSummary'
+          )
+        """,
+    ),
+    SchemaProbe(
+        "20260906_profile_scope_structured_running",
+        "profile-owned structured Apple workout observations",
+        """
+        SELECT EXISTS (
+                   SELECT 1
+                   FROM information_schema.columns
+                   WHERE table_schema = 'public'
+                     AND table_name = 'Workout'
+                     AND column_name = 'profile_id'
+                     AND is_nullable = 'YES'
+               )
+           AND EXISTS (
+                   SELECT 1
+                   FROM pg_constraint
+                   WHERE conname = 'fk_workout_profile'
+                     AND conrelid = to_regclass('public."Workout"')
+                     AND confdeltype = 'r'
+               )
+           AND to_regclass('public.ix_workout_profile_start_time') IS NOT NULL
+        """,
+    ),
+    SchemaProbe(
+        "20260906_w02_exercise_performance",
+        "UUID catalog performance rules with validated shape",
+        """
+        SELECT to_regclass('public.exercise_performance_metadata') IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conrelid = to_regclass('public.exercise_performance_metadata')
+                 AND conname = 'exercise_performance_shape'
+           )
+        """,
+    ),
+    SchemaProbe(
+        "20260907_profile_provider_connections",
+        "Immutable profile provider identities and source checkpoints",
+        """
+        SELECT to_regclass('public.provider_source_checkpoints') IS NOT NULL
+           AND to_regclass('public.ux_provider_connection_legacy') IS NOT NULL
+           AND EXISTS (SELECT 1 FROM pg_trigger
+                       WHERE tgrelid=to_regclass('public.provider_connections')
+                         AND tgname='provider_connection_identity_immutable')
+        """,
+    ),
+    SchemaProbe(
+        "20260907_wger_connection_exports",
+        "Connection-owned Wger intents, operations and routine pointers",
+        """
+        SELECT to_regclass('public.wger_export_sources') IS NOT NULL
+          AND to_regclass('public.wger_export_weeks') IS NOT NULL
+          AND to_regclass('public.ux_wger_export_pending_week') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger
+                      WHERE tgrelid=to_regclass('public.wger_export_operations')
+                        AND tgname='wger_export_operation_immutable')
+        """,
+    ),
+    SchemaProbe(
+        "20260908_wger_owned_evidence",
+        "Source-owned observations, coverage and assessment provenance",
+        """SELECT to_regclass('public.wger_evidence_current') IS NOT NULL
+          AND to_regclass('public.wger_evidence_days') IS NOT NULL
+          AND to_regclass('public.strength_evidence_quarantine') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='training_max'
+              AND column_name='source_assessment_id')""",
+    ),
+    SchemaProbe(
+        "20260909_scoped_strength_completion",
+        "Retained reported completion and scoped personal difficulty",
+        """SELECT to_regclass('public.strength_completion_current') IS NOT NULL
+          AND to_regclass('public.strength_difficulty_current') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger
+            WHERE tgrelid=to_regclass('public.strength_completion_reports')
+              AND tgname='strength_completion_reports_immutable')
+          AND EXISTS (SELECT 1 FROM pg_trigger
+            WHERE tgrelid=to_regclass('public.strength_difficulty_grants')
+              AND tgname='strength_difficulty_predecessor')""",
+    ),
+    SchemaProbe(
+        "20260910_explicit_profile_commands",
+        "Retained explicit command targets and delivery recipients",
+        """SELECT to_regclass('public.profile_command_targets') IS NOT NULL
+          AND to_regclass('public.profile_command_deliveries') IS NOT NULL
+          AND to_regclass('public.profile_command_messages') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_name='training_plans' AND column_name='command_target_id')
+          AND to_regclass('public.profile_delivery_recipients') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_name='application_jobs' AND column_name='command_target_id')""",
+    ),
+    SchemaProbe(
+        "20261213_profile_equipment",
+        "Immutable profile equipment revisions",
+        """SELECT EXISTS (SELECT 1 FROM pg_trigger
+          WHERE tgrelid=to_regclass('public.profile_equipment')
+            AND tgname='profile_equipment_immutable')""",
+    ),
+    SchemaProbe(
+        "20261213_w04_performance",
+        "Canonical plan and outcome dimensions",
+        """SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE
+            conrelid=to_regclass('public.training_plan_workouts') AND conname='plan_performance_dimension')
+          AND EXISTS (SELECT 1 FROM pg_constraint WHERE
+            conrelid=to_regclass('public.wger_evidence_rows') AND conname='evidence_performance_dimension')""",
+    ),
+    SchemaProbe(
+        "20261213_w05_rest",
+        "Profile rest revisions and effective prescription",
+        """SELECT EXISTS (SELECT FROM pg_trigger WHERE
+            tgrelid=to_regclass('public.profile_rest_policy') AND tgname='rest_policy_immutable')
+          AND EXISTS (SELECT FROM pg_constraint WHERE
+            conrelid=to_regclass('public.training_plan_workouts') AND conname='plan_rest_seconds')""",
     ),
 )
 

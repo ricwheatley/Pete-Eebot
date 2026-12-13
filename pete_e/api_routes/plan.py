@@ -6,7 +6,9 @@ from pete_e.api_routes.dependencies import (
     audit_command_event,
     enforce_command_rate_limit,
     get_job_service,
+    prepare_profile_command,
     get_plan_service,
+    get_profile_service,
     pete_cli_command,
     prepare_job_context,
     validate_api_key,
@@ -25,10 +27,19 @@ router = fastapi.APIRouter()
 
 
 @router.get("/plan_for_day")
-def plan_for_day(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_for_day(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().for_day(date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().for_day(date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:
@@ -36,10 +47,19 @@ def plan_for_day(request: Request, date: str = Query(...), x_api_key: str = Head
 
 
 @router.get("/plan_for_week")
-def plan_for_week(request: Request, start_date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_for_week(
+    request: Request,
+    start_date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().for_week(start_date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().for_week(start_date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:
@@ -51,11 +71,20 @@ def plan_decision_trace(
     request: Request,
     plan_id: int = Query(..., ge=1),
     week_number: int = Query(..., ge=1),
+    profile: str | None = None,
     x_api_key: str = Header(None),
 ):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_plan_service().decision_trace(plan_id=plan_id, week_number=week_number)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_plan_service().decision_trace_for_profile(
+            profile_id=resolved.id,
+            plan_id=plan_id,
+            week_number=week_number,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -65,6 +94,8 @@ def plan_decision_trace(
 @router.post("/run_pete_plan_async")
 async def run_pete_plan_async(
     request: Request,
+    profile: str | None = Query(None, description="Explicit coached profile slug"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key", description="UUID identifying exact request inputs"),
     weeks: int = Query(
         DEFAULT_PLAN_WEEKS,
         description=PLAN_DURATION_HELP,
@@ -83,7 +114,9 @@ async def run_pete_plan_async(
     try:
         correlation_id = get_or_create_correlation_id(request)
         requester = getattr(getattr(request, "state", None), "auth_user", None)
+        target = prepare_profile_command(request, "plan", summary)
         get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation="plan",
             command=pete_cli_command("plan", "--weeks", str(weeks), "--start-date", start_date),

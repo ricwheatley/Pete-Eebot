@@ -60,10 +60,13 @@ def reset_alert_state() -> None:
 def emit_alert(event: AlertEvent) -> bool:
     """Emit an alert log/metric/notification event, with best-effort delivery."""
 
+    from pete_e.domain.command_target import current_target
+    target = current_target()
+    dedupe_key = f"{target.id}:{event.dedupe_key}" if target else event.dedupe_key
     dedupe_seconds = settings.PETEEEBOT_ALERT_DEDUPE_SECONDS
     now = time.monotonic()
     with _lock:
-        last_emitted = _last_emitted_at.get(event.dedupe_key)
+        last_emitted = _last_emitted_at.get(dedupe_key)
         if last_emitted is not None and now - last_emitted < dedupe_seconds:
             observability.record_alert_event(
                 alert_type=event.alert_type,
@@ -71,7 +74,7 @@ def emit_alert(event: AlertEvent) -> bool:
                 outcome="deduped",
             )
             return False
-        _last_emitted_at[event.dedupe_key] = now
+        _last_emitted_at[dedupe_key] = now
 
     observability.record_alert_event(alert_type=event.alert_type, severity=event.severity)
     observability.set_alert_active(alert_type=event.alert_type, severity=event.severity, active=True)
@@ -188,6 +191,9 @@ def record_operation_outcome(
     job_id: str | None = None,
     context: Mapping[str, Any] | None = None,
 ) -> bool:
+    from pete_e.domain.command_target import current_target
+    target = current_target()
+    streak_key = f"profile:{target.profile_id}:{operation}" if target else operation
     normalized_outcome = str(outcome or "").lower()
     threshold = settings.PETEEEBOT_REPEATED_FAILURE_ALERT_THRESHOLD
     if threshold <= 0:
@@ -195,10 +201,10 @@ def record_operation_outcome(
 
     with _lock:
         if normalized_outcome not in FAILURE_OUTCOMES:
-            _failure_streaks.pop(operation, None)
+            _failure_streaks.pop(streak_key, None)
             return False
-        streak = _failure_streaks.get(operation, 0) + 1
-        _failure_streaks[operation] = streak
+        streak = _failure_streaks.get(streak_key, 0) + 1
+        _failure_streaks[streak_key] = streak
 
     if streak < threshold:
         return False

@@ -1,6 +1,7 @@
 """Health check command support for the pete CLI."""
 
 from __future__ import annotations
+from pete_e.application.composition import provide_apple_dropbox_client, provide_withings_client, provide_wger_client
 
 import concurrent.futures
 from dataclasses import dataclass
@@ -12,11 +13,8 @@ from pete_e.application import alerts
 from pete_e.config import settings
 from pete_e.infrastructure.db_conn import get_database_url
 from pete_e.infrastructure.schema_migrations import inspect_database
-from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
 from pete_e.infrastructure.ollama_client import OllamaChatClient
 from pete_e.infrastructure.telegram_client import TelegramClient
-from pete_e.infrastructure.withings_client import WithingsClient
-from pete_e.infrastructure.wger_client import WgerClient
 
 DEFAULT_TIMEOUT_SECONDS = 3.0
 
@@ -81,7 +79,7 @@ def check_database(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
 def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     start = perf_counter()
     try:
-        client = AppleDropboxClient(request_timeout=timeout)
+        client = provide_apple_dropbox_client(request_timeout=timeout)
         detail = client.ping()
     except Exception as exc:  # pragma: no cover - handled via result
         detail = _format_exception(exc)
@@ -98,7 +96,7 @@ def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
 def check_withings(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     start = perf_counter()
     try:
-        client = WithingsClient(request_timeout=timeout)
+        client = provide_withings_client(request_timeout=timeout)
         detail = client.ping()
     except Exception as exc:  # pragma: no cover - handled via result
         detail = _format_exception(exc)
@@ -130,7 +128,7 @@ def check_telegram(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
 def check_wger(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     start = perf_counter()
     try:
-        client = WgerClient(timeout=timeout)
+        client = provide_wger_client(timeout=timeout)
         detail = client.ping()
     except Exception as exc:  # pragma: no cover - handled via result
         detail = _format_exception(exc)

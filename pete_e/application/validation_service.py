@@ -6,8 +6,12 @@ import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
+from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import (
+    MAX_BASELINE_WINDOW_DAYS,
     PlanContext,
     READINESS_ADJUSTMENT_POLICY_VERSION,
     ValidationDecision,
@@ -18,6 +22,7 @@ from pete_e.domain.validation import (
 from pete_e.infrastructure import log_utils
 
 
+from .exceptions import DataAccessError
 from .plan_context_service import ApplicationPlanService
 
 
@@ -30,10 +35,20 @@ class ValidationService:
         plan_service: Optional[ApplicationPlanService] = None,
         *,
         policy_version: str = READINESS_ADJUSTMENT_POLICY_VERSION,
+        profile_source: object | None = None,
+        settings_source: object = settings,
     ) -> None:
         self._dal = dal
         self._plan_service = plan_service or ApplicationPlanService(dal)
         self._policy_version = policy_version
+        if profile_source is None and getattr(dal, "pool", None) is not None:
+            from pete_e.infrastructure.profile_repository import (
+                PostgresProfileRepository,
+            )
+
+            profile_source = PostgresProfileRepository(pool=getattr(dal, "pool"))
+        self._profile_source = profile_source
+        self._settings = settings_source
         """Initialize this object."""
 
     @staticmethod
@@ -105,9 +120,107 @@ class ValidationService:
         except Exception:
             return base
 
+        normalized = self._normalize_validation_payload(payload, base=base)
+        return self._with_profile_scoped_health(
+            normalized,
+            profile_id=None,
+            week_start=week_start,
+            required=False,
+        )
+
+    def _load_validation_payload_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Dict[str, object]:
+        loader = getattr(self._dal, "get_data_for_validation_for_profile", None)
+        if not callable(loader):
+            raise DataAccessError("Profile-aware validation data is unavailable.")
+        try:
+            payload = loader(profile_id, week_start)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile-owned validation data.") from exc
+        normalized = self._normalize_validation_payload(
+            payload,
+            base={
+                "plan": None,
+                "historical_rows": [],
+                "planned_rows": [],
+                "actual_rows": [],
+            },
+        )
+        return self._with_profile_scoped_health(
+            normalized,
+            profile_id=profile_id,
+            week_start=week_start,
+            required=True,
+        )
+
+    def _with_profile_scoped_health(
+        self,
+        payload: Dict[str, object],
+        *,
+        profile_id: int | None,
+        week_start: date,
+        required: bool,
+    ) -> Dict[str, object]:
+        """Replace mixed summary history when source-level health is available."""
+
+        if (profile_id is not None and self._profile_source is None) or not callable(
+            getattr(self._dal, "get_health_history_for_profile", None)
+        ):
+            payload["historical_rows"] = []
+            payload["_health_source"] = "profile_scoped_health_unavailable"
+            return payload
+
+        try:
+            profile = self._resolve_health_profile(profile_id)
+            observation_end = week_start - timedelta(days=1)
+            baseline_start = observation_end - timedelta(
+                days=MAX_BASELINE_WINDOW_DAYS - 1
+            )
+            rows = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=observation_end,
+                include_global_strength=False,
+            ).get_historical_data(baseline_start, observation_end)
+        except Exception as exc:
+            if required:
+                raise DataAccessError(
+                    "Failed to load profile-scoped readiness health data."
+                ) from exc
+            log_utils.log_message(
+                "Profile-scoped readiness health data was unavailable; "
+                "continuing with the established insufficient-data behavior.",
+                "WARN",
+            )
+            rows = []
+            payload["_health_source"] = "profile_scoped_health_unavailable"
+        else:
+            payload["_health_source"] = "profile_scoped_health_sources"
+        payload["historical_rows"] = rows
+        return payload
+
+    def _resolve_health_profile(self, profile_id: int | None) -> UserProfile:
+        if profile_id is None:
+            return profile_from_settings(self._settings)
+        loader = getattr(self._profile_source, "get_profile_by_id", None)
+        if not callable(loader):
+            raise DataAccessError("Exact readiness profile lookup is unavailable.")
+        profile = loader(profile_id)
+        if profile is None or profile.id != profile_id:
+            raise DataAccessError("Exact readiness profile lookup failed.")
+        return profile
+
+    @staticmethod
+    def _normalize_validation_payload(
+        payload: object,
+        *,
+        base: Dict[str, object],
+    ) -> Dict[str, object]:
         if not isinstance(payload, dict):
             return base
-
         merged = {**base, **payload}
         for key in ("historical_rows", "planned_rows", "actual_rows"):
             value = merged.get(key)
@@ -156,16 +269,34 @@ class ValidationService:
         """Perform build adherence snapshot."""
 
     def get_adherence_snapshot(
-        self, week_start: date
+        self, week_start: date, *, profile_id: int | None = None
     ) -> Optional[Dict[str, object]]:
         """Expose adherence snapshot for consumers that need summary data."""
-        payload = self._load_validation_payload(week_start)
+        payload = (
+            self._load_validation_payload_for_profile(profile_id, week_start)
+            if profile_id is not None
+            else self._load_validation_payload(week_start)
+        )
+        strength = payload.get("strength_evidence")
+        if isinstance(strength, dict) and strength.get("status") != "available":
+            return None
         plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
         if plan_context is None:
-            plan_context = self._plan_service.get_plan_context(week_start)
-        planned_rows = payload.get("planned_rows", [])
-        actual_rows = payload.get("actual_rows", [])
-        return self._build_adherence_snapshot(week_start, plan_context, planned_rows, actual_rows)
+            plan_context = (
+                self._plan_service.get_plan_context_for_profile(profile_id, week_start)
+                if profile_id is not None
+                else self._plan_service.get_plan_context(week_start)
+            )
+        snapshot = self._build_adherence_snapshot(
+            week_start,
+            plan_context,
+            payload.get("planned_rows", []),
+            payload.get("actual_rows", []),
+        )
+        if snapshot is not None:
+            snapshot["comparison_kind"] = "external_load_volume_proxy"
+            snapshot["prescription_completion"] = "unavailable"
+        return snapshot
 
     def assess_plan(self, week_start: date) -> ValidationDecision:
         """Assess readiness without mutating the persisted plan."""
@@ -174,15 +305,121 @@ class ValidationService:
         plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
         if plan_context is None:
             plan_context = self._plan_service.get_plan_context(week_start)
+        return self._assess_payload(
+            week_start,
+            payload=payload,
+            plan_context=plan_context,
+        )
+
+    def assess_plan_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> ValidationDecision:
+        """Assess readiness against exactly one profile-owned planned context."""
+
+        payload = self._load_validation_payload_for_profile(profile_id, week_start)
+        plan_context = resolve_plan_context(payload.get("plan"), default_start=week_start)
+        if plan_context is None:
+            plan_context = self._plan_service.get_plan_context_for_profile(
+                profile_id,
+                week_start,
+            )
+        if plan_context is None:
+            raise DataAccessError(
+                f"No active profile-owned plan exists for profile {profile_id}."
+            )
+        return self._assess_payload(
+            week_start,
+            payload=payload,
+            plan_context=plan_context,
+        )
+
+    def assess_plan_for_plan(
+        self,
+        plan_id: int,
+        week_start: date,
+    ) -> ValidationDecision:
+        """Assess using the owner attached to an explicit persisted plan."""
+
+        owner_loader = getattr(self._dal, "get_plan_owner", None)
+        if not callable(owner_loader):
+            return self.assess_plan(week_start)
+        try:
+            owner = owner_loader(plan_id)
+        except Exception as exc:
+            raise DataAccessError("Failed to resolve readiness plan ownership.") from exc
+        if not isinstance(owner, dict):
+            raise DataAccessError("Failed to resolve readiness plan ownership.")
+        profile_id = owner.get("profile_id")
+        if isinstance(profile_id, bool):
+            raise DataAccessError("Failed to resolve readiness plan ownership.")
+        try:
+            resolved_id = int(profile_id) if profile_id is not None else None
+        except (TypeError, ValueError) as exc:
+            raise DataAccessError("Failed to resolve readiness plan ownership.") from exc
+
+        payload_loader = getattr(
+            self._dal,
+            "get_data_for_validation_for_plan",
+            None,
+        )
+        if not callable(payload_loader):
+            return (
+                self.assess_plan_for_profile(resolved_id, week_start)
+                if resolved_id is not None
+                else self.assess_plan(week_start)
+            )
+        try:
+            payload = payload_loader(plan_id, week_start)
+        except Exception as exc:
+            raise DataAccessError("Failed to load plan readiness data.") from exc
+        normalized = self._normalize_validation_payload(
+            payload,
+            base={
+                "plan": None,
+                "historical_rows": [],
+                "planned_rows": [],
+                "actual_rows": [],
+            },
+        )
+        normalized = self._with_profile_scoped_health(
+            normalized,
+            profile_id=resolved_id,
+            week_start=week_start,
+            required=resolved_id is not None,
+        )
+        plan_context = resolve_plan_context(
+            normalized.get("plan"),
+            default_start=week_start,
+        )
+        if plan_context is None or plan_context.plan_id != plan_id:
+            raise DataAccessError("Failed to load plan readiness data.")
+        return self._assess_payload(
+            week_start,
+            payload=normalized,
+            plan_context=plan_context,
+        )
+
+    def _assess_payload(
+        self,
+        week_start: date,
+        *,
+        payload: Dict[str, object],
+        plan_context: Optional[PlanContext],
+    ) -> ValidationDecision:
         historical_rows = payload.get("historical_rows", [])
         planned_rows = payload.get("planned_rows", [])
         actual_rows = payload.get("actual_rows", [])
-        adherence_snapshot = self._build_adherence_snapshot(
-            week_start,
-            plan_context,
-            planned_rows,
-            actual_rows,
-        )
+        strength = payload.get("strength_evidence")
+        adherence_snapshot = None
+        if not isinstance(strength, dict) or strength.get("status") == "available":
+            adherence_snapshot = self._build_adherence_snapshot(
+                week_start, plan_context, planned_rows, actual_rows
+            )
+        if adherence_snapshot is not None:
+            adherence_snapshot["comparison_kind"] = "external_load_volume_proxy"
+            adherence_snapshot["prescription_completion"] = "unavailable"
 
         decision = domain_assess_plan_adjustment(
             historical_rows,
@@ -199,16 +436,21 @@ class ValidationService:
             if isinstance(row, dict) and row.get("date") is not None
         ]
         source_summary = {
+            "health_source": payload.get("_health_source", "unknown"),
             "historical_row_count": len(historical_rows),
             "observation_start": min(observation_dates) if observation_dates else None,
             "observation_end": max(observation_dates) if observation_dates else None,
             "adherence": adherence_snapshot,
+            "strength_evidence": payload.get(
+                "strength_evidence", {"status": "unavailable"}
+            ),
         }
         source_data_hash = self._identity_hash(
             {
                 "week_start": week_start,
                 "historical_rows": historical_rows,
                 "adherence_snapshot": adherence_snapshot,
+                "strength_evidence": payload.get("strength_evidence"),
             }
         )
         baseline_hash = self._identity_hash(baseline)

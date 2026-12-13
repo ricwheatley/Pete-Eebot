@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -207,7 +209,16 @@ class _MetricsService:
             "data_quality": {"status": "complete"},
         }
 
-    def plan_context(self, iso_date: str):
+    def daily_summary_for_profile(self, iso_date: str, *, principal):
+        del principal
+        return self.daily_summary(iso_date)
+
+    def health_history_for_profile(self, start_date, end_date, *, principal):
+        del principal
+        return self._dal.get_historical_data(start_date, end_date)
+
+    def plan_context(self, iso_date: str, *, profile_id: int | None = None):
+        assert profile_id in {None, 41}
         return {
             "date": iso_date,
             "active_plan": {"id": 42, "start_date": date(2026, 5, 11), "weeks": 4},
@@ -220,7 +231,10 @@ class _MetricsService:
 
 
 class _PlanService:
-    def for_week(self, iso_start_date: str):
+    authorized_trace_calls: list[tuple[int | None, int, int]] = []
+
+    def for_week(self, iso_start_date: str, *, profile_id: int | None = None):
+        assert profile_id in {None, 41}
         assert iso_start_date <= date.today().isoformat()
         return {
             "columns": ["workout_date", "exercise_name", "sets", "reps", "target_weight_kg"],
@@ -263,6 +277,16 @@ class _PlanService:
             ],
         }
 
+    def decision_trace_for_profile(
+        self,
+        *,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ):
+        self.authorized_trace_calls.append((profile_id, plan_id, week_number))
+        return self.decision_trace(plan_id=plan_id, week_number=week_number)
+
 
 class _NutritionService:
     def __init__(self, *, meals_logged: int = 3) -> None:
@@ -289,6 +313,10 @@ class _NutritionService:
             },
         }
 
+    def daily_summary_for_profile(self, profile_id, iso_date: str):
+        assert profile_id == 41
+        return self.daily_summary(iso_date)
+
     def daily_logs(self, iso_date: str, *, limit: int = 25):
         if not self.meals_logged:
             return []
@@ -313,13 +341,34 @@ class _NutritionService:
             }
         ]
 
+    def daily_logs_for_profile(self, profile_id, iso_date: str, *, limit: int = 25):
+        assert profile_id == 41
+        return self.daily_logs(iso_date, limit=limit)
+
     def log_macros(self, payload):
         self.created.append(payload)
         return {"id": 9, "local_date": date.today().isoformat(), "protein_g": payload.get("protein_g")}
 
+    def log_macros_for_profile(self, profile_id, payload, *, timezone_name=None):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.log_macros(payload)
+
     def update_log(self, log_id, payload):
         self.updated.append({"log_id": log_id, "payload": payload})
         return {"id": log_id, "local_date": date.today().isoformat(), **payload}
+
+    def update_log_for_profile(
+        self,
+        profile_id,
+        log_id,
+        payload,
+        *,
+        timezone_name=None,
+    ):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.update_log(log_id, payload)
 
 
 class _JobService:
@@ -476,6 +525,16 @@ def _install_console_services(monkeypatch: pytest.MonkeyPatch, user_service: _Us
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService())
     monkeypatch.setattr(dependencies, "get_job_service", lambda: _JobService())
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
+    )
     monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda *_args, **_kwargs: None)
 
 
@@ -522,7 +581,7 @@ def test_console_page_renders_authenticated_layout_with_read_only_nav(monkeypatc
     assert "Current Week Plan" in html
     assert "Pete-Eebot" in html
     assert 'href="/console/plan"' in html
-    assert 'href="/console/logs"' in html
+    assert 'href="/console/logs"' not in html
     assert 'href="/console/operations"' not in html
     assert 'href="/console/admin"' not in html
 
@@ -542,7 +601,7 @@ def test_status_page_rejects_read_only_user(monkeypatch: pytest.MonkeyPatch) -> 
 def test_status_page_renders_health_checks_and_source_level_sync_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     _install_console_services(monkeypatch, service)
 
     response = web.console_status(
@@ -563,6 +622,7 @@ def test_status_page_renders_health_checks_and_source_level_sync_failures(
 
 
 def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    _PlanService.authorized_trace_calls.clear()
     service = _UserService(_user(ROLE_READ_ONLY))
     _install_console_services(monkeypatch, service)
 
@@ -579,6 +639,7 @@ def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pyt
     assert "962.5" in html
     assert "2026-05-12" not in html
     assert "constraint_heavy_strength_run_quality" in html
+    assert _PlanService.authorized_trace_calls == [(41, 42, 1)]
 
 
 def test_trends_page_renders_weight_sleep_hrv_and_volume_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -646,6 +707,16 @@ def test_console_nutrition_create_and_edit_use_service_validation_and_csrf(monke
     audit_events: list[dict] = []
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: nutrition_service)
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
+    )
     monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda request, command: None)
     monkeypatch.setattr(dependencies, "audit_command_event", lambda request, **event: audit_events.append(event))
 
@@ -698,6 +769,16 @@ def test_nutrition_page_renders_missing_daily_summary_state(monkeypatch: pytest.
     monkeypatch.setattr(dependencies, "get_metrics_service", lambda: _MetricsService())
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService(meals_logged=0))
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
+    )
 
     response = web.console_nutrition(
         _Request(path="/console/nutrition", cookies={dependencies.session_cookie_name(): service.token})
@@ -708,7 +789,7 @@ def test_nutrition_page_renders_missing_daily_summary_state(monkeypatch: pytest.
     assert "No nutrition entries logged for today." in html
 
 
-def test_logs_page_renders_recent_log_fields_for_read_only_user(
+def test_logs_page_renders_recent_log_fields_for_owner(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -741,7 +822,7 @@ def test_logs_page_renders_recent_log_fields_for_read_only_user(
         ),
         encoding="utf-8",
     )
-    service = _UserService(_user(ROLE_READ_ONLY))
+    service = _UserService(_user(ROLE_OWNER))
     _install_console_services(monkeypatch, service)
     monkeypatch.setattr(type(api.settings), "log_path", property(lambda self: log_path))
 
@@ -780,7 +861,7 @@ def test_logs_page_filters_by_tag_and_outcome(tmp_path, monkeypatch: pytest.Monk
         ),
         encoding="utf-8",
     )
-    service = _UserService(_user(ROLE_READ_ONLY))
+    service = _UserService(_user(ROLE_OWNER))
     _install_console_services(monkeypatch, service)
     monkeypatch.setattr(type(api.settings), "log_path", property(lambda self: log_path))
 
@@ -818,7 +899,7 @@ def test_alerts_page_renders_filtered_alert_history(tmp_path, monkeypatch: pytes
         ),
         encoding="utf-8",
     )
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     _install_console_services(monkeypatch, service)
     monkeypatch.setattr(type(api.settings), "log_path", property(lambda self: log_path))
 
@@ -841,7 +922,7 @@ def test_alerts_page_renders_filtered_alert_history(tmp_path, monkeypatch: pytes
 
 
 def test_scheduler_page_renders_expected_cron_and_break_glass_links(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     _install_console_services(monkeypatch, service)
 
     response = web.console_scheduler(
@@ -937,13 +1018,20 @@ def test_status_service_falls_back_to_latest_sync_job_summary_when_log_missing(
     assert payload["source_statuses"] == {"AppleDropbox": "ok", "Withings": "ok"}
 
 
-def test_operator_nav_shows_operator_page_but_hides_owner_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_operator_nav_exposes_scoped_operations_hides_owner_admin(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _UserService(_user(ROLE_OPERATOR))
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_status_service", lambda: _StatusService())
     monkeypatch.setattr(dependencies, "get_metrics_service", lambda: _MetricsService())
     monkeypatch.setattr(dependencies, "get_plan_service", lambda: _PlanService())
     monkeypatch.setattr(dependencies, "get_nutrition_service", lambda: _NutritionService())
+    monkeypatch.setattr(
+        dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
 
     response = web.console_plan(_Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token}))
 
@@ -1029,7 +1117,7 @@ def test_read_only_user_cannot_open_operator_page(monkeypatch: pytest.MonkeyPatc
 
 
 def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
 
     response = web.console_operations(
@@ -1081,8 +1169,8 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert 'data-endpoint="/console/operations/morning-report-send"' in html
 
 
-def test_jobs_page_renders_recent_jobs_for_operator(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+def test_jobs_page_renders_recent_jobs_for_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _UserService(_user(ROLE_OWNER))
     job_service = _JobService()
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
@@ -1102,7 +1190,7 @@ def test_jobs_page_renders_recent_jobs_for_operator(monkeypatch: pytest.MonkeyPa
 
 
 def test_command_history_page_renders_searchable_audit_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     job_service = _JobService()
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
@@ -1127,7 +1215,7 @@ def test_command_history_page_renders_searchable_audit_rows(monkeypatch: pytest.
 
 
 def test_command_history_api_returns_recent_entries(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     job_service = _JobService()
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
@@ -1145,8 +1233,8 @@ def test_command_history_api_returns_recent_entries(monkeypatch: pytest.MonkeyPa
     assert body["entries"][0]["auth_scheme"] == "session"
 
 
-def test_job_status_api_requires_operator_and_returns_job_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+def test_job_status_api_owner_returns_job_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _UserService(_user(ROLE_OWNER))
     job_service = _JobService()
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
@@ -1210,7 +1298,7 @@ def test_console_command_requires_csrf_before_execution(monkeypatch: pytest.Monk
 def test_console_command_requires_exact_confirmation_and_audits_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
@@ -1243,7 +1331,7 @@ def test_console_command_requires_exact_confirmation_and_audits_failure(
 def test_console_run_sync_executes_after_confirmation_and_audits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     captured: dict[str, tuple[int, int]] = {}
@@ -1295,7 +1383,7 @@ def test_console_run_sync_executes_after_confirmation_and_audits(
 def test_console_run_withings_sync_uses_job_service_and_reports_sources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     captured: dict[str, tuple[int, int]] = {}
@@ -1351,7 +1439,7 @@ def test_console_run_withings_sync_uses_job_service_and_reports_sources(
 def test_console_apple_ingest_uses_job_service_and_reports_sources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     job_service = _JobService()
@@ -1452,7 +1540,7 @@ def test_apple_ingest_partial_result_exposes_safe_failure_details() -> None:
 def test_console_replace_wger_week_queues_guarded_stored_plan_repair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     audit_events: list[dict] = []
@@ -1463,11 +1551,19 @@ def test_console_replace_wger_week_queues_guarded_stored_plan_repair(
     monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
     monkeypatch.setattr(
         dependencies,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
+    monkeypatch.setattr(
+        dependencies,
         "audit_command_event",
         lambda request, **event: audit_events.append(event),
     )
 
-    def _replace(*, week_start: date):
+    def _replace(*, week_start: date, profile_id: int):
+        assert profile_id == 41
         captured.append(week_start)
         return SimpleNamespace(summary_line=lambda: "Stored week replaced.")
 
@@ -1504,7 +1600,7 @@ def test_console_replace_wger_week_queues_guarded_stored_plan_repair(
 def test_console_replace_wger_week_rejects_non_monday_before_job_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "audit_command_event", lambda request, **event: None)
@@ -1533,7 +1629,7 @@ def test_console_replace_wger_week_rejects_non_monday_before_job_creation(
 
 
 def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
@@ -1587,7 +1683,7 @@ def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: 
 def test_console_plan_rejects_unsupported_duration_before_job_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "audit_command_event", lambda request, **event: None)
@@ -1619,7 +1715,7 @@ def test_console_plan_rejects_unsupported_duration_before_job_creation(
 
 
 def test_console_weekly_review_and_lets_begin_start_guarded_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     audit_events: list[dict] = []
@@ -1682,7 +1778,7 @@ def test_console_weekly_review_and_lets_begin_start_guarded_jobs(monkeypatch: py
 
 
 def test_console_lets_begin_requires_start_date_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
@@ -1717,7 +1813,7 @@ def test_console_lets_begin_requires_start_date_confirmation(monkeypatch: pytest
 
 
 def test_console_lets_begin_rejects_invalid_start_date(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     audit_events: list[dict] = []
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
@@ -1832,7 +1928,7 @@ def test_console_message_preview_generates_without_confirmation(
     message_type: str,
     expected_text: str,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     audit_events: list[dict] = []
@@ -1919,7 +2015,7 @@ def test_console_message_resend_send_paths_are_confirmed_job_tracked_and_audited
     monkeypatch: pytest.MonkeyPatch,
     message_type: str,
 ) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     audit_events: list[dict] = []
@@ -1963,7 +2059,7 @@ def test_console_message_resend_send_paths_are_confirmed_job_tracked_and_audited
 
 
 def test_console_morning_report_preview_generates_without_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     captured: dict[str, object] = {}
@@ -2014,7 +2110,7 @@ def test_console_morning_report_preview_generates_without_confirmation(monkeypat
 
 
 def test_console_morning_report_send_requires_confirmation_and_sends(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
     captured: dict[str, object] = {}
@@ -2063,7 +2159,7 @@ def test_console_morning_report_send_requires_confirmation_and_sends(monkeypatch
 
 
 def test_console_morning_report_rejects_invalid_date(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(dependencies, "prepare_job_context", lambda request, operation: "morning-invalid-date-job")
@@ -2091,7 +2187,7 @@ def test_console_morning_report_rejects_invalid_date(monkeypatch: pytest.MonkeyP
 
 
 def test_console_morning_report_failure_includes_request_and_job_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _UserService(_user(ROLE_OPERATOR))
+    service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
 

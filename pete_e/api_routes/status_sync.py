@@ -7,11 +7,14 @@ from pete_e.api_routes.dependencies import (
     audit_command_event,
     enforce_command_rate_limit,
     get_job_service,
+    require_global_read,
+    prepare_profile_command,
     get_status_service,
     prepare_job_context,
     validate_api_key,
 )
 from pete_e.api_errors import get_or_create_correlation_id
+from pete_e.application.exceptions import ApplicationError
 from pete_e.application.sync import run_sync_with_retries
 from pete_e.application import alerts
 from pete_e.cli.status import DEFAULT_TIMEOUT_SECONDS, render_results, run_readiness_checks
@@ -56,7 +59,7 @@ def readyz(timeout: float = Query(DEFAULT_TIMEOUT_SECONDS, ge=0.1, le=5.0)):
 
 @router.get("/metrics")
 def prometheus_metrics(request: Request, x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+    require_global_read(validate_api_key(request, x_api_key))
     body = observability.render_prometheus()
     return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
@@ -67,7 +70,7 @@ def status(
     x_api_key: str = Header(None),
     timeout: float = Query(DEFAULT_TIMEOUT_SECONDS, ge=0.1, le=10.0),
 ):
-    validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
+    require_global_read(validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR))
     enforce_command_rate_limit(request, "deep_status")
     try:
         status_service = get_status_service()
@@ -88,6 +91,8 @@ def status(
 @router.post("/sync")
 def sync(
     request: Request,
+    profile: str | None = Query(None, description="Explicit coached profile slug"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key", description="UUID identifying exact request inputs"),
     x_api_key: str = Header(None),
     days: int = Query(7, ge=1),
     retries: int = Query(3, ge=0),
@@ -101,7 +106,9 @@ def sync(
     try:
         correlation_id = get_or_create_correlation_id(request)
         requester = getattr(getattr(request, "state", None), "auth_user", None)
+        target = prepare_profile_command(request, "sync", summary)
         result = get_job_service().run_callback(
+            command_target=target,
             job_id=job_id,
             operation="sync",
             callback=lambda: run_sync_with_retries(days=days, retries=retries),
@@ -121,7 +128,7 @@ def sync(
             summary={"status_code": getattr(exc, "status_code", 500), "error": str(getattr(exc, "detail", exc))},
             level="ERROR",
         )
-        if isinstance(exc, HTTPException):
+        if isinstance(exc, (HTTPException, ApplicationError)):
             raise
         raise HTTPException(status_code=500, detail=str(exc))
 

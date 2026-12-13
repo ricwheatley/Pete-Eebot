@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -19,9 +21,13 @@ class _MetricsServiceFake:
     def overview(self, date: str):
         return {"columns": ["date", "value"], "rows": [[date, 42]]}
 
+    def overview_for_profile(self, date: str, **kwargs):
+        return self.overview(date)
+
 
 class _PlanServiceFake:
-    def for_day(self, date: str):
+    def for_day(self, date: str, *, profile_id: int | None = None):
+        assert profile_id == 41
         return {"columns": ["date", "session"], "rows": [[date, "A"]]}
 
 
@@ -37,6 +43,11 @@ class _NutritionServiceFake:
             "warnings": [],
         }
 
+    def log_macros_for_profile(self, profile_id, payload, *, timezone_name=None):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.log_macros(payload)
+
     def update_log(self, log_id: int, payload):
         return {
             "id": log_id,
@@ -50,6 +61,18 @@ class _NutritionServiceFake:
             "warnings": [],
         }
 
+    def update_log_for_profile(
+        self,
+        profile_id,
+        log_id: int,
+        payload,
+        *,
+        timezone_name=None,
+    ):
+        assert profile_id == 41
+        assert timezone_name == "Europe/London"
+        return self.update_log(log_id, payload)
+
     def daily_summary(self, date: str):
         return {
             "date": date,
@@ -62,6 +85,10 @@ class _NutritionServiceFake:
             "meals_logged": 4,
         }
 
+    def daily_summary_for_profile(self, profile_id, date: str):
+        assert profile_id == 41
+        return self.daily_summary(date)
+
 
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch):
@@ -69,6 +96,16 @@ def client(monkeypatch: pytest.MonkeyPatch):
         dependencies.settings,
         "PETEEEBOT_API_KEY",
         SecretStr("test-key"),
+    )
+    monkeypatch.setattr(
+        nutrition,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+                id=41,
+                timezone="Europe/London",
+            )
+        ),
     )
     with TestClient(api.app) as test_client:
         yield test_client
@@ -180,6 +217,13 @@ def test_metrics_overview_contract_shape(client: TestClient, monkeypatch: pytest
 
 def test_plan_for_day_contract_and_auth(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(plan, "get_plan_service", lambda: _PlanServiceFake())
+    monkeypatch.setattr(
+        plan,
+        "get_profile_service",
+        lambda: SimpleNamespace(
+            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
+        ),
+    )
 
     response = client.get(
         "/api/v1/plan_for_day",

@@ -55,7 +55,11 @@ def get_last_successful_import_timestamp(
 
 if __name__ == "__main__":
     try:
-        outcome = run_apple_health_ingest()
+        from pete_e.application.profile_commands import local_principal, prepare_command, run_target
+
+        target = prepare_command(principal=local_principal(), operation="apple_ingest", parameters={})
+        print(f"Command target: {target.id}; profile: {target.profile_id}")
+        outcome = run_target(target)
     except AppleIngestError as exc:  # pragma: no cover - CLI convenience
         from pete_e.infrastructure import log_utils
 

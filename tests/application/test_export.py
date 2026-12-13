@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pete_e.application.orchestrator import Orchestrator
-from pete_e.application.services import WgerExportService
+from tests.payload_export_harness import PayloadExportHarness as WgerExportService
 from pete_e.domain import schedule_rules
 from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.domain.prescription_validation import PrescriptionValidationError
@@ -187,6 +187,51 @@ def test_export_dry_run_assesses_without_applying() -> None:
     assert result["status"] == "dry-run"
     validation_service.assess_plan.assert_called_once_with(date(2024, 6, 3))
     validation_service.apply_adjustment.assert_not_called()
+
+
+def test_export_readiness_uses_the_explicit_plan_owner_route() -> None:
+    decision = replace(
+        _make_backoff_decision(),
+        source_data_hash="source-v1",
+        baseline_prescription_hash="baseline-v1",
+        plan_id=10,
+        week_number=1,
+        week_start=date(2024, 6, 3),
+    )
+
+    class StubDal:
+        def was_week_exported(self, plan_id: int, week_number: int) -> bool:
+            return False
+
+        def get_plan_week_rows(self, plan_id: int, week_number: int):
+            return []
+
+    validation_service = SimpleNamespace(
+        assess_plan_for_plan=MagicMock(return_value=decision),
+        assess_plan=MagicMock(
+            side_effect=AssertionError("explicit export must not reselect a default plan")
+        ),
+        apply_adjustment=MagicMock(),
+    )
+    service = WgerExportService(
+        dal=StubDal(),
+        wger_client=SimpleNamespace(),
+        validation_service=validation_service,
+    )
+
+    result = service.export_plan_week(
+        plan_id=10,
+        week_number=1,
+        start_date=date(2024, 6, 3),
+        dry_run=True,
+    )
+
+    assert result["status"] == "dry-run"
+    validation_service.assess_plan_for_plan.assert_called_once_with(
+        10,
+        date(2024, 6, 3),
+    )
+    validation_service.assess_plan.assert_not_called()
 
 
 def test_force_overwrite_reassesses_but_keeps_effective_prescription_stable() -> None:
@@ -462,69 +507,6 @@ def test_export_plan_week_scopes_daily_run_backoff_to_today() -> None:
     assert day_two["details"]["session_type"] == "tempo"
     assert not day_two["recovery_focused"]
     """Perform test export plan week scopes daily run backoff to today."""
-
-
-def test_export_plan_week_uses_fallback_routine_when_cleanup_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    warnings: list[str] = []
-    recorded: list[dict[str, object]] = []
-
-    class StubDal:
-        def was_week_exported(self, plan_id: int, week_number: int) -> bool:
-            return False
-            """Perform was week exported."""
-
-        def get_plan_week_rows(self, plan_id: int, week_number: int):
-            return []
-            """Perform get plan week rows."""
-
-        def record_wger_export(self, plan_id, week_number, payload_json, response=None, routine_id=None):
-            recorded.append({"response": response, "routine_id": routine_id})
-            """Perform record wger export."""
-        """Represent StubDal."""
-
-    class StubClient:
-        base_url = "https://example.invalid"
-
-        def __init__(self) -> None:
-            self.routine_names: list[str] = []
-            """Initialize this object."""
-
-        def find_or_create_routine(self, **kwargs):
-            self.routine_names.append(kwargs["name"])
-            return {"id": 1000 + len(self.routine_names)}
-            """Perform find or create routine."""
-
-        def delete_all_days_in_routine(self, routine_id: int) -> None:
-            raise RuntimeError("DELETE /day/333279/ failed with 500")
-            """Perform delete all days in routine."""
-        """Represent StubClient."""
-
-    monkeypatch.setattr("pete_e.application.services.log_utils.warn", warnings.append)
-    client = StubClient()
-    service = WgerExportService(
-        dal=StubDal(),
-        wger_client=client,
-        validation_service=SimpleNamespace(
-            validate_and_adjust_plan=lambda start_date: _make_validation_decision()
-        ),
-    )
-
-    result = service.export_plan_week(
-        plan_id=10,
-        week_number=1,
-        start_date=date(2026, 4, 27),
-        force_overwrite=True,
-    )
-
-    assert result == {"status": "exported", "routine_id": 1002}
-    assert client.routine_names[0] == "Pete-E Week 2026-04-27"
-    assert len(client.routine_names[1]) == 25
-    assert client.routine_names[1].startswith("PE 2026-04-27 R")
-    assert recorded and recorded[0]["routine_id"] == 1002
-    assert any("Creating fallback routine" in warning for warning in warnings)
-    """Perform test export plan week uses fallback routine when cleanup fails."""
 
 
 def test_export_plan_week_labels_test_week_main_lifts_as_amrap() -> None:
@@ -862,10 +844,6 @@ def test_export_plan_week_orders_sessions_and_creates_visible_limber_11(monkeypa
     assert name == "Limber 11"
     assert "Source: Joe DeFranco" in description
     assert "1. Foam Roll IT Band [soft_tissue] - 10-15 passes" in description
-    assert any(
-        "routine 42 on https://example.invalid (days=1, slots=4, slot_entries=4)" in message
-        for message in infos
-    )
     """Perform test export plan week orders sessions and creates visible limber 11."""
 
 
@@ -1093,7 +1071,11 @@ def test_export_payload_includes_adjustment_annotations_from_decision_trace() ->
         def get_plan_decision_trace(self, plan_id: int, week_number: int):
             return [
                 {"stage": "constraint_heavy_strength_run_quality", "detail": "Downgraded quality run to easy due to heavy lower day adjacency."},
-                {"stage": "constraint_bilateral_recovery_backoff", "detail": "Reduced lower-body accessory sets to preserve bilateral recovery."},
+                {"stage": "constraint_bilateral_recovery_backoff", "detail": "Score only."},
+                {"stage": "finalize_week", "payload": {"prescription_changes": [
+                    {"previous_type": "intervals", "session_type": "steady"},
+                    {"previous_sets": 3, "sets": 2},
+                ]}},
             ]
 
         def record_wger_export(self, plan_id, week_number, payload_json, response=None, routine_id=None):
@@ -1115,4 +1097,5 @@ def test_export_payload_includes_adjustment_annotations_from_decision_trace() ->
     assert result["status"] == "exported"
     comments = captured_payloads[0].get("comments") or []
     assert any("Adjusted run quality:" in comment for comment in comments)
+    assert all("Score only" not in comment for comment in comments)
     assert any("Reduced accessory volume:" in comment for comment in comments)

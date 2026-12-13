@@ -22,24 +22,34 @@ Supported deployment profile today: run the application natively from `/opt/myap
 
 The important operating concepts are:
 
-- `training_plans`: one row per generated plan block
+- `training_plans`: one row per generated plan block; managed rows carry the
+  owning `profile_id`, while null identifies legacy compatibility
 - `training_plan_weeks`: one row per week within a plan
 - `training_plan_workouts`: scheduled sessions with canonical baseline and effective/exported prescriptions
 - `plan_readiness_adjustments`: readiness decision/audit ledger for each plan week
-- `training_max`: the latest row per `lift_code` drives weight targets during plan generation
+- `training_max`: persisted profiles use only revision-verified owned maxima
+- `profile_running_goals`: at most one complete transitional running-goal row
+  per stable coached-person profile ID. Missing command goals are unavailable
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
 - `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and export
-- `wger_export_log`: record of what was exported to wger
-- `nutrition_log`: immutable approximate macro events supplied by the GPT layer; Postgres is the source of truth
+- `wger_export_log`: retained legacy history. Use the owned export journal for recovery
+- `nutrition_log`: approximate macro events with nullable persisted profile ownership; Postgres is the source of truth
 
-Current plan generation behaviour:
+Current plan generation behaviour
 
-- `pete lets-begin` creates a 1-week strength-test plan and exports week 1.
-- `pete plan` creates a 4-week 5/3/1 block and exports week 1.
-- CLI, API, and browser-console standard plan requests all default to 4 weeks. Other explicit durations are rejected before job creation; they are not coerced.
-- A newly generated plan automatically deactivates any previously active plan.
-- Assistance and core selections are partly random. Generating twice is not guaranteed to produce the same accessory mix.
-- Weight targets are calculated from the latest `training_max` rows. If a lift has no TM, the plan still generates but target kg values can be blank.
+- Read the [command contract](profile_command_contracts.md) before scheduling
+  personal jobs. Use `pete --profile-id ID plan` for a four-week block and
+  `pete --profile-id ID lets-begin` for a managed assessment. Both need
+  eligible owned maxima. There is no onboarding exemption or owned target repair.
+- Commands assemble the retained profile's owned observations and running goal.
+  Missing goals are unavailable. See [plan inputs](plan_generation_context.md),
+  [strength evidence](scoped_strength_facts.md) and
+  [reported completion](strength_completion_contracts.md).
+- Only the previous active plan of this profile can be deactivated. Legacy plans
+  remain separate. Managed episodes keep assistance/core assignments across
+  Blocks 1-3. A manual plan cannot replace an active managed episode.
+- The exercise catalog is shared. Only the attested legacy Wger slot executes.
+  Review [export recovery](wger_export_contracts.md) before a retry.
 
 Weekly automation behaviour:
 
@@ -47,11 +57,98 @@ For unified planner internals (context assembly, stress budget, constraint catal
 
 Planner experiments are gated by feature flags. See `docs/planner_feature_flags.md` for safe defaults, override syntax, audit-log checks, and rollback steps.
 
-- the Sunday review path validates the upcoming week
-- if the active plan is at its rollover point, Pete creates the next plan block
+- the Sunday review path resolves the managed episode/profile before validation
+  and calibrates the upcoming week against that exact profile-owned plan;
+  legacy review uses only the null-profile plan
+- if a managed strength episode is at its rollover point, Pete advances test -> Block 1 -> Block 2 -> Block 3; after Block 3 it completes the episode and starts the next test episode
 - otherwise it re-exports the upcoming active week to wger
-- the current rollover decision is based on active plan dates and length, not on the `training_cycle` table
+- the current rollover decision is calendar-based and uses authoritative strength episode stages for managed plans; legacy plans still use active plan dates and length, and `training_cycle`/`training_blocks` are not authoritative
 - readiness assessment is non-mutating; application is transactional and derives effective sets/RIR from the stored baseline
+- managed Sunday readiness uses the episode profile, and explicit plan export
+  readiness uses the persisted plan owner even after the default changes
+
+Follow the [18 inventory, preservation and rollback procedure](compatibility_retirement.md).
+Profile plans, previews, replacement and explicit trace reads require exact
+ownership. There is no default-to-legacy selection. Settings-only presentation
+and trace can see only the sole active null plan. Use the application previews,
+never the historical SQL functions. A wrong-owner trace returns the same
+`404 plan_not_found` as a missing plan. Owned percentage repair remains blocked
+before synchronization. No null plan can export.
+
+Nutrition API and console reads and writes resolve the authenticated principal's
+profile. A persisted profile, including the active default, cannot read or edit
+null history. Trusted settings-only operation selects only unassigned rows.
+
+An explicit nutrition `log_id` is a locator, not authorization. Both the locked
+read and final update carry the ownership predicate. Missing IDs, another
+profile's IDs, and unauthorized legacy IDs all produce the same
+`404 nutrition_log_not_found` response without revealing ownership. Daily
+aggregates count only the selected owner's rows. Public responses omit
+`profile_id`.
+
+Scheduled and CLI-driven messaging uses the retained command profile. `pete message --summary`, `pete
+morning-report`, daily-sync delivery, morning-report operations, message
+preview, and the Telegram `/summary slug` command all reach the authoritative daily
+summary builder. A profile job uses its retained profile for every part of
+the message, including nutrition, recovery, body age and voice inputs.
+Scheduled ingestion requires the exact selected sources and their owner.
+Health, nutrition and running rows with no owner are excluded from profile
+jobs. Missing authority stops the job. Optional unavailable data cannot be
+replaced with global history.
+
+The same policy applies outside commands. Health fields and race goals
+remain missing when the athlete has no value. Review [goal migration](profile_running_goal_migration.md)
+before generating new blocks. Legacy data never fills gaps.
+
+The health natural keys are date for `withings_daily`, Withings group ID for
+`withings_measure_groups`, metric/device/timestamp for Apple `DailyMetric`, and
+device/date for Apple heart-rate and sleep summaries. Separate partial unique
+indexes make ingestion idempotent within each ownership lane while allowing an
+owned row and a legacy row to coexist. Distinct authorized observations retain
+their prior aggregate semantics; identical natural keys are counted once within that owner.
+
+If profile resolution or a profile-aware nutrition or optional health query
+fails, the affected optional content is omitted under the existing resilience
+contract and a warning is logged. The builder never falls back to an
+unrestricted nutrition or health aggregate. Required sync, plan, and
+message-building failures retain their existing behavior.
+
+Health/recovery inputs used by plan generation, readiness, calibration, and
+morning adjustments follow the same scope. A managed plan/episode owner is
+authoritative; otherwise the effective default is resolved once. Null-owned
+legacy plans remain settings-only. A profile-scoped health failure never falls
+back to a global summary: optional decisions use their existing insufficient-
+data behavior and required managed decisions fail under the existing contract.
+
+Structured planning runs use exact `Workout.profile_id` on every route.
+Settings-only readers receive only unassigned runs. Apple
+`workout_id` is the provider natural identity and primary key. Exact identity
+collisions resolve to the existing row without reassignment; distinct UUIDs on
+the same date remain distinct, regardless of matching distance or activity
+name.
+
+Plan generation, strength-test generation, managed episode rollover, Sunday
+rollover, CLI `plan`/`lets-begin`, API/browser plan jobs, scheduled weekly
+automation, morning training guidance, and coach-state run-load reporting use
+the scoped running boundary after resolving their authoritative profile. An
+episode or persisted plan owner wins over a newly changed default. Scoped
+running failure uses empty/insufficient history and never falls back to the
+unrestricted workout query.
+
+The standalone `GET /recent_workouts` report requires profile authority.
+Only eligible scoped strength facts can be reported. Unknown load and empty
+repetitions are distinct from measured zero. The offline `scripts/run_ready.sql`
+diagnostic remains an installation tool.
+
+The mixed `daily_summary` and `body_age_daily` tables and their refresh routines
+remain trusted legacy analytics surfaces because they combine those global
+facts. Profile-facing health instead derives directly from authorized source
+rows and computes body age from that scoped history; it never wraps or reads a
+globally mixed derived row.
+
+The mixed health readers have been removed. No-profile nutrition adapters
+are restricted to null rows. Keep all warehouse access separate from personal
+work. See [18](compatibility_retirement.md) for the inventory and recovery.
 
 ## 2. First-Time Setup
 
@@ -209,7 +306,10 @@ Standard daily ingest:
 pete sync --days 1
 ```
 
-`pete sync` participates in the same database-backed high-risk operation lock as the API and console command paths, so cron and manual CLI syncs will not overlap with an active API/console sync, plan generation, message resend, or deploy job.
+For deterministic retries use `pete --profile-id ID --request-key UUID sync`.
+Keep the emitted target UUID for `pete profile-jobs retry UUID`. Job ownership
+and profile authority are checked separately. Same-profile work conflicts with
+other active operations for that profile. Deployments exclude all profile jobs.
 
 Sync retries use Tenacity and return a structured failed sync result after exhaustion, including the attempt count, final source statuses, failed sources, run label, and undelivered alerts. The final underlying exception is logged with its traceback for diagnosis; it is not allowed to escape past the sync-result contract.
 
@@ -299,13 +399,13 @@ pete lets-begin --start-date 2026-04-06
 Important:
 
 - `lets-begin` does not create a full 13-week cycle in one go
-- it creates a 1-week strength-test plan and exports week 1
+- it creates the 13-week strength episode lifecycle and a 1-week strength-test compatibility plan, then exports week 1
 - the next Sunday review can then roll that into the following 4-week block
 
 Run the weekly review automation:
 
 ```bash
-python -m scripts.run_sunday_review
+python -m scripts.run_sunday_review --profile-id 41
 ```
 
 The browser console exposes the weekly/cycle workflows under
@@ -317,10 +417,10 @@ The browser console exposes the weekly/cycle workflows under
   YYYY-MM-DD` only after an operator enters a `YYYY-MM-DD` start date, types the
   same date again in **Confirm start date**, and types `BEGIN STRENGTH TEST`.
 
-Both web commands require an `operator` or `owner` browser session plus a valid
-CSRF token. They create durable job rows, write command audit history, and use
-the shared job-service overlap lock, so they cannot run at the same time as
-sync, plan generation, message resend, deploy, or another high-risk command.
+Both commands require a valid CSRF token, an owner or assigned operator,
+and an active target profile. Enter its slug. The console creates a durable job
+and records command audit history. Independent profiles can run concurrently.
+Inspect jobs with current profile access. Global audit history requires an owner.
 
 Build and optionally send the weekly plan message:
 
@@ -337,11 +437,10 @@ The Telegram listener is short-lived. It is designed to be called repeatedly by 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
-Supported bot commands:
-
-- `/summary`
-- `/sync`
-- `/lets-begin`
+First [bind a private recipient](profile_command_contracts.md#delivery-and-clocks).
+Send `/summary slug`, `/sync slug` or `/lets-begin slug` with the exact profile slug.
+The application user must retain command authority. A Telegram chat alone
+cannot select or authorize a profile.
 
 ### 3.5 Useful Query and Metrics Commands
 
@@ -361,15 +460,11 @@ pete metrics 2026-03-24 2026-03-31
 
 ## 4. Recommended Scheduler Layout
 
-A practical cron layout is:
-
-```cron
-5 7 * * *  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete sync --days 1 --retries 3 >> /var/log/pete_eebot/pete_history.log 2>&1
-10 7 * * * cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete morning-report --send >> /var/log/pete_eebot/pete_history.log 2>&1
-25 16 * * 0  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m scripts.run_sunday_review >> /var/log/pete_eebot/pete_history.log 2>&1
-30 20 * * 0  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete message --plan --send >> /var/log/pete_eebot/pete_history.log 2>&1
-* * * * *  cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete telegram --listen-once --limit 5 --timeout 25 >> /var/log/pete_eebot/pete_history.log 2>&1
-```
+Use the bundled `pete_e/resources/pete_crontab.csv` and remove old
+single-default schedules when rolling out. The minute polls enumerate active
+profiles using local slots. Reboot sync has its own daily identity. Review
+[slot timing and recovery](profile_command_contracts.md#delivery-and-clocks)
+before enabling delivery. Avoid running a second independent cron layout.
 
 ## 5. How the Plan Generator Works
 
@@ -389,12 +484,18 @@ Current defaults:
 - two assistance exercises are sampled from the pool for each main lift day
 - one core exercise is sampled for each main lift day
 
-Because assistance and core choices are random samples, these are not deterministic:
+For legacy/unassigned plan generation, assistance and core choices remain random samples and are not deterministic:
 
-- assistance mix can change between plan generations
+- assistance mix can change between legacy plan generations
+
+For a Stage-3-managed strength episode, the same candidate and difficulty rules
+are used once when the episode starts. The twelve semantic slot assignments are
+persisted and remain stable across Blocks 1-3. The next episode samples a new
+set. Do not change persisted assignments to react to catalogue edits; an
+explicit replacement workflow does not yet exist.
 - core movement selection can change between plan generations
 
-If you want reproducibility, you need to seed randomness in code or stop using random selection.
+If you need deterministic legacy generation in a test, control its randomness. Managed episodes obtain operational reproducibility from persisted assignments after the initial sample.
 
 ## 6. Operator Rule: DB Edit or Code Edit?
 
@@ -411,21 +512,24 @@ Use a code edit when:
 - you want every newly generated plan to change
 - you want to change unified run-strength constraints, stress budgeting, or cross-modality scheduling rules
 - you want to change Blaze defaults
-- you want to change the 5/3/1 percentages, rest timing, or accessory schemes
+- you want to change the 5/3/1 percentages, application rest defaults, or assistance schemes
 - you want to replace the core main lifts system-wide
 - you want recurring runs or cardio sessions to appear automatically
 
 ## 7. Inspecting the Current Plan
 
-Find the active plan:
+Find the active plan for one persisted profile (resolve the intended profile ID
+first; never choose an active plan only by recency):
 
 ```sql
-SELECT id, start_date, weeks, is_active, created_at
+SELECT id, profile_id, start_date, weeks, is_active, created_at
 FROM training_plans
 WHERE is_active = true
-ORDER BY id DESC
-LIMIT 1;
+  AND profile_id = <profile_id>;
 ```
+
+For the legacy compatibility lane, use `profile_id IS NULL` instead. The two
+lanes may coexist, so an unqualified `WHERE is_active = true` is ambiguous.
 
 View its weeks:
 
@@ -496,7 +600,8 @@ After the code change:
 
 Delete the corresponding rows from `training_plan_workouts`.
 
-Example for the active plan:
+Example for one profile-owned active plan (use `tp.profile_id IS NULL` only when
+you deliberately mean the legacy lane):
 
 ```sql
 DELETE FROM training_plan_workouts tpw
@@ -504,6 +609,7 @@ USING training_plan_weeks tw, training_plans tp
 WHERE tpw.week_id = tw.id
   AND tw.plan_id = tp.id
   AND tp.is_active = true
+  AND tp.profile_id = <profile_id>
   AND tpw.exercise_id = 1630;
 ```
 
@@ -515,6 +621,7 @@ USING training_plan_weeks tw, training_plans tp
 WHERE tpw.week_id = tw.id
   AND tw.plan_id = tp.id
   AND tp.is_active = true
+  AND tp.profile_id = <profile_id>
   AND tw.week_number = 2
   AND tpw.exercise_id = 1630;
 ```
@@ -608,7 +715,7 @@ Current behaviour:
 
 - WGER sync keeps the catalogue aligned with WGER
 - `exercise_programming_metadata` stores Pete-owned ratings and role eligibility
-- the factory samples 2 assistance exercises per lifting day from rows rated `1` through the current adaptive cap
+- episode creation samples 2 assistance exercises per lifting day from rows rated `1` through the current adaptive cap; legacy generation performs that sample per plan week
 - `difficulty = 0` excludes an exercise from generated plans
 
 Inspect current assistance candidates:
@@ -652,8 +759,8 @@ WHERE exercise_id = <exercise_id>;
 Important:
 
 - this changes future plan generation, not already persisted workouts
-- because assistance selection is random, adding one exercise does not guarantee it appears every week
-- the adaptive cap starts at `2` and is stored in `exercise_difficulty_unlock_state`
+- because initial episode and legacy selection are random, adding one exercise does not guarantee selection; an existing managed episode never swaps its persisted assignment automatically
+- the adaptive cap starts at `2` and changes through [scoped grants](strength_completion_contracts.md)
 - if you want a fixed accessory prescription, change `PlanFactory` instead of just editing the pool
 
 ### 8.4 Change Core Movements
@@ -780,6 +887,11 @@ migrations and receive the same checksum, backup, and rollout controls as tables
 
 ### 8.7 Change Percentages, Deloads, Reps, and Rest Times
 
+For one athlete use [profile rest policies](profile_rest.md) and
+`pete rest show --profile-id ID` followed by `pete rest replace rest.json`.
+Only new generation uses these edits. Warm-ups have their own group.
+The following edits change application defaults across profiles.
+
 Edit `pete_e/domain/schedule_rules.py`:
 
 - `_FIVE_THREE_ONE_TEMPLATE`
@@ -792,42 +904,20 @@ That file controls:
 - week-by-week percentages
 - main-set rep schemes
 - AMRAP flags
-- rest timings
+- weekly working-set rest defaults
 - assistance set and rep defaults
 - core set and rep defaults
 
-### 8.8 Change Training Maxes
+### 8.8 Review training maxima
 
-This is a DB edit.
-
-The generator uses the latest `measured_at` value per `lift_code`.
-
-Inspect current TMs:
-
-```sql
-SELECT DISTINCT ON (lift_code)
-       lift_code,
-       tm_kg,
-       source,
-       measured_at
-FROM training_max
-ORDER BY lift_code, measured_at DESC;
-```
-
-Add or update a TM:
-
-```sql
-INSERT INTO training_max (lift_code, tm_kg, source, measured_at)
-VALUES ('bench', 97.5, 'manual-adjustment', CURRENT_DATE)
-ON CONFLICT DO NOTHING;
-```
-
-Operator note:
-
-- there is a `strength_test_result` table
-- after you log the AMRAP test week and run sync, the next block-generation path automatically writes `strength_test_result` rows and upserts `training_max` rows with source `AMRAP_EPLEY`
-- if a workout log arrives late or you correct reps/weight and rerun plan generation, Pete updates the same `strength_test_result` / `training_max` rows for that test week
-- if you want to override the automatic TM manually, insert a newer `measured_at` row in `training_max`
+Use [leased assessment evidence](wger_evidence_contracts.md) and
+[the scoped strength policy](scoped_strength_facts.md). The linked Stage 0
+plan and exact input revisions govern managed assessment. Check the
+profile, connection, window coverage, omissions and exercise UUIDs before
+requesting reassessment. Exact retries preserve the original observation time.
+Changed inputs can require reassessment. Manual rows, unverified historical
+values and null-owned maxima cannot supply missing lifts. Neither loaded route
+has an onboarding exemption. Do not edit assessment rows or bypass quarantine.
 
 ## 9. Adding New Exercises to the Catalogue
 
@@ -986,7 +1076,7 @@ Fix:
 Cause:
 
 - you changed metadata after the plan was already generated
-- or the exercise is rated above the current adaptive cap in `exercise_difficulty_unlock_state`
+- or the exercise is rated above the current profile cap in `strength_difficulty_current`
 
 Fix:
 
@@ -1019,7 +1109,7 @@ Fix:
 Check:
 
 - `TELEGRAM_TOKEN`
-- `TELEGRAM_CHAT_ID`
+- the private recipient binding, bot ID, profile slug and current operator assignment
 - whether `pete telegram --listen-once` is actually being run by cron
 - whether the listener offset file is stuck in an unexpected state
 
@@ -1046,10 +1136,10 @@ DB tables you will most likely touch:
 - `training_max`
 - `strength_test_result`
 - `exercise_programming_metadata`
-- `exercise_difficulty_unlock_state`
+- `strength_difficulty_current` and `strength_difficulty_grants`
 - `wger_exercise`
 - `wger_category`
-- `wger_export_log`
+- `wger_export_weeks` and `wger_export_intents`
 - `plan_readiness_adjustments`
 
 ## 14. Practical Default Advice
@@ -1057,5 +1147,5 @@ DB tables you will most likely touch:
 If you only remember three operating rules, use these:
 
 1. Change the DB for one-off plan edits. Change the code for generator behaviour.
-2. Update `training_max` before generating blocks if you care about target kg values.
+2. Verify current assessed maxima for the exact owner before generating loaded plans.
 3. When replacing the canonical lifts system-wide, update both `schedule_rules.py` and the SQL function surfaces that still encode the current big four.

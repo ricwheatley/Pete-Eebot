@@ -261,7 +261,12 @@ def _detail_parts(
     )
     sets = row.get("sets")
     reps = row.get("reps")
-    if sets is not None and reps is not None and not parts:
+    if isinstance(details_payload, Mapping) and "performance" in details_payload:
+        from pete_e.domain.performance_display import description
+
+        parts.append(description(details_payload, sets, reps))
+        details_payload = None
+    elif sets is not None and reps is not None and not parts:
         parts.append(f"{clean_number(sets)} x {clean_number(reps)}")
 
     weight = row.get("target_weight_kg") or row.get("weight_kg")
@@ -297,6 +302,16 @@ def normalize_weekly_plan_row(
     if day_number is None:
         return None
     details_payload = row.get("details")
+    rest: tuple[str, ...] = ()
+    if isinstance(details_payload, Mapping):
+        if "rest_policy" in details_payload:
+            rest = (f"Rest {details_payload['rest_policy']['seconds']} s",)
+        if "load_history" in details_payload or rest:
+            details_payload = {
+                k: v
+                for k, v in details_payload.items()
+                if k not in {"load_history", "rest_policy"}
+            } or None
     details = details_payload if isinstance(details_payload, Mapping) else None
     order = workout_display_order(
         is_cardio=bool(row.get("is_cardio")),
@@ -311,7 +326,8 @@ def normalize_weekly_plan_row(
             row,
             details_payload,
             stretch_session_type=stretch_session_type,
-        ),
+        )
+        + rest,
         display_order=order,
         source_position=source_position,
     )

@@ -5,16 +5,29 @@ from fastapi import Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from pete_e.application.exceptions import ApplicationError
-from pete_e.api_routes.dependencies import get_metrics_service, validate_api_key
+from pete_e.api_routes.dependencies import (
+    get_metrics_service,
+    get_profile_service,
+    validate_api_key,
+)
 
 router = fastapi.APIRouter()
 
 
 @router.get("/metrics_overview")
-def metrics_overview(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def metrics_overview(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().overview(date)
+        return get_metrics_service().overview_for_profile(
+            date,
+            principal=principal,
+            profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -22,10 +35,19 @@ def metrics_overview(request: Request, date: str = Query(...), x_api_key: str = 
 
 
 @router.get("/daily_summary")
-def daily_summary(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def daily_summary(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().daily_summary(date)
+        return get_metrics_service().daily_summary_for_profile(
+            date,
+            principal=principal,
+            profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -37,11 +59,14 @@ def recent_workouts(
     request: Request,
     days: int = Query(14, ge=1, le=90),
     end_date: str | None = Query(None),
+    profile: str | None = None,
     x_api_key: str = Header(None),
 ):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().recent_workouts(days=days, iso_end_date=end_date)
+        return get_metrics_service().recent_workouts(
+            days=days, iso_end_date=end_date, principal=principal, profile_slug=profile,
+        )
     except ApplicationError:
         raise
     except Exception as exc:
@@ -81,18 +106,29 @@ def goal_state(
 
 @router.get("/user_notes")
 def user_notes(request: Request, days: int = Query(14, ge=1, le=90), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().user_notes(days=days)
+        return get_metrics_service().user_notes(days=days, principal=principal)
+    except ApplicationError:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
 @router.get("/plan_context")
-def plan_context(request: Request, date: str = Query(...), x_api_key: str = Header(None)):
-    validate_api_key(request, x_api_key)
+def plan_context(
+    request: Request,
+    date: str = Query(...),
+    profile: str | None = None,
+    x_api_key: str = Header(None),
+):
+    principal = validate_api_key(request, x_api_key)
     try:
-        return get_metrics_service().plan_context(date)
+        resolved = get_profile_service().resolve_profile(
+            profile,
+            principal=principal,
+        )
+        return get_metrics_service().plan_context(date, profile_id=resolved.id)
     except ApplicationError:
         raise
     except Exception as exc:

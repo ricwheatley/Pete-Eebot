@@ -7,7 +7,7 @@ who can access the operator UI.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime
 import re
 from typing import Any
@@ -75,18 +75,4 @@ def profile_from_settings(settings: Any) -> UserProfile:
         timezone=str(getattr(settings, "USER_TIMEZONE", "Europe/London") or "Europe/London"),
         is_default=True,
         is_active=True,
-    )
-
-
-def merge_profile_with_fallback(profile: UserProfile, fallback: UserProfile) -> UserProfile:
-    return replace(
-        profile,
-        date_of_birth=profile.date_of_birth or fallback.date_of_birth,
-        height_cm=profile.height_cm if profile.height_cm is not None else fallback.height_cm,
-        goal_weight_kg=(
-            profile.goal_weight_kg
-            if profile.goal_weight_kg is not None
-            else fallback.goal_weight_kg
-        ),
-        timezone=profile.timezone or fallback.timezone,
     )

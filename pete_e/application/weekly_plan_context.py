@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from datetime import date
 from typing import cast
 
-from pete_e.application import api_services
-from pete_e.application.composition import provide_weekly_plan_message_builder
+from pete_e.application.composition import (
+    provide_metrics_service,
+    provide_weekly_plan_message_builder,
+)
 from pete_e.application.weekly_plan_message import (
     WeeklyPlanCoachStateProvider,
     WeeklyPlanMessageBuilder,
@@ -22,7 +24,7 @@ class MetricsWeeklyPlanCoachStateProvider:
     reader_source: object
 
     def __call__(self, target: date) -> object:
-        metrics_service = api_services.MetricsService(self.reader_source)
+        metrics_service = provide_metrics_service(dal=self.reader_source)
         return metrics_service.coach_state(
             target.isoformat(),
             principal=auth.trusted_profile_reader("local-cli", auth_scheme="cli"),

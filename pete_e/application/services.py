@@ -5,19 +5,30 @@ This layer is responsible for coordinating tasks like plan creation and export.
 """
 
 from __future__ import annotations
+from contextlib import contextmanager
+from copy import copy
 from datetime import date, timedelta
-from typing import Any, Dict, List
+from decimal import Decimal
+from typing import Any, Dict, List, Mapping
 import json
 import math
-import uuid
 
 from pete_e.application.exceptions import ConflictError
+from pete_e.application.plan_generation_context import (
+    PlanGenerationContextAssembler,
+)
 from pete_e.application.validation_service import ValidationService
-from pete_e.application.strength_test import StrengthTestService
+from pete_e.application.strength_test import (
+    ManagedStrengthTestContext,
+    StrengthTestService,
+)
 from pete_e.domain.validation import ValidationDecision
+from pete_e.domain.command_target import current_target
 from pete_e.domain.entities import Plan, Week
+from pete_e.domain.equipment import EquipmentError
 from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.domain.plan_factory import PlanFactory
+from pete_e.domain.plan_generation_context import PlanGenerationContext
 from pete_e.domain.prescription_validation import (
     PrescriptionValidationError,
     calculate_target_weight,
@@ -25,53 +36,140 @@ from pete_e.domain.prescription_validation import (
     validate_training_maxes,
     validate_wger_payload_prescriptions,
 )
-from pete_e.domain.running_planner import RunningGoal
 from pete_e.domain import schedule_rules
+from pete_e.domain.strength_programme import (
+    StrengthProgrammeTemplate,
+    StrengthSlotAssignment,
+)
 from pete_e.config import settings
 from pete_e.infrastructure.mappers import PlanMapper, WgerPayloadMapper
 from pete_e.infrastructure.postgres_dal import PostgresDal
-from pete_e.infrastructure.wger_client import WGER_ROUTINE_NAME_MAX_LENGTH, WgerClient
+from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure import log_utils
 
 class PlanService:
     """Service for creating and managing training plans."""
 
-    def __init__(self, dal: PostgresDal):
+    def __init__(
+        self,
+        dal: PostgresDal,
+        *,
+        context_assembler: PlanGenerationContextAssembler | None = None,
+    ):
         """Initializes the service with a data access layer."""
         self.dal = dal
+        if context_assembler is None:
+            from pete_e.application.composition import (
+                provide_plan_generation_context_assembler,
+            )
+
+            context_assembler = provide_plan_generation_context_assembler(dal=dal)
+        self.context_assembler = context_assembler
         self.factory = PlanFactory(plan_repository=self.dal)
         self.plan_mapper = PlanMapper()
         self.strength_test_service = StrengthTestService(dal)
 
-    def create_and_persist_531_block(self, start_date: date) -> int:
+    def _generation_snapshot(
+        self,
+        start_date: date,
+        context: PlanGenerationContext | None,
+        managed_profile_id: int | None,
+    ) -> PlanGenerationContext:
+        target = current_target()
+        if (
+            target
+            and managed_profile_id is not None
+            and managed_profile_id != target.profile_id
+        ):
+            raise ConflictError(
+                "Command and managed profile disagree", code="command_profile_conflict"
+            )
+        if context is None:
+            if managed_profile_id is None:
+                context = self.context_assembler.assemble(generation_date=start_date)
+            else:
+                context = self.context_assembler.assemble_for_profile(
+                    generation_date=start_date, profile_id=managed_profile_id
+                )
+        if context.generation_date != start_date:
+            raise ConflictError(
+                "Snapshot start date mismatch", code="generation_date_conflict"
+            )
+        if (
+            managed_profile_id is not None
+            and context.athlete_ref.profile_id != managed_profile_id
+        ):
+            raise ConflictError(
+                "Managed plan ownership disagrees with the assembled athlete context.",
+                code="managed_strength_profile_conflict",
+            )
+        if context.command_id != (target.id if target else None):
+            raise ConflictError(
+                "Snapshot belongs to a different command",
+                code="command_profile_conflict",
+            )
+        if target and (
+            context.athlete_ref.profile_id != target.profile_id
+            or context.command_day != target.local_date
+            or context.timezone_name != target.timezone_name
+        ):
+            raise ConflictError(
+                "Snapshot disagrees with command", code="command_profile_conflict"
+            )
+        validate_training_maxes(context.training_maxes)
+        return context
+
+    def create_and_persist_531_block(
+        self,
+        start_date: date,
+        *,
+        context: PlanGenerationContext | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_profile_id: int | None = None,
+    ) -> int:
         """
         Creates and persists a new 4-week 5/3/1 block.
         Orchestrates fetching TMs, building the plan object, and saving it.
         """
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
         log_utils.info(f"Creating new 5/3/1 block starting {start_date.isoformat()}...")
-        # 1. Get latest TMs from DAL
-        tms = self.dal.get_latest_training_maxes()
-        validate_training_maxes(tms)
-        health_metrics = self._load_recent_health_metrics()
-        recent_runs = self._load_recent_running_workouts(end_date=start_date - timedelta(days=1))
-        running_goal = self._running_goal_from_settings()
-        
-        # 2. Use PlanFactory to build the plan dictionary
+        context = self._generation_snapshot(start_date, context, managed_profile_id)
+        tms = context.copy_training_maxes()
+
+        generation_kwargs: Dict[str, Any] = {
+            "snapshot": context,
+        }
+        if context.athlete_ref.profile_id is not None:
+            generation_kwargs["profile_id"] = context.athlete_ref.profile_id
+        if slot_assignments is not None:
+            generation_kwargs["slot_assignments"] = slot_assignments
         plan_dict = self.factory.create_unified_531_block_plan(
-            start_date,
+            context.generation_date,
             tms,
-            running_goal=running_goal,
-            health_metrics=health_metrics,
-            recent_runs=recent_runs,
+            **generation_kwargs,
         )
-        self._audit_planner_feature_flag_effects(plan_dict, start_date=start_date)
+        self._add_generation_context_metadata(plan_dict, context)
+        self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
+        self._audit_planner_feature_flag_effects(
+            plan_dict,
+            start_date=context.generation_date,
+        )
+        if context.athlete_ref.profile_id is not None:
+            from pete_e.domain.performance_targets import prepare_generated
+            prepare_generated(plan_dict, self.dal, context.athlete_ref.profile_id)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
 
-        # 3. Persist the plan using the DAL
-        # This will be a new method in the DAL to save a full plan object.
-        plan_id = self.dal.save_full_plan(payload)
+        plan_id = self._save_plan(
+            payload,
+            context=context,
+            managed_profile_id=managed_profile_id,
+        )
         log_utils.info(f"Successfully created and persisted plan_id: {plan_id}")
         return plan_id
 
@@ -97,67 +195,102 @@ class PlanService:
             tag="AUDIT",
         )
 
-    def _load_recent_health_metrics(self) -> List[Dict[str, Any]]:
-        loader = getattr(self.dal, "get_historical_metrics", None)
-        if not callable(loader):
-            return []
-        try:
-            return list(loader(180) or [])
-        except Exception as exc:  # pragma: no cover - environment specific
-            log_utils.warn(f"Running planner could not load health metrics: {exc}")
-            return []
-        """Perform load recent health metrics."""
-
-    def _load_recent_running_workouts(self, *, end_date: date) -> List[Dict[str, Any]]:
-        loader = getattr(self.dal, "get_recent_running_workouts", None)
-        if not callable(loader):
-            return []
-        try:
-            return list(loader(days=180, end_date=end_date) or [])
-        except Exception as exc:  # pragma: no cover - environment specific
-            log_utils.warn(f"Running planner could not load recent run workouts: {exc}")
-            return []
-        """Perform load recent running workouts."""
-
-    @staticmethod
-    def _running_goal_from_settings() -> RunningGoal:
-        return RunningGoal(
-            target_race=getattr(settings, "RUNNING_TARGET_RACE", "marathon"),
-            race_date=getattr(settings, "RUNNING_RACE_DATE", None),
-            target_time=getattr(settings, "RUNNING_TARGET_TIME", None),
-            weight_loss_target_kg=getattr(settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", None),
-        )
-        """Perform running goal from settings."""
-
-    def create_and_persist_strength_test_week(self, start_date: date) -> int:
+    def create_and_persist_strength_test_week(
+        self,
+        start_date: date,
+        *,
+        context: PlanGenerationContext | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_profile_id: int | None = None,
+    ) -> int:
         """Creates and persists a new 1-week strength test plan."""
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
         log_utils.info(f"Creating new strength test week starting {start_date.isoformat()}...")
-        tms = self.dal.get_latest_training_maxes()
-        validate_training_maxes(tms)
-        health_metrics = self._load_recent_health_metrics()
-        recent_runs = self._load_recent_running_workouts(end_date=start_date - timedelta(days=1))
-        running_goal = self._running_goal_from_settings()
+        context = self._generation_snapshot(start_date, context, managed_profile_id)
+        tms = context.copy_training_maxes()
         plan_dict = self.factory.create_strength_test_plan(
-            start_date,
+            context.generation_date,
             tms,
-            running_goal=running_goal,
-            health_metrics=health_metrics,
-            recent_runs=recent_runs,
+            profile_id=context.athlete_ref.profile_id,
+            observation_cutoff=context.observation_cutoff,
+            running_goal=context.running_goal,
+            health_metrics=context.copy_health_observations(),
+            recent_runs=context.copy_running_observations(),
         )
+        self._add_generation_context_metadata(plan_dict, context)
+        self._add_lifecycle_metadata(plan_dict, lifecycle_metadata)
+        if context.athlete_ref.profile_id is not None:
+            from pete_e.domain.performance_targets import prepare_generated
+            prepare_generated(plan_dict, self.dal, context.athlete_ref.profile_id)
         plan_entity = self.plan_mapper.from_dict(plan_dict)
         validate_plan_prescriptions(plan_entity)
         payload = self.plan_mapper.to_persistence_payload(plan_entity)
-        plan_id = self.dal.save_full_plan(payload)
+        plan_id = self._save_plan(
+            payload,
+            context=context,
+            managed_profile_id=managed_profile_id,
+        )
         log_utils.info(f"Successfully created and persisted strength test plan_id: {plan_id}")
         return plan_id
 
-    def create_next_plan_for_cycle(self, *, start_date: date) -> int:
+    def create_next_plan_for_cycle(
+        self,
+        *,
+        start_date: date,
+        context: PlanGenerationContext | None = None,
+        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
+        lifecycle_metadata: Dict[str, Any] | None = None,
+        managed_strength_context: ManagedStrengthTestContext | None = None,
+    ) -> int:
         """Create the next block in the macrocycle and persist it."""
 
         log_utils.info(
             "Creating next macrocycle block via PlanService.create_next_plan_for_cycle..."
         )
-        evaluation = self.strength_test_service.evaluate_latest_test_week_and_update_tms()
+        target = current_target()
+        saved = self._retained_command_plan()
+        if saved is not None:
+            return saved
+        if managed_strength_context is None and target is not None:
+            evaluation = None
+        elif managed_strength_context is None:
+            evaluation = (
+                self.strength_test_service.evaluate_latest_test_week_and_update_tms()
+            )
+        else:
+            if context is not None:
+                raise ConflictError(
+                    "Managed block generation assembles a fresh profile-owned context "
+                    "after strength-test evaluation.",
+                    code="managed_strength_context_conflict",
+                )
+            evaluation = (
+                self.strength_test_service.evaluate_managed_test_week_and_update_tms(
+                    managed_strength_context
+                )
+            )
+            profile_assembler = getattr(
+                self.context_assembler,
+                "assemble_for_profile",
+                None,
+            )
+            if not callable(profile_assembler):
+                raise ConflictError(
+                    "Managed block generation requires profile-aware context assembly.",
+                    code="managed_strength_context_unavailable",
+                )
+            try:
+                context = profile_assembler(
+                    generation_date=start_date,
+                    profile_id=managed_strength_context.profile_id,
+                )
+            except ValueError as exc:
+                raise ConflictError(
+                    str(exc),
+                    code="managed_strength_profile_conflict",
+                ) from exc
         if evaluation is None:
             log_utils.info("Generating next block from the current stored training maxes.")
         elif evaluation.lifts_updated == 0:
@@ -170,7 +303,143 @@ class PlanService:
                 f"{evaluation.lifts_updated} training max update(s) from strength test plan "
                 f"{evaluation.plan_id} before generating the next block."
             )
-        return self.create_and_persist_531_block(start_date)
+        return self.create_and_persist_531_block(
+            start_date,
+            context=context,
+            slot_assignments=slot_assignments,
+            lifecycle_metadata=lifecycle_metadata,
+            managed_profile_id=(
+                managed_strength_context.profile_id
+                if managed_strength_context is not None
+                else None
+            ),
+        )
+
+    def _retained_command_plan(self):
+        target = current_target()
+        if target is None:
+            return None
+        with self.dal.pool.connection() as conn:
+            saved = conn.execute("SELECT id,is_active FROM training_plans WHERE command_target_id=%s AND profile_id=%s", (target.id,target.profile_id)).fetchone()
+        if saved and not saved[1]:
+            raise ConflictError("Command plan has been superseded; review before new work", code="command_plan_superseded")
+        return saved[0] if saved else None
+
+    def _save_plan(
+        self,
+        payload: Dict[str, Any],
+        *,
+        context: PlanGenerationContext,
+        managed_profile_id: int | None,
+    ) -> int:
+        target = current_target()
+        if target is not None:
+            if managed_profile_id is not None and managed_profile_id != target.profile_id:
+                raise ConflictError("Command and managed profile disagree", code="command_profile_conflict")
+            managed_profile_id = target.profile_id
+        if managed_profile_id is None:
+            if context.athlete_ref.profile_id is not None:
+                raise ConflictError(
+                    "Profile evidence requires an explicit owned generation target.",
+                    code="persisted_profile_required",
+                )
+            return self.dal.save_full_plan(payload)
+        if (
+            not isinstance(managed_profile_id, int)
+            or isinstance(managed_profile_id, bool)
+            or managed_profile_id < 1
+        ):
+            raise ConflictError(
+                "Managed plan generation requires a positive persisted profile ID.",
+                code="persisted_profile_required",
+            )
+        context_profile_id = context.athlete_ref.profile_id
+        if (
+            not isinstance(context_profile_id, int)
+            or isinstance(context_profile_id, bool)
+            or context_profile_id < 1
+            or context_profile_id != managed_profile_id
+        ):
+            raise ConflictError(
+                "Managed plan ownership disagrees with the assembled athlete context.",
+                code="managed_strength_profile_conflict",
+            )
+        saver = getattr(self.dal, "save_full_plan_for_profile", None)
+        if not callable(saver):
+            raise ConflictError(
+                "Managed profile-owned plan persistence is unavailable.",
+                code="managed_plan_persistence_unavailable",
+            )
+        return int(saver(managed_profile_id, payload))
+
+    def select_strength_slot_assignments(
+        self,
+        template: StrengthProgrammeTemplate,
+        *,
+        as_of_date: date,
+        profile_id: int | None = None,
+    ) -> tuple[StrengthSlotAssignment, ...]:
+        """Select slots through the same candidate/difficulty policy as generation."""
+
+        target = current_target()
+        return self.factory.select_strength_slot_assignments(
+            template,
+            as_of_date=min(as_of_date, target.local_date) if target else as_of_date,
+            profile_id=profile_id,
+        )
+
+    @staticmethod
+    def _add_generation_context_metadata(
+        plan_dict: Dict[str, Any],
+        context: PlanGenerationContext,
+    ) -> None:
+        """Persist source/scope facts without treating metadata as ownership."""
+
+        metadata = plan_dict.setdefault("metadata", {})
+        if not isinstance(metadata, dict):
+            # Preserve the mapper's established typed failure contract.
+            return
+
+        metadata["plan_generation_context"] = {
+            **context.diagnostics(),
+            "scope": {
+                "health_recovery": "profile_scoped_authorized_source_rows",
+                "running_workouts": "profile_scoped_authorized_provider_rows",
+                "wger_strength": "scoped_external_load_window",
+                "adherence": "unavailable_without_exact_comparison",
+                "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
+            },
+        }
+
+    @staticmethod
+    def _add_lifecycle_metadata(
+        plan_dict: Dict[str, Any],
+        lifecycle_metadata: Dict[str, Any] | None,
+    ) -> None:
+        if lifecycle_metadata is None:
+            return
+        metadata = plan_dict.setdefault("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("plan metadata must be a mapping")
+        metadata["strength_lifecycle"] = dict(lifecycle_metadata)
+
+    def check_target_repair_available(self, *, plan_id: int) -> None:
+        """Reject unsupported repair before callers refresh assessment evidence.
+
+        This preflight grants no write authority. The repair operation repeats it
+        after any intervening sync; owned repair still needs a separate contract.
+        """
+        owner_loader = getattr(self.dal, "get_plan_owner", None)
+        owner = owner_loader(plan_id) if callable(owner_loader) else None
+        if (
+            not isinstance(owner, dict)
+            or "profile_id" not in owner
+            or owner["profile_id"] is not None
+        ):
+            raise ConflictError(
+                "Owned target repair is unavailable; no scoped repair workflow is implemented.",
+                code="owned_target_repair_unavailable",
+            )
 
     def repair_missing_percentage_targets(
         self,
@@ -189,6 +458,8 @@ class PlanService:
             raise PrescriptionValidationError(
                 ["plan_id and weeks must both be positive integers"]
             )
+
+        self.check_target_repair_available(plan_id=plan_id)
 
         if recalibrate_training_maxes:
             self.strength_test_service.evaluate_latest_test_week_and_update_tms()
@@ -271,19 +542,140 @@ class WgerExportService:
     def __init__(
         self,
         dal: PostgresDal,
-        wger_client: WgerClient,
+        wger_client: WgerClient | None = None,
         validation_service: ValidationService | None = None,
         plan_mapper: PlanMapper | None = None,
         payload_mapper: WgerPayloadMapper | None = None,
+        export_repository=None,
+        client_factory=None,
     ):
         self.dal = dal
         self.client = wger_client
-        self.validation_service = validation_service or ValidationService(dal)
+        self.export_repository = export_repository
+        self.client_factory = client_factory
+        if validation_service is None:
+            profile_source = (
+                PostgresProfileRepository(pool=dal.pool)
+                if getattr(dal, "pool", None) is not None
+                else None
+            )
+            validation_service = ValidationService(
+                dal,
+                profile_source=profile_source,
+            )
+        self.validation_service = validation_service
         self.plan_mapper = plan_mapper or PlanMapper()
         self.payload_mapper = payload_mapper or WgerPayloadMapper()
         """Initialize this object."""
 
+    @contextmanager
+    def _owned_export(self, plan_id):
+        from pete_e.domain.provider_connection import (
+            ConnectionUnavailable,
+            ProviderConnection,
+        )
+        from pete_e.application.provider_connections import bound_client
+        from pete_e.application.wger_export_state import WgerExportCoordinator
+        from pete_e.infrastructure.wger_export_repository import (
+            PostgresWgerExportRepository,
+        )
+
+        owner = self.dal.get_plan_owner(plan_id)
+        if not owner or owner.get("profile_id") is None:
+            raise ConnectionUnavailable(
+                "Export requires an owned plan; null plans and historical export logs cannot select an account"
+            )
+        target = current_target()
+        if target is not None and owner["profile_id"] != target.profile_id:
+            raise ConnectionUnavailable("Export plan is outside the retained command target")
+        client = self.client
+        if client is None:
+            factory = self.client_factory or (lambda **kw: bound_client("wger", **kw))
+            client = factory(profile_id=owner["profile_id"])
+        binding = getattr(client, "binding", None)
+        if (
+            not isinstance(binding, ProviderConnection)
+            or binding.provider != "wger"
+            or binding.profile_id != owner["profile_id"]
+        ):
+            raise ConnectionUnavailable(
+                "Plan owner does not match the selected Wger connection"
+            )
+        if not binding.legacy_default:
+            raise ConnectionUnavailable(
+                "Additional Wger execution is disabled until export, reconciliation and consumer gates pass"
+            )
+        repository = self.export_repository or PostgresWgerExportRepository(
+            self.dal.pool
+        )
+        # A per-call service keeps shared DI instances from changing each other's client.
+        worker = copy(self)
+        worker.client = client
+        with client._connection_access.lease(), repository.plan_lease(binding, plan_id):
+            repository.source(binding)
+            worker.export_state = WgerExportCoordinator(repository, client, worker)
+            yield worker
+
     def export_plan_week(
+        self,
+        plan_id,
+        week_number,
+        start_date,
+        force_overwrite=False,
+        dry_run=False,
+        validation_decision=None,
+        daily_adjustment=None,
+        request_key=None,
+    ):
+        target = current_target()
+        if target is not None:
+            request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
+        with self._owned_export(plan_id) as worker:
+            return worker._export_plan_week(
+                plan_id,
+                week_number,
+                start_date,
+                force_overwrite,
+                dry_run,
+                validation_decision,
+                daily_adjustment,
+                request_key,
+            )
+
+    def replace_stored_plan_week(
+        self, *, plan_id, week_number, start_date, request_key=None
+    ):
+        target = current_target()
+        if target is not None:
+            request_key = request_key or f"command:{target.id}:plan:{plan_id}:week:{week_number}"
+        with self._owned_export(plan_id) as worker:
+            return worker._replace_stored_plan_week(
+                plan_id=plan_id,
+                week_number=week_number,
+                start_date=start_date,
+                request_key=request_key,
+            )
+
+    def abort_staged_export(self, *, plan_id, week_number, start_date, intent_id):
+        with self._owned_export(plan_id) as worker:
+            intent = worker.export_state.repository.get(
+                worker.client.binding, intent_id
+            )
+            if (intent["plan_id"], intent["week_number"], intent["week_start"]) != (
+                plan_id,
+                week_number,
+                start_date,
+            ):
+                from pete_e.domain.provider_connection import ConnectionUnavailable
+
+                raise ConnectionUnavailable(
+                    "No matching export for this plan/connection/week"
+                )
+            if intent["phase"] == "aborted":
+                return
+            worker.export_state.abort_staging(intent)
+
+    def _export_plan_week(
         self,
         plan_id: int,
         week_number: int,
@@ -292,11 +684,15 @@ class WgerExportService:
         dry_run: bool = False,
         validation_decision: ValidationDecision | None = None,
         daily_adjustment: DailyWgerAdjustment | None = None,
+        request_key: str | None = None,
     ) -> Dict[str, Any]:
         """
         Validates, prepares, and pushes a single training week to wger.
         (Logic migrated from wger_sender.py and wger_exporter.py)
         """
+        pending = self.export_state.pending(plan_id, week_number, start_date, request_key)
+        if pending is not None and not dry_run:
+            return self.export_state.execute(pending)
         log_utils.info(f"Starting export for plan {plan_id}, week {week_number}...")
         correlation = {
             "workflow": "wger_export",
@@ -313,7 +709,7 @@ class WgerExportService:
 
         # A normal retry must not run unrelated readiness work once export state
         # already says there is nothing to send.
-        if not force_overwrite and self.dal.was_week_exported(plan_id, week_number):
+        if not force_overwrite and request_key is None and self.export_state.exported(plan_id, week_number, start_date):
             log_utils.warn(f"Skipping export: plan {plan_id}, week {week_number} already exported.")
             log_utils.log_checkpoint(
                 checkpoint="export",
@@ -337,14 +733,24 @@ class WgerExportService:
             plan_start_date=start_date,
         )
         validate_wger_payload_prescriptions(initial_payload)
+        self.export_state.check_loads(initial_payload)
 
         # Force overwrite means reassess idempotently and resend to wger. It does
         # not mean applying another delta to the effective prescription.
         if validation_decision is None:
+            assess_for_plan = getattr(
+                self.validation_service,
+                "assess_plan_for_plan",
+                None,
+            )
             assess = getattr(self.validation_service, "assess_plan", None)
             apply = getattr(self.validation_service, "apply_adjustment", None)
-            if callable(assess):
-                decision = assess(start_date)
+            if callable(assess_for_plan) or callable(assess):
+                decision = (
+                    assess_for_plan(plan_id, start_date)
+                    if callable(assess_for_plan)
+                    else assess(start_date)
+                )
                 if not dry_run and callable(apply):
                     decision = apply(
                         decision,
@@ -395,6 +801,7 @@ class WgerExportService:
         )
 
         validate_wger_payload_prescriptions(payload)
+        self.export_state.check_loads(payload)
         if daily_adjustment is not None and daily_changes == 0:
             log_utils.warn(
                 "Skipping morning Wger update because today's prescription has "
@@ -418,160 +825,29 @@ class WgerExportService:
             )
             return {"status": "dry-run", "payload": payload}
 
-        # 4. Resolve export IDs and submit payload via staged API pipeline
-        self._resolve_export_ids(payload)
-        routine_id, api_trace = self._submit_payload_to_api(
-            payload=payload,
-            start_date=start_date,
-            force_overwrite=force_overwrite,
-        )
+        return self.export_state.submit(plan_id=plan_id, week_number=week_number,
+                                        start=start_date, payload=payload, request_key=request_key)
 
-        created_days = len(api_trace)
-        created_slots = sum(len(day.get("slots", [])) for day in api_trace)
-        created_entries = sum(
-            1
-            for day in api_trace
-            for slot in day.get("slots", [])
-            if slot.get("entry_id") is not None
-        )
-
-        # 5. Log the export result
-        self.dal.record_wger_export(
-            plan_id,
-            week_number,
-            payload,
-            response={"routine_id": routine_id, "days": api_trace},
-            routine_id=routine_id,
-        )
-        log_utils.info(
-            "Successfully exported plan "
-            f"{plan_id}, week {week_number} to wger routine {routine_id} "
-            f"on {getattr(self.client, 'base_url', 'unknown-host')} "
-            f"(days={created_days}, slots={created_slots}, slot_entries={created_entries})."
-        )
-        log_utils.log_checkpoint(
-            checkpoint="export",
-            outcome="completed",
-            correlation={**correlation, "routine_id": routine_id},
-            summary={"days": created_days, "slots": created_slots, "slot_entries": created_entries},
-        )
-        return {"status": "exported", "routine_id": routine_id}
-
-    def replace_stored_plan_week(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        start_date: date,
-    ) -> Dict[str, Any]:
-        """Delete a matching wger week if present and resend stored plan rows.
-
-        This repair path deliberately bypasses readiness assessment and every
-        plan-writing service. The effective rows already stored for the week
-        are the sole source for the replacement payload.
-        """
-
-        correlation = {
-            "workflow": "wger_week_replace",
-            "plan_id": plan_id,
-            "week_number": week_number,
-            "start_date": start_date.isoformat(),
-        }
-        log_utils.log_checkpoint(
-            checkpoint="replace",
-            outcome="started",
-            correlation=correlation,
-            summary={"source": "stored_plan_rows"},
-        )
-
+    def _replace_stored_plan_week(self, *, plan_id, week_number, start_date, request_key=None):
+        """Resend stored effective rows without readiness or plan writes."""
+        pending = self.export_state.pending(plan_id, week_number, start_date, request_key)
+        if pending is not None:
+            return self.export_state.execute(pending)
         week_rows = self.dal.get_plan_week_rows(plan_id, week_number)
         if not week_rows:
-            raise ConflictError(
-                (
-                    f"Stored plan {plan_id} week {week_number} has no workout rows; "
-                    "refusing to delete anything in wger."
-                ),
-                code="empty_stored_plan_week",
-            )
-
-        normalized_rows = self._normalize_week_rows(week_rows, week_number=week_number)
-        payload = self._assemble_payload(
-            plan_id=plan_id,
-            week_number=week_number,
-            rows=normalized_rows,
-            plan_start_date=start_date,
-        )
-        self._annotate_and_enrich_payload(
-            payload=payload,
-            plan_id=plan_id,
-            week_number=week_number,
-            rows=normalized_rows,
-            decision=None,
-            daily_adjustment=None,
-        )
+            raise ConflictError('Stored plan week has no workout rows; nothing was changed in Wger.',
+                                code='empty_stored_plan_week')
+        rows = self._normalize_week_rows(week_rows, week_number=week_number)
+        payload = self._assemble_payload(plan_id=plan_id, week_number=week_number,
+                                         rows=rows, plan_start_date=start_date)
+        self._annotate_and_enrich_payload(payload=payload, plan_id=plan_id, week_number=week_number,
+                                          rows=rows, decision=None, daily_adjustment=None)
         validate_wger_payload_prescriptions(payload)
-        self._resolve_export_ids(payload)
-
-        routine_id, api_trace, replaced_existing = self._replace_payload_in_api(
-            payload=payload,
-            start_date=start_date,
-        )
-        self.dal.record_wger_export(
-            plan_id,
-            week_number,
-            payload,
-            response={
-                "routine_id": routine_id,
-                "days": api_trace,
-                "replacement": True,
-                "deleted_existing": replaced_existing,
-            },
-            routine_id=routine_id,
-        )
-        log_utils.log_checkpoint(
-            checkpoint="replace",
-            outcome="completed",
-            correlation={**correlation, "routine_id": routine_id},
-            summary={
-                "days": len(api_trace),
-                "deleted_existing": replaced_existing,
-                "source": "stored_plan_rows",
-            },
-        )
-        return {
-            "status": "replaced" if replaced_existing else "exported",
-            "routine_id": routine_id,
-            "deleted_existing": replaced_existing,
-            "days": len(api_trace),
-        }
-
-    @staticmethod
-    def _fallback_routine_name(base_name: str) -> str:
-        return WgerExportService._transient_routine_name(base_name, marker="R")
-        """Perform fallback routine name."""
-
-    @staticmethod
-    def _staging_routine_name(base_name: str) -> str:
-        return WgerExportService._transient_routine_name(base_name, marker="S")
-
-    @staticmethod
-    def _transient_routine_name(base_name: str, *, marker: str) -> str:
-        """Build a unique operator-readable name within Wger's 25-char limit."""
-
-        token = uuid.uuid4().hex[:10]
-        date_text = str(base_name).rsplit(" ", 1)[-1]
-        try:
-            date.fromisoformat(date_text)
-        except ValueError:
-            suffix = f" {marker}{token}"
-            prefix = str(base_name).strip()[: WGER_ROUTINE_NAME_MAX_LENGTH - len(suffix)].rstrip()
-            candidate = f"{prefix}{suffix}" if prefix else f"{marker}{token}"
-        else:
-            candidate = f"PE {date_text} {marker}{token}"
-
-        if len(candidate) > WGER_ROUTINE_NAME_MAX_LENGTH:  # pragma: no cover - invariant guard
-            raise ValueError("Generated Wger routine name exceeds the upstream limit.")
-        return candidate
+        result = self.export_state.submit(plan_id=plan_id, week_number=week_number,
+                                           start=start_date, payload=payload, request_key=request_key)
+        if result['deleted_existing']:
+            result['status'] = 'replaced'
+        return result
 
     def _apply_running_backoff_to_payload(
         self,
@@ -618,6 +894,8 @@ class WgerExportService:
                         min_speed_kph=7.8,
                         max_speed_kph=8.2,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - backed off for recovery: "
@@ -636,6 +914,8 @@ class WgerExportService:
                         min_speed_kph=7.5,
                         max_speed_kph=8.0,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - capped for recovery: "
@@ -660,6 +940,8 @@ class WgerExportService:
                         min_speed_kph=7.8,
                         max_speed_kph=8.2,
                     )
+                    if "rest_policy" in details:
+                        replacement["rest_policy"] = details["rest_policy"]
                     entry["details"] = replacement
                     entry["comment"] = (
                         f"{original_comment} - backed off for recovery: "
@@ -706,6 +988,7 @@ class WgerExportService:
         daily_adjustment: DailyWgerAdjustment | None = None,
     ) -> int:
         is_test_week = any(bool(row.get("is_test")) for row in rows)
+        self.export_state.check_loads(payload)
         self._annotate_week_payload(payload, week_number, is_test=is_test_week)
         if bool(getattr(settings, "WGER_EXPAND_STRETCH_ROUTINES", False)):
             self._expand_stretch_routines_for_export(payload)
@@ -723,6 +1006,8 @@ class WgerExportService:
             daily_adjustment,
         )
         self._annotate_adjustments_from_trace(payload=payload, plan_id=plan_id, week_number=week_number)
+        from pete_e.application.wger_performance import project
+        project(payload, self.client)
         return daily_changes
 
     def _apply_daily_strength_adjustment_to_payload(
@@ -751,10 +1036,19 @@ class WgerExportService:
 
                 notes: list[str] = []
                 target_weight = self._to_float(entry.get("target_weight_kg"))
-                if target_weight is not None and adjustment.weight_multiplier < 0.999:
-                    adjusted_weight = self._round_weight(target_weight * adjustment.weight_multiplier)
-                    if abs(adjusted_weight - target_weight) >= 0.01:
+                if target_weight and adjustment.weight_multiplier < 0.999:
+                    adjusted_weight = self.export_state.daily_load(
+                        entry, Decimal(str(target_weight)) * Decimal(str(adjustment.weight_multiplier))
+                    )
+                    if adjusted_weight != target_weight:
                         entry["target_weight_kg"] = adjusted_weight
+                        if entry.get("comment"):
+                            # Replace only a standalone generated protocol field.
+                            old_note = schedule_rules.format_weight_kg(target_weight)
+                            entry["comment"] = " | ".join(
+                                schedule_rules.format_weight_kg(adjusted_weight) if field == old_note else field
+                                for field in entry["comment"].split(" | ")
+                            )
                         changes += 1
                         notes.append(
                             f"{self._format_weight(target_weight)} -> {self._format_weight(adjusted_weight)}"
@@ -825,10 +1119,6 @@ class WgerExportService:
                 return None
 
     @staticmethod
-    def _round_weight(weight_kg: float) -> float:
-        return round(round(float(weight_kg) * 2) / 2, 2)
-
-    @staticmethod
     def _format_weight(weight_kg: float) -> str:
         rounded = round(float(weight_kg), 2)
         if rounded.is_integer():
@@ -842,14 +1132,16 @@ class WgerExportService:
             return
         notes: list[str] = []
         for item in trace:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or item.get("stage") != "finalize_week":
                 continue
-            stage = str(item.get("stage") or "")
-            detail = str(item.get("detail") or "").strip()
-            if stage == "constraint_heavy_strength_run_quality":
-                notes.append(f"Adjusted run quality: {detail}")
-            elif stage in {"constraint_bilateral_recovery_backoff", "constraint_long_run_lower_strength"}:
-                notes.append(f"Reduced accessory volume: {detail}")
+            details = item.get("payload")
+            changes = details.get("prescription_changes") if isinstance(details, dict) else None
+            if not isinstance(changes, list):
+                continue
+            if any(isinstance(c, dict) and c.get("session_type") == "steady" for c in changes):
+                notes.append("Adjusted run quality: steady running instead of intervals or tempo.")
+            if any(isinstance(c, dict) and "previous_sets" in c for c in changes):
+                notes.append("Reduced accessory volume: four assistance sets on lower-body days.")
         if notes:
             payload.setdefault("comments", [])
             payload["comments"].extend(notes)
@@ -859,194 +1151,6 @@ class WgerExportService:
             for exercise_payload in day.get("exercises", []):
                 if exercise_payload.get("exercise") is None:
                     exercise_payload["exercise"] = self._resolve_export_exercise_id(exercise_payload)
-
-    def _submit_payload_to_api(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-        force_overwrite: bool,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        routine_name = f"Pete-E Week {start_date.strftime('%Y-%m-%d')}"
-        description = f"Automated plan for week starting {start_date.isoformat()}"
-        if force_overwrite and self._supports_staged_routine_publish():
-            existing = self.client.find_routine(routine_name, start_date)
-            return self._publish_payload_staged(
-                payload=payload,
-                start_date=start_date,
-                routine_name=routine_name,
-                description=description,
-                existing_routine=existing,
-            )
-
-        routine = self.client.find_or_create_routine(
-            name=routine_name,
-            description=description,
-            start=start_date,
-            end=start_date + timedelta(days=6),
-        )
-        routine_id = routine["id"]
-
-        if force_overwrite:
-            try:
-                self.client.delete_all_days_in_routine(routine_id)
-            except Exception as exc:
-                fallback_name = self._fallback_routine_name(routine_name)
-                log_utils.warn(
-                    "Failed to clean existing wger routine "
-                    f"{routine_id} for {start_date.isoformat()}: {exc}. "
-                    f"Creating fallback routine {fallback_name!r}."
-                )
-                routine = self.client.find_or_create_routine(
-                    name=fallback_name,
-                    description=(
-                        "Automated plan for week starting "
-                        f"{start_date.isoformat()} after cleanup fallback"
-                    ),
-                    start=start_date,
-                    end=start_date + timedelta(days=6),
-                )
-                routine_id = routine["id"]
-
-        api_trace = self._write_payload_days(
-            payload=payload,
-            start_date=start_date,
-            routine_id=routine_id,
-        )
-        return routine_id, api_trace
-
-    def _replace_payload_in_api(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-    ) -> tuple[int, list[dict[str, Any]], bool]:
-        """Strictly replace the exact weekly routine, without fallback copies."""
-
-        routine_name = f"Pete-E Week {start_date.strftime('%Y-%m-%d')}"
-        finder = getattr(self.client, "find_routine", None)
-        if not callable(finder):
-            raise RuntimeError(
-                "The configured wger client cannot safely find an exact routine for replacement."
-            )
-
-        routine = finder(routine_name, start_date)
-        replaced_existing = routine is not None
-        description = f"Automated plan for week starting {start_date.isoformat()}"
-        if self._supports_staged_routine_publish():
-            routine_id, api_trace = self._publish_payload_staged(
-                payload=payload,
-                start_date=start_date,
-                routine_name=routine_name,
-                description=description,
-                existing_routine=routine,
-            )
-            return routine_id, api_trace, replaced_existing
-
-        if routine is None:
-            routine = self.client.find_or_create_routine(
-                name=routine_name,
-                description=description,
-                start=start_date,
-                end=start_date + timedelta(days=6),
-            )
-
-        routine_id = int(routine["id"])
-        if replaced_existing:
-            # Unlike the general force-overwrite path, repair must not create a
-            # fallback copy when cleanup fails. A retry can safely finish
-            # deleting any remaining days before the resend begins.
-            self.client.delete_all_days_in_routine(routine_id)
-
-        api_trace = self._write_payload_days(
-            payload=payload,
-            start_date=start_date,
-            routine_id=routine_id,
-        )
-        return routine_id, api_trace, replaced_existing
-
-    def _supports_staged_routine_publish(self) -> bool:
-        return all(
-            callable(getattr(self.client, method, None))
-            for method in (
-                "find_routine",
-                "create_routine",
-                "update_routine",
-                "delete_routine",
-            )
-        )
-
-    def _publish_payload_staged(
-        self,
-        *,
-        payload: Dict[str, Any],
-        start_date: date,
-        routine_name: str,
-        description: str,
-        existing_routine: Dict[str, Any] | None,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        """Write and verify a candidate routine before retiring the live one."""
-
-        staging_name = self._staging_routine_name(routine_name)
-        staging = self.client.create_routine(
-            name=staging_name,
-            description=f"{description} (staging)",
-            start=start_date,
-            end=start_date + timedelta(days=6),
-        )
-        staging_id = int(staging["id"])
-        try:
-            api_trace = self._write_payload_days(
-                payload=payload,
-                start_date=start_date,
-                routine_id=staging_id,
-            )
-            self._verify_written_payload(payload=payload, api_trace=api_trace)
-        except Exception:
-            try:
-                self.client.delete_routine(staging_id)
-            except Exception as cleanup_exc:  # pragma: no cover - remote cleanup guard
-                log_utils.warn(
-                    f"Failed to remove incomplete Wger staging routine {staging_id}: {cleanup_exc}"
-                )
-            raise
-
-        existing_id = None
-        if existing_routine is not None:
-            existing_id = int(existing_routine["id"])
-            try:
-                self.client.delete_routine(existing_id)
-            except Exception:
-                try:
-                    self.client.delete_routine(staging_id)
-                except Exception as cleanup_exc:  # pragma: no cover - remote cleanup guard
-                    log_utils.warn(
-                        f"Failed to remove Wger staging routine {staging_id}: {cleanup_exc}"
-                    )
-                raise
-
-        try:
-            self.client.update_routine(
-                staging_id,
-                name=routine_name,
-                description=description,
-                start=start_date,
-                end=start_date + timedelta(days=6),
-            )
-        except Exception as exc:
-            # The fully-written staging routine deliberately remains available.
-            # If the old routine was already retired, deleting staging here would
-            # recreate the original partial/empty-week failure mode.
-            log_utils.error(
-                "Wger staging routine was written but could not be promoted: "
-                f"staging_id={staging_id}, replaced_routine_id={existing_id}, error={exc}",
-                "ERROR",
-            )
-            raise RuntimeError(
-                f"Wger routine promotion failed; complete staging routine {staging_id} was retained"
-            ) from exc
-
-        return staging_id, api_trace
 
     @staticmethod
     def _verify_written_payload(
@@ -1089,10 +1193,7 @@ class WgerExportService:
             for attr in ("create_day", "create_slot", "create_slot_entry", "set_config")
         )
         if not supports_full_export:
-            log_utils.warn(
-                "Wger client stub missing export endpoints; skipping API push but recording payload."
-            )
-            return api_trace
+            raise RuntimeError('Wger client lacks required export endpoints; no export can be recorded')
 
         for order, day_payload in enumerate(payload.get("days", []), start=1):
             day_number_raw = day_payload.get("day_of_week")
@@ -1116,6 +1217,7 @@ class WgerExportService:
                         order=1,
                         entry_type=exercise_payload.get("entry_type"),
                         comment=self._entry_comment_for_api(exercise_payload),
+                        **({"units": exercise_payload["units"]} if "units" in exercise_payload else {}),
                     )
                     slot_entry_id = entry_response["id"]
                     configs_sent = self._apply_slot_entry_configs(
@@ -1160,6 +1262,14 @@ class WgerExportService:
     ) -> Dict[str, Any]:
         """Transforms flat DB rows into the nested payload structure for export."""
 
+        for row in rows:
+            if row.get("target_weight_kg") is None:
+                continue
+            details = row.get("details") or {}
+            if (not row.get("exercise_id") or row.get("is_cardio")
+                    or str(details.get("session_type", "")).strip().lower() == schedule_rules.STRETCH_SESSION_TYPE):
+                raise EquipmentError("Weighted rows require an explicit strength exercise")
+
         if not rows:
             plan = Plan(
                 start_date=plan_start_date,
@@ -1192,7 +1302,14 @@ class WgerExportService:
                 exercise_id = entry.get("exercise")
                 role = schedule_rules.classify_exercise(exercise_id)
                 details = entry.get("details")
-                if role == "cardio" or (
+                policy = (details or {}).get("rest_policy")
+                if policy:
+                    entry["rest_seconds"] = policy["seconds"]
+                    role = policy["group"]
+                    if role == "warmup":
+                        role = "main"
+                        entry["entry_type"] = "warmup"
+                if role in {"cardio", "mobility", "conditioning"} or (
                     isinstance(details, dict)
                     and str(details.get("session_type") or "").strip().lower() == schedule_rules.STRETCH_SESSION_TYPE
                 ):
@@ -1200,12 +1317,15 @@ class WgerExportService:
                         base_comment=entry.get("comment"),
                         details=details if isinstance(details, dict) else None,
                     )
+                    if policy and not exercise_id:
+                        # A comment-only mobility slot cannot own a RestConfig.
+                        entry["comment"] = f"Rest {policy['seconds']} s | {entry['comment'] or ''}".rstrip(" |")
                     entry["entry_comment"] = entry["comment"]
                     continue
 
                 if role == "main":
                     main_set_index += 1
-                    if not is_test and week_number != 4 and main_set_index <= 3:
+                    if not policy and not is_test and week_number != 4 and main_set_index <= 3:
                         entry["entry_type"] = "warmup"
                     if is_test:
                         percent = entry.get("percent_1rm")
@@ -1228,13 +1348,13 @@ class WgerExportService:
                     protocol = schedule_rules.describe_assistance(entry.get("sets"), entry.get("reps"))
                     weight_note = None
 
-                rest_seconds = schedule_rules.rest_seconds_for(
-                    "main" if role == "main" else role,
-                    week_number,
-                )
-                entry["rest_seconds"] = rest_seconds
-                rest_note = schedule_rules.format_rest_seconds(rest_seconds)
+                if not policy:
+                    # Pre-W05 rows retain the original role/week contract.
+                    entry["rest_seconds"] = schedule_rules.rest_seconds_for(role, week_number)
+                rest_note = schedule_rules.format_rest_seconds(entry["rest_seconds"])
 
+                if "performance" in (entry.get("details") or {}):
+                    protocol = None
                 if protocol or rest_note:
                     comment_parts = [part for part in (protocol, weight_note, rest_note) if part]
                     if comment_parts and not entry.get("comment"):
@@ -1269,7 +1389,7 @@ class WgerExportService:
             """Perform send."""
 
         target_weight = exercise_payload.get("target_weight_kg")
-        if target_weight is not None:
+        if target_weight is not None and (target_weight or "units" not in exercise_payload):
             send("weight", target_weight)
         elif schedule_rules.classify_exercise(exercise_id) == "main":
             log_utils.warn(
@@ -1283,11 +1403,13 @@ class WgerExportService:
             and str(details.get("session_type") or "").strip().lower()
             == schedule_rules.STRETCH_SESSION_TYPE
         ):
+            if exercise_payload.get("rest_seconds") is not None:
+                send("rest", exercise_payload["rest_seconds"])
             return configs_sent
 
         for config_type, payload_key in (
             ("sets", "sets"),
-            ("reps", "reps"),
+            ("reps", "duration_seconds" if "duration_seconds" in exercise_payload else "reps"),
             ("rir", "rir"),
             ("rest", "rest_seconds"),
         ):
@@ -1361,7 +1483,10 @@ class WgerExportService:
                     },
                 }
             )
-            step_payload.pop("rest_seconds", None)
+            if "rest_policy" in details:
+                step_payload["details"]["rest_policy"] = details["rest_policy"]
+            else:
+                step_payload.pop("rest_seconds", None)
             step_payload.pop("entry_type", None)
             expanded.append(step_payload)
 

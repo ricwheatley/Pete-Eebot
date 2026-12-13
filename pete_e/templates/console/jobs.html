@@ -17,6 +17,9 @@
   <dl class="detail-list">
     <div><dt>Requester</dt><dd>{{ selected_job.requester_username or "system" }}</dd></div>
     <div><dt>Auth</dt><dd>{{ selected_job.auth_scheme or "-" }}</dd></div>
+    {% if selected_job.command_target_id %}
+    <div><dt>Command target ID</dt><dd>{{ selected_job.command_target_id }}</dd></div>
+    {% endif %}
     <div><dt>Request ID</dt><dd>{{ selected_job.request_id }}</dd></div>
     <div><dt>Correlation ID</dt><dd>{{ selected_job.correlation_id }}</dd></div>
     <div><dt>Created</dt><dd>{{ selected_job.created_at | display_datetime("pending") }}</dd></div>

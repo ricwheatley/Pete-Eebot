@@ -1,9 +1,28 @@
 # Readiness Adjustment Persistence
 
+[15's scoped strength contract](scoped_strength_facts.md) now governs strength
+inputs: validation compares the same owner's live plan rows and source-owned
+actuals in a compatible week. Unknown/empty/unsupported/partial/stale evidence
+cannot become zero non-adherence. The metric is an external-load volume proxy,
+not proven prescription completion; the recovery adjustment formulas are unchanged.
+
 Readiness assessment and plan mutation are separate operations.
 `ValidationService.assess_plan(...)` reads health/adherence data and returns a
-decision without changing a plan. `ValidationService.apply_adjustment(...)`
+decision without changing a plan. Profile-aware weekly review uses
+`assess_plan_for_profile(...)`; explicit Wger/export paths use
+`assess_plan_for_plan(...)`, which first reads the persisted plan owner and does
+not re-resolve the current default. `ValidationService.apply_adjustment(...)`
 persists that decision for one explicit plan week.
+
+Readiness history (resting heart rate, sleep, and HRV) comes from
+`ProfileHealthReader` and the authorized source-level health rows. All persisted profiles,
+including the default, use only their owned rows. Settings-only work uses
+only null-owned history. A null plan has no source authority for adherence.
+
+A scoped failure for a profile-owned plan retains the required-read error
+contract. Optional settings/null-plan health failure produces the existing
+insufficient-data/default-confidence result. Neither path retries through a
+global `daily_summary` history query.
 
 ## Baseline and effective prescriptions
 
@@ -48,6 +67,12 @@ The policy version is `READINESS_ADJUSTMENT_POLICY_VERSION` in
 `pete_e/domain/validation.py`. Bump it when adjustment policy changes in a way
 that should be distinguished in audit history.
 
+The source summary names `profile_scoped_health_sources` (or the explicit
+`profile_scoped_health_unavailable` state). [18](compatibility_retirement.md) discards mixed adapter history. Ownership remains at
+`training_plans.profile_id`; plan weeks and readiness ledger rows inherit it
+through their existing foreign keys, so Stage 10 adds no redundant schema
+column.
+
 ## Transactions and concurrency
 
 PostgreSQL application locks the target `training_plan_weeks` row. Ledger
@@ -58,8 +83,8 @@ changes and ledger marker.
 
 ## Export semantics
 
-- A normal export checks `wger_export_log` before readiness assessment. An
-  already-exported week is skipped without plan mutation.
+- Normal export uses the [owned export journal](wger_export_contracts.md).
+  Historical `wger_export_log` rows cannot authorize a skip or replacement.
 - Force overwrite means reassess/apply idempotently and replace or resend the
   wger routine. It does not apply another delta to the current prescription.
 - Dry-run assessment is non-mutating.

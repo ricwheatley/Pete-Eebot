@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pete_e.domain.command_target import local_today
+
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Dict, List
@@ -40,7 +42,7 @@ class DailySyncWorkflow:
 
     def run(self, *, days: int = 1, summary_date: date | None = None, orchestrator=None) -> DailyAutomationResult:
         success, failures, statuses, alerts = self.run_daily_sync(days=days)
-        summary_target = summary_date or (date.today() - timedelta(days=1))
+        summary_target = summary_date or (local_today(date.today) - timedelta(days=1))
         summary_attempted = bool(success and (summary_date is not None or days == 1))
         summary_sent = False
 

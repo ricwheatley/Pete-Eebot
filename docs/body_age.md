@@ -1,6 +1,13 @@
 # Body Age Calculation Notes
 
-## Current Pipeline
+## Personal calculation
+
+ProfileHealthReader calls the Python `calculate_body_age` helper on a seven-day
+window of exact-owner observations. Without an owned birth date the derived
+personal age is unavailable. The standalone estimator's age-40 default and
+the installation birth date cannot fill that gap. See [18](compatibility_retirement.md).
+
+## Operator warehouse pipeline
 
 * Daily sync refreshes `daily_summary`, calls `sp_upsert_body_age_range`, then refreshes `daily_summary` again so the body-age output uses newly synced source metrics and is surfaced in the summary table.
 * `sp_upsert_body_age` reads from `daily_summary`. The procedure averages the following fields over a seven-day window ending on the target date:
@@ -11,9 +18,8 @@
   * `vo2_max`
   * `hrv_sdnn_ms`
   * Withings body composition: `body_fat_pct`, plus `visceral_fat_index` and `muscle_pct` when a usable Body Comp window is available.
-* The procedure is the production calculation source of truth. The separate
-  `calculate_body_age` helper in `pete_e/domain/body_age.py` is exploratory and
-  is not guaranteed to have identical time-window or fallback semantics.
+* This procedure supplies installation analytics only. Its input population
+  and fallback semantics differ from personal calculations.
 
 ## Seven-Day History Trend
 

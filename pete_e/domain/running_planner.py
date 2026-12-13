@@ -210,12 +210,15 @@ def build_running_plan_profile(
     goal: RunningGoal | None = None,
     health_metrics: Sequence[Dict[str, Any]] | None = None,
     recent_runs: Iterable[Dict[str, Any]] | None = None,
+    observation_cutoff: date | None = None,
 ) -> RunningPlanProfile:
     """Choose a conservative running block from current durability and recovery."""
 
-    as_of = plan_start_date - timedelta(days=1)
+    as_of = observation_cutoff or plan_start_date - timedelta(days=1)
+    if as_of >= plan_start_date:
+        raise ValueError("Running observations must precede the plan")
     load = summarise_running_load(recent_runs, as_of=as_of)
-    recovery = _assess_recovery(health_metrics, action_date=plan_start_date)
+    recovery = _assess_recovery(health_metrics, action_date=as_of + timedelta(days=1))
     recovery_severity = recovery.severity if recovery else "none"
     recovery_reasons = tuple(recovery.reasons) if recovery else ()
     phase = _phase_for_load(load, goal, as_of)
@@ -397,6 +400,7 @@ class RunningPlanner:
         health_metrics: Sequence[Dict[str, Any]] | None = None,
         recent_runs: Iterable[Dict[str, Any]] | None = None,
         plan_start_date: date | None = None,
+        observation_cutoff: date | None = None,
     ) -> List[Dict[str, Any]]:
         """Return running workouts for a given week.
 
@@ -406,6 +410,7 @@ class RunningPlanner:
 
         profile = build_running_plan_profile(
             plan_start_date=plan_start_date or date.today(),
+            observation_cutoff=observation_cutoff,
             goal=goal,
             health_metrics=health_metrics,
             recent_runs=recent_runs,

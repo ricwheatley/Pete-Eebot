@@ -8,6 +8,8 @@ including running the daily data sync, ingesting new data, and sending
 notifications.
 """
 
+from pete_e.domain.command_target import delivery_slot, local_today
+
 import os
 import uuid
 from datetime import date, datetime, timedelta
@@ -79,6 +81,7 @@ from typer import Argument, Option
 
 from pete_e.infrastructure.db_conn import get_database_url
 
+from pete_e.application.composition import provide_withings_client
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.exceptions import (
     ApplicationError,
@@ -117,7 +120,12 @@ from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.user_repository import PostgresUserRepository
 from pete_e.infrastructure import withings_oauth_helper
 from pete_e.infrastructure.apple_health_ingestor import AppleIngestError
-from pete_e.infrastructure.withings_client import WithingsClient, configured_withings_token_file
+from pete_e.infrastructure.withings_client import configured_withings_token_file
+from pete_e.cli.profile_jobs import ProfileCommandGroup, app as profile_jobs_app, root_options
+from pete_e.cli.connections import app as connections_app
+from pete_e.cli.equipment import app as equipment_app
+from pete_e.cli.rest import app as rest_app
+from pete_e.cli.strength_completion import app as strength_completion_app
 from pete_e.cli.telegram import telegram as telegram_command
 from pete_e.config import settings
 
@@ -224,6 +232,10 @@ def _run_cli_application_job(
     result_summary_builder=None,
 ):
     """Run cron/manual CLI commands through the durable job lock when available."""
+
+    from pete_e.domain.command_target import current_target
+    if current_target() is not None:
+        return callback()
 
     from pete_e.application.jobs import ApplicationJobService
     from pete_e.infrastructure.job_repository import PostgresApplicationJobRepository
@@ -345,7 +357,7 @@ def build_daily_summary(
         orch,
         warning_sink=_legacy_summary_warning,
         body_age_loader=_legacy_body_age_trend,
-        today=lambda: date.today(),
+        today=lambda: local_today(date.today),
     )
     return builder.build_daily_summary_message(target_date=target_date)
 
@@ -381,7 +393,7 @@ def build_trainer_summary(
 ) -> str:
     """Build Pierre's trainer message for the provided day (defaults to today)."""
     orch = orchestrator or _build_orchestrator()
-    message_day = target_date or date.today()
+    message_day = target_date or local_today(date.today)
     return orch.build_trainer_message(message_date=message_day)
 
 
@@ -393,7 +405,7 @@ def send_trainer_summary(
 ) -> str:
     """Send Pierre's trainer message via Telegram and return the content."""
     orch = orchestrator or _build_orchestrator()
-    message_day = target_date or date.today()
+    message_day = target_date or local_today(date.today)
     if summary_text is None:
         summary_value = build_trainer_summary(orchestrator=orch, target_date=message_day)
     else:
@@ -419,16 +431,25 @@ def build_weekly_plan_overview(
     orch = orchestrator or _build_orchestrator()
     return select_compatible_weekly_plan_message_builder(orch).build_message(
         target_date=target_date,
-        current_date=date.today(),
+        current_date=local_today(date.today),
     )
 
 
 # Create the Typer application object
+
 app = typer.Typer(
+    cls=ProfileCommandGroup,
+    callback=root_options,
     name="pete",
     help="CLI for Pete-Eebot, your personal health and fitness orchestrator.",
     add_completion=False,
 )
+
+app.add_typer(connections_app, name="connections")
+app.add_typer(profile_jobs_app, name="profile-jobs")
+app.add_typer(equipment_app, name="equipment")
+app.add_typer(rest_app, name="rest")
+app.add_typer(strength_completion_app, name="strength-completion")
 
 @app.command("bootstrap-owner")
 def bootstrap_owner(
@@ -571,7 +592,7 @@ def wger_sync(
             _echo_error(f"Invalid {label}: {value}. Use YYYY-MM-DD.")
             raise typer.Exit(code=2)
 
-    resolved_end = _parse(to_date, "--to-date") or date.today()
+    resolved_end = _parse(to_date, "--to-date") or local_today(date.today)
     resolved_start = _parse(from_date, "--from-date") or (
         resolved_end - timedelta(days=7)
     )
@@ -684,7 +705,7 @@ def plan(
     if start_date_str:
         start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
     else:
-        today = date.today()
+        today = local_today(date.today)
         start_date = today + timedelta(days=-today.weekday(), weeks=1)
 
     try:
@@ -746,7 +767,7 @@ def repair_plan_targets(
         raise typer.Exit(code=2)
 
     try:
-        resolved_date = date.fromisoformat(reference_date) if reference_date else date.today()
+        resolved_date = date.fromisoformat(reference_date) if reference_date else local_today(date.today)
     except ValueError:
         _echo_error(f"Invalid --reference-date: {reference_date}. Use YYYY-MM-DD.")
         raise typer.Exit(code=2)
@@ -812,7 +833,7 @@ def lets_begin(
             typer.echo("❌ Invalid start date format. Please use YYYY-MM-DD.", err=True)
             raise typer.Exit(code=1)
     else:
-        today = date.today()
+        today = local_today(date.today)
         days_until_monday = (0 - today.weekday()) % 7
         resolved_start = today + timedelta(days=days_until_monday)
 
@@ -869,7 +890,8 @@ def message(
         typer.echo(daily_summary)
         if send:
             try:
-                send_daily_summary(orchestrator=orchestrator, summary_text=daily_summary)
+                with delivery_slot("summary"):
+                    send_daily_summary(orchestrator=orchestrator, summary_text=daily_summary)
             except Exception as exc:  # pragma: no cover - defensive guardrail
                 log_utils.log_message(f"Failed to send daily summary via Telegram: {exc}", "ERROR")
                 raise typer.Exit(code=1)
@@ -881,7 +903,8 @@ def message(
         typer.echo(trainer_summary)
         if send:
             try:
-                send_trainer_summary(orchestrator=orchestrator, summary_text=trainer_summary)
+                with delivery_slot("trainer"):
+                    send_trainer_summary(orchestrator=orchestrator, summary_text=trainer_summary)
             except Exception as exc:  # pragma: no cover - defensive guardrail
                 log_utils.log_message(f"Failed to send trainer summary via Telegram: {exc}", "ERROR")
                 raise typer.Exit(code=1)
@@ -895,7 +918,9 @@ def message(
             if not weekly_plan.strip():
                 log_utils.log_message("Weekly plan overview was empty; aborting Telegram send.", "WARN")
                 raise typer.Exit(code=1)
-            if not orchestrator.send_telegram_message(weekly_plan):
+            with delivery_slot("plan"):
+                sent = orchestrator.send_telegram_message(weekly_plan)
+            if not sent:
                 log_utils.log_message("Failed to send weekly plan via Telegram.", "ERROR")
                 raise typer.Exit(code=1)
 
@@ -947,10 +972,10 @@ def refresh_withings_tokens() -> None:
     Force a Withings token refresh and save the new tokens to disk.
     """
     try:
-        client = WithingsClient()
+        client = provide_withings_client()
         client._refresh_access_token()
         typer.echo("[OK] Withings tokens refreshed.")
-        typer.echo(f"Tokens were saved to {configured_withings_token_file()} and are not displayed.")
+        typer.echo("Connection tokens were saved securely and are not displayed.")
     except Exception as e:
         log_utils.log_message(f"Failed to refresh Withings tokens: {e}", "ERROR")
         raise typer.Exit(code=1)
@@ -981,9 +1006,7 @@ def withings_exchange_code(
     try:
         if not code:
             code = typer.prompt("Withings authorization code", hide_input=True)
-        tokens = withings_oauth_helper.exchange_code_for_tokens(code)
-        client = WithingsClient()
-        client._save_tokens(tokens)
+        withings_oauth_helper.exchange_code_for_tokens(code)
 
         typer.echo("[OK] Successfully exchanged code for tokens.")
         typer.echo(f"Tokens were saved to {configured_withings_token_file()} and are not displayed.")

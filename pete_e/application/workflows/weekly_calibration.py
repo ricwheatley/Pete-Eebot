@@ -19,7 +19,12 @@ class WeeklyCalibrationWorkflow:
     def __init__(self, validation_service: ValidationContract):
         self.validation_service = validation_service
 
-    def run(self, reference_date: date) -> WeeklyCalibrationResult:
+    def run(
+        self,
+        reference_date: date,
+        *,
+        profile_id: int | None = None,
+    ) -> WeeklyCalibrationResult:
         next_monday = reference_date + timedelta(days=(7 - reference_date.weekday()))
         correlation = {
             "workflow": "weekly_calibration",
@@ -38,10 +43,24 @@ class WeeklyCalibrationWorkflow:
         )
 
         try:
-            assess = getattr(self.validation_service, "assess_plan", None)
+            assess = (
+                getattr(self.validation_service, "assess_plan_for_profile", None)
+                if profile_id is not None
+                else getattr(self.validation_service, "assess_plan", None)
+            )
             apply = getattr(self.validation_service, "apply_adjustment", None)
             if callable(assess) and callable(apply):
-                validation_decision = apply(assess(next_monday))
+                decision = (
+                    assess(profile_id, next_monday)
+                    if profile_id is not None
+                    else assess(next_monday)
+                )
+                validation_decision = apply(decision)
+            elif profile_id is not None:
+                raise ValidationError(
+                    "Managed weekly calibration requires profile-aware validation.",
+                    code="profile_validation_unavailable",
+                )
             else:  # Compatibility for application-owned test/adaptor ports.
                 validation_decision = self.validation_service.validate_and_adjust_plan(next_monday)
         except ApplicationError:

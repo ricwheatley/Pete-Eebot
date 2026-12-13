@@ -25,11 +25,21 @@ class DataAccessContract(Protocol):
 
     def get_recent_running_workouts(self, *, days: int, end_date: date) -> Iterable[Any]: ...
 
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int,
+        end_date: date,
+    ) -> Iterable[Any]: ...
+
 
 class PlanGenerationContract(Protocol):
     def create_next_plan_for_cycle(self, *, start_date: date) -> int: ...
 
     def create_and_persist_strength_test_week(self, start_date: date) -> int: ...
+
+    def check_target_repair_available(self, *, plan_id: int) -> None: ...
 
     def repair_missing_percentage_targets(
         self,
@@ -50,7 +60,8 @@ class ExportContract(Protocol):
         force_overwrite: bool,
         validation_decision: Any | None = None,
         daily_adjustment: Any | None = None,
-    ) -> None: ...
+        request_key: str | None = None,
+    ) -> Dict[str, Any]: ...
 
     def replace_stored_plan_week(
         self,
@@ -58,6 +69,7 @@ class ExportContract(Protocol):
         plan_id: int,
         week_number: int,
         start_date: date,
+        request_key: str | None = None,
     ) -> Dict[str, Any]: ...
 
 

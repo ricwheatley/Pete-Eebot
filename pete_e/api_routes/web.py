@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import re
 import sys
 from typing import Any, Callable
@@ -115,15 +115,15 @@ class NavItem:
 
 
 NAV_ITEMS: tuple[NavItem, ...] = (
-    NavItem("status", "Status", "/console/status", ROLE_OPERATOR),
+    NavItem("status", "Status", "/console/status", ROLE_OWNER),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
     NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
-    NavItem("logs", "Logs", "/console/logs", ROLE_READ_ONLY),
-    NavItem("alerts", "Alerts", "/console/alerts", ROLE_OPERATOR),
-    NavItem("scheduler", "Scheduler", "/console/scheduler", ROLE_OPERATOR),
+    NavItem("logs", "Logs", "/console/logs", ROLE_OWNER),
+    NavItem("alerts", "Alerts", "/console/alerts", ROLE_OWNER),
+    NavItem("scheduler", "Scheduler", "/console/scheduler", ROLE_OWNER),
     NavItem("jobs", "Jobs", "/console/jobs", ROLE_OPERATOR),
-    NavItem("history", "History", "/console/history", ROLE_OPERATOR),
+    NavItem("history", "History", "/console/history", ROLE_OWNER),
     NavItem("operations", "Operations", "/console/operations", ROLE_OPERATOR),
     NavItem("security", "Security", "/console/security", ROLE_OPERATOR),
     NavItem("admin", "Admin", "/console/admin", ROLE_OWNER),
@@ -289,6 +289,7 @@ def _console_read_model() -> WebConsoleReadModel:
         nutrition_service=dependencies.get_nutrition_service(),
         plan_service=dependencies.get_plan_service(),
         status_service=dependencies.get_status_service(),
+        profile_service=dependencies.get_profile_service(),
     )
 
 
@@ -325,8 +326,7 @@ def _operator_reference_links(user: AuthUser) -> tuple[dict[str, str], ...]:
     return BREAK_GLASS_LINKS if user.can_operate else ()
 
 
-def _command_cards(today: date) -> list[dict[str, object]]:
-    current_week_start = today - timedelta(days=today.weekday())
+def _command_cards() -> list[dict[str, object]]:
     return [
         {
             "key": "sync",
@@ -372,7 +372,7 @@ def _command_cards(today: date) -> list[dict[str, object]]:
                     "name": "week_start",
                     "label": "Week starting (Monday)",
                     "type": "date",
-                    "value": current_week_start.isoformat(),
+                    "value": "",
                     "required": True,
                     "help": "The date must match an existing stored plan week exactly.",
                 },
@@ -385,7 +385,7 @@ def _command_cards(today: date) -> list[dict[str, object]]:
             "endpoint": "/console/operations/generate-plan",
             "confirmation": COMMAND_CONFIRMATIONS["plan"],
             "fields": [
-                {"name": "start_date", "label": "Start date", "type": "date", "value": today.isoformat()},
+                {"name": "start_date", "label": "Start date", "type": "date", "value": ""},
                 {
                     "name": "weeks",
                     "label": "Plan length (weeks)",
@@ -416,7 +416,7 @@ def _command_cards(today: date) -> list[dict[str, object]]:
                     "name": "start_date",
                     "label": "Start date",
                     "type": "date",
-                    "value": today.isoformat(),
+                    "value": "",
                     "required": True,
                 },
                 {
@@ -424,7 +424,7 @@ def _command_cards(today: date) -> list[dict[str, object]]:
                     "label": "Confirm start date",
                     "type": "text",
                     "value": "",
-                    "placeholder": today.isoformat(),
+                    "placeholder": "YYYY-MM-DD",
                     "required": True,
                     "help": "Type the same YYYY-MM-DD date before starting the strength-test week.",
                 },
@@ -612,13 +612,18 @@ def _query_int(request: Request, key: str, default: int, *, min_value: int, max_
 
 def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
-        return require_role(request, ROLE_OPERATOR, require_csrf=True)
-    except HTTPException as exc:
+        user = require_role(request, ROLE_OPERATOR, require_csrf=True)
+        from pete_e.application.profile_commands import PROFILE_OPERATIONS
+        # Profile commands authorize their exact target before enqueueing.
+        if command not in PROFILE_OPERATIONS | {"nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"}:
+            dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
+        return user
+    except (HTTPException, ApplicationError) as exc:
         dependencies.audit_command_event(
             request,
             command=command,
             outcome="authorization_denied",
-            summary={"status_code": exc.status_code},
+            summary={"status_code": exc.status_code if isinstance(exc, HTTPException) else exc.http_status},
             level="WARNING",
         )
         raise
@@ -720,6 +725,8 @@ def _morning_report_failure(
     default_code: str,
     default_message: str,
 ) -> HTTPException:
+    if isinstance(exc, ApplicationError) and exc.http_status < 500:
+        return HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": str(exc), "job_id": job_id, "request_id": request_id})
     if isinstance(exc, HTTPException):
         status_code = exc.status_code
         detail = exc.detail
@@ -826,6 +833,9 @@ def _render_console(
     if not _role_visible(user, min_role):
         raise HTTPException(status_code=403, detail="Insufficient role")
 
+    if page_key in {"status", "alerts", "scheduler", "logs", "history"}:
+        dependencies.require_global_read(AuthenticatedPrincipal.for_user(user))
+
     if context_loader is not None:
         context.update(context_loader(user))
 
@@ -889,8 +899,12 @@ def console_plan(request: Request):
         request,
         "plan",
         template_name="console/plan.html",
-        context_loader=lambda _user: {
-            "plan_view": _console_read_model().plan(target_date=_operator_today(), week_view=week_view)
+        context_loader=lambda user: {
+            "plan_view": _console_read_model().plan(
+                target_date=_operator_today(),
+                week_view=week_view,
+                principal=AuthenticatedPrincipal.for_user(user),
+            )
         },
     )
 
@@ -916,8 +930,11 @@ def console_nutrition(request: Request):
         request,
         "nutrition",
         template_name="console/nutrition.html",
-        context_loader=lambda _user: {
-            "nutrition_view": _console_read_model().nutrition(target_date=_operator_today())
+        context_loader=lambda user: {
+            "nutrition_view": _console_read_model().nutrition(
+                target_date=_operator_today(),
+                principal=AuthenticatedPrincipal.for_user(user),
+            )
         },
     )
 
@@ -929,9 +946,20 @@ def console_create_nutrition_log(request: Request, payload: dict[str, Any] | Non
     cleaned = _clean_form_payload(payload)
     try:
         dependencies.enforce_command_rate_limit(request, command)
-        log = dependencies.get_nutrition_service().log_macros(cleaned)
+        resolved = dependencies.get_profile_service().resolve_profile(
+            None,
+            principal=AuthenticatedPrincipal.for_user(user),
+        )
+        log = dependencies.get_nutrition_service().log_macros_for_profile(
+            resolved.id,
+            cleaned,
+            timezone_name=resolved.timezone,
+        )
         local_date = str(log.get("local_date") or _operator_today().isoformat())[:10]
-        summary = dependencies.get_nutrition_service().daily_summary(local_date)
+        summary = dependencies.get_nutrition_service().daily_summary_for_profile(
+            resolved.id,
+            local_date,
+        )
     except ApplicationError as exc:
         _audit_command_failure(request, command, exc)
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
@@ -947,9 +975,21 @@ def console_update_nutrition_log(log_id: int, request: Request, payload: dict[st
     cleaned = _clean_form_payload(payload)
     try:
         dependencies.enforce_command_rate_limit(request, command)
-        log = dependencies.get_nutrition_service().update_log(log_id, cleaned)
+        resolved = dependencies.get_profile_service().resolve_profile(
+            None,
+            principal=AuthenticatedPrincipal.for_user(user),
+        )
+        log = dependencies.get_nutrition_service().update_log_for_profile(
+            resolved.id,
+            log_id,
+            cleaned,
+            timezone_name=resolved.timezone,
+        )
         local_date = str(log.get("local_date") or _operator_today().isoformat())[:10]
-        summary = dependencies.get_nutrition_service().daily_summary(local_date)
+        summary = dependencies.get_nutrition_service().daily_summary_for_profile(
+            resolved.id,
+            local_date,
+        )
     except ApplicationError as exc:
         _audit_command_failure(request, command, exc)
         raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
@@ -1015,8 +1055,8 @@ def console_jobs(request: Request):
         min_role=ROLE_OPERATOR,
         template_name="console/jobs.html",
         context_loader=lambda _user: {
-            "current_jobs": dependencies.get_job_service().list_current_jobs(limit=10),
-            "jobs": dependencies.get_job_service().list_recent_jobs(limit=limit),
+            "current_jobs": _visible_jobs(_user, current=True),
+            "jobs": _visible_jobs(_user, limit=limit),
             "selected_job": None,
         },
     )
@@ -1030,17 +1070,16 @@ def console_job_detail(request: Request, job_id: str):
         min_role=ROLE_OPERATOR,
         template_name="console/jobs.html",
         context_loader=lambda _user: {
-            "current_jobs": dependencies.get_job_service().list_current_jobs(limit=10),
-            "jobs": dependencies.get_job_service().list_recent_jobs(limit=25),
-            "selected_job": _require_job(job_id),
+            "current_jobs": _visible_jobs(_user, current=True),
+            "jobs": _visible_jobs(_user),
+            "selected_job": _authorized_job(job_id, _user),
         },
     )
 
 
 @router.get("/console/jobs/{job_id}/status")
 def console_job_status(request: Request, job_id: str):
-    require_role(request, ROLE_OPERATOR)
-    job = _require_job(job_id)
+    job = _authorized_job(job_id, require_role(request, ROLE_OPERATOR))
     return JSONResponse({"job": job.to_status_payload()})
 
 
@@ -1079,7 +1118,7 @@ def console_command_history(request: Request):
 
 @router.get("/console/history.json")
 def console_command_history_api(request: Request):
-    require_role(request, ROLE_OPERATOR)
+    dependencies.require_global_read(AuthenticatedPrincipal.for_user(require_role(request, ROLE_OPERATOR)))
     context = _command_history_context(request)
     entries = context["history_entries"]
     return JSONResponse(
@@ -1097,7 +1136,7 @@ def console_operations(request: Request):
         "operations",
         min_role=ROLE_OPERATOR,
         template_name="console/operations.html",
-        context_loader=lambda _user: {"command_cards": _command_cards(_operator_today())},
+        context_loader=lambda _user: {"command_cards": _command_cards()},
     )
 
 
@@ -1116,7 +1155,9 @@ def console_run_sync(request: Request, payload: dict[str, Any] | None = None):
 
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         result = dependencies.get_job_service().run_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
             callback=lambda: run_sync_with_retries(days=days, retries=retries),
@@ -1162,7 +1203,9 @@ def console_run_withings_sync(request: Request, payload: dict[str, Any] | None =
 
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         result = dependencies.get_job_service().run_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
             callback=lambda: run_withings_only_with_retries(days=days, retries=retries),
@@ -1206,7 +1249,9 @@ def console_ingest_apple(request: Request, payload: dict[str, Any] | None = None
 
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         result = dependencies.get_job_service().run_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
             callback=run_apple_health_ingest,
@@ -1254,7 +1299,6 @@ def console_replace_wger_week(request: Request, payload: dict[str, Any] | None =
                 "field": "week_start",
             },
         )
-
     summary = {
         "week_start": week_start.isoformat(),
         "source": "stored_plan_week",
@@ -1265,10 +1309,15 @@ def console_replace_wger_week(request: Request, payload: dict[str, Any] | None =
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         dependencies.get_job_service().enqueue_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
-            callback=lambda: run_wger_week_replacement(week_start=week_start),
+            callback=lambda: run_wger_week_replacement(
+                week_start=week_start,
+                profile_id=target.profile_id,
+            ),
             requester=user,
             request_id=correlation_id,
             correlation_id=correlation_id,
@@ -1311,9 +1360,10 @@ def console_generate_plan(request: Request, payload: dict[str, Any] | None = Non
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="weeks must be an integer") from exc
     weeks = validate_plan_weeks(requested_weeks)
-    start_date = str(_payload_value(payload, "start_date", _operator_today().isoformat())).strip()
+    start_date = str(_payload_value(payload, "start_date", "")).strip() or None
     try:
-        date.fromisoformat(start_date)
+        if start_date:
+            date.fromisoformat(start_date)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="start_date must use YYYY-MM-DD") from exc
 
@@ -1323,7 +1373,11 @@ def console_generate_plan(request: Request, payload: dict[str, Any] | None = Non
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
+        start_date = start_date or target.local_date.isoformat()
+        summary = {**summary, "start_date": start_date}
         dependencies.get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation=command,
             command=dependencies.pete_cli_command("plan", "--weeks", str(weeks), "--start-date", start_date),
@@ -1362,7 +1416,9 @@ def console_run_sunday_review(request: Request, payload: dict[str, Any] | None =
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         dependencies.get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation=command,
             command=[sys.executable, "-m", "scripts.run_sunday_review"],
@@ -1416,7 +1472,9 @@ def console_lets_begin(request: Request, payload: dict[str, Any] | None = None):
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         dependencies.get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation=command,
             command=dependencies.pete_cli_command("lets-begin", "--start-date", start_date_text),
@@ -1502,7 +1560,9 @@ def console_preview_message(request: Request, payload: dict[str, Any] | None = N
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         dependencies.get_job_service().enqueue_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
             callback=lambda: _generate_console_message_preview(selected_message_type),
@@ -1549,7 +1609,9 @@ def console_resend_message(request: Request, payload: dict[str, Any] | None = No
     _audit_command_start(request, command, summary)
     try:
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         dependencies.get_job_service().enqueue_subprocess(
+            command_target=target,
             job_id=job_id,
             operation=command,
             command=dependencies.pete_cli_command("message", f"--{message_type}", "--send"),
@@ -1597,7 +1659,9 @@ def _run_morning_report_command(
         }
         _audit_command_start(request, command, summary)
         dependencies.enforce_command_rate_limit(request, command)
+        target = dependencies.prepare_profile_command(request, command, summary, payload)
         result = dependencies.get_job_service().run_callback(
+            command_target=target,
             job_id=job_id,
             operation=command,
             callback=lambda: dependencies.get_morning_report_operation().execute(
@@ -1830,6 +1894,32 @@ def _auth_user_payload(user: AuthUser) -> dict[str, Any]:
         "is_active": user.is_active,
         "mfa_enabled": user.mfa_enabled,
     }
+
+
+def _authorized_job(job_id, user):
+    job = _require_job(job_id)
+    principal = AuthenticatedPrincipal.for_user(user)
+    if getattr(job, "command_target_id", None):
+        from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+        try:
+            CommandTargetRepository().authorize_visibility(job.command_target_id, principal)
+        except ApplicationError as exc:
+            raise HTTPException(status_code=404, detail="Job not found") from exc
+    else:
+        dependencies.require_global_read(principal)
+    return job
+
+
+def _visible_jobs(user, *, current=False, limit=25):
+    jobs = (dependencies.get_job_service().list_current_jobs(limit=limit) if current
+            else dependencies.get_job_service().list_recent_jobs(limit=limit))
+    visible = []
+    for job in jobs:
+        try:
+            visible.append(_authorized_job(job.id, user))
+        except (ApplicationError, HTTPException):
+            continue
+    return visible
 
 
 def _require_job(job_id: str):

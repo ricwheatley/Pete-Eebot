@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from contextlib import nullcontext
+from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta
-from typing import Any, Callable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Mapping, Protocol, Sequence, cast
 
 from pete_e.domain import logging as domain_logging
+from pete_e.domain.auth import trusted_profile_reader
+from pete_e.domain.profile import UserProfile
 from pete_e.domain.wger_workouts import WgerWorkoutIngestResult, WgerWorkoutIngestor
 
 
@@ -112,6 +116,27 @@ class DailyMetricsRepository(Protocol):
     ) -> None:
         """Persist a Withings daily summary."""
 
+    def save_withings_daily_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        weight_kg: float | None,
+        body_fat_pct: float | None,
+        muscle_pct: float | None,
+        water_pct: float | None,
+        fat_free_mass_kg: float | None = None,
+        fat_mass_kg: float | None = None,
+        muscle_mass_kg: float | None = None,
+        water_mass_kg: float | None = None,
+        bone_mass_kg: float | None = None,
+        visceral_fat_index: float | None = None,
+        bmr_kcal_day: float | None = None,
+        nerve_health_score_feet: float | None = None,
+        metabolic_age_years: float | None = None,
+    ) -> None:
+        """Persist a Withings day into the resolved ownership lane."""
+
     def save_withings_measure_groups(
         self,
         *,
@@ -119,6 +144,15 @@ class DailyMetricsRepository(Protocol):
         measure_groups: Sequence[Mapping[str, Any]],
     ) -> None:
         """Persist raw Withings measure groups for future-proof analysis."""
+
+    def save_withings_measure_groups_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        day: date,
+        measure_groups: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """Persist raw Withings groups into the resolved ownership lane."""
 
     def refresh_daily_summary(self, *, days: int) -> None:
         """Refresh the reporting view that powers the daily summary."""
@@ -130,7 +164,11 @@ class DailyMetricsRepository(Protocol):
 class AppleHealthIngestor(Protocol):
     """Contract for components capable of importing Apple Health exports."""
 
-    def ingest(self) -> AppleHealthIngestResult:
+    def ingest(
+        self,
+        *,
+        resolved_profile: UserProfile | None = None,
+    ) -> AppleHealthIngestResult:
         """Run the ingest and return the outcome."""
 
     def get_last_import_timestamp(self) -> datetime | None:
@@ -147,6 +185,7 @@ class DailySyncService:
         withings_source: WithingsDataSource,
         apple_ingestor: AppleHealthIngestor,
         wger_ingestor: WgerWorkoutIngestor,
+        profile_service: object,
         clock: Callable[[], date] | None = None,
         wger_window_days: int = WGER_SYNC_WINDOW_DAYS,
     ) -> None:
@@ -156,20 +195,41 @@ class DailySyncService:
         self._withings = withings_source
         self._apple = apple_ingestor
         self._wger = wger_ingestor
-        self._clock = clock or date.today
+        self._profile_service = profile_service
+        from pete_e.domain.command_target import current_target, local_today
+        if current_target() is not None and clock is None:
+            clock = local_today
+        wger_binding = getattr(wger_ingestor, "binding", None) if clock is None else None
+        self._clock = clock or (
+            (lambda: datetime.now(ZoneInfo(wger_binding.timezone_name)).date())
+            if wger_binding else date.today
+        )
         self._wger_window_days = wger_window_days
         """Initialize this object."""
 
     def run_full(self, *, days: int) -> DailySyncResult:
         """Run the full multi-source sync."""
 
+        try:
+            profile = self._resolve_health_profile()
+        except Exception as exc:
+            domain_logging.log_message(f"Health profile resolution failed: {exc}", "ERROR")
+            return DailySyncResult(
+                success=False,
+                failures=("Health profile",),
+                statuses={"Health profile": "failed"},
+                alerts=(),
+            )
+
+        withings_result = self._sync_withings(days=days, profile=profile)
+        apple_result = self._ingest_apple(profile=profile)
         parts: list[DailySyncSourceResult | AppleHealthIngestResult | WgerWorkoutIngestResult] = [
-            self._sync_withings(days=days),
-            self._ingest_apple(),
+            withings_result,
+            apple_result,
         ]
         wger_result = self._ingest_wger()
         parts.append(wger_result)
-        if wger_result.success:
+        if withings_result.success and apple_result.success and wger_result.success:
             parts.append(
                 self._refresh_views(
                     days=days,
@@ -189,10 +249,28 @@ class DailySyncService:
     def run_withings_only(self, *, days: int) -> DailySyncResult:
         """Run only the Withings sync and refresh the daily summary."""
 
-        parts = [
-            self._sync_withings(days=days),
-            self._refresh_views(days=days, include_actual=False),
-        ]
+        try:
+            profile = self._resolve_health_profile()
+        except Exception as exc:
+            domain_logging.log_message(f"Health profile resolution failed: {exc}", "ERROR")
+            return DailySyncResult(
+                success=False,
+                failures=("Health profile",),
+                statuses={"Health profile": "failed"},
+                alerts=(),
+            )
+
+        withings_result = self._sync_withings(days=days, profile=profile)
+        parts = [withings_result]
+        if withings_result.success:
+            parts.append(self._refresh_views(days=days, include_actual=False))
+        else:
+            parts.append(
+                DailySyncSourceResult(
+                    success=True,
+                    statuses={"Database": "skipped"},
+                )
+            )
         return self._combine(parts)
 
     def run_wger_only(self, *, start_date: date, end_date: date) -> DailySyncResult:
@@ -221,7 +299,22 @@ class DailySyncService:
             )
         return self._combine(parts)
 
-    def _sync_withings(self, *, days: int) -> DailySyncSourceResult:
+    def _sync_withings(self, *, days: int, profile: UserProfile) -> DailySyncSourceResult:
+        access = getattr(self._withings, "_connection_access", None)
+        try:
+            with access.lease() if access is not None else nullcontext():
+                if access is not None and profile.id != access.binding.profile_id:
+                    raise ValueError("Withings source owner mismatch")
+                return self._write_withings(days=days, profile=profile)
+        except Exception:
+            return DailySyncSourceResult(success=False, failures=("Withings",), statuses={"Withings": "failed"})
+
+    def _write_withings(
+        self,
+        *,
+        days: int,
+        profile: UserProfile,
+    ) -> DailySyncSourceResult:
         try:
             for offset in range(days):
                 summary = self._withings.get_summary(days_back=offset)
@@ -231,7 +324,8 @@ class DailySyncService:
                 if not day_value:
                     continue
                 day = date.fromisoformat(str(day_value))
-                self._repository.save_withings_daily(
+                self._repository.save_withings_daily_for_profile(
+                    profile.id,
                     day=day,
                     weight_kg=summary.get("weight"),
                     body_fat_pct=summary.get("fat_percent"),
@@ -247,7 +341,8 @@ class DailySyncService:
                     nerve_health_score_feet=summary.get("nerve_health_score_feet"),
                     metabolic_age_years=summary.get("metabolic_age_years"),
                 )
-                self._repository.save_withings_measure_groups(
+                self._repository.save_withings_measure_groups_for_profile(
+                    profile.id,
                     day=day,
                     measure_groups=list(summary.get("measure_groups") or []),
                 )
@@ -299,9 +394,11 @@ class DailySyncService:
         )
         """Perform refresh views."""
 
-    def _ingest_apple(self) -> AppleHealthIngestResult:
+    def _ingest_apple(self, *, profile: UserProfile) -> AppleHealthIngestResult:
         try:
-            return self._apple.ingest()
+            if getattr(self._apple, "binding", None) is not None:
+                return self._apple.ingest()
+            return self._apple.ingest(resolved_profile=profile)
         except Exception:
             return AppleHealthIngestResult(
                 success=False,
@@ -311,6 +408,18 @@ class DailySyncService:
                 alerts=(),
             )
         """Perform ingest apple."""
+
+    def _resolve_health_profile(self) -> UserProfile:
+        binding = getattr(self._withings, "binding", None)
+        if binding is not None:
+            return UserProfile(id=binding.profile_id, slug="bound-source", display_name="Bound source", timezone=binding.timezone_name)
+        resolver = getattr(self._profile_service, "resolve_profile", None)
+        if not callable(resolver):
+            raise RuntimeError("Profile resolution is unavailable for health sync.")
+        return cast(
+            UserProfile,
+            resolver(principal=trusted_profile_reader("daily-health-sync")),
+        )
 
     def _ingest_wger(self) -> WgerWorkoutIngestResult:
         end_date = self._clock()

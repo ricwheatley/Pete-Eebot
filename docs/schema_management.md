@@ -1,5 +1,43 @@
 # Authoritative database schema management
 
+The current head is `20261213_w05_rest` (revision 42).
+It adds immutable [profile rest revisions](profile_rest.md) and checks
+workout rest groups and seconds without backfill. All 41 predecessors and
+manifest checksums remain intact. Drain workers and preserve a verified
+backup, later edits and external effects for isolated rollback.
+
+Revision 41 is `20261213_w04_performance`.
+All 40 previous SQL files and manifest checksums are unchanged.
+The transactional migration permits null plan reps only for structured timed
+prescriptions and enforces separate repetition, time and omission shapes on
+owned evidence. Existing rows stay unchanged. See [W04](exercise_performance_contracts.md).
+Drain workers and back up before upgrade. For rollback keep writes disabled,
+reconcile pending provider operations and restore the matching backup in
+isolation. Preserve subsequent observations, command receipts and journals for
+reconciliation before cutover. Older binaries cannot interpret timed rows.
+
+Revision 40 is `20261213_profile_equipment`.
+It adds the append-only [profile equipment](profile_equipment.md) table.
+All 39 previous SQL files and checksums stay intact. Verify head and configure
+equipment before enabling loaded generation or Wger export.
+
+[18 retirement and recovery](compatibility_retirement.md) keeps all 39 revisions and
+requires no new SQL. Revision 39 adds immutable command targets, private recipient bindings, message and
+delivery journals, nullable job links and unique owned plan receipts. Composite
+ownership checks and retention triggers reject reparenting. All 38 predecessor
+files and checksums remain unchanged. There is no historical backfill.
+See [command rollout and recovery](profile_command_contracts.md) before
+activating workers or cron. Use the runner below for every upgrade.
+
+Deliverable 15 adds revision `20260909_scoped_strength_completion` for explicit
+local completion reports, exact-workout correction pointers and profile/source-owned
+difficulty grants. Composite FKs retain plan/week/workout/profile identity; immutable
+history triggers and grant predecessor/interval checks prevent destructive or
+cross-owner state changes. The migration creates no reports or grants and leaves
+global unlock history, null/owned TMs and quarantined records unchanged. All prior
+SQL checksums remain intact. Use the runner and guarded disposable database below;
+see [the completion contract](strength_completion_contracts.md) for semantics.
+
 Pete-Eebot uses a PostgreSQL-specific ordered SQL runner. `pete_e/migrations/manifest.json`
 is the authoritative order and checksum list, and `petee_schema_migrations` is the
 database-side revision ledger. Alembic was evaluated but not selected: the project
@@ -12,6 +50,84 @@ Do not apply files in `pete_e/migrations/` with `psql`. Do not edit an applied m
 Add a new ordered SQL file and manifest entry instead.
 Checksums use UTF-8 SQL with line endings normalized to LF, so the same revision
 identity is preserved across Windows and Linux checkouts.
+
+The profile-running-goal migration deliberately creates only the empty,
+profile-keyed table. It does not copy environment settings during upgrade or
+startup. See `profile_running_goal_migration.md` for the explicit operator
+bootstrap and fallback behavior.
+
+The profile-strength-evidence migration adds nullable profile foreign keys to
+the existing `training_max` and `strength_test_result` tables. It deliberately
+does not backfill historical rows: null ownership is the compatible legacy
+global history. Profile deletion cascades owned evidence, while legacy rows are
+unaffected. Partial unique indexes keep profile and legacy training-max retries
+deterministic.
+
+The profile-nutrition migration adds nullable `nutrition_log.profile_id` at the
+aggregate root with `ON DELETE CASCADE` for owned rows. Historical rows are not
+backfilled because the previous schema has no authoritative ownership source;
+they remain the null-owned compatibility lane. Profile/date and profile/ID
+indexes support scoped aggregation and explicit-ID updates. Fingerprint and
+client-event uniqueness are split into owned and null-owned partial indexes so
+idempotent retry lookup cannot cross profile boundaries. The application now reads only exact owners. No username,
+request metadata, source label, context, or current default is used as a
+migration-time ownership guess.
+
+The structured-running migration adds only nullable `Workout.profile_id` with a
+profile/start-time lookup index. Apple `workout_id` remains the provider UUID
+primary key. Historical workouts are not backfilled or reassigned, and Wger
+tables are unchanged. A foreign key uses `ON DELETE RESTRICT` so deleting a
+profile cannot silently orphan or erase source workout history.
+
+The W02 exercise-performance migration creates shared catalog rules keyed by
+exercise UUID, independently of installation-scoped numeric catalog IDs. Existing
+UUIDs receive explicit unknown metadata; no kind/side/duration is inferred from
+names or programming seeds, and no historical plans/logs or ownership change.
+Catalog sync seeds only missing rules and preserves reviewed overrides. Rules
+survive catalog removal intentionally. Use the authoritative runner; see
+[performance contracts](exercise_performance_contracts.md) for the DAL curation
+boundary, canonical units, constraints and compatibility limits. The additive
+table is compatible with the previous binary; no schema downgrade is required
+for a binary rollback (normal startup schema-version gates still apply).
+
+The 13a migration `20260907_profile_provider_connections` creates an empty immutable
+provider/profile registry and source-keyed Dropbox checkpoints. It copies no
+credentials, historical ownership or `ImportLog` state. Database constraints reserve
+one lifetime source per provider/profile and one owner per account/Dropbox namespace;
+a trigger prevents identity updates/deletion, including after disconnect. Existing
+health/Workout/Wger/plan/catalog rows and previous SQL checksums are unchanged.
+Bootstrap with the explicit local `pete connections bind-configured` transition in
+[provider connection contracts](provider_connection_contracts.md), never by startup
+or migration guesses. Only the immutable Wger legacy slot is executable. The
+additive schema retains old data, but binary rollback must respect ledger gates
+and must not restore default-following ingestion in a multi-profile installation.
+No downgrade or production rollback was performed.
+
+The additive 13b revision `20260907_wger_connection_exports` creates empty export
+installation/source, intent, operation, object and current-week tables. It retains
+`wger_export_log` and all historical plan/evidence rows unchanged. Composite keys
+bind plans, profiles, immutable sources, installation/table-scoped resource IDs and
+current routines to their originating intent. Triggers retain immutable provenance,
+forward phases and retired mappings; one unfinished intent per connection/week and
+one routine per intent are enforced. A plan with export provenance cannot be
+reparented/deleted. Null plans cannot export; migration/startup never attribute them.
+See [export contracts](wger_export_contracts.md) for same-identity recovery, explicit
+unknown-outcome limits and rollback. Use the runner; do not erase the ledger or
+manually stamp through an unknown provider outcome.
+
+The 14 revision `20260908_wger_owned_evidence` creates separate source identity,
+remote-key reservations, immutable import/row history, current/day pointers and
+assessment/input tables. It retains `wger_logs` and does not backfill source
+ownership. Composite FKs protect source/profile/installation/table and plan/input
+relations. New `source_assessment_id` columns start null; all pre-14 owned
+results/TMs are also copied to immutable `strength_evidence_quarantine` and are
+excluded from authoritative managed TM reads until scoped recomputation. Null-owned
+TM eligibility is unchanged. See [the evidence contract](wger_evidence_contracts.md)
+for precise availability, retention and migration decisions. New imports do not
+feed legacy derived views. Use the runner and rehearse on a disposable clone;
+older binaries may reject the ledger or restore unsafe global reconciliation.
+There is no downgrade or tested production rollback. Preserve the ledger and
+backups; do not restore operation by deleting provenance or resetting an installation.
 
 ## Commands
 
@@ -119,8 +235,10 @@ clone; do not weaken the checks or guess a stamp.
 The runtime account needs normal application DML and `SELECT` on
 `public.petee_schema_migrations`; it does not need schema `CREATE` or unrestricted
 DDL. Full-plan persistence relies on the migration-owned
-`ux_training_plans_single_active` index and performs only `UPDATE`/`INSERT`
-statements across the three plan tables. The migrator account must own the
+`ux_training_plans_one_active_profile` and
+`ux_training_plans_one_active_legacy` indexes and performs only
+`UPDATE`/`INSERT` statements across the three plan tables. Runtime persistence
+does not repair rows or create indexes. The migrator account must own the
 migrated objects, or be a member of the
 role that owns them, because PostgreSQL requires ownership for `ALTER TABLE` and
 function replacement. A typical installation uses a non-login schema-owner role,

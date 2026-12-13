@@ -4,7 +4,11 @@
 import argparse
 import datetime as dt
 
-from pete_e.application.plan_generation import PlanGenerationService
+from pete_e.application.profile_commands import (
+    local_principal,
+    prepare_command,
+    run_target,
+)
 
 
 def main() -> None:
@@ -21,10 +25,20 @@ def main() -> None:
         action="store_true",
         help="Prepare export but do not send to wger",
     )
+    parser.add_argument("--profile-id", type=int)
+    parser.add_argument("--request-key")
     args = parser.parse_args()
 
     start_date = dt.date.fromisoformat(args.start_date)
-    PlanGenerationService().run(start_date=start_date, dry_run=args.dry_run)
+    target = prepare_command(
+        principal=local_principal(),
+        operation="generate_plan",
+        parameters={"start_date": start_date.isoformat(), "dry_run": args.dry_run},
+        profile_id=args.profile_id,
+        request_key=args.request_key,
+    )
+    print(f"Command target: {target.id}; profile: {target.profile_id}")
+    run_target(target)
     """Perform main."""
 
 

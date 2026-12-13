@@ -81,6 +81,20 @@ class _NutritionService:
     def log_macros(self, payload):
         return {"id": 7, **payload}
 
+    def log_macros_for_profile(self, profile_id, payload, *, timezone_name=None):
+        assert profile_id is None
+        assert timezone_name == "Europe/London"
+        return self.log_macros(payload)
+
+
+def _settings_profile_service():
+    return SimpleNamespace(
+        resolve_profile=lambda _reference, *, principal: SimpleNamespace(
+            id=None,
+            timezone="Europe/London",
+        )
+    )
+
 
 @pytest.fixture(autouse=True)
 def reset_login_attempts(monkeypatch: pytest.MonkeyPatch):
@@ -334,6 +348,7 @@ def test_state_changing_session_request_accepts_valid_csrf(
     csrf_token = dependencies.generate_csrf_token(service.token)
     monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
     monkeypatch.setattr(nutrition, "get_nutrition_service", lambda: _NutritionService())
+    monkeypatch.setattr(nutrition, "get_profile_service", _settings_profile_service)
 
     payload = nutrition.log_macros(
         request=_Request(
@@ -356,6 +371,7 @@ def test_api_key_state_changing_request_does_not_require_csrf(
 ) -> None:
     monkeypatch.setattr(dependencies.settings, "PETEEEBOT_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(nutrition, "get_nutrition_service", lambda: _NutritionService())
+    monkeypatch.setattr(nutrition, "get_profile_service", _settings_profile_service)
 
     payload = nutrition.log_macros(
         request=_Request(method="POST"),

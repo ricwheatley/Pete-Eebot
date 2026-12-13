@@ -51,6 +51,7 @@ class PostgresApplicationJobRepository:
             ownership_token=int(row["ownership_token"]) if row.get("ownership_token") is not None else None,
             abandon_reason=row.get("abandon_reason"),
             progress_summary=dict(row.get("progress_summary") or {}),
+            command_target_id=str(row["command_target_id"]) if row.get("command_target_id") else None,
         )
 
     @staticmethod
@@ -97,6 +98,7 @@ class PostgresApplicationJobRepository:
         request_id: str,
         correlation_id: str,
         request_summary: dict[str, Any],
+        command_target_id: str | None = None,
     ) -> ApplicationJob:
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
@@ -111,9 +113,10 @@ class PostgresApplicationJobRepository:
                         status,
                         request_id,
                         correlation_id,
-                        request_summary
+                        request_summary,
+                        command_target_id
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
                     (
@@ -126,6 +129,7 @@ class PostgresApplicationJobRepository:
                         request_id,
                         correlation_id,
                         Json(request_summary),
+                        command_target_id,
                     ),
                 )
                 row = cur.fetchone()
@@ -223,8 +227,7 @@ class PostgresApplicationJobRepository:
                         ownership_token = %s,
                         expires_at = now() + (%s || ' seconds')::interval,
                         updated_at = now()
-                    WHERE lock_name = 'high_risk_operation'
-                      AND job_id = %s
+                    WHERE job_id = %s
                       AND worker_id = %s
                       AND ownership_token = %s
                     """,
@@ -283,8 +286,7 @@ class PostgresApplicationJobRepository:
                     UPDATE application_operation_locks
                     SET expires_at = now() + (%s || ' seconds')::interval,
                         updated_at = now()
-                    WHERE lock_name = 'high_risk_operation'
-                      AND job_id = %s
+                    WHERE job_id = %s
                       AND worker_id = %s
                       AND ownership_token = %s
                     """,
@@ -338,8 +340,7 @@ class PostgresApplicationJobRepository:
                 cur.execute(
                     """
                     DELETE FROM application_operation_locks l
-                    WHERE l.lock_name = 'high_risk_operation'
-                      AND (
+                    WHERE (
                           l.expires_at < now()
                           OR NOT EXISTS (
                               SELECT 1
@@ -409,8 +410,7 @@ class PostgresApplicationJobRepository:
                 cur.execute(
                     """
                     DELETE FROM application_operation_locks
-                    WHERE lock_name = 'high_risk_operation'
-                      AND job_id = %s
+                    WHERE job_id = %s
                       AND worker_id = %s
                       AND ownership_token = %s
                     """,
@@ -580,6 +580,15 @@ class PostgresApplicationJobRepository:
     ) -> ApplicationOperationLock | None:
         with self.pool.connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(1600160017)")
+                cur.execute("""SELECT 1 FROM application_operation_locks l
+                    JOIN application_jobs active ON active.id=l.job_id
+                    JOIN application_jobs requested ON requested.id=%s
+                    WHERE l.expires_at >= now() AND active.status='running'
+                      AND active.ownership_token=l.ownership_token
+                      AND (requested.command_target_id IS NULL OR l.lock_name='high_risk_operation')""", (job_id,))
+                if cur.fetchone():
+                    return None
                 cur.execute(
                     """
                     INSERT INTO application_operation_locks (
@@ -591,9 +600,10 @@ class PostgresApplicationJobRepository:
                         acquired_at,
                         expires_at
                     )
-                    SELECT 'high_risk_operation', %s, j.id, %s, %s,
+                    SELECT COALESCE('profile:' || t.profile_id::text, 'high_risk_operation'), %s, j.id, %s, %s,
                            now(), now() + (%s || ' seconds')::interval
                     FROM application_jobs j
+                    LEFT JOIN profile_command_targets t ON t.id=j.command_target_id
                     WHERE j.id = %s
                       AND j.status = 'running'
                       AND j.worker_id = %s
@@ -637,8 +647,7 @@ class PostgresApplicationJobRepository:
         cur.execute(
             """
             DELETE FROM application_operation_locks l
-            WHERE l.lock_name = 'high_risk_operation'
-              AND l.job_id IS NOT NULL
+            WHERE l.job_id IS NOT NULL
               AND EXISTS (
                   SELECT 1
                   FROM application_jobs j
@@ -665,8 +674,7 @@ class PostgresApplicationJobRepository:
                 cur.execute(
                     """
                     DELETE FROM application_operation_locks
-                    WHERE lock_name = 'high_risk_operation'
-                      AND job_id = %s
+                    WHERE job_id = %s
                       AND worker_id = %s
                       AND ownership_token = %s
                     """,

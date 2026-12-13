@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pete_e.domain.command_target import local_today
+
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -121,7 +123,13 @@ def select_legacy_weekly_plan_reader(source: object | None) -> WeeklyPlanReader 
 
     if source is None:
         return None
-    active_loader = getattr(source, "get_active_plan", None)
+    active_loader = getattr(
+        source,
+        "get_effective_active_plan_for_default_profile",
+        None,
+    )
+    if not callable(active_loader):
+        active_loader = getattr(source, "get_active_plan", None)
     if not callable(active_loader):
         return None
     for name in ("get_plan_week", "get_plan_week_rows"):
@@ -319,7 +327,7 @@ class WeeklyPlanPresentationService:
     voice_composer: WeeklyPlanVoiceComposer | None = None
     coach_state_provider: WeeklyPlanCoachStateProvider | None = None
     logger: WeeklyPlanLogger = _discard_log
-    today: Callable[[], date] = date.today
+    today: Callable[[], date] = local_today
 
     def build_message(
         self,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 from datetime import date
 from typing import Any, Callable
 
@@ -113,7 +115,7 @@ class _Harness:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.events: list[tuple[str, Any]] = []
         self.audit_events: list[dict[str, Any]] = []
-        self.user_service = _UserService(_user(ROLE_OPERATOR))
+        self.user_service = _UserService(_user(ROLE_OWNER))
         self.job_service = _JobService(self.events)
         self.builder = _BuilderOrchestrator()
         self.job_ids: list[tuple[str, str]] = []
@@ -177,7 +179,7 @@ class _Harness:
             raise self.cli_error
         return ["pete", *args]
 
-    def authorize(self, client: TestClient, role: str = ROLE_OPERATOR) -> str:
+    def authorize(self, client: TestClient, role: str = ROLE_OWNER) -> str:
         self.user_service.user = _user(role)
         csrf = dependencies.generate_csrf_token(SESSION_TOKEN)
         client.cookies.set(dependencies.session_cookie_name(), SESSION_TOKEN)
@@ -283,7 +285,7 @@ def test_preview_enqueues_selected_builder_and_exact_storage_contract(
     call = harness.job_service.callback_calls[0]
     assert call["job_id"] == "message_preview-job-1"
     assert call["operation"] == "message_preview"
-    assert call["requester"] == _user(ROLE_OPERATOR)
+    assert call["requester"] == _user(ROLE_OWNER)
     assert call["request_id"] == "corr-message-preview"
     assert call["correlation_id"] == "corr-message-preview"
     assert call["request_summary"] == {"message_type": message_type, "send": False}
@@ -351,11 +353,13 @@ def test_resend_enqueues_exact_public_cli_once_and_never_builds_in_process(
     assert harness.cli_calls == [("message", f"--{message_type}", "--send")]
     assert len(harness.job_service.subprocess_calls) == 1
     call = harness.job_service.subprocess_calls[0]
-    assert call == {
+    assert call["command_target"].profile_id == 41
+    assert call["command_target"].operation == "message_resend"
+    assert {k: v for k, v in call.items() if k != "command_target"} == {
         "job_id": "message_resend-job-1",
         "operation": "message_resend",
         "command": ["pete", "message", f"--{message_type}", "--send"],
-        "requester": _user(ROLE_OPERATOR),
+        "requester": _user(ROLE_OWNER),
         "request_id": DEFAULT_REQUEST_ID,
         "correlation_id": DEFAULT_REQUEST_ID,
         "request_summary": {"message_type": message_type},
@@ -580,7 +584,7 @@ def test_real_csrf_missing_and_bad_token_contract(
 
 @pytest.mark.parametrize("path", [PREVIEW_PATH, RESEND_PATH])
 @pytest.mark.parametrize("role", [ROLE_OPERATOR, ROLE_OWNER])
-def test_valid_session_and_csrf_accept_operator_and_owner(
+def test_valid_session_and_csrf_enforce_global_authority(
     harness: _Harness,
     client: TestClient,
     path: str,
@@ -592,6 +596,11 @@ def test_valid_session_and_csrf_accept_operator_and_owner(
         payload["confirmation"] = "RESEND MESSAGE"
 
     response = harness.post(client, path, payload=payload, csrf=csrf)
+
+    if role == ROLE_OPERATOR:
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
+        return
 
     assert response.status_code == 200
 

@@ -108,10 +108,14 @@ def test_body_age_table_tracks_enriched_body_comp_usage() -> None:
     """Perform test body age table tracks enriched body comp usage."""
 
 
-def test_training_plan_schema_includes_single_active_index_and_core_pool() -> None:
+def test_training_plan_schema_includes_profile_active_indexes_and_core_pool() -> None:
     schema_sql = _schema_history_sql()
 
+    # The historical global index is introduced and then retired at Stage 5.
     assert "CREATE UNIQUE INDEX IF NOT EXISTS ux_training_plans_single_active" in schema_sql
+    assert "DROP INDEX ux_training_plans_single_active" in schema_sql
+    assert "CREATE UNIQUE INDEX ux_training_plans_one_active_profile" in schema_sql
+    assert "CREATE UNIQUE INDEX ux_training_plans_one_active_legacy" in schema_sql
     assert "programmed_difficulty" in schema_sql
     core_pool_columns = _extract_table_columns(schema_sql, "core_pool")
     assert core_pool_columns == ["exercise_id"]
@@ -126,6 +130,48 @@ def test_training_plan_schema_includes_single_active_index_and_core_pool() -> No
     """Perform test training plan schema includes single active index and core pool."""
 
 
+def test_training_plan_profile_migration_is_owned_and_legacy_compatible() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260903_profile_scope_training_plans"
+    ).path.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "fk_training_plans_profile" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_training_plans_one_active_profile" in migration
+    assert "WHERE is_active = true AND profile_id IS NOT NULL" in migration
+    assert "ux_training_plans_one_active_legacy" in migration
+    assert "WHERE is_active = true AND profile_id IS NULL" in migration
+    assert "DROP INDEX ux_training_plans_single_active" in migration
+    assert "SET profile_id = episode.profile_id" in migration
+    assert "stage.generated_training_plan_id = plan.id" in migration
+    assert "CREATE FUNCTION sp_plan_for_day(p_date DATE, p_profile_id BIGINT)" in migration
+    assert "CREATE FUNCTION sp_plan_for_week(p_start_date DATE, p_profile_id BIGINT)" in migration
+    assert "GRANT EXECUTE ON FUNCTION sp_plan_for_day(DATE, BIGINT)" in migration
+    assert "GRANT EXECUTE ON FUNCTION sp_plan_for_week(DATE, BIGINT)" in migration
+
+
+def test_nutrition_profile_migration_is_nullable_scoped_and_non_backfilling() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260904_profile_scope_nutrition_logs"
+    ).path.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "fk_nutrition_log_profile" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_nutrition_log_profile_dedupe" in migration
+    assert "WHERE profile_id IS NOT NULL" in migration
+    assert "ux_nutrition_log_legacy_dedupe" in migration
+    assert "WHERE profile_id IS NULL" in migration
+    assert "ix_nutrition_log_profile_local_date" in migration
+    assert "ix_nutrition_log_profile_id" in migration
+    assert "UPDATE nutrition_log" not in migration
+
+
 def test_schema_permissions_block_only_grants_to_pete_user_when_role_exists() -> None:
     schema_sql = _schema_history_sql()
 
@@ -133,6 +179,79 @@ def test_schema_permissions_block_only_grants_to_pete_user_when_role_exists() ->
     assert "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO pete_user;" in schema_sql
     assert "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO pete_user;" in schema_sql
     """Perform test schema permissions block only grants to pete user when role exists."""
+
+
+def test_profile_running_goal_schema_is_scoped_complete_and_non_bootstrapping() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260831_add_profile_running_goals"
+    ).path.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS profile_running_goals" in migration
+    assert "profile_id BIGINT PRIMARY KEY" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "target_race TEXT" in migration
+    assert "race_date DATE" in migration
+    assert "target_time TEXT" in migration
+    assert "weight_loss_target_kg DOUBLE PRECISION" in migration
+    assert "created_at TIMESTAMPTZ NOT NULL DEFAULT now()" in migration
+    assert "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()" in migration
+    assert "INSERT INTO profile_running_goals" not in migration
+    assert "DROP TABLE" not in migration
+
+
+def test_strength_programme_schema_is_additive_profile_owned_and_constrained() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260902_add_strength_programme_episodes"
+    ).path.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE strength_programme_episodes" in migration
+    assert "CREATE TABLE strength_episode_stages" in migration
+    assert "CREATE TABLE strength_slot_assignments" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE CASCADE" in migration
+    assert "ux_strength_programme_episodes_one_active_profile" in migration
+    assert "uq_strength_episode_stage_ordinal" in migration
+    assert "ux_strength_episode_stages_generated_plan" in migration
+    assert "PRIMARY KEY (episode_id, slot_key)" in migration
+    assert "REFERENCES wger_exercise(id) ON DELETE RESTRICT" in migration
+    assert "INSERT INTO strength_programme_episodes" not in migration
+    assert "DROP TABLE" not in migration
+
+
+def test_strength_evidence_schema_is_profile_scoped_and_legacy_compatible() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260902_profile_scope_strength_evidence"
+    ).path.read_text(encoding="utf-8")
+
+    assert migration.count("ADD COLUMN profile_id BIGINT") == 2
+    assert migration.count("REFERENCES user_profiles(id) ON DELETE CASCADE") == 2
+    assert "ux_training_max_profile_lift_measured_at" in migration
+    assert "WHERE profile_id IS NOT NULL" in migration
+    assert "ux_training_max_legacy_lift_measured_at" in migration
+    assert "WHERE profile_id IS NULL" in migration
+    assert "UPDATE training_max" not in migration
+    assert "UPDATE strength_test_result" not in migration
+    assert "DROP TABLE" not in migration
+
+
+def test_structured_running_schema_adds_only_nullable_source_ownership() -> None:
+    migration = next(
+        item
+        for item in load_manifest()
+        if item.revision == "20260906_profile_scope_structured_running"
+    ).path.read_text(encoding="utf-8")
+
+    assert 'ALTER TABLE "Workout"' in migration
+    assert "ADD COLUMN profile_id BIGINT" in migration
+    assert "REFERENCES user_profiles(id) ON DELETE RESTRICT" in migration
+    assert "ix_workout_profile_start_time" in migration
+    assert "UPDATE \"Workout\"" not in migration
+    assert "DROP TABLE" not in migration
 
 
 _EXPECTED_DAILY_SUMMARY_COLUMNS = {

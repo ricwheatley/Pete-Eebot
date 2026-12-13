@@ -11,7 +11,6 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
-from pete_e.api_routes.logs_webhooks import read_recent_log_lines
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.infrastructure.cron_manager import CRON_CSV
@@ -209,18 +208,27 @@ def _build_metric_catalog(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[Any, Any, str], dict[str, Any]] = {}
-    order: list[tuple[Any, Any, str]] = []
+    grouped: dict[tuple[Any, Any, str, Any, Any], dict[str, Any]] = {}
+    order: list[tuple[Any, Any, str, Any, Any]] = []
 
-    for row in rows:
+    for position, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
         exercise_name = str(row.get("exercise_name") or row.get("name") or "Planned session").strip()
-        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"), exercise_name)
+        details = row.get("details") or {}
+        canonical = isinstance(details, dict) and "performance" in details
+        if canonical:
+            from pete_e.domain.performance_display import description
+            exercise_name += " · " + description(details, row.get("sets"), row.get("reps"))
+        rest = details.get("rest_policy", {}) if isinstance(details, dict) else {}
+        key = (row.get("workout_date") or row.get("date"), row.get("day_of_week"),
+               f"performance:{position}" if canonical else exercise_name,
+               rest.get("group"), rest.get("seconds"))
         if key not in grouped:
             grouped[key] = {
                 **row,
                 "exercise_name": exercise_name,
+                **({"rest_seconds": rest["seconds"], "rest_group": rest["group"]} if rest else {}),
                 "_sets_total": 0.0,
                 "_reps_total": 0.0,
                 "_volume_total": 0.0,
@@ -237,25 +245,28 @@ def _aggregate_plan_preview_rows(rows: list[Any]) -> list[dict[str, Any]]:
         reps = _to_float(row.get("reps"))
         weight = _to_float(row.get("target_weight_kg"))
 
+        from pete_e.domain.performance_display import sides
+        rule = details["performance"] if canonical else {}
+        count = len(sides(rule))
         if sets is not None and sets > 0:
-            target["_sets_total"] += sets
+            target["_sets_total"] += sets * count
             target["_has_sets"] = True
         if reps is not None and reps > 0:
             target["_has_reps"] = True
-            target["_reps_total"] += (sets if sets is not None and sets > 0 else 1.0) * reps
+            target["_reps_total"] += (sets if sets is not None and sets > 0 else 1.0) * reps * count
         if weight is not None:
             target["_has_weight"] = True
             current_max = _to_float(target.get("max_target_weight_kg"))
             target["max_target_weight_kg"] = weight if current_max is None else max(current_max, weight)
             if sets is not None and sets > 0 and reps is not None and reps > 0:
-                target["_volume_total"] += sets * reps * weight
+                target["_volume_total"] += sets * reps * weight * count
 
     preview_rows: list[dict[str, Any]] = []
     for key in order:
         row = grouped[key]
         row["sets"] = _display_number(row["_sets_total"]) if row["_has_sets"] else None
         row["reps"] = _display_number(row["_reps_total"]) if row["_has_reps"] else None
-        row["target_weight_kg"] = _display_number(row.get("max_target_weight_kg")) if row["_has_weight"] else None
+        row["target_weight_kg"] = round(row["max_target_weight_kg"], 2) if row["_has_weight"] else None
         row["max_target_weight_kg"] = row["target_weight_kg"]
         row["target_volume_kg"] = _display_number(row["_volume_total"]) if row["_volume_total"] > 0 else None
         row["source_row_count"] = row["_row_count"]
@@ -284,11 +295,13 @@ class WebConsoleReadModel:
         nutrition_service: Any,
         plan_service: Any,
         status_service: Any,
+        profile_service: Any | None = None,
     ) -> None:
         self._metrics_service = metrics_service
         self._nutrition_service = nutrition_service
         self._plan_service = plan_service
         self._status_service = status_service
+        self._profile_service = profile_service
 
     def status(
         self,
@@ -318,13 +331,24 @@ class WebConsoleReadModel:
             "last_sync": sync_outcome,
         }
 
-    def plan(self, *, target_date: date, week_view: str = "current") -> dict[str, Any]:
+    def plan(
+        self,
+        *,
+        target_date: date,
+        week_view: str = "current",
+        principal: AuthenticatedPrincipal,
+    ) -> dict[str, Any]:
         week_start = current_week_start(target_date)
         selected_view = "next" if str(week_view).strip().lower() == "next" else "current"
         if selected_view == "next":
             week_start = week_start + timedelta(days=7)
+        if self._profile_service is None:
+            raise RuntimeError("Profile service is required for plan reads")
+        profile_id = self._profile_service.resolve_profile(None, principal=principal).id
         context = _safe_load(
-            lambda: self._metrics_service.plan_context(week_start.isoformat()),
+            lambda: self._metrics_service.plan_context(
+                week_start.isoformat(), profile_id=profile_id
+            ),
             {"active_plan": None, "data_quality": "unavailable"},
         )
 
@@ -341,7 +365,7 @@ class WebConsoleReadModel:
                     active_plan_start = None
 
         week_plan = _safe_load(
-            lambda: self._plan_service.for_week(week_start.isoformat()),
+            lambda: self._plan_service.for_week(week_start.isoformat(), profile_id=profile_id),
             {"columns": [], "rows": [], "status": "unavailable"},
         )
 
@@ -349,11 +373,17 @@ class WebConsoleReadModel:
         week_number = context.get("current_week_number")
         if plan_id and week_number:
             trace = _safe_load(
-                lambda: self._plan_service.decision_trace(
+                lambda: self._plan_service.decision_trace_for_profile(
+                    profile_id=profile_id,
                     plan_id=int(plan_id),
                     week_number=int(week_number),
                 ),
-                {"plan_id": plan_id, "week_number": week_number, "trace": [], "status": "unavailable"},
+                {
+                    "plan_id": plan_id,
+                    "week_number": week_number,
+                    "trace": [],
+                    "status": "unavailable",
+                },
             )
         else:
             trace = {
@@ -392,7 +422,10 @@ class WebConsoleReadModel:
             {"summary": {}, "derived": {}, "baselines": {}, "data_quality": {"status": "unavailable"}},
         )
         daily_summary = _safe_load(
-            lambda: self._metrics_service.daily_summary(target_date.isoformat()),
+            lambda: self._metrics_service.daily_summary_for_profile(
+                target_date.isoformat(),
+                principal=principal,
+            ),
             {"metrics": {}, "data_quality": {"status": "unavailable"}},
         )
 
@@ -447,7 +480,11 @@ class WebConsoleReadModel:
         trend_rows = _safe_load(
             lambda: {
                 "rows": list(
-                    getattr(self._metrics_service, "_dal").get_historical_data(target_date - timedelta(days=365), target_date)
+                    self._metrics_service.health_history_for_profile(
+                        target_date - timedelta(days=365),
+                        target_date,
+                        principal=principal,
+                    )
                     or []
                 )
             },
@@ -479,9 +516,20 @@ class WebConsoleReadModel:
             "metric_catalog": _build_metric_catalog([row for row in trend_rows if isinstance(row, dict)]),
         }
 
-    def nutrition(self, *, target_date: date) -> dict[str, Any]:
+    def nutrition(
+        self,
+        *,
+        target_date: date,
+        principal: AuthenticatedPrincipal,
+    ) -> dict[str, Any]:
+        if self._profile_service is None:
+            raise RuntimeError("Profile service is required for nutrition reads")
+        profile = self._profile_service.resolve_profile(None, principal=principal)
         summary = _safe_load(
-            lambda: self._nutrition_service.daily_summary(target_date.isoformat()),
+            lambda: self._nutrition_service.daily_summary_for_profile(
+                profile.id,
+                target_date.isoformat(),
+            ),
             {
                 "date": target_date.isoformat(),
                 "meals_logged": 0,
@@ -491,7 +539,13 @@ class WebConsoleReadModel:
             },
         )
         logs = _safe_load(
-            lambda: {"rows": self._nutrition_service.daily_logs(target_date.isoformat(), limit=25)},
+            lambda: {
+                "rows": self._nutrition_service.daily_logs_for_profile(
+                    profile.id,
+                    target_date.isoformat(),
+                    limit=25,
+                )
+            },
             {"rows": []},
         ).get("rows", [])
         summary["logs"] = logs
@@ -568,6 +622,8 @@ class WebConsoleReadModel:
             requested_lines = 200
         safe_lines = max(1, min(requested_lines, 1000))
         try:
+            from pete_e.api_routes.logs_webhooks import read_recent_log_lines
+
             payload = read_recent_log_lines(safe_lines)
         except HTTPException as exc:
             return {

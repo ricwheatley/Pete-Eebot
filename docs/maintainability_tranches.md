@@ -345,11 +345,13 @@ the public compatibility and transaction facade: normalize, acquire one
 connection/cursor, disable autocommit, write, commit, log, and return; every
 writer or commit exception is rolled back and re-raised.
 
-The normal SQL sequence is now DML-only: deactivate the old active plan, insert
-the new active plan, insert its ordered weeks, and insert each ordered workout.
-The partial unique index continues to enforce one active plan and is verified by
-the migration/readiness schema gate. `PlanRepository` remains domain-owned and
-infrastructure-free, with its existing dictionary-in/integer-ID-out signature.
+The normal SQL sequence is now DML-only: deactivate the old active plan in the
+selected ownership lane, insert the new active plan, insert its ordered weeks,
+and insert each ordered workout. Partial unique indexes enforce one active plan
+per profile plus one active null-profile legacy plan and are verified by the
+migration/readiness schema gate. `PlanRepository.save_full_plan` remains
+domain-owned and keeps its existing dictionary-in/integer-ID-out signature;
+managed callers use the explicit sibling profile-save operation.
 
 ### Characterization and feedback ratchets
 

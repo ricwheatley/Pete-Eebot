@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pete_e.domain import schedule_rules
 from pete_e.domain.entities import Plan
+from pete_e.domain.exercise_performance import (
+    ExercisePerformance,
+    PerformanceKind,
+    PerformancePrescription,
+    REPETITION_KINDS,
+)
 
 
 class PrescriptionValidationError(ValueError):
@@ -36,6 +43,53 @@ def _positive_int(value: Any) -> bool:
     return number.is_integer()
 
 
+def validate_performance_prescription(
+    metadata: ExercisePerformance,
+    prescription: PerformancePrescription,
+    *,
+    allow_legacy_repetitions: bool = False,
+) -> str:
+    """Validate canonical targets without converting units or expanding sides.
+
+    Unknown metadata fails by default. The explicit compatibility option validates
+    only the old repetition shape, returning ``legacy_repetitions`` so it cannot be
+    mistaken for known performance semantics. This does not authorize Wger export.
+    """
+    issues: list[str] = []
+    if metadata.exercise_uuid != prescription.exercise_uuid:
+        issues.append("catalog exercise UUID does not match prescription")
+    if not _positive_int(prescription.sets):
+        issues.append("missing or invalid sets")
+    kind = metadata.kind
+    legacy = kind == PerformanceKind.UNKNOWN
+    if legacy and not allow_legacy_repetitions:
+        issues.append("exercise performance metadata is unknown")
+    if kind in REPETITION_KINDS or legacy:
+        if not _positive_int(prescription.repetitions):
+            issues.append("missing or invalid repetitions")
+        if prescription.duration_seconds is not None:
+            issues.append("repetition prescription cannot contain duration_seconds")
+    else:
+        if not _positive_number(prescription.duration_seconds):
+            issues.append("duration_seconds must be finite and positive")
+        if prescription.repetitions is not None:
+            issues.append("timed prescription cannot contain repetitions")
+
+    load = prescription.external_load_kg
+    if kind in {PerformanceKind.WEIGHTED_REPETITIONS, PerformanceKind.WEIGHTED_HOLD}:
+        if not _positive_number(load):
+            issues.append("weighted performance requires positive external_load_kg")
+    elif load is not None:
+        # Bodyweight can include added load; null and zero remain distinct.
+        if isinstance(load, bool) or not (_positive_number(load) or load == 0):
+            issues.append("external_load_kg must be finite and nonnegative")
+        elif kind in {PerformanceKind.DURATION_HOLD, PerformanceKind.TIME_ACTIVITY} and load != 0:
+            issues.append("unweighted timed performance cannot contain external load")
+    if issues:
+        raise PrescriptionValidationError(issues)
+    return "legacy_repetitions" if legacy else "explicit"
+
+
 def required_training_max_codes() -> tuple[str, ...]:
     """Return the stable lift codes needed to build percentage prescriptions."""
 
@@ -47,14 +101,17 @@ def required_training_max_codes() -> tuple[str, ...]:
     return tuple(sorted(codes))
 
 
-def calculate_target_weight(training_max: Any, percent_1rm: Any) -> float:
-    """Calculate a 2.5 kg-rounded target from already validated inputs."""
+def calculate_target_weight(training_max: Any, percent_1rm: Any, *, legacy_grid: bool = True) -> float:
+    """Owned plans defer rounding until the inventory is locked for persistence."""
 
     if not _positive_number(training_max) or not _positive_number(percent_1rm):
         raise PrescriptionValidationError(
             ["training max and percentage must both be finite positive numbers"]
         )
-    target = round((float(training_max) * float(percent_1rm) / 100.0) / 2.5) * 2.5
+    if legacy_grid:
+        target = round((float(training_max) * float(percent_1rm) / 100.0) / 2.5) * 2.5
+    else:
+        target = float(Decimal(str(training_max)) * Decimal(str(percent_1rm)) / 100)
     if not _positive_number(target):
         raise PrescriptionValidationError(
             ["training max and percentage produce a non-positive target weight"]
@@ -94,7 +151,10 @@ def validate_plan_prescriptions(plan: Plan) -> None:
             label = f"week {week.week_number}, day {workout.day_of_week}, {exercise.name}"
             if not _positive_int(exercise.sets):
                 issues.append(f"{label}: missing or invalid sets")
-            if not _positive_int(exercise.reps):
+            if "performance" in details:
+                from pete_e.domain.performance_targets import validate_target
+                validate_target(details, exercise.sets, exercise.reps, exercise.weight_target, workout.percent_1rm)
+            elif not _positive_int(exercise.reps):
                 issues.append(f"{label}: missing or invalid reps")
             if workout.percent_1rm is not None:
                 if not _positive_number(workout.percent_1rm):
@@ -136,7 +196,10 @@ def validate_wger_payload_prescriptions(payload: Mapping[str, Any]) -> None:
             prefix = f"day {day_of_week}, {label}"
             if not _positive_int(entry.get("sets")):
                 issues.append(f"{prefix}: missing or invalid sets")
-            if not _positive_int(entry.get("reps")):
+            if "performance" in details_map:
+                from pete_e.domain.performance_targets import validate_target
+                validate_target(details_map, entry.get("sets"), entry.get("reps"), entry.get("target_weight_kg"), entry.get("percent_1rm"))
+            elif not _positive_int(entry.get("reps")):
                 issues.append(f"{prefix}: missing or invalid reps")
             if entry.get("percent_1rm") is not None:
                 if not _positive_number(entry.get("percent_1rm")):
@@ -153,6 +216,7 @@ __all__ = [
     "calculate_target_weight",
     "required_training_max_codes",
     "validate_plan_prescriptions",
+    "validate_performance_prescription",
     "validate_training_maxes",
     "validate_wger_payload_prescriptions",
 ]

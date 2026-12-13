@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from importlib.metadata import version
 import json
 import os
+import sys
 from pathlib import Path
 import threading
 from types import SimpleNamespace
@@ -40,6 +41,8 @@ _TEST_ENV = {
     "PETE_LOG_TO_CONSOLE": "false",
 }
 os.environ.update(_TEST_ENV)
+# Execute this checkout; the installed artifact has a separate isolated lane.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -232,6 +235,7 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
             orchestrator = Orchestrator.__new__(Orchestrator)
             orchestrator.dal = SimpleNamespace(hold_plan_generation_lock=lambda: nullcontext())
             orchestrator.plan_service = _PlanPort()
+            orchestrator.strength_programme_service = None
             orchestrator.export_service = _ExportPort()
             try:
                 plan_id = orchestrator.generate_and_deploy_next_plan(
@@ -256,6 +260,10 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
     plan.audit_command_event = lambda *args, **kwargs: None
     plan.prepare_job_context = lambda *args, **kwargs: next(job_ids)
     plan.get_job_service = lambda: job_service
+    # This existing process/payload characterization replaces the new authority port.
+    # Real target persistence/execution is covered in the disposable PG suite.
+    plan.prepare_profile_command = lambda *a, **kw: None
+    dependencies.prepare_profile_command = lambda *a, **kw: None
 
     dependencies.enforce_command_rate_limit = lambda *args, **kwargs: None
     dependencies.audit_command_event = lambda *args, **kwargs: None
@@ -287,7 +295,7 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
         assert api_default_response.status_code == 200
         assert api_default_response.json()["weeks"] == 4
         api_default_job = _wait_for_terminal(repository, "api-default")
-        assert api_default_job.status == "succeeded"
+        assert api_default_job.status == "succeeded", api_default_job
         assert api_default_job.request_summary["weeks"] == 4
 
         api_explicit_response = client.post(
@@ -384,6 +392,10 @@ def _exercise_real_cli() -> dict[str, object]:
         return _CliOrchestrator()
 
     cli._build_orchestrator = _build_cli_orchestrator
+    from pete_e.cli import profile_jobs
+    profile_jobs.prepare_command = lambda **kw: SimpleNamespace(id="synthetic",profile_id=41,local_date=date(2026,8,24))
+    profile_jobs.report_target = lambda target: None
+    profile_jobs.run_target = lambda target,callback=None: callback()
     runner = CliRunner()
     help_result = runner.invoke(cli.app, ["plan", "--help"], color=False)
     assert help_result.exit_code == 0

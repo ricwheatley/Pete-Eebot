@@ -79,6 +79,7 @@ class FakeDropbox:
 
 def _build_client(fake_dbx: FakeDropbox) -> AppleDropboxClient:
     client = AppleDropboxClient.__new__(AppleDropboxClient)
+    client.binding = None
     client.dbx = fake_dbx
     client.health_metrics_path = "/metrics"
     client.workouts_path = "/workouts"

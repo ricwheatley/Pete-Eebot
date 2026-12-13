@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 import hashlib
 import hmac
 import json

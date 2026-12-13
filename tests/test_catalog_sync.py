@@ -21,6 +21,9 @@ def test_catalog_sync_seeds_programming_metadata_without_overwriting() -> None:
         def upsert_wger_exercises_and_relations(self, rows):
             calls.append(("exercises", rows))
 
+        def seed_exercise_performance_metadata(self):
+            calls.append(("performance_unknown", None))
+
         def seed_main_lifts(self, main_lift_ids):
             calls.append(("main_lifts", main_lift_ids))
 
@@ -65,4 +68,5 @@ def test_catalog_sync_seeds_programming_metadata_without_overwriting() -> None:
         (schedule_rules.ASSISTANCE_POOL_DATA, schedule_rules.DEFAULT_CORE_POOL_DATA),
     ) in calls
     assert ("metadata_missing", [458]) in calls
+    assert ("performance_unknown", None) in calls
     assert calls[-1] == ("close", None)

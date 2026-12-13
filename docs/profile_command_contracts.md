@@ -1,0 +1,144 @@
+# Explicit profile jobs, delivery and coordination
+
+Step 16, 2026-12-13. This is the current command policy. It supersedes 12's
+temporary global restrictions for the operations below. See also
+[profile authority](profile_authority_contracts.md), [job recovery](durable_operation_recovery.md)
+and [provider connections](provider_connection_contracts.md).
+
+[18](compatibility_retirement.md) also closes mixed reads outside commands.
+No change to target identity, lock keys, calendars, receipts or delivery.
+
+## Selecting and recovering work
+
+```bash
+pete --profile-id 41 --request-key 63604295-63a3-4932-a922-6c8d30b968f2 sync --days 3
+pete --profile-id 41 message --plan
+pete profile-jobs retry 63604295-63a3-4932-a922-6c8d30b968f2
+```
+
+Use a fresh UUID for a new request. The CLI prints the retained UUID to stderr.
+Global options precede the command. The adapter covers sync, Withings sync and
+refresh, Wger sync including dry runs, Apple ingest, plan, lets-begin, target
+repair, message and morning-report. The generate_plan and run_sunday_review
+scripts accept the same selection options. The Apple module entry point uses
+one authorized local selection. Direct connection management, explicit-ID
+imports and export recovery, and strength-completion reporting keep their own
+specific authority, receipts and leases. Schema, deployment, catalog maintenance,
+credentials setup and host diagnostics remain installation operations.
+
+Both HTTP mounts of POST /sync and /run_pete_plan_async accept a profile slug
+in the `profile` query parameter and a UUID in `Idempotency-Key`. Console
+operations accept JSON `profile` or positive integer `profile_id` and optional
+`request_key`. The form requires a slug and keeps a generated UUID across
+transport failures on the same form when the browser supports randomUUID.
+Save `X-Command-Target-ID` or the job's `command_target_id` for explicit
+recovery. A correlation ID only traces calls. A new request without a key is
+new work. Changed inputs under an existing UUID conflict. Completed HTTP
+duplicates return 409 with the prior job ID. Local recovery returns the
+successful receipt. Recover failed or abandoned attempts explicitly after
+reviewing side effects. A retry can create a new job for the same target.
+No worker blindly reconstructs old unscoped jobs.
+
+The command repository serializes first use of a request UUID. It checks the
+authenticated actor and active profile before recording the target and again
+before job admission and execution. A missing selector on a compatible entry
+point chooses the authorized active default once, otherwise the first authorized
+active slug in sort order. Missing and unauthorized profiles share a denial.
+A supplied selector must agree with the target. No settings-only jobs exist.
+
+* Browser users need an active owner role or an active operator role plus live
+  assignment. CSRF, confirmation and throttling still apply. Logout alone does
+  not revoke an accepted job. Role loss, deactivation or unassignment blocks
+  execution unless equivalent authority remains. Authority rows are held for
+  the running transaction, so revocation waits for admitted work to finish.
+* The primary API key needs command scope. Workers compare the saved credential
+  fingerprint with their loaded configuration. Rotate and reload all workers
+  together. Trusted CLI and scheduler principals use named local machine
+  identities. Access to the local CLI is privileged.
+* Execution rechecks the original principal even when a local operator requests
+  recovery. A reassigned operator cannot use a previous job ID to read output.
+  Console lists filter the latest requested window by current profile access,
+  so pages can be short. Detail and polling repeat the check. Installation
+  history, logs, deployment and old unscoped jobs keep global gates.
+* Commands retain source IDs, profile calendar day and zone, authorized recipient
+  IDs and the initial active owned plan for plan-dependent work. A different
+  active plan conflicts unless it was created by this exact command. Creation
+  records its receipt atomically with the owned plan and cannot reactivate a
+  superseded plan. Source selection cannot acquire a later binding. Missing,
+  inactive, disconnected, mismatched or disabled sources fail the affected
+  step under the existing source lease. Earlier commits may survive. Reconnect
+  only the same attested identity. Optional unavailable evidence stays unavailable.
+
+## Delivery and clocks
+
+Bind the application user and private Telegram sender after verifying both
+identities and the bot. The last two arguments must match. Revocation is
+permanent for that recipient UUID. Rebinding creates a new identity.
+
+```bash
+pete profile-jobs recipient-bind PROFILE_ID USER_ID BOT_ID TELEGRAM_USER_ID CHAT_ID
+pete profile-jobs recipient-revoke RECIPIENT_UUID
+```
+
+Only one active assignment per profile, bot and chat is allowed. The application
+user must be active and able to read that profile. The bot verifies its identity
+with getMe. Use `/summary slug`, `/sync slug` or `/lets-begin slug` in a
+private chat. An inbound sender additionally needs live command authority.
+Only that retained recipient can receive its reply. A revoked sender cannot
+start a retry. Bot and update ID determine a stable UUID, even if the local
+offset is lost. The listener persists the offset after target creation and
+before dispatch. A crash in between can require recovery by target ID.
+Unauthorized updates receive no reply.
+
+Other sends use the authorized recipients captured at selection. Each delivery
+rechecks the exact active assignment, user, profile and bot. No destination
+falls back to TELEGRAM_CHAT_ID. The first body per message type is immutable.
+Each 4,000-character chunk has a durable pending record before transport.
+Acknowledged chunks are skipped. A missing acknowledgement leaves an unknown
+outcome and stops automatic resend. Review the journal and destination manually
+before deliberately issuing new work. This favors avoiding duplicates over
+guaranteed delivery. No recipient or a revoked recipient fails a required send.
+Profile alerts use the same routing and remain best effort. Installation health
+and deployment notifications retain their existing host destination.
+
+The bundled cron polls every minute. Due slots are weekdays at 05:40 for the
+three-day sync with three attempts followed by the morning report, Sunday at
+16:25 for review and 20:30 for the plan message. Startup sync is a separate
+reboot trigger, at most once per local day. Each active profile gets an
+independent UUID derived from slot, profile and local date. Polling catches
+missed slots through the end of that day. Once a job exists for the slot,
+further polls skip it, including after failure. Use explicit recovery.
+Each invocation enumerates profiles serially and continues after individual
+errors. Separate workers can run independent profiles concurrently.
+
+Command-relative dates use the retained profile day, including across midnight,
+DST or later zone edits. Explicit dates remain explicit. Provider day boundaries,
+Apple export labels and evidence compatibility still follow the bound source.
+A retry cannot renew the seven-day observation clock by replaying the same
+Wger import. The exact import ID derives from target, connection and window.
+An export key combines target, plan and week within the retained connection.
+The [export journal](wger_export_contracts.md) and [evidence rules](wger_evidence_contracts.md)
+remain authoritative. Only the immutable legacy Wger slot executes.
+
+## Coordination and rollout
+
+| Protected work | PostgreSQL boundary and reason |
+| --- | --- |
+| Admission and job completion | Short advisory lock 1600160017 serializes conflict checks. Durable profile locks share the worker/token heartbeat, takeover and terminal transaction. Global high-risk work conflicts with all profiles. |
+| Plan, episode, calibration, sync and delivery | Transaction lock (160016, profile ID) serializes work that can affect the same active plan and its data. A shared 1600160016 barrier conflicts with exclusive installation job execution. The child owns its own barrier, checks job/token/expiry and reloads the target. A live transaction can outlast an expired heartbeat. |
+| Provider and token operations | Source row NO KEY UPDATE serializes fetch, credential refresh, ingestion, disconnect and source-owned decisions. Existing plan leases, per-intent state and identity-registration locks protect shared accounts and external writes. |
+| Shared analytics | 1600160018 serializes shared daily-summary, body-age and materialized-view refreshes. These retained tables cannot supply command personal facts. |
+| Telegram updates | 1600160019 serializes polling the shared bot in addition to the local file lock. The durable update identity also protects against offset replay. |
+| Schema and compatibility | The authoritative runner retains its schema advisory lock. Legacy unscoped plan code keeps its existing generation lock. Drain old workers before switching versions. |
+
+Install revision `20260910_explicit_profile_commands` via the [runner](schema_management.md).
+Existing jobs and plans remain unassigned to commands. No connection, grant,
+recipient or historical ownership is inferred. Provision recipients before
+enabling scheduled sends. Size PostgreSQL for long execution transactions,
+nested source/plan leases, short journal writes and heartbeats. The application
+pool now allows 32 connections per process. Retained messages, recipient IDs,
+job output and command records are sensitive. Restrict database and backup access.
+For rollback pause triggers and drain workers, reconcile external effects, then
+restore a matched pre-upgrade backup and release if necessary. Database restore
+cannot undo a provider mutation or Telegram send. No deployment or live account
+verification was performed.

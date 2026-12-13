@@ -29,6 +29,9 @@
       data-confirmation="{{ command.confirmation | default('', true) }}"
       data-requires-confirmation="{{ 'true' if command.confirmation else 'false' }}"
     >
+      {% if not command.requires_owner %}
+      <label><span>Profile slug</span><input name="profile" required placeholder="Exact coached profile"></label>
+      {% endif %}
       {% if command.fields %}
         <div class="field-grid">
           {% for field in command.fields %}

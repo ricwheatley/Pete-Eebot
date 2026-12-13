@@ -14,6 +14,7 @@ ROLE_OWNER: RoleName = "owner"
 ROLE_OPERATOR: RoleName = "operator"
 ROLE_READ_ONLY: RoleName = "read_only"
 VALID_ROLES: tuple[RoleName, ...] = (ROLE_OWNER, ROLE_OPERATOR, ROLE_READ_ONLY)
+GLOBAL_COMMAND_SCOPE = "commands:execute:global"
 PROFILE_READ_ALL_SCOPE = "profiles:read:any"
 PROFILE_MANAGE_ALL_SCOPE = "profiles:manage:any"
 
@@ -22,7 +23,7 @@ def normalize_role(role: str) -> RoleName:
     candidate = str(role or "").strip().lower()
     if candidate not in VALID_ROLES:
         raise ValueError(f"Unknown role: {role!r}")
-    return candidate  # type: ignore[return-value]
+    return candidate
 
 
 def normalize_roles(roles: Iterable[str] | None) -> tuple[RoleName, ...]:

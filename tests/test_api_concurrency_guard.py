@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 import threading
 import time
 
@@ -15,6 +17,9 @@ from pete_e.application.concurrency_guard import (
 
 class _Request:
     query_params: dict[str, str] = {}
+    def __init__(self):
+        from types import SimpleNamespace
+        self.state = SimpleNamespace()
 
 
 def _wait_until_released(timeout: float = 1.0) -> None:

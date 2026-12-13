@@ -7,6 +7,7 @@ from typing import Callable
 
 from pete_e.application.collaborator_contracts import ExportContract, PlanGenerationContract
 from pete_e.application.exceptions import ApplicationError, PlanRolloverError
+from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 
@@ -26,16 +27,19 @@ class CycleRolloverWorkflow:
         plan_service: PlanGenerationContract,
         export_service: ExportContract,
         hold_plan_generation_lock: Callable[[], AbstractContextManager],
+        strength_programme_service: StrengthProgrammeEpisodeService | None = None,
     ):
         self.plan_service = plan_service
         self.export_service = export_service
         self.hold_plan_generation_lock = hold_plan_generation_lock
+        self.strength_programme_service = strength_programme_service
 
     def run(
         self,
         reference_date: date,
         *,
         validation_decision: ValidationDecision | None = None,
+        strength_episode_managed: bool = False,
     ) -> CycleRolloverResult:
         next_monday = reference_date + timedelta(days=(7 - reference_date.weekday()))
         correlation = {
@@ -53,7 +57,23 @@ class CycleRolloverWorkflow:
 
         with self.hold_plan_generation_lock():
             try:
-                plan_id = self.plan_service.create_next_plan_for_cycle(start_date=next_monday)
+                if strength_episode_managed:
+                    if self.strength_programme_service is None:
+                        raise PlanRolloverError(
+                            "Strength episode rollover service is unavailable.",
+                            code="strength_episode_service_unavailable",
+                        )
+                    stage_result = self.strength_programme_service.rollover_active_episode(
+                        reference_date=reference_date,
+                        next_stage_start=next_monday,
+                    )
+                    plan_id = stage_result.plan_id
+                    created = stage_result.created
+                else:
+                    plan_id = self.plan_service.create_next_plan_for_cycle(
+                        start_date=next_monday
+                    )
+                    created = True
             except ApplicationError:
                 raise
             except Exception as exc:  # pragma: no cover
@@ -104,7 +124,7 @@ class CycleRolloverWorkflow:
 
         return CycleRolloverResult(
             plan_id=plan_id,
-            created=True,
+            created=created,
             exported=True,
             message=f"New cycle started with plan {plan_id} and week 1 exported.",
         )

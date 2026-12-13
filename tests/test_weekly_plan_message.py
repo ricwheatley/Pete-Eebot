@@ -1,5 +1,7 @@
 from datetime import date as real_date
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 import pytest
 from typer.testing import CliRunner
 

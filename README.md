@@ -29,6 +29,10 @@ tests/               Unit, application, integration, and CLI coverage
 
 The domain layer owns policy. The application layer coordinates workflows. Infrastructure isolates IO and external services. CLI and API surfaces call into the application layer.
 
+The ongoing profile-isolation and coaching refactor is tracked in the
+[working delivery plan](docs/refactor_delivery_plan.md), including deliverable
+status, acceptance criteria and the [next-chat opening prompt](docs/refactor_handoffs/next_prompt.md).
+
 ## Current Deployment Model
 
 Supported today:
@@ -404,7 +408,7 @@ UV_BIN=/opt/myapp/shared/uv-tool/bin/uv
 pete sync --days 3 --retries 3
 pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23 --dry-run
 pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23
-pete morning-report --send
+pete --profile-id 41 morning-report --send
 pete message --summary --send
 pete message --trainer --send
 pete message --plan --send
@@ -418,7 +422,12 @@ pete lets-begin --start-date 2026-06-01
 python -m scripts.run_sunday_review
 ```
 
-`pete plan` creates the next 4-week block. `pete lets-begin` creates and exports a strength-test week. The Sunday review validates or rolls forward the active plan.
+`pete lets-begin` starts a profile-owned 13-week strength episode and creates/exports its strength-test week. Sunday review advances that episode through exactly three four-week 5/3/1 blocks, then starts the next episode with another test week. `pete plan` retains legacy four-week generation but is rejected while a managed strength episode is active. See [Strength programme episode lifecycle](docs/strength_programme_episodes.md).
+
+Managed compatibility plans carry the episode profile ID and have one active
+lane per profile. Null-owned history remains the legacy lane; profile-facing
+readers prefer the authorized/default profile plan and otherwise fall back to
+legacy without exposing another profile's plan.
 
 Standard plan generation has one duration contract across CLI, API, and browser console: four weeks. Omitting `weeks` selects `4`; an explicit unsupported duration is rejected before a background job is created. The separate `pete lets-begin` strength-test workflow remains a one-week plan.
 
@@ -436,7 +445,9 @@ The Telegram listener is intentionally short-lived and is designed to be called 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
-Supported bot commands include `/summary`, `/sync`, and `/lets-begin`.
+Use `/summary slug`, `/sync slug` and `/lets-begin slug` from a bound private
+chat. [Explicit command setup](docs/profile_command_contracts.md) covers recipient
+binding, profile-local schedules, worker authority and failure recovery.
 
 ### Cron
 
@@ -575,7 +586,7 @@ Use `.env.sample` as the starting point.
 | `ENVIRONMENT` | Runtime environment label. |
 | `PETEEEBOT_ENV_FILE` | Explicit env file path, for example `/opt/myapp/shared/.env`. |
 | `USER_DATE_OF_BIRTH`, `USER_HEIGHT_CM`, `USER_GOAL_WEIGHT_KG`, `USER_TIMEZONE` | Default coached-person profile facts. |
-| `RUNNING_TARGET_RACE`, `RUNNING_RACE_DATE`, `RUNNING_TARGET_TIME`, `RUNNING_WEIGHT_LOSS_TARGET_KG` | Running goal context for planning. |
+| `RUNNING_TARGET_RACE`, `RUNNING_RACE_DATE`, `RUNNING_TARGET_TIME`, `RUNNING_WEIGHT_LOSS_TARGET_KG` | Compatibility/bootstrap running-goal fallback. A complete `profile_running_goals` row for the resolved profile takes precedence. |
 | `PETEEEBOT_DEFAULT_PROFILE_SLUG`, `PETEEEBOT_DEFAULT_PROFILE_NAME` | Optional default profile metadata. |
 
 ### PostgreSQL
@@ -632,6 +643,8 @@ Settings representations and must not be logged.
 | `WGER_BLAZE_MODE`, `WGER_ROUTINE_PREFIX` | wger routine export customization. |
 
 ### Telegram
+
+Profile delivery requires explicit authorized recipient bindings. The global chat is reserved for host notifications.
 
 | Variable | Purpose |
 | --- | --- |
@@ -714,6 +727,7 @@ Useful docs:
 - `docs/production_readiness_checklist.md`
 - `docs/credential_incident_runbook.md`
 - `docs/planner_feature_flags.md`
+- `docs/plan_generation_context.md`
 - `docs/unified_global_planner.md`
 - `docs/pete_coach_openapi.yaml`
 - `CONTRIBUTING.md`

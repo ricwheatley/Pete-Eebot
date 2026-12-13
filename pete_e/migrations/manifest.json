@@ -157,6 +157,102 @@
       "filename": "20260825_require_percentage_targets.sql",
       "sha256": "8a44d6d12bbf5a42d0e9a8fc7847b3563f09bbb5bca972988f91894db4c2ef57",
       "transactional": true
+    },
+    {
+      "revision": "20260831_add_profile_running_goals",
+      "filename": "20260831_add_profile_running_goals.sql",
+      "sha256": "7142d185cc26a89dc63e85bb7a4a8e97c48930bd1960cc97a3a8fce78cba3ac8",
+      "transactional": true
+    },
+    {
+      "revision": "20260902_add_strength_programme_episodes",
+      "filename": "20260902_add_strength_programme_episodes.sql",
+      "sha256": "652315b162e8e58c7b3aa065e23f679bf8480ddface483024be2134070b25365",
+      "transactional": true
+    },
+    {
+      "revision": "20260902_profile_scope_strength_evidence",
+      "filename": "20260902_profile_scope_strength_evidence.sql",
+      "sha256": "43ec8bee28c7154361d985b4697058367082680c9ec4579389d906c886e2ba0c",
+      "transactional": true
+    },
+    {
+      "revision": "20260903_profile_scope_training_plans",
+      "filename": "20260903_profile_scope_training_plans.sql",
+      "sha256": "df337b93db7a5a789e053934d3a25d2a36c695dba75717ea639576c03284589d",
+      "transactional": true
+    },
+    {
+      "revision": "20260904_profile_scope_nutrition_logs",
+      "filename": "20260904_profile_scope_nutrition_logs.sql",
+      "sha256": "6c38276d8d7cd9d3e3bd28073660ee7c81c56f564512a6f6a4bc733d305e3767",
+      "transactional": true
+    },
+    {
+      "revision": "20260905_profile_scope_health_sources",
+      "filename": "20260905_profile_scope_health_sources.sql",
+      "sha256": "cfd90d5be4f1686e3e7d704e3bc584a061ef37dbed2d2ba0dd4b038112dedb72",
+      "transactional": true
+    },
+    {
+      "revision": "20260906_profile_scope_structured_running",
+      "filename": "20260906_profile_scope_structured_running.sql",
+      "sha256": "d6148883e89ba223f8960164e5f4579e3f353b5e73e9cd7c7439d5aeda1ea1f3",
+      "transactional": true
+    },
+    {
+      "revision": "20260906_w02_exercise_performance",
+      "filename": "20260906_w02_exercise_performance.sql",
+      "sha256": "97f22381016a90f5bfd0cf3b7695e809772fa1af722b766c1a7e9f1573116e0e",
+      "transactional": true
+    },
+    {
+      "revision": "20260907_profile_provider_connections",
+      "filename": "20260907_profile_provider_connections.sql",
+      "sha256": "278b7a912a322e9d0433ed5fe3fed95a151ad1f889d2c8ec1a40208b19fe9744",
+      "transactional": true
+    },
+    {
+      "revision": "20260907_wger_connection_exports",
+      "filename": "20260907_wger_connection_exports.sql",
+      "sha256": "59d39804a6a8c85174573a97adca4d11348d92bce6e1eff1b09ffbe8ac25a080",
+      "transactional": true
+    },
+    {
+      "revision": "20260908_wger_owned_evidence",
+      "filename": "20260908_wger_owned_evidence.sql",
+      "sha256": "74684783afee2f960eb8d0794b43a97e0e7713bcb043085969f6e932a0583bb4",
+      "transactional": true
+    },
+    {
+      "revision": "20260909_scoped_strength_completion",
+      "filename": "20260909_scoped_strength_completion.sql",
+      "sha256": "1fa7458c455cc08f9f248200c3ad9f1f78f4850256136d8b9c95f7d139e6a9a5",
+      "transactional": true
+    },
+    {
+      "revision": "20260910_explicit_profile_commands",
+      "filename": "20260910_explicit_profile_commands.sql",
+      "sha256": "fe4f0c4394dc18775b2ff40ab3cd33fccb939082202bbfe3397610c4e433a9be",
+      "transactional": true
+    },
+    {
+      "revision": "20261213_profile_equipment",
+      "filename": "20261213_profile_equipment.sql",
+      "sha256": "549d0cf2c5154046c7e7fe8de2038b3f43b7d3fad38de3f173395508a0f52154",
+      "transactional": true
+    },
+    {
+      "revision": "20261213_w04_performance",
+      "filename": "20261213_w04_performance.sql",
+      "sha256": "d616bfd823234f91cf50a08106550bd3c1cc239f3d63764dd8bd33ef7a5666cc",
+      "transactional": true
+    },
+    {
+      "revision": "20261213_w05_rest",
+      "filename": "20261213_w05_rest.sql",
+      "sha256": "a6843ca89ad3ace364ce373cc02ec532fbf8cc1d65044cda0cdbbf1e0aae0a48",
+      "transactional": true
     }
   ]
 }

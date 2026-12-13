@@ -16,6 +16,7 @@ from pete_e.infrastructure.plan_persistence import (
     PlanWorkoutWrite,
     normalize_full_plan,
     write_full_plan,
+    write_full_plan_for_profile,
 )
 
 
@@ -250,7 +251,9 @@ def test_writer_executes_only_ordered_dml_and_duplicates_baselines() -> None:
     statements = [statement for statement, _ in cursor.executions]
     assert len(statements) == 5
     assert statements[0].startswith("UPDATE training_plans")
+    assert "profile_id IS NULL" in statements[0]
     assert statements[1].startswith("INSERT INTO training_plans")
+    assert "profile_id" in statements[1]
     assert statements[2].startswith("INSERT INTO training_plan_weeks")
     assert statements[3].startswith("INSERT INTO training_plan_workouts")
     assert statements[4].startswith("INSERT INTO training_plan_workouts")
@@ -285,6 +288,46 @@ def test_writer_accepts_absent_metadata_and_an_empty_normal_form() -> None:
     assert write_full_plan(cursor, plan) == 41
     assert len(cursor.executions) == 2
     assert cursor.executions[1][1] == ("raw-start", 0, None)
+
+
+def test_profile_writer_deactivates_and_inserts_only_the_exact_owner() -> None:
+    cursor = StubCursor([(73,)])
+    plan = FullPlanWrite(
+        start_date=date(2026, 9, 7),
+        total_weeks=0,
+        metadata={"managed": True},
+        plan_weeks=(),
+    )
+
+    assert write_full_plan_for_profile(cursor, plan, 41) == 73
+    update_sql, update_params = cursor.executions[0]
+    insert_sql, insert_params = cursor.executions[1]
+    assert "profile_id = %s" in update_sql
+    assert update_params == (41,)
+    assert "profile_id" in insert_sql
+    assert insert_params is not None
+    assert insert_params[-1] == 41
+    assert all(
+        not statement.startswith(("CREATE", "ALTER", "DROP"))
+        for statement, _params in cursor.executions
+    )
+
+
+@pytest.mark.parametrize("profile_id", [None, 0, -1, True, "41"])
+def test_profile_writer_requires_a_positive_persisted_profile_id(
+    profile_id: object,
+) -> None:
+    cursor = StubCursor([])
+    plan = FullPlanWrite(
+        start_date=date(2026, 9, 7),
+        total_weeks=0,
+        metadata=None,
+        plan_weeks=(),
+    )
+
+    with pytest.raises(ValueError, match="positive persisted profile ID"):
+        write_full_plan_for_profile(cursor, plan, profile_id)  # type: ignore[arg-type]
+    assert cursor.executions == []
 
 
 @pytest.mark.parametrize("returned_row", [None, ()])

@@ -41,3 +41,19 @@ class ApplicationPlanService:
 
         return resolve_plan_context(plan, default_start=week_start)
 
+    def get_plan_context_for_profile(
+        self,
+        profile_id: int,
+        week_start: date,
+    ) -> Optional[PlanContext]:
+        """Fetch only the active plan owned by one persisted profile."""
+
+        getter = getattr(self.dal, "get_active_plan_for_profile", None)
+        if not callable(getter):
+            raise DataAccessError("Profile-owned active-plan reads are unavailable.")
+        try:
+            plan = getter(profile_id)
+        except (PsycopgError, RuntimeError, ValueError) as exc:
+            raise DataAccessError("Failed to load profile-owned active plan.") from exc
+        return resolve_plan_context(plan)
+

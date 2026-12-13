@@ -14,8 +14,14 @@ from pete_e.infrastructure import log_utils
 class AppleHealthWriter:
     """Persists parsed Apple Health data into Postgres using efficient bulk upserts."""
 
-    def __init__(self, conn: psycopg.Connection):
+    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None, connection_id=None):
         self.conn = conn
+        self.profile_id = profile_id
+        self.connection_id = connection_id
+        if connection_id is not None:
+            row = conn.execute("SELECT profile_id FROM provider_connections WHERE id=%s AND provider='dropbox' AND connected", (connection_id,)).fetchone()
+            if not row or row[0] != profile_id:
+                raise ValueError("Apple checkpoint/source owner mismatch")
         self._device_cache: Dict[str, int] = {}
         self._metric_type_cache: Dict[str, int] = {}
         self._workout_type_cache: Dict[str, int] = {}
@@ -75,6 +81,11 @@ class AppleHealthWriter:
         Returns None if no imports have occurred yet. The returned datetime is
         guaranteed to be timezone-aware (UTC).
         """
+        if self.connection_id is not None:
+            row = self.conn.execute("SELECT last_file_processed_at FROM provider_source_checkpoints WHERE connection_id=%s", (self.connection_id,)).fetchone()
+            if row is None:
+                raise ValueError("Bound Apple source checkpoint is missing")
+            return row[0]
         with self.conn.cursor() as cur:
             cur.execute("""
                 SELECT last_file_processed_at FROM "ImportLog"
@@ -94,6 +105,9 @@ class AppleHealthWriter:
 
     def save_last_import_timestamp(self, latest_file_timestamp: datetime) -> None:
         """Saves a record of this import run, logging the timestamp of the newest file."""
+        if self.connection_id is not None:
+            self.conn.execute("INSERT INTO provider_source_checkpoints (connection_id, last_file_processed_at) VALUES (%s, %s) ON CONFLICT (connection_id) DO UPDATE SET last_file_processed_at=GREATEST(provider_source_checkpoints.last_file_processed_at, EXCLUDED.last_file_processed_at)", (self.connection_id, latest_file_timestamp))
+            return
         with self.conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO "ImportLog" (last_file_processed_at) VALUES (%s)
@@ -101,7 +115,16 @@ class AppleHealthWriter:
         log_utils.info(f"Saved new import checkpoint with timestamp: {latest_file_timestamp}")
 
 
-    def _execute_many_upsert(self, table: str, conflict_keys: List[str], update_keys: List[str], data: List[dict]):
+    def _execute_many_upsert(
+        self,
+        table: str,
+        conflict_keys: List[str],
+        update_keys: List[str],
+        data: List[dict],
+        *,
+        conflict_predicate: str | None = None,
+        update_predicate: str | None = None,
+    ):
         """A generic, high-performance bulk upsert function."""
         if not data:
             return
@@ -115,18 +138,26 @@ class AppleHealthWriter:
                     sql.SQL("{} = EXCLUDED.{}").format(sql.Identifier(k), sql.Identifier(k)) for k in update_keys
                 )
             )
+            if update_predicate:
+                conflict_action += sql.SQL(" WHERE ") + sql.SQL(update_predicate)
         else:
             conflict_action = sql.SQL("DO NOTHING")
+
+        conflict_target = sql.SQL("({conflict_keys})").format(
+            conflict_keys=sql.SQL(",").join(map(sql.Identifier, conflict_keys)),
+        )
+        if conflict_predicate:
+            conflict_target += sql.SQL(" WHERE ") + sql.SQL(conflict_predicate)
 
         stmt = sql.SQL("""
             INSERT INTO {table} ({cols})
             VALUES ({placeholders})
-            ON CONFLICT ({conflict_keys}) {conflict_action}
+            ON CONFLICT {conflict_target} {conflict_action}
         """).format(
             table=sql.Identifier(table),
             cols=sql.SQL(",").join(map(sql.Identifier, cols)),
             placeholders=placeholders,
-            conflict_keys=sql.SQL(",").join(map(sql.Identifier, conflict_keys)),
+            conflict_target=conflict_target,
             conflict_action=conflict_action,
         )
         
@@ -165,6 +196,7 @@ class AppleHealthWriter:
 
         daily_metrics_data = [
           {
+              "profile_id": self.profile_id,
               "metric_id": self._metric_type_cache[p.metric_name],
               "device_id": self._device_cache[p.device_name],
               "date": p.date, 
@@ -172,20 +204,38 @@ class AppleHealthWriter:
           }
           for p in parsed_data["daily_metric_points"]
         ]
-        self._execute_many_upsert("DailyMetric", ["metric_id", "device_id", "date"], ["value"], daily_metrics_data)
+        health_owner_key = ["profile_id"] if self.profile_id is not None else []
+        health_predicate = (
+            "profile_id IS NOT NULL" if self.profile_id is not None else "profile_id IS NULL"
+        )
+        self._execute_many_upsert(
+            "DailyMetric",
+            health_owner_key + ["metric_id", "device_id", "date"],
+            ["value"],
+            daily_metrics_data,
+            conflict_predicate=health_predicate,
+        )
 
         hr_summary_data = [
             {
+                "profile_id": self.profile_id,
                 "device_id": self._device_cache[s.device_name],
                 "date": s.date.date(),
                 "hr_min": s.hr_min, "hr_avg": s.hr_avg, "hr_max": s.hr_max
             }
             for s in parsed_data["hr_summaries"]
         ]
-        self._execute_many_upsert("DailyHeartRateSummary", ["device_id", "date"], ["hr_min", "hr_avg", "hr_max"], hr_summary_data)
+        self._execute_many_upsert(
+            "DailyHeartRateSummary",
+            health_owner_key + ["device_id", "date"],
+            ["hr_min", "hr_avg", "hr_max"],
+            hr_summary_data,
+            conflict_predicate=health_predicate,
+        )
 
         sleep_summary_data = [
             {
+                "profile_id": self.profile_id,
                 "device_id": self._device_cache[s.device_name],
                 "date": s.date.date(),
                 "sleep_start": self._utc_to_naive(s.sleep_start),
@@ -198,11 +248,18 @@ class AppleHealthWriter:
             for s in parsed_data["sleep_summaries"]
         ]
         update_cols = ["sleep_start", "sleep_end", "in_bed_start", "in_bed_end", "total_sleep_hrs", "core_hrs", "deep_hrs", "rem_hrs", "awake_hrs"]
-        self._execute_many_upsert("DailySleepSummary", ["device_id", "date"], update_cols, sleep_summary_data)
+        self._execute_many_upsert(
+            "DailySleepSummary",
+            health_owner_key + ["device_id", "date"],
+            update_cols,
+            sleep_summary_data,
+            conflict_predicate=health_predicate,
+        )
 
         workout_header_data = [
             {
                 "workout_id": w.workout_id,
+                "profile_id": self.profile_id,
                 "type_id": self._workout_type_cache[w.type_name],
                 "device_id": self._device_cache[w.device_name],
                 "start_time": self._utc_to_naive(w.start_time),
@@ -216,17 +273,45 @@ class AppleHealthWriter:
             for w in parsed_data["workout_headers"]
         ]
         update_cols = ["type_id", "device_id", "start_time", "end_time", "duration_sec", "location", "total_distance_km", "total_active_energy_kj", "avg_intensity", "elevation_gain_m", "environment_temp_degc", "environment_humidity_percent"]
-        self._execute_many_upsert("Workout", ["workout_id"], update_cols, workout_header_data)
+        self._execute_many_upsert(
+            "Workout",
+            ["workout_id"],
+            update_cols,
+            workout_header_data,
+            update_predicate=(
+                '"Workout".profile_id IS NOT DISTINCT FROM EXCLUDED.profile_id'
+            ),
+        )
 
-        self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"]])
-        self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"]])
-        self._execute_many_upsert("WorkoutActiveEnergy", ["workout_id", "offset_sec"], ["energy_kcal"], [asdict(p) for p in parsed_data["workout_energy"]])
-        self._execute_many_upsert("WorkoutHeartRateRecovery", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr_recovery"]])
+        # A provider UUID is the authoritative workout identity. An existing
+        # row from another ownership lane is neither reassigned nor updated,
+        # and its child samples must not be mutated by this ingestion.
+        workout_ids_in_batch = [w["workout_id"] for w in workout_header_data]
+        allowed_workout_ids: set[str] = set()
+        if workout_ids_in_batch:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT workout_id::text
+                    FROM "Workout"
+                    WHERE workout_id = ANY(%s::uuid[])
+                      AND profile_id IS NOT DISTINCT FROM %s
+                    """,
+                    (workout_ids_in_batch, self.profile_id),
+                )
+                allowed_workout_ids = {str(row[0]) for row in cur.fetchall()}
+                if self.connection_id is not None and allowed_workout_ids != {str(value) for value in workout_ids_in_batch}:
+                    raise ValueError("Apple workout UUID is reserved to another or legacy owner")
+
+        self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutActiveEnergy", ["workout_id", "offset_sec"], ["energy_kcal"], [asdict(p) for p in parsed_data["workout_energy"] if p.workout_id in allowed_workout_ids])
+        self._execute_many_upsert("WorkoutHeartRateRecovery", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr_recovery"] if p.workout_id in allowed_workout_ids])
 
         # After inserting granular data, calculate and update totals where they were NULL.
-        workout_ids_in_batch = [w['workout_id'] for w in workout_header_data]
-        if not workout_ids_in_batch:
+        if not allowed_workout_ids:
             return
+        workout_ids_in_batch = sorted(allowed_workout_ids)
 
         with self.conn.cursor() as cur:
             log_utils.info(f"Calculating and backfilling summary data for {len(workout_ids_in_batch)} workout(s)...")
@@ -238,7 +323,7 @@ class AppleHealthWriter:
                 FROM (
                     SELECT workout_id, SUM(energy_kcal) * 4.184 AS calculated_kj
                     FROM "WorkoutActiveEnergy"
-                    WHERE workout_id = ANY(%s)
+                    WHERE workout_id = ANY(%s::uuid[])
                     GROUP BY workout_id
                 ) AS sub
                 WHERE w.workout_id = sub.workout_id AND w.total_active_energy_kj IS NULL;
@@ -259,12 +344,13 @@ class AppleHealthWriter:
                     JOIN "MetricType" AS mt ON dm.metric_id = mt.metric_id
                     WHERE
                         mt.name = 'distance_walking_running'
-                        AND w_sub.workout_id = ANY(%s)
+                        AND dm.profile_id IS NOT DISTINCT FROM %s
+                        AND w_sub.workout_id = ANY(%s::uuid[])
                     GROUP BY
                         w_sub.workout_id
                 ) AS sub
                 WHERE
                     w.workout_id = sub.workout_id AND w.total_distance_km IS NULL;
             """)
-            cur.execute(update_distance_stmt, (workout_ids_in_batch,))
+            cur.execute(update_distance_stmt, (self.profile_id, workout_ids_in_batch))
             log_utils.info(f"Updated total distance for {cur.rowcount} workout(s).")

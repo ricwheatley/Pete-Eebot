@@ -11,7 +11,12 @@ from pete_e.application.composition import (
     provide_apple_health_ingestor,
     provide_cycle_service,
     provide_daily_sync_service,
+    provide_running_goal_repository,
+    provide_running_goal_resolver,
+    provide_plan_generation_context_assembler,
     provide_plan_service,
+    provide_profile_service,
+    provide_strength_programme_episode_service,
     provide_postgres_dal,
     provide_telegram_client,
     provide_telegram_notification_channel,
@@ -23,7 +28,11 @@ from pete_e.application.composition import (
     provide_withings_client,
 )
 from pete_e.application.adapter_contracts import NotificationChannel
+from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
+from pete_e.application.profile_service import ProfileService
+from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
 from pete_e.config import settings as app_settings
@@ -112,15 +121,52 @@ def _register_defaults(container: Container) -> None:
         factory=lambda c: provide_apple_health_ingestor(
             dal=c.resolve(PostgresDal),
             client=c.resolve(AppleDropboxClient),
+            profile_service=c.resolve(ProfileService),
         ),
     )
-    container.register(PlanService, factory=lambda c: provide_plan_service(dal=c.resolve(PostgresDal)))
+    container.register(
+        RunningGoalRepository,
+        factory=lambda c: provide_running_goal_repository(dal=c.resolve(PostgresDal)),
+    )
+    container.register(
+        RunningGoalResolver,
+        factory=lambda c: provide_running_goal_resolver(
+            repository=c.resolve(RunningGoalRepository)
+        ),
+    )
+    container.register(
+        ProfileService,
+        factory=lambda c: provide_profile_service(dal=c.resolve(PostgresDal)),
+    )
+    container.register(
+        PlanGenerationContextAssembler,
+        factory=lambda c: provide_plan_generation_context_assembler(
+            dal=c.resolve(PostgresDal),
+            running_goal_resolver=c.resolve(RunningGoalResolver),
+        ),
+    )
+    container.register(
+        PlanService,
+        factory=lambda c: provide_plan_service(
+            dal=c.resolve(PostgresDal),
+            context_assembler=c.resolve(PlanGenerationContextAssembler),
+        ),
+    )
+    container.register(
+        StrengthProgrammeEpisodeService,
+        factory=lambda c: provide_strength_programme_episode_service(
+            dal=c.resolve(PostgresDal),
+            plan_service=c.resolve(PlanService),
+            context_assembler=c.resolve(PlanGenerationContextAssembler),
+        ),
+    )
     container.register(UserService, factory=lambda c: provide_user_service(dal=c.resolve(PostgresDal)))
     container.register(
         WgerExportService,
         factory=lambda c: provide_wger_export_service(
             dal=c.resolve(PostgresDal),
             wger_client=c.resolve(WgerClient),
+            validation_service=c.resolve(ValidationService),
         ),
     )
     container.register(
@@ -137,6 +183,7 @@ def _register_defaults(container: Container) -> None:
             withings_source=c.resolve(WithingsClient),
             apple_ingestor=c.resolve(AppleHealthIngestor),
             wger_ingestor=c.resolve(WgerWorkoutIngestor),
+            profile_service=c.resolve(ProfileService),
         ),
     )
     container.register(ValidationService, factory=lambda c: provide_validation_service(dal=c.resolve(PostgresDal)))

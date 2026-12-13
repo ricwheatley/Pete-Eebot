@@ -785,6 +785,7 @@ def test_parse_output_maps_to_writer_rows_without_shape_translation() -> None:
             conflict_keys: list[str],
             update_keys: list[str],
             data: list[dict],
+            **_kwargs,
         ) -> None:
             del conflict_keys, update_keys
             self.rows[table] = data
@@ -840,6 +841,7 @@ def test_parse_output_maps_to_writer_rows_without_shape_translation() -> None:
     plus_0100 = timezone(timedelta(hours=1))
     assert writer.rows["DailyMetric"] == [
         {
+            "profile_id": None,
             "metric_id": 22,
             "device_id": 11,
             "date": datetime(2024, 7, 2, 8, tzinfo=plus_0100),
@@ -848,6 +850,7 @@ def test_parse_output_maps_to_writer_rows_without_shape_translation() -> None:
     ]
     assert writer.rows["DailyHeartRateSummary"] == [
         {
+            "profile_id": None,
             "device_id": 11,
             "date": datetime(2024, 7, 2).date(),
             "hr_min": 50,
@@ -857,6 +860,7 @@ def test_parse_output_maps_to_writer_rows_without_shape_translation() -> None:
     ]
     assert writer.rows["DailySleepSummary"] == [
         {
+            "profile_id": None,
             "device_id": 11,
             "date": datetime(2024, 7, 2).date(),
             "sleep_start": datetime(2024, 7, 1, 21),

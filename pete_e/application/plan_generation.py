@@ -23,13 +23,13 @@ class PlanGenerationService:
         wger_client_factory: Callable[[], WgerClient] | None = None,
     ) -> None:
         self._dal_factory = dal_factory or PostgresDal
-        self._wger_client_factory = wger_client_factory or WgerClient
+        self._wger_client_factory = wger_client_factory
         """Initialize this object."""
 
     def run(self, start_date: dt.date, dry_run: bool = False) -> int:
         """Create a 5/3/1 block starting at ``start_date`` and export week one."""
         dal = self._dal_factory()
-        wger_client = self._wger_client_factory()
+        wger_client = self._wger_client_factory() if self._wger_client_factory else None
         try:
             plan_service = PlanService(dal)
             export_service = WgerExportService(dal, wger_client)
@@ -37,6 +37,11 @@ class PlanGenerationService:
             lock_context = holder() if callable(holder) else nullcontext()
 
             with lock_context:
+                from pete_e.domain.command_target import current_target
+                if current_target() is not None:
+                    from pete_e.application.composition import provide_strength_programme_episode_service
+                    episodes = provide_strength_programme_episode_service(dal=dal, plan_service=plan_service)
+                    episodes.ensure_legacy_generation_allowed(generation_date=start_date)
                 plan_id = plan_service.create_next_plan_for_cycle(start_date=start_date)
                 log_utils.info(f"Successfully created plan_id: {plan_id}")
 

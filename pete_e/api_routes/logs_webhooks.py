@@ -30,6 +30,7 @@ from pete_e.api_routes.dependencies import (
     get_job_service,
     prepare_job_context,
     validate_api_key,
+    require_global_read,
 )
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.config import settings
@@ -240,7 +241,7 @@ def read_recent_log_lines(lines: int) -> dict[str, object]:
 
 @router.get("/logs")
 def logs(request: Request, x_api_key: str = Header(None), lines: int = Query(50, ge=1, le=1000)):
-    validate_api_key(request, x_api_key)
+    require_global_read(validate_api_key(request, x_api_key))
     return read_recent_log_lines(lines)
 
 

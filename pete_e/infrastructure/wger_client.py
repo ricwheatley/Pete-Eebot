@@ -5,6 +5,8 @@ both API key and username/password authentication flows.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -13,6 +15,8 @@ from zoneinfo import ZoneInfo
 import requests
 
 from pete_e.config import settings
+from pete_e.infrastructure.connection_credentials import connection_operation
+from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.decorators import retry_on_network_error
 from pete_e.infrastructure.wger_url_policy import (
@@ -54,18 +58,22 @@ class WgerClient:
     DEFAULT_CUSTOM_EXERCISE_CATEGORY = 9
     DEFAULT_CUSTOM_EXERCISE_LANGUAGE = 2
 
-    def __init__(self, *, timeout: float | None = None):
+    def __init__(self, *, timeout: float | None = None, connection_access=None, credentials=None):
+        self._connection_access = connection_access
+        self._export_journal = ContextVar('wger_export_journal', default=None)
+        self.binding = connection_access.binding if connection_access else None
+        self._timezone_name = self.binding.timezone_name if self.binding else str(getattr(settings, "USER_TIMEZONE", "Europe/London"))
         try:
-            self._url_policy = WgerUrlPolicy.from_base(settings.WGER_BASE_URL)
+            self._url_policy = WgerUrlPolicy.from_base(self.binding.server_url if self.binding else settings.WGER_BASE_URL)
         except WgerUrlPolicyError as exc:
             raise WgerError(str(exc)) from None
 
         self.base_url = self._url_policy.base_url
         self.api_root = self._url_policy.api_root
 
-        self.api_key = settings.WGER_API_KEY
-        self.username = getattr(settings, "WGER_USERNAME", None)
-        self.password = getattr(settings, "WGER_PASSWORD", None)
+        self.api_key = credentials.get("api_key") if credentials is not None else settings.WGER_API_KEY
+        self.username = credentials.get("username") if credentials is not None else getattr(settings, "WGER_USERNAME", None)
+        self.password = credentials.get("password") if credentials is not None else getattr(settings, "WGER_PASSWORD", None)
 
         self.timeout = timeout or getattr(settings, "WGER_TIMEOUT", 10.0)
         self.max_retries = getattr(settings, "WGER_MAX_RETRIES", 3)
@@ -100,7 +108,18 @@ class WgerClient:
         return self._access_token
         """Perform get jwt token."""
 
+    @connection_operation
     def _headers(self) -> Dict[str, str]:
+        if self._connection_access:
+            credentials = self._connection_access.read_tokens()
+            if any(str(credentials.get(k, "")) != str(getattr(self.binding, k))
+                   for k in ("account_id", "installation_id", "server_url")):
+                raise ConnectionUnavailable("Wger credential identity mismatch")
+            if (self.username, self.password) != (credentials.get("username"), credentials.get("password")):
+                self._access_token = None
+            self.api_key = credentials.get("api_key")
+            self.username = credentials.get("username")
+            self.password = credentials.get("password")
         headers: Dict[str, str] = {
             "Accept": "application/json",
             "Content-Type": "application/json",
@@ -129,15 +148,46 @@ class WgerClient:
         return status in (408, 429, 500, 502, 503, 504)
         """Perform should retry."""
 
+    @connection_operation
     def _request(self, method: str, path: str, **kwargs) -> Any:
         """Validate a request target before authentication, logging, or retries."""
         url = self._url(path)
+        journal = self._export_journal.get()
+        if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            if journal is not None:
+                return journal.request(method.upper(), path, kwargs.get("json", {}))
+            if self.binding is not None:
+                raise ConnectionUnavailable(
+                    "Bound Wger writes require a durable export intent"
+                )
+            return self._request_once(method, url, **kwargs)
         return self._request_validated(method, url, **kwargs)
 
-    @retry_on_network_error(lambda self, status: self._should_retry(status), exception_types=(WgerError,))
-    def _request_validated(self, method: str, path: str, **kwargs) -> Any:
-        """Send an already-validated same-origin request with retry logic."""
+    @contextmanager
+    def export_requests(self, journal):
+        token = self._export_journal.set(journal)
+        try:
+            yield
+        finally:
+            self._export_journal.reset(token)
 
+    def _export_request(self, method, path, **kwargs):
+        """Journal-owned transport. Only reads have automatic transport retries."""
+        url = self._url(path)
+        if method == "GET":
+            return self._request_validated(method, url, **kwargs)
+        if self._export_journal.get() is None:
+            raise ConnectionUnavailable('Export mutations require an active journal')
+        return self._request_once(method, url, **kwargs)
+
+    @retry_on_network_error(
+        lambda self, status: self._should_retry(status), exception_types=(WgerError,)
+    )
+    def _request_validated(self, method: str, path: str, **kwargs) -> Any:
+        """Retry an already-validated read. Never retry a provider mutation here."""
+        return self._request_once(method, path, **kwargs)
+
+    def _request_once(self, method: str, path: str, **kwargs) -> Any:
         if self.debug_api:
             log_utils.debug(f"[wger.api] {method} {path} kwargs={kwargs}")
 
@@ -182,6 +232,8 @@ class WgerClient:
         current_params = params.copy() if params else {}
         seen_urls: set[str] = set()
         page_count = 0
+        strict_workout = self.binding is not None and "/workoutlog/" in current_url
+        expected_count = None
 
         while current_url:
             request_url = self._url_policy.request_url(current_url, current_params)
@@ -193,6 +245,16 @@ class WgerClient:
 
             data = self._request("GET", current_url, params=current_params)
             page_count += 1
+            if strict_workout:
+                if (not isinstance(data, dict) or not isinstance(data.get("results"), list)
+                    or "next" not in data):
+                    raise WgerError("Incomplete workout-log page; evidence window is unavailable")
+                if "count" in data:
+                    count = data["count"]
+                    if (isinstance(count, bool) or not isinstance(count, int) or count < 0
+                        or (expected_count is not None and count != expected_count)):
+                        raise WgerError("Inconsistent workout-log pagination count")
+                    expected_count = count
             if not isinstance(data, dict):
                 break
 
@@ -209,6 +271,8 @@ class WgerClient:
             except WgerUrlPolicyError as exc:
                 raise WgerError(str(exc)) from None
             current_params = {}
+        if strict_workout and expected_count is not None and len(items) != expected_count:
+            raise WgerError("Incomplete workout-log pagination count")
         return items
 
     def find_exercise_translation(
@@ -248,7 +312,7 @@ class WgerClient:
         resolved_category = category_id or self.DEFAULT_CUSTOM_EXERCISE_CATEGORY
         resolved_language = language_id or self.DEFAULT_CUSTOM_EXERCISE_LANGUAGE
 
-        translation = self.find_exercise_translation(
+        translation = None if self._export_journal.get() is not None else self.find_exercise_translation(
             name=name,
             language_id=resolved_language,
         )
@@ -289,13 +353,18 @@ class WgerClient:
         """Perform ensure custom exercise."""
 
     # --- Catalog & Log Reading ---
+    @connection_operation
+    def get_workout_exercise_identity(self, exercise_id: int) -> dict:
+        """Read catalog identity on this source's installation, never by name."""
+        return self._request("GET", f"/exercise/{exercise_id}/")
+
     def get_workout_logs(self, start_date: date, end_date: date) -> List[Dict[str, Any]]:
         """Fetch workout logs covering an inclusive local-date range."""
 
         if start_date > end_date:
             raise ValueError("start_date must be on or before end_date")
 
-        local_timezone = ZoneInfo(str(getattr(settings, "USER_TIMEZONE", "Europe/London")))
+        local_timezone = ZoneInfo(self._timezone_name)
         start_at = datetime.combine(start_date, time.min, tzinfo=local_timezone).astimezone(
             timezone.utc
         )
@@ -437,8 +506,11 @@ class WgerClient:
         *,
         entry_type: str | None = None,
         comment: str | None = None,
+        units: dict | None = None,
     ) -> Dict[str, Any]:
         payload = {"slot": slot_id, "exercise": exercise_id, "order": order}
+        if units:
+            payload.update(units)
         if entry_type:
             payload["type"] = entry_type
         if comment:

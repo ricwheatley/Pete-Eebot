@@ -8,16 +8,21 @@ from decimal import Decimal
 import re
 import threading
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Mapping
 
 from pete_e.config import settings
-from pete_e.application.nutrition_service import build_nutrition_context
+from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
-from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_service import ProfileService, require_global_read
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_running import ProfileRunningReader
+from pete_e.application.running_goal import RunningGoalResolver
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
-from pete_e.application.exceptions import BadRequestError, DataAccessError
+from pete_e.application.exceptions import BadRequestError, DataAccessError, NotFoundError
 from pete_e.domain.auth import AuthenticatedPrincipal
+from pete_e.domain.plan_generation_context import AthleteReference
+from pete_e.domain.profile import UserProfile
 from pete_e.utils import converters
 from pete_e.utils.coercion import coerce_numeric
 
@@ -98,7 +103,7 @@ def _metric_source(metric_key: str) -> str:
     if metric_key in {"weight_kg", "body_fat_pct", "muscle_pct", "water_pct", "body_age_years"}:
         return "withings_or_body_age"
     if metric_key == "strength_volume_kg":
-        return "wger_logs"
+        return "source_owned_wger_evidence"
     return "apple_health"
     """Perform metric source."""
 
@@ -185,26 +190,100 @@ class _DateParserMixin:
 class MetricsService(_DateParserMixin):
     """Read-only service exposing metrics related stored procedures."""
 
-    def __init__(self, dal: PostgresDal, *, profile_service: ProfileService | None = None):
+    def __init__(
+        self,
+        dal: PostgresDal,
+        *,
+        profile_service: ProfileService | None = None,
+        running_goal_resolver: RunningGoalResolver | None = None,
+    ):
         self._dal = dal
         self._profile_service = profile_service or ProfileService()
+        self._running_goal_resolver = running_goal_resolver or RunningGoalResolver(
+            settings_source=settings
+        )
         """Initialize this object."""
 
-    def overview(self, iso_date: str) -> Dict[str, Any]:
-        target_date = self._parse_iso_date(iso_date, "date")
-        try:
-            columns, rows = self._dal.get_metrics_overview(target_date)
-        except Exception as exc:
-            raise DataAccessError("Failed to load metrics overview.") from exc
-        return {"columns": columns, "rows": rows}
-        """Perform overview."""
+    def overview_for_profile(
+        self,
+        iso_date: str,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> Dict[str, Any]:
+        """Return metrics derived from the authorized profile health scope."""
 
-    def daily_summary(self, iso_date: str) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
         try:
-            row = self._dal.get_daily_summary(target_date)
+            columns, rows = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+                include_global_strength=False,
+            ).get_metrics_overview(target_date)
         except Exception as exc:
-            raise DataAccessError("Failed to load daily summary.") from exc
+            raise DataAccessError("Failed to load profile metrics overview.") from exc
+        return {"columns": columns, "rows": rows}
+
+    def daily_summary_for_profile(
+        self,
+        iso_date: str,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> Dict[str, Any]:
+        """Return one daily row from the authorized profile health scope."""
+
+        target_date = self._parse_iso_date(iso_date, "date")
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
+        try:
+            row = ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+                include_global_strength=False,
+            ).get_daily_summary(target_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile daily summary.") from exc
+        return self._shape_daily_summary(row, target_date=target_date)
+
+    def health_history_for_profile(
+        self,
+        start_date: date,
+        end_date: date,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return profile-authorized health history for an internal consumer."""
+
+        profile = self._profile_service.resolve_profile(
+            profile_slug,
+            principal=principal,
+        )
+        try:
+            return ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=end_date,
+                include_global_strength=False,
+            ).get_historical_data(start_date, end_date)
+        except Exception as exc:
+            raise DataAccessError("Failed to load profile health history.") from exc
+
+    @staticmethod
+    def _shape_daily_summary(
+        row: Mapping[str, Any] | None,
+        *,
+        target_date: date,
+    ) -> Dict[str, Any]:
         if not row:
             return {
                 "date": target_date.isoformat(),
@@ -226,7 +305,7 @@ class MetricsService(_DateParserMixin):
                 missing.append(key)
             metrics[key] = metric_entry
 
-        completeness = self._completeness_pct([row], _PRIMARY_FIELDS)
+        completeness = MetricsService._completeness_pct([dict(row)], _PRIMARY_FIELDS)
         return {
             "date": target_date.isoformat(),
             "metrics": metrics,
@@ -238,23 +317,76 @@ class MetricsService(_DateParserMixin):
         }
         """Perform daily summary."""
 
-    def recent_workouts(self, days: int = 14, iso_end_date: str | None = None) -> Dict[str, Any]:
-        resolved_days = max(1, min(days, 90))
+    def recent_workouts(
+        self,
+        days: int = 14,
+        iso_end_date: str | None = None,
+        *,
+        principal: AuthenticatedPrincipal,
+        profile_slug: str | None = None,
+    ) -> Dict[str, Any]:
+        """Authorize the athlete before reading any workout evidence."""
+        profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
         end_date = self._parse_iso_date(iso_end_date, "end_date") if iso_end_date else date.today()
-        running_fn = getattr(self._dal, "get_recent_running_workouts", None)
-        strength_fn = getattr(self._dal, "get_recent_strength_workouts", None)
-        running = running_fn(days=resolved_days, end_date=end_date) if callable(running_fn) else []
-        strength = strength_fn(days=resolved_days, end_date=end_date) if callable(strength_fn) else []
+        return self._recent_workouts_for_profile(profile, days=days, end_date=end_date)
+
+    def _recent_workouts_for_profile(
+        self,
+        profile: UserProfile,
+        *,
+        days: int,
+        end_date: date,
+    ) -> Dict[str, Any]:
+        """Report scoped runs; strength evidence is unavailable until 14/15."""
+
+        resolved_days = max(1, min(days, 90))
+        try:
+            running = ProfileRunningReader(
+                self._dal,
+                profile,
+            ).get_recent_running_workouts(
+                days=resolved_days,
+                end_date=end_date,
+            )
+            running_status = "available" if running else "empty"
+        except Exception:
+            # Running is optional coach-state context. Fail closed to the
+            # existing insufficient-data shape without querying global runs.
+            running = []
+            running_status = "unavailable"
+        strength_facts = {
+            "status": "unavailable",
+            "workouts": [],
+            "load_status": "unavailable",
+        }
+        loader = getattr(self._dal, "get_strength_facts_for_profile", None)
+        if profile.id is not None and callable(loader):
+            try:
+                strength_facts = loader(
+                    profile.id,
+                    start_date=end_date - timedelta(days=resolved_days - 1),
+                    end_date=end_date,
+                )
+            except Exception:
+                pass
         return {
             "window": _window_payload(end_date=end_date, days=resolved_days),
             "running": _json_safe(running),
-            "strength": _json_safe(strength),
+            "strength": _json_safe(strength_facts["workouts"]),
+            "strength_evidence": _json_safe(
+                {k: v for k, v in strength_facts.items() if k != "workouts"}
+            ),
             "data_quality": {
                 "running_available": bool(running),
-                "strength_available": bool(strength),
+                "strength_available": bool(strength_facts["workouts"]),
+                "strength_status": strength_facts["status"],
+                "strength_load_status": strength_facts["load_status"],
+                "strength_reason": "profile_scoped_evidence_not_available"
+                if strength_facts["status"] == "unavailable"
+                else "source_owned_repetition_evidence",
+                "running_status": running_status,
             },
         }
-        """Perform recent workouts."""
 
     def coach_state(
         self,
@@ -262,12 +394,32 @@ class MetricsService(_DateParserMixin):
         *,
         principal: AuthenticatedPrincipal,
         profile_slug: str | None = None,
+        resolved_profile: UserProfile | None = None,
+        health_reader: ProfileHealthReader | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
-        profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
+        # Reusing a resolved profile/reader is a trusted local composition seam.
+        if resolved_profile is not None or health_reader is not None:
+            if principal.kind != "machine" or not principal.can_read_all_profiles:
+                raise NotFoundError("Profile not found.", code="profile_not_found")
+        if resolved_profile is not None:
+            profile = resolved_profile
+        else:
+            profile = self._profile_service.resolve_profile(
+                profile_slug,
+                principal=principal,
+            )
         history_start = target_date - timedelta(days=34)
         try:
-            rows = list(self._dal.get_historical_data(history_start, target_date) or [])
+            scoped_reader = health_reader or ProfileHealthReader(
+                self._dal,
+                profile,
+                target_date=target_date,
+                include_global_strength=False,
+            )
+            if health_reader is not None and health_reader.profile != profile:
+                raise NotFoundError("Profile not found.", code="profile_not_found")
+            rows = list(scoped_reader.get_historical_data(history_start, target_date) or [])
         except Exception as exc:
             raise DataAccessError("Failed to load coaching history.") from exc
         last_7 = _window_rows(rows, target_date - timedelta(days=6), target_date)
@@ -290,12 +442,23 @@ class MetricsService(_DateParserMixin):
         rhr_delta = rhr_7 - rhr_28 if rhr_7 is not None and rhr_28 is not None else None
         hrv_delta = hrv_7 - hrv_28 if hrv_7 is not None and hrv_28 is not None else None
 
-        workouts = self.recent_workouts(days=14, iso_end_date=target_date.isoformat())
+        workouts = self._recent_workouts_for_profile(
+            profile,
+            days=14,
+            end_date=target_date,
+        )
         run_load_7d = self._run_load(workouts.get("running", []), target_date=target_date, days=7)
         strength_load_7d = _sum_field(last_7, "strength_volume_kg")
 
-        plan_context = self.plan_context(target_date.isoformat())
-        nutrition_context = build_nutrition_context(self._dal, target_date=target_date)
+        plan_context = self.plan_context(
+            target_date.isoformat(),
+            profile_id=profile.id,
+        )
+        nutrition_context = build_nutrition_context_for_profile(
+            self._dal,
+            target_date=target_date,
+            profile_id=profile.id,
+        )
         deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(rows=rows, last_7=last_7, target_date=target_date)
         possible_underfueling = self._possible_underfueling(
@@ -341,7 +504,7 @@ class MetricsService(_DateParserMixin):
             "plan_context": plan_context,
             "nutrition": nutrition_context,
             "profile": profile.as_public_dict(),
-            "goal_state": self.goal_state(principal=principal, profile_slug=profile.slug),
+            "goal_state": self._goal_state_for_profile(profile),
             "data_quality": data_quality,
             "missing_subjective_inputs": [
                 "pain_location_and_severity",
@@ -366,23 +529,35 @@ class MetricsService(_DateParserMixin):
         profile_slug: str | None = None,
     ) -> Dict[str, Any]:
         profile = self._profile_service.resolve_profile(profile_slug, principal=principal)
+        return self._goal_state_for_profile(profile)
+
+    def _goal_state_for_profile(self, profile: UserProfile) -> Dict[str, Any]:
+        resolved_running_goal = self._running_goal_resolver.resolve(
+            AthleteReference(profile_id=profile.id, profile_slug=profile.slug)
+        ).running_goal
         return {
             "profile": profile.as_public_dict(),
             "running_goal": {
-                "target_race": getattr(settings, "RUNNING_TARGET_RACE", None),
-                "race_date": _json_safe(getattr(settings, "RUNNING_RACE_DATE", None)),
-                "target_time": getattr(settings, "RUNNING_TARGET_TIME", None),
-                "weight_loss_target_kg": _json_safe(getattr(settings, "RUNNING_WEIGHT_LOSS_TARGET_KG", None)),
+                "target_race": resolved_running_goal.target_race,
+                "race_date": _json_safe(resolved_running_goal.race_date),
+                "target_time": resolved_running_goal.target_time,
+                "weight_loss_target_kg": _json_safe(
+                    resolved_running_goal.weight_loss_target_kg
+                ),
             },
             "body_composition_goal": {
                 "goal_weight_kg": _json_safe(profile.goal_weight_kg),
                 "height_cm": _json_safe(profile.height_cm),
             },
             "strength": {
-                "training_maxes_kg": _json_safe(self._latest_training_maxes()),
-                "training_max_last_measured_at": _json_safe(self._latest_training_max_date()),
+                "training_maxes_kg": _json_safe(
+                    self._latest_training_maxes(profile.id)
+                ),
+                "training_max_last_measured_at": _json_safe(
+                    self._latest_training_max_date(profile.id)
+                ),
             },
-            "performance_anchors": {
+            "performance_anchors": {} if profile.id is not None else {
                 "current_half_marathon_marker": "02:15:00",
                 "historical_half_marathon_pb": "01:42:30",
                 "sub_3_marathon_half_equivalent": "01:26:20",
@@ -390,7 +565,8 @@ class MetricsService(_DateParserMixin):
         }
         """Perform goal state."""
 
-    def user_notes(self, days: int = 14) -> Dict[str, Any]:
+    def user_notes(self, days: int = 14, *, principal: AuthenticatedPrincipal) -> Dict[str, Any]:
+        require_global_read(principal)
         return {
             "window_days": max(1, min(days, 90)),
             "notes": [],
@@ -401,10 +577,29 @@ class MetricsService(_DateParserMixin):
         }
         """Perform user notes."""
 
-    def plan_context(self, iso_date: str) -> Dict[str, Any]:
+    def plan_context(
+        self,
+        iso_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
-        active_plan_fn = getattr(self._dal, "get_active_plan", None)
-        plan = active_plan_fn() if callable(active_plan_fn) else None
+        active_plan_fn = getattr(
+            self._dal,
+            (
+                "get_effective_active_plan_for_profile"
+                if profile_id is not None
+                else "get_active_plan"
+            ),
+            None,
+        )
+        plan = (
+            active_plan_fn(profile_id)
+            if profile_id is not None and callable(active_plan_fn)
+            else active_plan_fn()
+            if callable(active_plan_fn)
+            else None
+        )
         if not plan:
             return {
                 "date": target_date.isoformat(),
@@ -419,9 +614,12 @@ class MetricsService(_DateParserMixin):
         if isinstance(current_week, int) and current_week < 1:
             current_week = 1
         deload_due = bool(current_week and current_week % 4 == 0)
+        public_plan = dict(plan)
+        public_plan.pop("profile_id", None)
+        public_plan.pop("command_target_id", None)
         return {
             "date": target_date.isoformat(),
-            "active_plan": _json_safe(plan),
+            "active_plan": _json_safe(public_plan),
             "current_week_number": current_week,
             "total_weeks": weeks,
             "mesocycle": "5/3/1 strength plus running redevelopment",
@@ -537,12 +735,36 @@ class MetricsService(_DateParserMixin):
         return "green"
         """Perform readiness state."""
 
-    def _latest_training_maxes(self) -> Dict[str, Any]:
+    def _latest_training_maxes(
+        self,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
+        if profile_id is not None:
+            profile_getter = getattr(
+                self._dal,
+                "get_latest_training_maxes_for_profile",
+                None,
+            )
+            if callable(profile_getter):
+                return profile_getter(profile_id)
+            return {}
         getter = getattr(self._dal, "get_latest_training_maxes", None)
         return getter() if callable(getter) else {}
         """Perform latest training maxes."""
 
-    def _latest_training_max_date(self) -> date | None:
+    def _latest_training_max_date(
+        self,
+        profile_id: int | None = None,
+    ) -> date | None:
+        if profile_id is not None:
+            profile_getter = getattr(
+                self._dal,
+                "get_latest_training_max_date_for_profile",
+                None,
+            )
+            if callable(profile_getter):
+                return profile_getter(profile_id)
+            return None
         getter = getattr(self._dal, "get_latest_training_max_date", None)
         return getter() if callable(getter) else None
         """Perform latest training max date."""
@@ -567,27 +789,56 @@ class PlanService(_DateParserMixin):
         self._read_model = PlanReadModel(dal)
         """Initialize this object."""
 
-    def for_day(self, iso_date: str) -> Dict[str, Any]:
+    def for_day(
+        self,
+        iso_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
         try:
-            return self._read_model.plan_for_day(target_date)
+            return self._read_model.plan_for_day(
+                target_date,
+                profile_id=profile_id,
+            )
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested day.") from exc
         """Perform for day."""
 
-    def for_week(self, iso_start_date: str) -> Dict[str, Any]:
+    def for_week(
+        self,
+        iso_start_date: str,
+        *,
+        profile_id: int | None = None,
+    ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_start_date, "start_date")
         try:
-            return self._read_model.plan_for_week(target_date)
+            return self._read_model.plan_for_week(
+                target_date,
+                profile_id=profile_id,
+            )
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested week.") from exc
         """Perform for week."""
 
-    def decision_trace(self, *, plan_id: int, week_number: int) -> Dict[str, Any]:
+    def decision_trace_for_profile(
+        self,
+        *,
+        profile_id: int | None,
+        plan_id: int,
+        week_number: int,
+    ) -> Dict[str, Any]:
         try:
-            return self._read_model.decision_trace_for_week(plan_id=plan_id, week_number=week_number)
+            payload = self._read_model.decision_trace_for_profile(
+                profile_id=profile_id,
+                plan_id=plan_id,
+                week_number=week_number,
+            )
         except Exception as exc:
             raise DataAccessError("Failed to load decision trace for requested week.") from exc
+        if payload is None:
+            raise NotFoundError("Plan not found.", code="plan_not_found")
+        return payload
 
 
 class StatusService:

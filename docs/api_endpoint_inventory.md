@@ -1,6 +1,6 @@
 # API Endpoint Inventory
 
-Last audited: 2026-08-29.
+Last audited: 2026-09-04.
 
 Versioning note: each path below is also mounted under `/api/v1` as the preferred API surface. For example, `/metrics_overview` is available as `/api/v1/metrics_overview`. Unversioned routes remain temporarily for backward compatibility and are deprecated from 2026-05-15; see `docs/api_v1_migration_note.md`.
 
@@ -14,20 +14,20 @@ Classification definitions:
 | --- | --- | --- | --- | --- | --- |
 | GET | `/` | Read | None | `pete_e/api_routes/root.py` | Root health/banner response. |
 | POST | `/` | Read | None | `pete_e/api_routes/root.py` | Backward-compatible no-op root response; does not mutate state. |
-| GET | `/metrics_overview?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Metrics dashboard overview for a date. |
-| GET | `/daily_summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Daily health/training summary. |
+| GET | `/metrics_overview?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Profile-authorized health metrics plus intentionally global Big Four strength rows. |
+| GET | `/daily_summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Profile-authorized health plus intentionally global training/strength facts. |
 | GET | `/recent_workouts?days=N&end_date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent workout history. |
-| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context/readiness state. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
+| GET | `/coach_state?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Coach context with profile-scoped health and nutrition trends plus intentionally global workout/strength facts. Owners and the trusted machine key may read any active profile; other browser users are assignment-scoped. |
 | GET | `/goal_state?profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Current goal metadata. Omitted profile selection is principal-aware; missing and unassigned profiles share the same 404 contract. |
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
-| GET | `/plan_context?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Active plan phase/context. |
+| GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |
 | GET | `/sse` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Server-sent heartbeat stream. |
-| GET | `/nutrition/daily-summary?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Nutrition aggregate for a day. |
-| POST | `/nutrition/log-macros` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a nutrition log entry. |
-| PATCH | `/nutrition/log-macros/{log_id}` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Updates a nutrition log entry. |
-| GET | `/plan_for_day?date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows for one day. |
-| GET | `/plan_for_week?start_date=YYYY-MM-DD` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows for one week. |
-| GET | `/plan_decision_trace?plan_id=N&week_number=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace for one plan week. |
+| GET | `/nutrition/daily-summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Aggregate from the authorized profile ownership scope; the persisted default also includes null-owned legacy history. |
+| POST | `/nutrition/log-macros?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a log owned by the authorized persisted profile, or null-owned in settings-only mode. |
+| PATCH | `/nutrition/log-macros/{log_id}?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Ownership-filtered explicit-ID update. Missing and unauthorized IDs share `404 nutrition_log_not_found`. |
+| GET | `/plan_for_day?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows from the authorized profile/effective plan. |
+| GET | `/plan_for_week?start_date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned week rows from the authorized profile/effective plan. |
+| GET | `/plan_decision_trace?plan_id=N&week_number=N&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planner decision trace after resolving the optional/default profile and authorizing the persisted plan owner. Missing and wrong-profile plan IDs share `404 plan_not_found`. |
 | POST | `/run_pete_plan_async?weeks=4&start_date=YYYY-MM-DD` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/plan.py` | Queues a durable `plan` job that starts `pete plan`; `weeks` defaults to the only supported value, `4`, and other values are rejected before job creation. Guarded as high-risk until the spawned process exits. |
 | GET | `/healthz` | Read | None | `pete_e/api_routes/status_sync.py` | Liveness probe; confirms the API process can serve requests without running dependency checks. |
 | GET | `/readyz?timeout=N` | Read | None | `pete_e/api_routes/status_sync.py` | Public readiness probe; checks only PostgreSQL connectivity and authoritative schema compatibility, returns only coarse status, never calls providers, and returns `503` on failure. |
@@ -48,12 +48,33 @@ read access; `operator` and `read_only` sessions require an
 trusted `profiles:read:any` scope. Existing-but-unassigned and missing profile
 slugs both return `404 profile_not_found` with the message `Profile not found.`.
 
+An explicit plan ID is only a locator, not authorization. The decision-trace
+route checks `training_plans.profile_id` after profile resolution. Profile-owned
+active and historical plans are readable only by that profile. A null-owned plan
+is readable through a profile-facing request only while it is that profile's
+current effective legacy fallback; settings-only identity is likewise limited
+to the sole active legacy plan. Missing and unauthorized plan IDs both return
+`404 plan_not_found` with the message `Plan not found.`.
+
+Nutrition ownership follows the same profile-selection policy. The persisted
+`nutrition_log.profile_id` is authoritative, and a request body, source label,
+context string, or known `log_id` cannot establish or change ownership. The
+active persisted default profile may read, aggregate, and update its owned rows
+plus null-owned legacy rows; a settings-only identity uses only that null-owned
+lane. Non-default profiles use only their owned rows. Missing and wrong-profile
+explicit IDs both return `404 nutrition_log_not_found` with the message
+`Nutrition log not found.`. Public nutrition responses do not include
+`profile_id`.
+
 ## Browser Console Command Routes
 
 The server-rendered operator console is mounted outside `/api/v1`. These routes are browser-session only and do not accept the machine API key.
 
 | Method | Path | Classification | Auth | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
+| GET | `/console/nutrition` | Read | Any authenticated browser session with an assigned/default profile | `pete_e/api_routes/web.py` | Renders only the principal-aware default profile's nutrition scope. |
+| POST | `/console/nutrition/logs` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Creates a nutrition row for the principal-aware default profile. |
+| POST | `/console/nutrition/logs/{log_id}` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Updates only an explicitly authorized nutrition log; a known ID grants no access. |
 | GET | `/console/logs?lines=N&tag=TAG&outcome=OUTCOME` | Read | Any authenticated browser session | `pete_e/api_routes/web.py` | Renders recent application logs with request/job columns and basic filters. |
 | GET | `/console/jobs` | Read | `operator`/`owner` browser session | `pete_e/api_routes/web.py` | Renders current and recent durable command jobs. |
 | GET | `/console/jobs/{job_id}` | Read | `operator`/`owner` browser session | `pete_e/api_routes/web.py` | Renders one job with captured stdout/stderr summaries when present. |
@@ -90,25 +111,20 @@ Clients may send either `X-Correlation-ID` or `X-Request-ID`. If neither is pres
 
 ## High-Risk Operation Guard
 
-High-risk workflows are serialized with the database-backed `application_operation_locks` table. This protects API, console, cron, and multi-worker API deployments from overlapping the shared command surface:
+[Command identity and recovery](profile_command_contracts.md) apply to both
+HTTP mounts of sync and asynchronous planning and to the profile operations
+in the console. Pass `?profile=slug` and a UUID `Idempotency-Key`, or use JSON
+`profile` and `request_key` in the console. The response carries
+`X-Command-Target-ID` after selection. Job lists, detail and polling require
+current authority for each target. Legacy jobs and global command history
+require global read authority.
 
-- `POST /sync`
-- `POST /run_pete_plan_async`
-- `POST /webhook`
-- `/console/operations/run-sync`
-- `/console/operations/generate-plan`
-- `/console/operations/run-sunday-review`
-- `/console/operations/lets-begin`
-- `/console/operations/resend-message`
-- `pete sync`
-
-Overlap attempts return `409 Conflict` with the requested and currently active
-operation names in the shared error envelope. Every running job and lock carries
-the same process-unique worker ID and fencing token. Callback and subprocess
-heartbeats renew both leases; terminal state and exact lock deletion are one
-transaction. Deployments transfer ownership to an independent systemd unit
-before execution. Jobs are persisted in `application_jobs`; command responses
-include `job_id` and, where applicable, a `/console/jobs/<job_id>` URL.
+Database-backed operation locks exclude overlapping work for one profile.
+Independent profiles can run concurrently. Deployments conflict with all
+profiles. Overlap and already-completed exact requests return 409. Job worker
+and ownership tokens fence progress, heartbeats and terminal writes.
+Callbacks and child processes hold transaction barriers across execution.
+Deployment still hands off to an independent systemd unit.
 
 ## Command Protections
 

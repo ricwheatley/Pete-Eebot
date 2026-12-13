@@ -14,7 +14,7 @@ class _Repository:
     def validate_wger_exercise_ids(self, exercise_ids):
         self.validated.append(list(exercise_ids))
 
-    def reconcile_wger_logs(self, *, start_date, end_date, workout_sets):
+    def reconcile_wger_logs(self, *, start_date, end_date, workout_sets, **provenance):
         values = list(workout_sets)
         self.reconciled.append((start_date, end_date, values))
         return len(values)

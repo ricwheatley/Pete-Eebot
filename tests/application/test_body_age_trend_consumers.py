@@ -25,6 +25,11 @@ class _BodyAgeDal:
     def get_metrics_overview(self, _target_date: date):
         return ["metric_name", "yesterday_value"], [("weight", 82.0)]
 
+    def get_health_history_for_profile(
+        self, profile_id, start_date, end_date, **kwargs
+    ):
+        return self.get_historical_data(TARGET - date.resolution * 7, TARGET)
+
     def get_nutrition_daily_summary(self, _target_date: date):
         return {"meals_logged": 0}
 

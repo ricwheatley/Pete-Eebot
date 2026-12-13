@@ -8,10 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-os.environ.setdefault("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
+os.environ.setdefault(
+    "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/postgres"
+)
 
 from pete_e.application.telegram_listener import TelegramCommandListener
-from pete_e.config import settings
 
 
 def _make_update(update_id: int, text: str, chat_id: int = 123456) -> dict:
@@ -21,6 +22,7 @@ def _make_update(update_id: int, text: str, chat_id: int = 123456) -> dict:
             "message_id": update_id,
             "date": 1695270000,
             "chat": {"id": chat_id},
+            "from": {"id": chat_id},
             "text": text,
         },
     }
@@ -37,12 +39,17 @@ class StubTelegramClient:
         self.alert_result = True
         """Initialize this object."""
 
+    def get_identity(self):
+        return "99"
+
     def get_updates(self, *, offset=None, limit, timeout):  # type: ignore[override]
-        self.get_updates_calls.append({
-            "offset": offset,
-            "limit": limit,
-            "timeout": timeout,
-        })
+        self.get_updates_calls.append(
+            {
+                "offset": offset,
+                "limit": limit,
+                "timeout": timeout,
+            }
+        )
         return list(self.updates)
         """Perform get updates."""
 
@@ -55,20 +62,28 @@ class StubTelegramClient:
         self.alerts.append(message)
         return self.alert_result
         """Perform send alert."""
+
     """Represent StubTelegramClient."""
 
 
 class OffsetAwareTelegramClient(StubTelegramClient):
     def get_updates(self, *, offset=None, limit, timeout):  # type: ignore[override]
-        self.get_updates_calls.append({
-            "offset": offset,
-            "limit": limit,
-            "timeout": timeout,
-        })
+        self.get_updates_calls.append(
+            {
+                "offset": offset,
+                "limit": limit,
+                "timeout": timeout,
+            }
+        )
         if offset is not None:
-            return [update for update in self.updates if update.get("update_id", -1) >= offset]
+            return [
+                update
+                for update in self.updates
+                if update.get("update_id", -1) >= offset
+            ]
         return list(self.updates)
         """Perform get updates."""
+
     """Represent OffsetAwareTelegramClient."""
 
 
@@ -141,311 +156,158 @@ def test_summary_handler_retains_duck_typed_orchestrator_fallback(
     assert requested == [None]
 
 
-def test_listen_once_handles_summary_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    updates = [_make_update(42, "/summary", chat_id=42)]
-    client = StubTelegramClient(updates=updates)
+@pytest.fixture
+def command_port(monkeypatch):
+    from contextlib import nullcontext
+    from pete_e.application import profile_commands
+    from pete_e.infrastructure import command_target_repository, user_repository
+    from pete_e.domain.auth import AuthUser
+    from pete_e.application.exceptions import ForbiddenError
 
-    # Patch settings so this chat is authorised
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
+    commands = []
+    executed = []
+    pool = SimpleNamespace(
+        connection=lambda: nullcontext(SimpleNamespace(execute=lambda *a: None))
+    )
 
-    summary_builder = StubSummaryBuilder()
+    def resolve(**kw):
+        if kw != dict(bot_id="99", user_id=42, chat_id=42, profile_slug="alice"):
+            raise ForbiddenError()
+        return dict(id="recipient", user_id=1, profile_id=7)
 
+    repository = SimpleNamespace(pool=pool, telegram_target=resolve)
+    monkeypatch.setattr(
+        command_target_repository, "CommandTargetRepository", lambda: repository
+    )
+    monkeypatch.setattr(
+        user_repository,
+        "PostgresUserRepository",
+        lambda **kw: SimpleNamespace(
+            get_user_by_id=lambda uid: AuthUser(
+                id=uid,
+                username="alice",
+                email=None,
+                display_name=None,
+                roles=("operator",),
+                is_active=True,
+            )
+        ),
+    )
+
+    def prepare(**kw):
+        commands.append(kw)
+        return SimpleNamespace(id=kw["request_key"], operation=kw["operation"])
+
+    monkeypatch.setattr(profile_commands, "prepare_command", prepare)
+    monkeypatch.setattr(
+        profile_commands, "run_target", lambda target: executed.append(target)
+    )
+    return SimpleNamespace(
+        commands=commands, executed=executed, module=profile_commands
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "operation"),
+    [("/summary", "message_resend"), ("/sync", "daily"), ("/lets-begin", "lets_begin")],
+)
+def test_listener_prepares_explicit_target_before_ack_and_execution(
+    tmp_path, command_port, monkeypatch, command, operation
+):
+    path = tmp_path / "offset.json"
+    client = StubTelegramClient(
+        updates=[_make_update(42, command + " alice", chat_id=42)]
+    )
+
+    def execute(target):
+        assert json.loads(path.read_text())["last_update_id"] == 42
+        assert command_port.commands[0]["profile_id"] == 7
+        command_port.executed.append(target)
+
+    monkeypatch.setattr(command_port.module, "run_target", execute)
     listener = TelegramCommandListener(
-        offset_path=tmp_path / "offset.json",
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=client,
-        summary_builder=summary_builder,
+        offset_path=path, telegram_client=client, poll_timeout=0
     )
-
-    processed = listener.listen_once()
-
-    assert processed == 1
-    assert client.sent_messages == ["Daily summary ready"]
-    assert summary_builder.targets == [None]
-    stored = json.loads((tmp_path / "offset.json").read_text())
-    assert stored["last_update_id"] == 42
-    """Perform test listen once handles summary command."""
-
-
-def test_listen_once_runs_sync_and_reports_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    updates = [_make_update(77, "/sync", chat_id=77)]
-    client = StubTelegramClient(updates=updates)
-
-    # Patch settings so this chat is authorised
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "77")
-
-    result = SimpleNamespace(
-        ingest_success=True,
-        failed_sources=[],
-        source_statuses={"AppleDropbox": "ok"},
-        summary_target=date(2025, 9, 20),
-        summary_sent=True,
-        summary_attempted=True,
-    )
-
-    orch_stub = SimpleNamespace(run_end_to_end_day=lambda days=1: result)
-
-    listener = TelegramCommandListener(
-        offset_path=tmp_path / "offset.json",
-        poll_limit=3,
-        poll_timeout=0,
-        orchestrator_factory=lambda: orch_stub,
-        telegram_client=client,
-    )
-
-    processed = listener.listen_once()
-
-    assert processed == 1
-    assert len(client.sent_messages) == 1
-    assert "Sync result" in client.sent_messages[0]
-    assert "ingest_success: True" in client.sent_messages[0]
-    assert "summary_sent: True" in client.sent_messages[0]
-    stored = json.loads((tmp_path / "offset.json").read_text())
-    assert stored["last_update_id"] == 77
-    """Perform test listen once runs sync and reports status."""
-
-
-def test_listen_once_triggers_strength_test_week(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    updates = [_make_update(99, "/lets-begin", chat_id=99)]
-    client = StubTelegramClient(updates=updates)
-
-    # Patch settings so this chat is authorised
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "99")
-    orchestration_calls: dict[str, int] = {"generate": 0}
-    factory_calls: list[object] = []
-
-    def fake_generate() -> None:
-        orchestration_calls["generate"] += 1
-        """Perform fake generate."""
-
-    orch_stub = SimpleNamespace(generate_strength_test_week=fake_generate)
-
-    listener = TelegramCommandListener(
-        offset_path=tmp_path / "offset.json",
-        poll_limit=2,
-        poll_timeout=0,
-        orchestrator_factory=lambda: factory_calls.append("called") or orch_stub,
-        telegram_client=client,
-    )
-
-    processed = listener.listen_once()
-
-    assert processed == 1
-    assert client.sent_messages == ["Strength test week scheduled"]
-    assert client.alerts == ["Strength test week scheduled"]
-    assert orchestration_calls == {"generate": 1}
-    assert factory_calls == ["called"]
-    stored = json.loads((tmp_path / "offset.json").read_text())
-    assert stored["last_update_id"] == 99
-    """Perform test listen once triggers strength test week."""
-
-
-def test_listen_once_uses_stored_offset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    offset_file = tmp_path / "offset.json"
-    offset_file.write_text(json.dumps({"last_update_id": 900}))
-    client = StubTelegramClient(updates=[])
-
-    listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=4,
-        poll_timeout=1,
-        telegram_client=client,
-    )
-
-    processed = listener.listen_once()
-
-    assert processed == 0
-    assert client.get_updates_calls == [{"offset": 901, "limit": 4, "timeout": 1}]
-    stored = json.loads(offset_file.read_text())
-    assert stored["last_update_id"] == 900
-    """Perform test listen once uses stored offset."""
-
-
-def test_summary_offset_is_persisted_before_slow_handler_runs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(501, "/summary", chat_id=42)]
-    client = StubTelegramClient(updates=updates)
-    observed: dict[str, int] = {}
-
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
-
-    def slow_summary(target_date=None):
-        observed["stored_before_handler"] = json.loads(offset_file.read_text())["last_update_id"]
-        return "Daily summary ready"
-
-    summary_builder = StubSummaryBuilder(slow_summary)
-
-    listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=client,
-        summary_builder=summary_builder,
-    )
-
-    processed = listener.listen_once()
-
-    assert processed == 1
-    assert observed == {"stored_before_handler": 501}
-    assert client.sent_messages == ["Daily summary ready"]
-    assert json.loads(offset_file.read_text())["last_update_id"] == 501
-    """Perform test summary offset is persisted before slow handler runs."""
-
-
-def test_second_listener_uses_advanced_offset_and_does_not_rehandle_summary(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(502, "/summary", chat_id=42)]
-    first_client = OffsetAwareTelegramClient(updates=updates)
-    second_client = OffsetAwareTelegramClient(updates=updates)
-
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
-    summary_builder = StubSummaryBuilder()
-
-    first_listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=first_client,
-        summary_builder=summary_builder,
-    )
-    second_listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=second_client,
-        summary_builder=summary_builder,
-    )
-
-    assert first_listener.listen_once() == 1
-    assert second_listener.listen_once() == 0
-
-    assert first_client.sent_messages == ["Daily summary ready"]
-    assert second_client.get_updates_calls == [{"offset": 503, "limit": 5, "timeout": 0}]
-    assert second_client.sent_messages == []
-    """Perform test second listener uses advanced offset and does not rehandle summary."""
-
-
-def test_unauthorized_command_advances_offset_without_reply(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(601, "/summary", chat_id=999)]
-    client = StubTelegramClient(updates=updates)
-
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
-
-    listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=client,
-    )
-
-    assert listener.listen_once() == 0
-    assert client.sent_messages == []
-    assert json.loads(offset_file.read_text())["last_update_id"] == 601
-    """Perform test unauthorized command advances offset without reply."""
-
-
-def test_non_command_update_advances_offset_without_reply(tmp_path: Path) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(602, "hello", chat_id=42)]
-    client = StubTelegramClient(updates=updates)
-
-    listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=client,
-    )
-
-    assert listener.listen_once() == 0
-    assert client.sent_messages == []
-    assert json.loads(offset_file.read_text())["last_update_id"] == 602
-    """Perform test non command update advances offset without reply."""
-
-
-def test_handler_exception_advances_offset_and_sends_failure_response(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(701, "/summary", chat_id=42)]
-    client = StubTelegramClient(updates=updates)
-
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
-
-    def failing_summary(target_date=None):
-        assert json.loads(offset_file.read_text())["last_update_id"] == 701
-        raise RuntimeError("slow summary failed")
-
-    summary_builder = StubSummaryBuilder(failing_summary)
-
-    listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=client,
-        summary_builder=summary_builder,
-    )
-
     assert listener.listen_once() == 1
-    assert client.sent_messages == ["Command failed; check logs."]
-    assert json.loads(offset_file.read_text())["last_update_id"] == 701
-    """Perform test handler exception advances offset and sends failure response."""
+    assert command_port.executed[0].operation == operation
+    saved = command_port.commands[0]
+    assert saved["principal"].user.id == 1
+    assert saved["parameters"]["reply_recipient"] == "recipient"
+    assert (
+        client.sent_messages == []
+    )  # delivery is inside the retained target dispatcher
 
 
-def test_send_failure_does_not_leave_update_reprocessable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    offset_file = tmp_path / "offset.json"
-    updates = [_make_update(801, "/summary", chat_id=42)]
-    first_client = OffsetAwareTelegramClient(updates=updates)
-    first_client.send_result = False
-    second_client = OffsetAwareTelegramClient(updates=updates)
-
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
-    summary_builder = StubSummaryBuilder()
-
-    first_listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=first_client,
-        summary_builder=summary_builder,
+@pytest.mark.parametrize(
+    "text,chat",
+    [("/summary", 42), ("/summary alice", 999), ("/sync bob", 42), ("hello", 42)],
+)
+def test_unbound_or_implicit_commands_advance_offset_without_work(
+    tmp_path, command_port, text, chat
+):
+    path = tmp_path / "offset.json"
+    client = StubTelegramClient(updates=[_make_update(43, text, chat_id=chat)])
+    assert (
+        TelegramCommandListener(offset_path=path, telegram_client=client).listen_once()
+        == 0
     )
-    second_listener = TelegramCommandListener(
-        offset_path=offset_file,
-        poll_limit=5,
-        poll_timeout=0,
-        orchestrator_factory=lambda: SimpleNamespace(),
-        telegram_client=second_client,
-        summary_builder=summary_builder,
+    assert command_port.commands == [] and command_port.executed == []
+    assert client.sent_messages == []
+    assert json.loads(path.read_text())["last_update_id"] == 43
+
+
+def test_second_listener_uses_retained_offset(tmp_path, command_port):
+    path = tmp_path / "offset.json"
+    updates = [_make_update(44, "/summary alice", chat_id=42)]
+    first = OffsetAwareTelegramClient(updates=updates)
+    second = OffsetAwareTelegramClient(updates=updates)
+    assert (
+        TelegramCommandListener(offset_path=path, telegram_client=first).listen_once()
+        == 1
+    )
+    assert (
+        TelegramCommandListener(offset_path=path, telegram_client=second).listen_once()
+        == 0
+    )
+    assert second.get_updates_calls[0]["offset"] == 45
+    assert len(command_port.executed) == 1
+
+
+def test_failed_execution_keeps_durable_identity_without_unjournaled_reply(
+    tmp_path, command_port, monkeypatch
+):
+    path = tmp_path / "offset.json"
+    client = StubTelegramClient(
+        updates=[_make_update(45, "/summary alice", chat_id=42)]
     )
 
-    assert first_listener.listen_once() == 1
-    assert second_listener.listen_once() == 0
-    assert first_client.sent_messages == ["Daily summary ready"]
-    assert second_client.sent_messages == []
-    assert second_client.get_updates_calls == [{"offset": 802, "limit": 5, "timeout": 0}]
-    """Perform test send failure does not leave update reprocessable."""
+    def fail(target):
+        assert json.loads(path.read_text())["last_update_id"] == 45
+        raise RuntimeError("synthetic failed delivery")
+
+    monkeypatch.setattr(command_port.module, "run_target", fail)
+    assert (
+        TelegramCommandListener(offset_path=path, telegram_client=client).listen_once()
+        == 1
+    )
+    assert len(command_port.commands) == 1 and client.sent_messages == []
+
+
+def test_storage_failure_does_not_acknowledge_update(
+    tmp_path, command_port, monkeypatch
+):
+    path = tmp_path / "offset.json"
+    client = StubTelegramClient(
+        updates=[_make_update(46, "/summary alice", chat_id=42)]
+    )
+
+    def fail(**kw):
+        raise RuntimeError("synthetic database failure")
+
+    monkeypatch.setattr(command_port.module, "prepare_command", fail)
+    with pytest.raises(RuntimeError):
+        TelegramCommandListener(offset_path=path, telegram_client=client).listen_once()
+    assert not path.exists() and not command_port.executed
 
 
 def test_existing_listener_lock_skips_poll(tmp_path: Path) -> None:

@@ -120,9 +120,37 @@ class TelegramClient:
             return f"{first_name} chat configured"
         return "bot reachable, chat configured"
 
-    def send_message(self, message: str, *, chat_id: str | None = None) -> bool:
-        """Send a message to the configured Telegram chat."""
+    def get_identity(self) -> str:
+        token = self._resolve_token()
+        if not token:
+            raise RuntimeError("Telegram token missing")
+        try:
+            response = self._http.get(f"https://api.telegram.org/bot{token}/getMe", timeout=self._request_timeout)
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            raise RuntimeError(self._scrub(f"Telegram identity unavailable: {exc}")) from exc
+        if not isinstance(payload, dict) or not payload.get("ok") or not isinstance(payload.get("result"), dict):
+            raise RuntimeError("Telegram bot identity unavailable")
+        identity = payload["result"].get("id")
+        if isinstance(identity, bool) or not isinstance(identity, int) or identity <= 0:
+            raise RuntimeError("Telegram bot identity unavailable")
+        return str(identity)
 
+    def send_message(self, message: str, *, chat_id: str | None = None) -> bool:
+        from pete_e.domain.command_target import current_target, current_delivery_slot
+        target = current_target()
+        if target is not None:
+            if chat_id is not None:
+                raise ValueError("Scoped delivery uses retained recipients")
+            from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+            return CommandTargetRepository().deliver(
+                target, message, message_key=current_delivery_slot() or ("alert" if message.startswith("[ALERT]") else "message"),
+                sender=self._send_message, bot_identity=self.get_identity,
+            )
+        return self._send_message(message, chat_id=chat_id)
+
+    def _send_message(self, message: str, *, chat_id: str | None = None) -> bool:
         token = self._resolve_token()
         target_chat_id = _secret_to_str(chat_id) if chat_id is not None else self._resolve_chat_id()
 
@@ -135,7 +163,7 @@ class TelegramClient:
 
         url = f"https://api.telegram.org/bot{token}/sendMessage"
         payload = {"chat_id": target_chat_id, "text": message or ""}
-        log_utils.log_message(f"Telegram payload preview: {payload}", "DEBUG")
+        log_utils.log_message("Submitting Telegram message.", "DEBUG")
 
         try:
             text = payload["text"]
@@ -152,6 +180,8 @@ class TelegramClient:
 
             response = self._http.post(url, json=payload, timeout=self._request_timeout)
             response.raise_for_status()
+            if not response.json().get("ok"):
+                return False
             log_utils.log_message("Successfully sent message to Telegram.", "INFO")
             return True
 

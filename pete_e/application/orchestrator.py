@@ -4,10 +4,12 @@ Main orchestrator for Pete-Eebot's core logic.
 Delegates tasks to specialized services for clarity and maintainability.
 """
 from __future__ import annotations
+from pete_e.domain.command_target import current_target, local_today
+
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 # --- NEW Clean Imports ---
 from pete_e.application.exceptions import (
@@ -19,7 +21,9 @@ from pete_e.application.exceptions import (
 from pete_e.application.composition import (
     provide_coach_voice_service,
     provide_cycle_service,
+    provide_metrics_service,
     provide_narrative_builder,
+    provide_profile_service,
     provide_validation_service,
     provide_weekly_plan_message_builder,
 )
@@ -41,10 +45,15 @@ from pete_e.application.collaborator_contracts import (
 from pete_e.application.plan_generation import PlanGenerationService  # 🆕 added
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
 from pete_e.application.plan_read_model import PlanReadModel
+from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_health import ProfileHealthReader
+from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
 from pete_e.application.weekly_plan_message import WeeklyPlanMessageBuilder
+from pete_e.config import settings
 from pete_e.application.workflows import (
     CycleRolloverWorkflow,
     DailySyncWorkflow,
@@ -59,6 +68,7 @@ from pete_e.domain.daily_sync import DailySyncService
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
 from pete_e.domain.prescription_validation import PrescriptionValidationError
+from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.di_container import Container, get_container
@@ -82,6 +92,8 @@ class _DailySummaryDraft:
     action_date: date
     fallback_message: str
     metrics_payload: Dict[str, Any]
+    profile: UserProfile | None = None
+    health_reader: ProfileHealthReader | None = None
     guidance: str | None = None
     nutrition_line: str | None = None
     supplemental_lines: tuple[str, ...] = ()
@@ -122,18 +134,36 @@ class Orchestrator:
         daily_sync_service: SyncContract | None = None,
         voice_service: CoachVoiceService | None = None,
         weekly_plan_message_builder: WeeklyPlanMessageBuilder | None = None,
+        strength_programme_service: StrengthProgrammeEpisodeService | None = None,
+        profile_service: ProfileService | None = None,
     ):
         """Initialize orchestrator dependencies."""
-        container = container or get_container()
+        from pete_e.application.command_composition import command_container
+        container = container or (command_container() if current_target() is not None else get_container())
 
         # Resolve shared dependencies
         self.dal = dal or container.resolve(PostgresDal)
+        self.profile_service = profile_service or (
+            provide_profile_service(dal=self.dal)
+            if dal is not None
+            else self._resolve_profile_service(container)
+        )
         self.wger_client = container.resolve(WgerClient)
         self.plan_service = plan_service or container.resolve(PlanService)
         self.export_service = export_service or container.resolve(WgerExportService)
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
         self.validation_service = validation_service or self._resolve_validation_service(container)
         self.cycle_service = cycle_service or self._resolve_cycle_service(container)
+        self.strength_programme_service = strength_programme_service
+        if self.strength_programme_service is None and isinstance(
+            self.dal, PostgresDal
+        ):
+            try:
+                self.strength_programme_service = container.resolve(
+                    StrengthProgrammeEpisodeService
+                )
+            except KeyError:
+                self.strength_programme_service = None
 
         try:
             self.telegram_client = telegram_client or container.resolve(TelegramClient)
@@ -164,6 +194,7 @@ class Orchestrator:
             plan_service=self.plan_service,
             export_service=self.export_service,
             hold_plan_generation_lock=self._hold_plan_generation_lock,
+            strength_programme_service=self.strength_programme_service,
         )
         self.daily_sync_workflow = DailySyncWorkflow(
             daily_sync_service=self.daily_sync_service,
@@ -179,7 +210,6 @@ class Orchestrator:
         try:
             self.plan_generation_service = PlanGenerationService(
                 dal_factory=lambda: self.dal,
-                wger_client_factory=lambda: self.wger_client,
             )
             log_utils.info("PlanGenerationService initialized successfully.")
         except Exception as exc:  # defensive guard
@@ -199,6 +229,12 @@ class Orchestrator:
         except KeyError:
             return provide_cycle_service()
 
+    def _resolve_profile_service(self, container: Container) -> ProfileService:
+        try:
+            return container.resolve(ProfileService)
+        except KeyError:
+            return provide_profile_service(dal=self.dal)
+
     def _hold_plan_generation_lock(self):
         holder = getattr(self.dal, "hold_plan_generation_lock", None)
         if callable(holder):
@@ -207,27 +243,37 @@ class Orchestrator:
         """Perform hold plan generation lock."""
 
 
-    def run_weekly_calibration(self, reference_date: date) -> WeeklyCalibrationResult:
+    def run_weekly_calibration(
+        self,
+        reference_date: date,
+        *,
+        profile_id: int | None = None,
+    ) -> WeeklyCalibrationResult:
         """Runs validation and progression on the upcoming week."""
-        return self.weekly_calibration_workflow.run(reference_date)
+        return self.weekly_calibration_workflow.run(
+            reference_date,
+            profile_id=profile_id,
+        )
 
     def run_cycle_rollover(
         self,
         reference_date: date,
         *,
         validation_decision: ValidationDecision | None = None,
+        strength_episode_managed: bool = False,
     ) -> CycleRolloverResult:
         """Handles end-of-cycle logic by delegating to the workflow module."""
         return self.cycle_rollover_workflow.run(
             reference_date,
             validation_decision=validation_decision,
+            strength_episode_managed=strength_episode_managed,
         )
 
     def run_end_to_end_week(self, reference_date: date | None = None) -> WeeklyAutomationResult:
         """
         The main entry point for the Sunday review.
         """
-        run_date = reference_date or date.today()
+        run_date = reference_date or local_today(date.today)
         review_anchor = self._resolve_review_anchor(run_date)
         if review_anchor != run_date:
             log_utils.info(
@@ -237,15 +283,27 @@ class Orchestrator:
 
         self._sync_wger_before_weekly_review(review_anchor)
 
-        # Run calibration on the upcoming week
-        calibration_result = self.run_weekly_calibration(review_anchor)
-        validation_decision = calibration_result.validation
-
-        # Decide if a rollover is needed via the domain service
-        rollover_result = None
-
+        strength_state = None
+        if self.strength_programme_service is not None:
+            strength_state = self.strength_programme_service.get_active_state(
+                generation_date=review_anchor
+            )
+        strength_episode_managed = strength_state is not None
+        managed_profile_id = (
+            strength_state.episode.profile_id if strength_state is not None else None
+        )
         try:
-            active_plan = self.dal.get_active_plan()
+            if managed_profile_id is None and current_target() is not None:
+                managed_profile_id = current_target().profile_id
+            if managed_profile_id is None:
+                active_plan = self.dal.get_active_plan()
+            else:
+                exact_reader = getattr(self.dal, "get_active_plan_for_profile", None)
+                if not callable(exact_reader):
+                    raise RuntimeError(
+                        "exact profile-owned active-plan selection is unavailable"
+                    )
+                active_plan = exact_reader(managed_profile_id)
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -253,11 +311,45 @@ class Orchestrator:
             log_utils.error(message, "ERROR")
             raise DataAccessError(message) from exc
 
+        selected_profile_id = managed_profile_id
+        if selected_profile_id is None and isinstance(active_plan, Mapping):
+            raw_profile_id = active_plan.get("profile_id")
+            if raw_profile_id is not None:
+                if isinstance(raw_profile_id, bool):
+                    raise DataAccessError("Active plan ownership is invalid.")
+                try:
+                    selected_profile_id = int(raw_profile_id)
+                except (TypeError, ValueError) as exc:
+                    raise DataAccessError("Active plan ownership is invalid.") from exc
+
+        # Calibrate against the same ownership-explicit plan used for rollover
+        # and export decisions.
+        calibration_result = (
+            self.run_weekly_calibration(review_anchor)
+            if selected_profile_id is None
+            else self.run_weekly_calibration(
+                review_anchor,
+                profile_id=selected_profile_id,
+            )
+        )
+        validation_decision = calibration_result.validation
+
+        rollover_result = None
+
         plan_snapshot = self._summarise_active_plan(active_plan, review_anchor)
         log_utils.info(f"Cycle rollover checkpoint: {plan_snapshot}")
 
         try:
-            rollover_triggered = self.cycle_service.check_and_rollover(active_plan, review_anchor)
+            if strength_episode_managed:
+                rollover_triggered = self.strength_programme_service.transition_required(
+                    active_plan=active_plan,
+                    reference_date=review_anchor,
+                )
+            else:
+                rollover_triggered = self.cycle_service.check_and_rollover(
+                    active_plan,
+                    review_anchor,
+                )
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -270,10 +362,17 @@ class Orchestrator:
         )
 
         if rollover_triggered:
-            rollover_result = self.run_cycle_rollover(
-                review_anchor,
-                validation_decision=validation_decision,
-            )
+            if strength_episode_managed:
+                rollover_result = self.run_cycle_rollover(
+                    review_anchor,
+                    validation_decision=validation_decision,
+                    strength_episode_managed=True,
+                )
+            else:
+                rollover_result = self.run_cycle_rollover(
+                    review_anchor,
+                    validation_decision=validation_decision,
+                )
         else:
             next_week_start = self._next_week_start(review_anchor)
             self._export_active_week(
@@ -353,12 +452,12 @@ class Orchestrator:
     ) -> Dict[str, Any]:
         """Repair an active plan's missing targets and republish its effective week.
 
-        This is an explicit recovery operation. It first refreshes Wger logs so
-        strength-test recalibration cannot run against stale local data.
+        This is an explicit recovery operation. It checks repair eligibility
+        before refreshing Wger logs, which can invalidate assessment revisions.
         """
 
-        run_date = reference_date or date.today()
-        active_plan = self.dal.get_active_plan()
+        run_date = reference_date or local_today(date.today)
+        active_plan = self._load_default_effective_active_plan()
         if not active_plan:
             raise PlanRolloverError(
                 "No active plan is available for target repair.",
@@ -373,6 +472,8 @@ class Orchestrator:
                 "The active plan metadata is incomplete; no repair was attempted.",
                 code="invalid_active_plan",
             )
+
+        self.plan_service.check_target_repair_available(plan_id=plan_id)
 
         sync_start = run_date - timedelta(days=13)
         sync = getattr(self.daily_sync_service, "run_wger_only", None)
@@ -468,6 +569,10 @@ class Orchestrator:
 
         with self._hold_plan_generation_lock():
             try:
+                if self.strength_programme_service is not None:
+                    self.strength_programme_service.ensure_legacy_generation_allowed(
+                        generation_date=start_date
+                    )
                 plan_id = self.plan_service.create_next_plan_for_cycle(start_date=start_date)
                 self.export_service.export_plan_week(
                     plan_id=plan_id,
@@ -490,7 +595,7 @@ class Orchestrator:
         """Create and export a one-week strength-test block."""
 
         if start_date is None:
-            today = date.today()
+            today = local_today(date.today)
             days_until_monday = (0 - today.weekday()) % 7
             start_date = today + timedelta(days=days_until_monday)
 
@@ -498,7 +603,15 @@ class Orchestrator:
 
         with self._hold_plan_generation_lock():
             try:
-                plan_id = self.plan_service.create_and_persist_strength_test_week(start_date)
+                if self.strength_programme_service is not None:
+                    stage_result = self.strength_programme_service.start_episode(
+                        start_date=start_date
+                    )
+                    plan_id = stage_result.plan_id
+                else:
+                    plan_id = self.plan_service.create_and_persist_strength_test_week(
+                        start_date
+                    )
                 self.export_service.export_plan_week(
                     plan_id=plan_id,
                     week_number=1,
@@ -518,7 +631,8 @@ class Orchestrator:
 
     def close(self):
         """Closes any open connections, like the database pool."""
-        self.dal.close()
+        if current_target() is None:
+            self.dal.close()
 
     # ------------------------------------------------------------------
     # Messaging helpers
@@ -555,10 +669,19 @@ class Orchestrator:
     def _build_daily_summary_draft(self, target_date: date | None = None) -> _DailySummaryDraft:
         """Build deterministic daily summary content and structured context."""
 
-        target = target_date or (date.today() - timedelta(days=1))
+        target = target_date or (local_today(date.today) - timedelta(days=1))
+        profile = self._resolve_daily_summary_profile(target)
+        health_reader = (
+            ProfileHealthReader(self.dal, profile, target_date=target)
+            if profile is not None
+            else None
+        )
 
         try:
-            columns, rows = self.dal.get_metrics_overview(target)
+            if health_reader is not None:
+                columns, rows = health_reader.get_metrics_overview(target)
+            else:
+                columns, rows = [], []
         except ApplicationError:
             raise
         except Exception as exc:  # pragma: no cover - defensive guard
@@ -583,13 +706,23 @@ class Orchestrator:
             log_utils.error(message)
             raise ApplicationError(message) from exc
 
-        action_date = date.today() if target_date is None else target
+        action_date = local_today(date.today) if target_date is None else target
         guidance = self._build_morning_training_guidance(
             report_date=target,
             action_date=action_date,
+            resolved_profile=profile,
         )
-        nutrition_line = self._build_nutrition_summary_line(target)
-        supplemental_lines = tuple(self._build_daily_supplemental_lines(target))
+        nutrition_line = (
+            self._build_nutrition_summary_line(target, profile_id=profile.id)
+            if profile is not None
+            else None
+        )
+        supplemental_lines = tuple(
+            self._build_daily_supplemental_lines(
+                target,
+                health_source=health_reader,
+            )
+        )
 
         combined = report.rstrip()
         if guidance:
@@ -604,13 +737,23 @@ class Orchestrator:
             action_date=action_date,
             fallback_message=combined,
             metrics_payload=metrics_payload,
+            profile=profile,
+            health_reader=health_reader,
             guidance=guidance,
             nutrition_line=nutrition_line,
             supplemental_lines=supplemental_lines,
         )
 
     def _build_daily_voice_request(self, draft: _DailySummaryDraft) -> CoachVoiceRequest:
-        coach_state = self._load_coach_state_context(draft.target)
+        coach_state = (
+            self._load_coach_state_context(
+                draft.target,
+                resolved_profile=draft.profile,
+                health_reader=draft.health_reader,
+            )
+            if draft.profile is not None
+            else {}
+        )
         profile = coach_state.get("profile") if isinstance(coach_state, dict) else {}
         if not isinstance(profile, dict):
             profile = {}
@@ -688,27 +831,65 @@ class Orchestrator:
             },
         )
 
-    def _load_coach_state_context(self, target: date) -> Dict[str, Any]:
+    def _load_coach_state_context(
+        self,
+        target: date,
+        *,
+        resolved_profile: UserProfile | None = None,
+        health_reader: ProfileHealthReader | None = None,
+    ) -> Dict[str, Any]:
         try:
-            from pete_e.application.api_services import MetricsService
             from pete_e.domain.auth import trusted_profile_reader
 
-            return MetricsService(self.dal).coach_state(
+            return provide_metrics_service(
+                dal=self.dal,
+                profile_service=getattr(self, "profile_service", None),
+            ).coach_state(
                 target.isoformat(),
                 principal=trusted_profile_reader("morning-orchestrator"),
+                resolved_profile=resolved_profile,
+                health_reader=health_reader,
             )
         except Exception as exc:  # pragma: no cover - context should not block fallback
             log_utils.warn(f"Failed to load structured coach state for voice context: {exc}")
             return {}
 
 
-    def _build_nutrition_summary_line(self, target_date: date) -> str | None:
-        loader = getattr(self.dal, "get_nutrition_daily_summary", None)
+    def _resolve_daily_summary_profile(self, target_date: date) -> UserProfile | None:
+        try:
+            from pete_e.domain.auth import trusted_profile_reader
+
+            profile_service = getattr(self, "profile_service", None)
+            if profile_service is None:
+                profile_service = provide_profile_service(dal=self.dal)
+            return profile_service.resolve_profile(
+                principal=trusted_profile_reader("morning-orchestrator")
+            )
+        except Exception as exc:  # pragma: no cover - defensive guard
+            log_utils.warn(
+                "Failed to resolve the health and nutrition profile for "
+                f"{target_date.isoformat()}: {exc}"
+            )
+            if current_target() is not None:
+                raise
+            return None
+
+    def _build_nutrition_summary_line(
+        self,
+        target_date: date,
+        *,
+        profile_id: int | None,
+    ) -> str | None:
+        loader = getattr(self.dal, "get_nutrition_daily_summary_for_profile", None)
         if not callable(loader):
+            log_utils.warn(
+                f"Failed to load nutrition summary for {target_date.isoformat()}: "
+                "Profile-aware nutrition persistence is unavailable."
+            )
             return None
 
         try:
-            summary = loader(target_date) or {}
+            summary = loader(profile_id, target_date) or {}
         except Exception as exc:  # pragma: no cover - defensive guard
             log_utils.warn(f"Failed to load nutrition summary for {target_date.isoformat()}: {exc}")
             return None
@@ -731,14 +912,24 @@ class Orchestrator:
             f"{carbs:.0f}g carbs, and {fat:.0f}g fat."
         )
 
-    def _build_daily_supplemental_lines(self, target: date) -> List[str]:
-        return list(self._daily_summary_supplemental_builder().build_lines(target))
+    def _build_daily_supplemental_lines(
+        self,
+        target: date,
+        *,
+        health_source: object | None = None,
+    ) -> List[str]:
+        if health_source is None:
+            return []
+        return list(
+            self._daily_summary_supplemental_builder(health_source).build_lines(target)
+        )
 
     def _daily_summary_supplemental_builder(
         self,
+        source: object | None = None,
     ) -> DailySummarySupplementalBuilder:
         return DailySummarySupplementalBuilder(
-            getattr(self, "dal", None),
+            getattr(self, "dal", None) if source is None else source,
             profile=DailySummaryRenderProfile.PRODUCTION,
             warning_sink=log_utils.warn,
         )
@@ -853,6 +1044,7 @@ class Orchestrator:
         *,
         report_date: date,
         action_date: date,
+        resolved_profile: UserProfile | None = None,
     ) -> str | None:
         """Return session-specific coaching advice for the morning report."""
 
@@ -860,29 +1052,50 @@ class Orchestrator:
         if dal is None:
             return None
 
-        try:
-            history_loader = getattr(dal, "get_historical_data", None)
-            if not callable(history_loader):
-                return None
-            history_start = action_date - timedelta(days=180)
-            history_end = min(report_date, action_date - timedelta(days=1))
-            historical_rows = history_loader(history_start, history_end)
-        except Exception as exc:  # pragma: no cover - defensive guard
-            log_utils.warn(f"Failed to load running readiness history: {exc}")
+        export_context = self._resolve_daily_export_context(action_date)
+        owner_profile_id = (
+            export_context.get("profile_id")
+            if export_context is not None
+            else (resolved_profile.id if resolved_profile is not None else None)
+        )
+        health_profile = self._resolve_plan_health_profile(
+            owner_profile_id,
+            resolved_profile=resolved_profile,
+        )
+        if health_profile is None:
             return None
 
         try:
-            run_loader = getattr(dal, "get_recent_running_workouts", None)
-            recent_runs = (
-                run_loader(days=90, end_date=history_end)
-                if callable(run_loader)
-                else []
+            history_start = action_date - timedelta(days=180)
+            history_end = min(report_date, action_date - timedelta(days=1))
+            historical_rows = ProfileHealthReader(
+                dal,
+                health_profile,
+                target_date=history_end,
+                include_global_strength=False,
+            ).get_historical_data(history_start, history_end)
+        except Exception as exc:  # pragma: no cover - defensive guard
+            log_utils.warn(
+                "Failed to load profile-scoped readiness history; "
+                f"training guidance is unavailable ({type(exc).__name__})."
+            )
+            return None
+
+        try:
+            recent_runs = ProfileRunningReader(
+                dal,
+                health_profile,
+            ).get_recent_running_workouts(
+                days=90,
+                end_date=history_end,
             )
         except Exception as exc:  # pragma: no cover - defensive guard
-            log_utils.warn(f"Failed to load recent running workouts: {exc}")
+            log_utils.warn(
+                "Failed to load profile-scoped running workouts; using empty "
+                f"running history ({type(exc).__name__})."
+            )
             recent_runs = []
 
-        export_context = self._resolve_daily_export_context(action_date)
         plan_rows = self._load_daily_plan_rows(action_date, export_context=export_context)
 
         adjustment = build_morning_training_adjustment(
@@ -917,6 +1130,34 @@ class Orchestrator:
             else:
                 message = f"{message} Wger update failed; apply this manually today."
         return message
+
+    def _resolve_plan_health_profile(
+        self,
+        profile_id: object,
+        *,
+        resolved_profile: UserProfile | None,
+    ) -> UserProfile | None:
+        """Resolve health identity from a selected plan owner, never a new default."""
+
+        if profile_id is None:
+            return None if current_target() is not None else profile_from_settings(settings)
+        if isinstance(profile_id, bool):
+            return None
+        try:
+            resolved_id = int(profile_id)
+        except (TypeError, ValueError):
+            return None
+        if resolved_profile is not None and resolved_profile.id == resolved_id:
+            return resolved_profile
+        repository = getattr(getattr(self, "profile_service", None), "repository", None)
+        loader = getattr(repository, "get_profile_by_id", None)
+        if not callable(loader):
+            return None
+        try:
+            profile = loader(resolved_id)
+        except Exception:
+            return None
+        return profile if profile is not None and profile.id == resolved_id else None
 
     def _load_daily_plan_rows(
         self,
@@ -954,7 +1195,13 @@ class Orchestrator:
     def _resolve_daily_export_context(self, action_date: date) -> Dict[str, Any] | None:
         """Resolve active plan details needed to refresh the current wger week."""
 
-        loader = getattr(self.dal, "get_active_plan", None)
+        loader = getattr(
+            self.dal,
+            "get_effective_active_plan_for_default_profile",
+            None,
+        )
+        if not callable(loader):
+            loader = getattr(self.dal, "get_active_plan", None)
         if not callable(loader):
             return None
         try:
@@ -979,6 +1226,7 @@ class Orchestrator:
 
         return {
             "plan_id": int(plan_id),
+            "profile_id": active_plan.get("profile_id"),
             "week_number": week_number,
             "week_start": plan_start + timedelta(days=(week_number - 1) * 7),
         }
@@ -1043,14 +1291,41 @@ class Orchestrator:
         """Fetch normalized plan context rows for the given day."""
 
         dal = getattr(self, "dal", None)
-        if dal is None or not hasattr(dal, "get_plan_for_day"):
+        if dal is None:
             return []
 
         try:
-            return PlanReadModel(dal).load_day_context(target)
+            profile_id = self._default_profile_id()
+            reader_name = (
+                "get_plan_for_day_for_profile"
+                if profile_id is not None
+                else "get_plan_for_day"
+            )
+            if not callable(getattr(dal, reader_name, None)):
+                return []
+            return PlanReadModel(dal).load_day_context(
+                target,
+                profile_id=profile_id,
+            )
         except Exception as exc:  # pragma: no cover - defensive guard
             log_utils.warn(f"Failed to load plan for {target.isoformat()}: {exc}")
             return []
+
+    def _load_default_effective_active_plan(self) -> Mapping[str, Any] | None:
+        loader = getattr(
+            self.dal,
+            "get_effective_active_plan_for_default_profile",
+            None,
+        )
+        if callable(loader):
+            return loader()
+        return self.dal.get_active_plan()
+
+    def _default_profile_id(self) -> int | None:
+        getter = getattr(self.dal, "get_default_profile_id", None)
+        if not callable(getter):
+            return None
+        return getter()
 
     @staticmethod
     def _extract_running_plan_names(plan_rows: Iterable[Dict[str, Any]]) -> List[str]:

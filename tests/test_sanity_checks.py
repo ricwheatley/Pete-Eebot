@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List
 
 
-from pete_e.application.services import WgerExportService
+from tests.payload_export_harness import PayloadExportHarness as WgerExportService
 
 
 class StubValidationService:

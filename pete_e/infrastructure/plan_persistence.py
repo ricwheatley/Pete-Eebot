@@ -61,9 +61,15 @@ class PlanWriteCursor(Protocol):
     def fetchone(self) -> Sequence[object] | None: ...
 
 
-_INSERT_PLAN = """
-    INSERT INTO training_plans (start_date, weeks, is_active, metadata)
-    VALUES (%s, %s, true, %s)
+_INSERT_LEGACY_PLAN = """
+    INSERT INTO training_plans (start_date, weeks, is_active, metadata, profile_id)
+    VALUES (%s, %s, true, %s, NULL)
+    RETURNING id;
+"""
+
+_INSERT_PROFILE_PLAN = """
+    INSERT INTO training_plans (start_date, weeks, is_active, metadata, profile_id)
+    VALUES (%s, %s, true, %s, %s)
     RETURNING id;
 """
 
@@ -213,25 +219,65 @@ def _coerce_scheduled_time(value: object) -> time | None:
 
 
 def write_full_plan(cursor: PlanWriteCursor, plan: FullPlanWrite) -> int:
-    """Write a normalized plan through an explicit cursor without committing."""
+    """Write a normalized legacy plan without committing."""
 
-    cursor.execute(
-        "UPDATE training_plans SET is_active = false WHERE is_active = true;"
+    return _write_full_plan(cursor, plan, profile_id=None)
+
+
+def write_full_plan_for_profile(
+    cursor: PlanWriteCursor,
+    plan: FullPlanWrite,
+    profile_id: int,
+) -> int:
+    """Write a normalized plan for one persisted profile without committing."""
+
+    _validate_profile_id(profile_id)
+    return _write_full_plan(cursor, plan, profile_id=profile_id)
+
+
+def _write_full_plan(
+    cursor: PlanWriteCursor,
+    plan: FullPlanWrite,
+    *,
+    profile_id: int | None,
+) -> int:
+    if profile_id is None:
+        cursor.execute(
+            "UPDATE training_plans SET is_active = false "
+            "WHERE is_active = true AND profile_id IS NULL;"
+        )
+    else:
+        cursor.execute(
+            "UPDATE training_plans SET is_active = false "
+            "WHERE is_active = true AND profile_id = %s;",
+            (profile_id,),
+        )
+
+    plan_params = (
+        plan.start_date,
+        plan.total_weeks,
+        Json(plan.metadata) if plan.metadata is not None else None,
     )
-    cursor.execute(
-        _INSERT_PLAN,
-        (
-            plan.start_date,
-            plan.total_weeks,
-            Json(plan.metadata) if plan.metadata is not None else None,
-        ),
-    )
+    if profile_id is None:
+        cursor.execute(_INSERT_LEGACY_PLAN, plan_params)
+    else:
+        cursor.execute(_INSERT_PROFILE_PLAN, (*plan_params, profile_id))
     plan_id = _returned_id(cursor)
     for week in plan.plan_weeks:
         week_id = _insert_week(cursor, plan_id, week)
         for workout in week.workouts:
             _insert_workout(cursor, week_id, workout)
     return plan_id
+
+
+def _validate_profile_id(profile_id: object) -> int:
+    if (
+        not isinstance(profile_id, int)
+        or isinstance(profile_id, bool)
+        or profile_id < 1
+    ):
+        raise ValueError("profile_id must be a positive persisted profile ID")
+    return profile_id
 
 
 def _insert_week(

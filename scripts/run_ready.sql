@@ -1,3 +1,5 @@
+-- Restricted operator warehouse diagnostic across ALL profiles and unowned history.
+-- Never use this output for a personal report, readiness decision or message.
 WITH ref AS (
   SELECT COALESCE(
     (SELECT max(date) FROM daily_summary),

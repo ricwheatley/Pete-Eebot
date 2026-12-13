@@ -6,10 +6,9 @@ from datetime import date
 from typing import Protocol
 
 from pete_e.application.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from pete_e.domain.auth import AuthenticatedPrincipal
+from pete_e.domain.auth import AuthenticatedPrincipal, GLOBAL_COMMAND_SCOPE
 from pete_e.domain.profile import (
     UserProfile,
-    merge_profile_with_fallback,
     profile_from_settings,
     validate_profile_slug,
 )
@@ -35,6 +34,9 @@ class ProfileRepository(Protocol):
         ...
 
     def get_profile_by_slug(self, slug: str) -> UserProfile | None:
+        ...
+
+    def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
         ...
 
     def get_default_profile_for_user(self, user_id: int) -> UserProfile | None:
@@ -66,6 +68,14 @@ class ProfileService:
         *,
         principal: AuthenticatedPrincipal,
     ) -> UserProfile:
+        from dataclasses import replace
+        from pete_e.domain.command_target import current_target
+        command = current_target()
+        if command is not None:
+            profile = self.repository.get_profile_by_id(command.profile_id) if self.repository else None
+            if profile is None or not profile.is_active or (profile_slug and profile_slug != profile.slug):
+                raise self._profile_not_found()
+            return replace(profile, timezone=command.timezone_name)
         fallback = self.settings_profile
         slug = validate_profile_slug(profile_slug) if profile_slug else None
 
@@ -97,9 +107,8 @@ class ProfileService:
             self._audit_profile_access(principal, slug, outcome="denied")
             raise self._profile_not_found()
 
-        resolved = merge_profile_with_fallback(profile, fallback)
-        self._audit_profile_access(principal, slug, outcome="authorized", profile=resolved)
-        return resolved
+        self._audit_profile_access(principal, slug, outcome="authorized", profile=profile)
+        return profile
 
     def list_profiles(self, *, principal: AuthenticatedPrincipal) -> list[UserProfile]:
         fallback = self.settings_profile
@@ -113,7 +122,7 @@ class ProfileService:
             profiles = []
         if not profiles:
             return [fallback] if principal.can_read_all_profiles else []
-        return [merge_profile_with_fallback(profile, fallback) for profile in profiles]
+        return profiles
 
     def create_profile(
         self,
@@ -182,3 +191,15 @@ class ProfileService:
             level="INFO" if outcome == "authorized" else "WARNING",
             **fields,
         )
+
+
+def require_global_read(principal: AuthenticatedPrincipal) -> None:
+    """Authorize reports whose personal evidence has no profile boundary yet."""
+    if not principal.can_read_all_profiles:
+        raise ForbiddenError("Global read authority required.", code="global_read_required")
+
+
+def require_global_command(principal: AuthenticatedPrincipal) -> None:
+    """Gate installation-wide maintenance and reports without a profile boundary."""
+    if not (principal.is_owner or principal.has_scope(GLOBAL_COMMAND_SCOPE)):
+        raise ForbiddenError("Global command authority required.", code="global_command_required")

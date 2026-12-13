@@ -100,7 +100,14 @@ paths:
     post:
       operationId: log_nutrition_macros
       summary: Log approximate meal macros
-      description: Stores ChatGPT-estimated meal macros in Pete-Eebot. Do not send images or raw wger entities.
+      description: Stores ChatGPT-estimated meal macros for the authorized profile. Do not send images, profile IDs, or raw wger entities.
+      parameters:
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional profile slug. Omission uses the principal-aware default; missing and unassigned profiles are indistinguishable.
       requestBody:
         required: true
         content:
@@ -118,6 +125,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ProfileNotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /nutrition/log-macros/{log_id}:
     patch:
       operationId: update_nutrition_log
@@ -129,6 +140,12 @@ paths:
           schema:
             type: integer
             minimum: 1
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional profile slug. A log ID is only a locator and must belong to this authorized profile/default legacy scope.
       requestBody:
         required: true
         content:
@@ -147,7 +164,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/NutritionNotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /nutrition/daily-summary:
     get:
       operationId: get_nutrition_daily_summary
@@ -160,6 +179,12 @@ paths:
             type: string
             format: date
           description: Local date in YYYY-MM-DD format.
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional profile slug. Omission uses the principal-aware default.
       responses:
         "200":
           description: Daily nutrition summary from approximate macro logs.
@@ -171,6 +196,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ProfileNotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /goal_state:
     get:
       operationId: get_goal_state
@@ -205,6 +234,12 @@ paths:
             type: string
             format: date
           description: Date in YYYY-MM-DD format.
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Authorized profile slug; omitted selection is principal-aware.
       responses:
         "200":
           description: Active plan context for the requested date.
@@ -216,6 +251,45 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ProfileNotFound"
+  /plan_decision_trace:
+    get:
+      operationId: get_plan_decision_trace
+      summary: Get one authorized plan week's decision trace
+      description: Resolves the requested or principal-aware default profile, then authorizes the explicit plan ID from persisted ownership. Knowing a plan ID does not grant access. Missing and wrong-profile plans are intentionally indistinguishable.
+      parameters:
+        - name: plan_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: week_number
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Authorized profile slug; omitted selection is principal-aware.
+      responses:
+        "200":
+          description: Decision trace for the authorized plan week. A plan without trace data returns an empty trace array.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanDecisionTrace"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/PlanReadNotFound"
   /user_notes:
     get:
       operationId: get_user_notes
@@ -261,6 +335,24 @@ components:
             $ref: "#/components/schemas/Error"
     ProfileNotFound:
       description: The profile is missing or is not assigned to the browser principal. These cases are intentionally indistinguishable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NutritionNotFound:
+      description: The selected profile is missing or unassigned, or the nutrition log is missing or outside that profile's owned/default legacy scope. These cases are intentionally indistinguishable within their public error code.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: Profile-aware persistence is unavailable; the operation fails closed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PlanReadNotFound:
+      description: The selected profile is unavailable, or the plan is missing or unauthorized. Missing and unauthorized resources are intentionally indistinguishable within their error code.
       content:
         application/json:
           schema:
@@ -661,6 +753,20 @@ components:
           type: boolean
         data_quality:
           type: string
+    PlanDecisionTrace:
+      type: object
+      additionalProperties: false
+      required: [plan_id, week_number, trace]
+      properties:
+        plan_id:
+          type: integer
+        week_number:
+          type: integer
+        trace:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     UserNotes:
       type: object
       additionalProperties: true

@@ -48,7 +48,8 @@ class CatalogSyncService:
         wger_client_factory: Callable[[], WgerClient] | None = None,
     ) -> None:
         self._dal_factory = dal_factory or PostgresDal
-        self._wger_client_factory = wger_client_factory or WgerClient
+        from pete_e.application.provider_connections import bound_client
+        self._wger_client_factory = wger_client_factory or (lambda: bound_client("wger"))
         """Initialize this object."""
 
     def run(self) -> None:
@@ -92,6 +93,7 @@ class CatalogSyncService:
             dal.upsert_wger_equipment(equipment)
             dal.upsert_wger_muscles(muscles)
             dal.upsert_wger_exercises_and_relations(processed_exercises)
+            dal.seed_exercise_performance_metadata()
 
             dal.seed_main_lifts(schedule_rules.MAIN_LIFT_IDS)
             dal.seed_default_exercise_programming_metadata(

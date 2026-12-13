@@ -17,6 +17,7 @@ from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_logging import session_fingerprint
 from pete_e.client_identity import client_identity
 from pete_e.application.api_services import MetricsService, PlanService, StatusService
+from pete_e.application.composition import provide_metrics_service
 from pete_e.application import alerts
 from pete_e.application.concurrency_guard import OperationInProgress, high_risk_operation_guard
 from pete_e.application.jobs import ApplicationJobService
@@ -24,7 +25,11 @@ from pete_e.application.github_deploy_webhook import GitHubDeliveryLedger
 from pete_e.application.message_preview import MessagePreviewService
 from pete_e.application.morning_report import MorningReportOperation
 from pete_e.application.nutrition_service import NutritionService
-from pete_e.application.profile_service import ProfileService
+from pete_e.application.profile_service import (
+    ProfileService,
+    require_global_read as require_global_read,
+    require_global_command as require_global_command,
+)
 from pete_e.application.user_service import UserService, normalize_login
 from pete_e.config import get_env, settings
 from pete_e.domain.auth import (
@@ -35,7 +40,8 @@ from pete_e.domain.auth import (
     ROLE_READ_ONLY,
     RoleName,
     normalize_role,
-    trusted_profile_reader,
+    PROFILE_READ_ALL_SCOPE,
+    GLOBAL_COMMAND_SCOPE,
 )
 from pete_e.infrastructure import log_utils
 from pete_e.logging_setup import bind_log_context, reset_log_context
@@ -312,7 +318,10 @@ def get_dal() -> PostgresDal:
 def get_metrics_service() -> MetricsService:
     global _metrics_service
     if _metrics_service is None:
-        _metrics_service = MetricsService(get_dal(), profile_service=get_profile_service())
+        _metrics_service = provide_metrics_service(
+            dal=get_dal(),
+            profile_service=get_profile_service(),
+        )
     return _metrics_service
 
 
@@ -366,6 +375,32 @@ def get_job_service() -> ApplicationJobService:
                     recovery_interval_seconds=settings.PETEEEBOT_JOB_RECOVERY_SECONDS,
                 )
     return _job_service
+
+
+def prepare_profile_command(request, operation, parameters, payload=None):
+    from pete_e.application.profile_commands import prepare_command
+    principal = request.state.auth_principal
+    from pete_e.application.exceptions import BadRequestError
+    values = payload or {}
+    slug = values.get("profile", request.query_params.get("profile"))
+    key = values.get("request_key", request.headers.get("Idempotency-Key"))
+    profile_id = values.get("profile_id")
+    if (("profile" in values or slug is not None) and (not isinstance(slug, str) or not slug.strip())) or (
+        "profile_id" in values and (type(profile_id) is not int or profile_id < 1)
+    ) or ("profile" in values and request.query_params.get("profile", slug) != slug):
+        raise BadRequestError("Invalid profile selection", code="invalid_profile")
+    if (("request_key" in values or key is not None) and (not isinstance(key, str) or not key)) or (
+        "request_key" in values and request.headers.get("Idempotency-Key", key) != key
+    ):
+        raise BadRequestError("Invalid command identity", code="invalid_command_identity")
+    target = prepare_command(
+        principal=principal, operation=operation, parameters=parameters,
+        profile_slug=slug,
+        profile_id=profile_id,
+        request_key=key,
+    )
+    request.state.command_target = target
+    return target
 
 
 def get_morning_report_operation() -> MorningReportOperation:
@@ -551,7 +586,10 @@ def validate_api_key(
         if not _is_machine_api_key_path(request):
             raise HTTPException(status_code=403, detail="API key is not accepted for this endpoint")
         if hmac.compare_digest(key, configured_api_key()):
-            principal = trusted_profile_reader("primary-api-key", auth_scheme="api_key")
+            principal = AuthenticatedPrincipal.for_machine(
+                "primary-api-key", auth_scheme="api_key",
+                scopes=(PROFILE_READ_ALL_SCOPE, GLOBAL_COMMAND_SCOPE),
+            )
             mark_authenticated_request(request, principal)
             return principal
         raise HTTPException(status_code=401, detail="Invalid or missing API key")

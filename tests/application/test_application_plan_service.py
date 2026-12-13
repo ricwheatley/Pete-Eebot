@@ -22,6 +22,7 @@ class StubDal:
         self._active_raises = active_raises
         self._fallback_raises = fallback_raises
         self.requested_start: Optional[date] = None
+        self.requested_profile: Optional[int] = None
         """Initialize this object."""
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
@@ -36,6 +37,13 @@ class StubDal:
             raise RuntimeError("boom")
         return self._fallback_plan
         """Perform find plan by start date."""
+
+    def get_active_plan_for_profile(
+        self,
+        profile_id: int,
+    ) -> Optional[Dict[str, Any]]:
+        self.requested_profile = profile_id
+        return self._active_plan
     """Represent StubDal."""
 
 
@@ -79,3 +87,17 @@ def test_raises_data_access_error_when_dal_fails() -> None:
     with pytest.raises(DataAccessError):
         service.get_plan_context(date(2024, 8, 5))
     """Perform test raises data access error when dal fails."""
+
+
+def test_profile_context_is_exact_and_never_uses_start_date_fallback() -> None:
+    start = date(2024, 8, 5)
+    dal = StubDal(
+        active_plan={"id": 41_012, "start_date": start, "profile_id": 41},
+        fallback_plan={"id": 77_012, "start_date": start, "profile_id": 77},
+    )
+
+    context = ApplicationPlanService(dal).get_plan_context_for_profile(41, start)
+
+    assert context == PlanContext(plan_id=41_012, start_date=start)
+    assert dal.requested_profile == 41
+    assert dal.requested_start is None

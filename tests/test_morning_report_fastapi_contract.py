@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.profile_command_support import isolated_command_targets  # noqa: F401
+
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable
@@ -97,7 +99,7 @@ class _Harness:
         self.events: list[tuple[str, Any]] = []
         self.audit_events: list[dict[str, Any]] = []
         self.job_service = _JobService(self.events)
-        self.user_service = _UserService(_user(ROLE_OPERATOR))
+        self.user_service = _UserService(_user(ROLE_OWNER))
         self.job_ids: list[tuple[str, str]] = []
         self.outcome: _Result | Exception | Callable[[date | None, bool], Any] = (
             lambda target_date, send: _Result(
@@ -209,7 +211,7 @@ class _Harness:
 
         self.monkeypatch.setattr(self.job_service, "run_callback", _raise)
 
-    def authorize(self, client: TestClient, role: str = ROLE_OPERATOR) -> str:
+    def authorize(self, client: TestClient, role: str = ROLE_OWNER) -> str:
         self.user_service.user = _user(role)
         csrf = dependencies.generate_csrf_token(SESSION_TOKEN)
         client.cookies.set(dependencies.session_cookie_name(), SESSION_TOKEN)
@@ -262,7 +264,7 @@ def _error(
 
 
 @pytest.mark.parametrize("role", [ROLE_OPERATOR, ROLE_OWNER])
-def test_preview_authenticated_operator_and_owner_success(
+def test_preview_authenticated_global_authority_policy(
     harness: _Harness,
     client: TestClient,
     role: str,
@@ -275,6 +277,11 @@ def test_preview_authenticated_operator_and_owner_success(
         payload={"target_date": "2026-08-23"},
         csrf=csrf,
     )
+
+    if role == ROLE_OPERATOR:
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
+        return
 
     assert response.status_code == 200
     assert response.json() == {
@@ -294,7 +301,7 @@ def test_preview_authenticated_operator_and_owner_success(
 
 
 @pytest.mark.parametrize("role", [ROLE_OPERATOR, ROLE_OWNER])
-def test_confirmed_send_authenticated_operator_and_owner_success(
+def test_confirmed_send_authenticated_global_authority_policy(
     harness: _Harness,
     client: TestClient,
     role: str,
@@ -315,6 +322,11 @@ def test_confirmed_send_authenticated_operator_and_owner_success(
         },
         csrf=csrf,
     )
+
+    if role == ROLE_OPERATOR:
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "profile_not_found"
+        return
 
     assert response.status_code == 200
     assert response.json() == {
@@ -865,7 +877,7 @@ def test_callback_arguments_timing_audits_ids_and_response_are_exact(
     call = harness.job_service.run_calls[0]
     assert call["job_id"] == "morning_report_send-job-1"
     assert call["operation"] == "morning_report_send"
-    assert call["requester"] == _user(ROLE_OPERATOR)
+    assert call["requester"] == _user(ROLE_OWNER)
     assert call["request_id"] == "corr-inbound"
     assert call["correlation_id"] == "corr-inbound"
     assert call["request_summary"] == {"target_date": "2026-08-23", "send": True}

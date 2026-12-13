@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pete_e.application.orchestrator import Orchestrator
+from pete_e.domain.profile import UserProfile
 from pete_e.infrastructure.telegram_client import TelegramClient
 from tests.di_utils import build_stub_container
 
@@ -33,9 +34,37 @@ class _SummaryDal:
     def get_nutrition_daily_summary(self, target_date: date):
         return {"meals_logged": 0}
 
+    def get_nutrition_daily_summary_for_profile(
+        self,
+        profile_id: int | None,
+        target_date: date,
+    ):
+        return self.get_nutrition_daily_summary(target_date)
+
     def get_historical_data(self, start_date: date, end_date: date):  # pragma: no cover - used in tests
         return []
         """Perform get historical data."""
+
+    def get_health_history_for_profile(self, profile_id, start_date, end_date, **kwargs):
+        self.overview_requests.append(end_date)
+        historical = self.get_historical_data(start_date, end_date)
+        if historical:
+            return historical
+        field_names = {
+            "weight": "weight_kg",
+            "resting_heart_rate": "hr_resting",
+            "strength_volume": "strength_volume_kg",
+        }
+        current: dict[str, object] = {"date": end_date}
+        previous: dict[str, object] = {"date": end_date - timedelta(days=1)}
+        for overview in self.overview_rows:
+            field = field_names.get(
+                str(overview.get("metric_name")),
+                str(overview.get("metric_name")),
+            )
+            current[field] = overview.get("yesterday_value")
+            previous[field] = overview.get("day_before_value")
+        return [previous, current]
     """Represent SummaryDal."""
 
 
@@ -98,6 +127,15 @@ class _RunGuidanceDal(_SummaryDal):
             for idx, distance in enumerate([5.0, 4.0, 3.0])
         ]
         """Perform get recent running workouts."""
+
+    def get_recent_running_workouts_for_profile(
+        self,
+        profile_id: int | None,
+        *,
+        days: int,
+        end_date: date,
+    ):
+        return self.get_recent_running_workouts(days=days, end_date=end_date)
 
     def get_active_plan(self):
         return {
@@ -182,11 +220,13 @@ def _orchestrator_for(
         export_service=export_service or SimpleNamespace(export_plan_week=lambda **_: {}),
         extra_overrides={TelegramClient: lambda _c: telegram_client or _StubTelegram()},
     )
-    return Orchestrator(
+    orchestrator = Orchestrator(
         container=container,
         narrative_builder=narrative_builder,
         voice_service=voice_service,
     )
+    orchestrator._build_daily_supplemental_lines = lambda target, **kwargs: []
+    return orchestrator
     """Perform orchestrator for."""
 
 
@@ -206,7 +246,7 @@ def test_get_daily_summary_uses_builder():
     result = orch.get_daily_summary(target_date=date(2024, 5, 2))
 
     assert result == "rendered-narrative"
-    assert dal.overview_requests == [date(2024, 5, 2)]
+    assert dal.overview_requests == [date(2024, 5, 2), date(2024, 5, 1)]
     assert builder.calls and "metrics" in builder.calls[0]
     """Perform test get daily summary uses builder."""
 
@@ -316,6 +356,108 @@ def test_get_daily_summary_does_not_label_strength_plan_as_run_adjustment():
     assert "I've sent the updates to Wger for you." in result
     assert export_service.calls[0]["daily_adjustment"].adjust_strength is True
     """Perform test get daily summary does not label strength plan as run adjustment."""
+
+
+def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    action_date = date(2026, 9, 7)
+
+    class OwnedPlanDal(_RunGuidanceDal):
+        def __init__(self) -> None:
+            super().__init__([], action_date=action_date)
+            self.health_profile_ids: list[int | None] = []
+            self.running_profile_ids: list[int | None] = []
+
+        def get_active_plan(self):
+            return {
+                "id": 700,
+                "profile_id": 41,
+                "start_date": action_date,
+                "weeks": 4,
+                "is_active": True,
+            }
+
+        def get_health_history_for_profile(
+            self,
+            profile_id,
+            start_date,
+            end_date,
+            **kwargs,
+        ):
+            self.health_profile_ids.append(profile_id)
+            return [
+                {
+                    "date": end_date,
+                    "hr_resting": 50.0,
+                    "health_owner": profile_id,
+                }
+            ]
+
+        def get_historical_data(self, start_date, end_date):  # pragma: no cover
+            raise AssertionError("morning readiness must not query global health")
+
+        def get_recent_running_workouts_for_profile(
+            self,
+            profile_id: int | None,
+            *,
+            days: int,
+            end_date: date,
+        ):
+            self.running_profile_ids.append(profile_id)
+            return [
+                {
+                    "workout_date": end_date,
+                    "total_distance_km": 8.0,
+                    "running_owner": profile_id,
+                }
+            ]
+
+        def get_recent_running_workouts(self, **_kwargs):  # pragma: no cover
+            raise AssertionError("morning readiness must not query global running")
+
+    class ProfileRepository:
+        def get_profile_by_id(self, profile_id: int) -> UserProfile | None:
+            if profile_id != 41:
+                return None
+            return UserProfile(
+                id=41,
+                slug="plan-owner",
+                display_name="Plan owner",
+                is_default=False,
+            )
+
+    captured: dict[str, object] = {}
+
+    def capture_adjustment(**kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(
+        "pete_e.application.orchestrator.build_morning_training_adjustment",
+        capture_adjustment,
+    )
+    dal = OwnedPlanDal()
+    orchestrator = object.__new__(Orchestrator)
+    orchestrator.dal = dal
+    orchestrator.profile_service = SimpleNamespace(repository=ProfileRepository())
+
+    result = orchestrator._build_morning_training_guidance(
+        report_date=action_date,
+        action_date=action_date,
+        resolved_profile=UserProfile(
+            id=99,
+            slug="new-default",
+            display_name="New default",
+            is_default=True,
+        ),
+    )
+
+    assert result is None
+    assert dal.health_profile_ids == [41]
+    assert dal.running_profile_ids == [41]
+    assert captured["health_metrics"][0]["health_owner"] == 41  # type: ignore[index]
+    assert captured["recent_runs"][0]["running_owner"] == 41  # type: ignore[index]
 
 
 @pytest.mark.parametrize(
