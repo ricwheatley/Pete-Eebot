@@ -20,7 +20,6 @@ PROFILE_OPERATIONS = frozenset(
         "plan",
         "lets_begin",
         "sunday_review",
-        "wger_week_replace",
         "message_preview",
         "message_resend",
         "morning_report_preview",
@@ -32,9 +31,7 @@ PROFILE_OPERATIONS = frozenset(
         "morning-report",
         "lets-begin",
         "withings-sync",
-        "wger-sync",
         "ingest-apple",
-        "repair-plan-targets",
     }
 )
 

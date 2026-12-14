@@ -82,6 +82,20 @@ class Settings(BaseSettings):
         except ValidationError as exc:
             raise _validation_error_without_inputs(exc) from None
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_retired_dotenv_keys(cls, values: Any) -> Any:
+        # Existing hosts can upgrade before operators clean the shared dotenv.
+        retired = {
+            "wger_api_key", "wger_base_url", "wger_username", "wger_password",
+            "wger_dry_run", "wger_force_overwrite", "wger_export_debug",
+            "wger_blaze_mode", "wger_routine_prefix", "wger_timeout",
+            "wger_max_retries", "wger_backoff_base", "wger_expand_stretch_routines",
+        }
+        if isinstance(values, dict):
+            return {k: v for k, v in values.items() if k.lower() not in retired}
+        return values
+
     # --- CORE APP SETTINGS ---
     PROJECT_ROOT: Path = Path(__file__).resolve().parents[3]
     PETEEEBOT_ENV_FILE: Path | None = None
@@ -110,10 +124,6 @@ class Settings(BaseSettings):
     WITHINGS_REFRESH_TOKEN: SecretStr
     WITHINGS_TOKEN_FILE: Path | None = None
     PETEEEBOT_CONNECTION_SECRETS_DIR: Path = Path.home() / ".config" / "pete_eebot" / "connections"
-    WGER_API_KEY: SecretStr
-    WGER_BASE_URL: str = "https://wger.de/api/v2"
-    WGER_USERNAME: str | None = None
-    WGER_PASSWORD: SecretStr | None = None
 
     # --- DROPBOX (from environment) ---
     DROPBOX_HEALTH_METRICS_DIR: str
@@ -230,16 +240,6 @@ class Settings(BaseSettings):
     RUNNING_TARGET_TIME: str | None = None
     RUNNING_WEIGHT_LOSS_TARGET_KG: float | None = 22.0
 
-    # --- WGER EXPORT CONTROLS ---
-    WGER_DRY_RUN: bool = False
-    WGER_FORCE_OVERWRITE: bool = False
-    WGER_EXPORT_DEBUG: bool = False
-    WGER_BLAZE_MODE: str = "exercise"
-    WGER_ROUTINE_PREFIX: str | None = None
-    WGER_TIMEOUT: float = 30.0
-    WGER_MAX_RETRIES: int = 3
-    WGER_BACKOFF_BASE: float = 1.0
-    WGER_EXPAND_STRETCH_ROUTINES: bool = False
     PETEEEBOT_PLANNER_FEATURE_FLAGS: str = ""
 
     @model_validator(mode="after")

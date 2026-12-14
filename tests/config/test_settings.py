@@ -45,7 +45,6 @@ def base_application_data() -> dict[str, object]:
         "WITHINGS_CLIENT_SECRET": "sanitized-withings-client-secret",
         "WITHINGS_REDIRECT_URI": "https://example.invalid/redirect",
         "WITHINGS_REFRESH_TOKEN": "sanitized-withings-refresh-token",
-        "WGER_API_KEY": "sanitized-wger-api-key",
         "DROPBOX_HEALTH_METRICS_DIR": "health",
         "DROPBOX_WORKOUTS_DIR": "workouts",
         "DROPBOX_APP_KEY": "sanitized-dropbox-app-key",
@@ -197,7 +196,6 @@ def test_initializer_process_env_dotenv_and_default_precedence(
     assert conninfo_to_dict(_database_url(process_settings))["host"] == "process-host"
     assert initializer_settings.ENVIRONMENT == "initializer"
     assert conninfo_to_dict(_database_url(initializer_settings))["host"] == "init-host"
-    assert process_settings.WGER_BASE_URL == "https://wger.de/api/v2"
 
 
 def test_process_component_override_cannot_silently_conflict_with_dotenv_url(
@@ -597,3 +595,13 @@ def test_planner_feature_flag_setting_is_accepted(base_settings_data: dict[str, 
     assert settings_value.PETEEEBOT_PLANNER_FEATURE_FLAGS == (
         "experimental_relaxed_session_spacing=true"
     )
+
+
+def test_upgrade_ignores_retired_dotenv_only(tmp_path, base_settings_data):
+    env = tmp_path / ".env"
+    env.write_text("WGER_API_KEY=retired\nWGER_FORCE_OVERWRITE=true\n")
+    settings = Settings(_env_file=env, **base_settings_data)
+    assert not any(key.lower().startswith("wger") for key in settings.model_dump())
+    env.write_text("UNEXPECTED_SETTING=true\n")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=env, **base_settings_data)

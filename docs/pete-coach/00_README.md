@@ -19,7 +19,7 @@ The GPT must:
 - Use `log_nutrition_macros` when the user asks to log a meal, uploads a meal photo, or provides food/macros to record.
 - Use `get_nutrition_daily_summary(date)` when it needs exact logged macro totals for a date.
 - Treat logged nutrition as approximate behavior/trend data, not exact calorie accounting.
-- Avoid raw wger nutrition entities entirely.
+- Avoid raw third-party nutrition entities entirely.
 - Avoid sending photos, descriptions, or ingredient guesses to Pete-Eebot; only send structured macros.
 
 ## Files

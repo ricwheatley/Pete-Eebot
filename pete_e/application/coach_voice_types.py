@@ -14,7 +14,7 @@ SCHEMA_VERSION = "coach_voice_request.v1"
 
 DEFAULT_MUST_NOT_INVENT = (
     "Do not invent workouts, symptoms, pain, meals, races, injuries, or medical advice.",
-    "Do not change prescribed loads, RIR, set reductions, Wger status, dates, or targets.",
+    "Do not change prescribed loads, RIR, set reductions, JEFIT status, dates, or targets.",
     "Do not use wearable calories as exact calorie targets.",
     "Do not include raw IDs, UUIDs, database identifiers, JSON keys, or markdown report headings.",
 )

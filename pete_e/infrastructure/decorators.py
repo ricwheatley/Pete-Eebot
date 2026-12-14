@@ -26,8 +26,6 @@ def retry_on_network_error(
         when the request should be retried.
     exception_types:
         Iterable of exception types that should be intercepted by the decorator.
-        This is typically a tuple containing an API-specific error (e.g.
-        :class:`~pete_e.infrastructure.wger_client.WgerError`).
     """
 
     exception_tuple: Tuple[Type[BaseException], ...] = tuple(exception_types)

@@ -94,7 +94,7 @@ class ReadinessSummary:
 
 @dataclass(frozen=True)
 class ValidationDecision:
-    """Outcome of plan validation ahead of Wger export or calibration."""
+    """Outcome of plan validation before calibration."""
 
     needs_backoff: bool
     should_apply: bool

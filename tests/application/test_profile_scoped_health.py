@@ -272,3 +272,19 @@ def test_daily_strength_wrong_owner_preserves_health_only():
     assert row["weight_kg"] == 80
     assert row["strength_status"] == "unavailable"
     assert row["strength_volume_kg"] is None
+
+
+def test_missing_training_does_not_change_historical_body_age(monkeypatch):
+    from pete_e.application.profile_workouts import ProfileWorkoutReader
+
+    def history():
+        return ProfileHealthReader(_HealthDal(), _profile(), target_date=TARGET).get_historical_data(
+            TARGET - timedelta(days=6), TARGET
+        )
+
+    before = history()
+    monkeypatch.setattr(ProfileWorkoutReader, "daily", lambda self: [])
+    after = history()
+    assert before[-1]["strength_volume_kg"] and not after[-1].get("strength_volume_kg")
+    assert before[-1]["body_age_years"] is not None
+    assert [r.get("body_age_years") for r in before] == [r.get("body_age_years") for r in after]

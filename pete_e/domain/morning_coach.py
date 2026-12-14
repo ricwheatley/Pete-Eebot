@@ -26,8 +26,8 @@ _WEIGHT_MULTIPLIER_BY_SEVERITY = {
 
 
 @dataclass(frozen=True)
-class DailyWgerAdjustment:
-    """A scoped payload adjustment for today's exported wger session."""
+class DailyTrainingAdjustment:
+    """A scoped payload adjustment for today's session."""
 
     day_of_week: int
     severity: str
@@ -41,13 +41,13 @@ class DailyWgerAdjustment:
 
 @dataclass(frozen=True)
 class MorningTrainingAdjustment:
-    """Coaching text plus optional wger update instructions."""
+    """Coaching text plus optional training guidance."""
 
     message: str | None
     should_adjust: bool
     severity: str
     reasons: tuple[str, ...] = ()
-    wger_adjustment: DailyWgerAdjustment | None = None
+    training_adjustment: DailyTrainingAdjustment | None = None
     validation_decision: ValidationDecision | None = None
 
 
@@ -71,7 +71,7 @@ def build_morning_training_adjustment(
     action_date: date,
     plan_rows: Iterable[Mapping[str, Any]] | None,
 ) -> MorningTrainingAdjustment | None:
-    """Return session-specific morning coaching and any wger payload adjustment."""
+    """Return session-specific morning coaching and any training adjustment."""
 
     items = _normalise_plan_items(plan_rows, default_day=action_date.isoweekday())
     recovery = _assess_recovery(health_metrics, action_date=action_date)
@@ -104,7 +104,7 @@ def build_morning_training_adjustment(
     set_multiplier = float(recovery.set_multiplier if recovery else 1.0)
     rir_increment = int(recovery.rir_increment if recovery else 0)
     weight_multiplier = _WEIGHT_MULTIPLIER_BY_SEVERITY.get(severity, 1.0)
-    wger_adjustment = DailyWgerAdjustment(
+    training_adjustment = DailyTrainingAdjustment(
         day_of_week=action_date.isoweekday(),
         severity=severity,
         weight_multiplier=weight_multiplier,
@@ -116,7 +116,7 @@ def build_morning_training_adjustment(
     )
 
     validation_decision = _validation_decision_from_adjustment(
-        wger_adjustment,
+        training_adjustment,
         recovery=recovery,
     )
     return MorningTrainingAdjustment(
@@ -124,12 +124,12 @@ def build_morning_training_adjustment(
             items,
             strength=strength,
             runs=runs,
-            adjustment=wger_adjustment,
+            adjustment=training_adjustment,
         ),
         should_adjust=True,
         severity=severity,
         reasons=tuple(reasons),
-        wger_adjustment=wger_adjustment,
+        training_adjustment=training_adjustment,
         validation_decision=validation_decision,
     )
 
@@ -224,7 +224,7 @@ def _build_backoff_message(
     *,
     strength: Sequence[_PlanItem],
     runs: Sequence[_PlanItem],
-    adjustment: DailyWgerAdjustment,
+    adjustment: DailyTrainingAdjustment,
 ) -> str:
     parts: list[str] = []
 
@@ -260,7 +260,7 @@ def _build_backoff_message(
 
 
 def _validation_decision_from_adjustment(
-    adjustment: DailyWgerAdjustment,
+    adjustment: DailyTrainingAdjustment,
     *,
     recovery: BackoffRecommendation | None,
 ) -> ValidationDecision:
@@ -285,7 +285,7 @@ def _validation_decision_from_adjustment(
         should_apply=False,
         explanation=(
             f"Daily morning adjustment, severity={adjustment.severity}; "
-            "scoped to today's Wger export."
+            "scoped to today's training advice."
         ),
         log_entries=[
             f"severity={adjustment.severity}",
@@ -380,7 +380,7 @@ def _load_change_summary(items: Sequence[_PlanItem], multiplier: float) -> str |
     return "; ".join(changes) or None
 
 
-def _effort_adjustment_text(adjustment: DailyWgerAdjustment) -> str:
+def _effort_adjustment_text(adjustment: DailyTrainingAdjustment) -> str:
     clauses: list[str] = []
     if adjustment.set_multiplier < 0.999:
         clauses.append(f"cap sets at {int(round(adjustment.set_multiplier * 100))}%")

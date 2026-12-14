@@ -108,7 +108,7 @@ Run a simple health check before scheduling cron jobs:
 pete status
 ```
 
-You should see a summary reporting on Postgres, Dropbox, Withings, Telegram, and wger connectivity. If the command is not found, confirm that the virtual environment is active and `~/.local/bin` is on your `$PATH`.
+You should see a summary reporting on Postgres, Dropbox, Withings, Telegram, and JEFIT connectivity. If the command is not found, confirm that the virtual environment is active and `~/.local/bin` is on your `$PATH`.
 
 ---
 

@@ -56,7 +56,7 @@ def test_lets_begin_seeds_strength_test_week_when_macrocycle_missing(cli_runner,
     assert orchestrator.closed is True
 
     assert "Starting new 13-week 5/3/1 macrocycle on 2024-05-06" in result.stdout
-    assert "Strength test week created and exported successfully!" in result.stdout
+    assert "Strength test week created locally!" in result.stdout
     assert "New macrocycle initialized successfully" in result.stdout
     assert any(
         level == "PLAN"
@@ -114,7 +114,7 @@ def test_lets_begin_defaults_to_next_monday(cli_runner, monkeypatch):
     assert orchestrator.closed is True
 
     assert "Starting new 13-week 5/3/1 macrocycle on 2024-05-13" in result.stdout
-    assert "Strength test week created and exported successfully!" in result.stdout
+    assert "Strength test week created locally!" in result.stdout
     assert "New macrocycle initialized successfully" in result.stdout
     assert any(
         level == "PLAN"

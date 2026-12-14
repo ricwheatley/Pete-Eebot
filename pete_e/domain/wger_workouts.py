@@ -1,4 +1,4 @@
-"""Domain contracts for importing performed workout sets from wger."""
+"""Retained workout evidence and reconciliation receipts."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Sequence
 from uuid import UUID
 
 from pete_e.domain.provider_connection import ProviderConnection
@@ -137,49 +137,6 @@ class WgerWorkoutIngestResult:
         )
 
 
-class WgerWorkoutIngestor(Protocol):
-    """Contract for reconciling a bounded wger workout-log window."""
-
-    def ingest(
-        self,
-        *,
-        start_date: date,
-        end_date: date,
-        dry_run: bool = False,
-    ) -> WgerWorkoutIngestResult:
-        """Fetch, validate, and optionally persist the inclusive date range."""
-
-
-class WgerWorkoutRepository(Protocol):
-    """Persistence operations needed by the wger workout ingestor."""
-
-    def get_exercise_performance_metadata(
-        self, exercise_ids: Sequence[int]
-    ) -> Mapping[int, Any]: ...
-
-    def validate_wger_exercise_ids(self, exercise_ids: Sequence[int]) -> None:
-        """Raise when any remote exercise is absent from the local catalogue."""
-
-    def reconcile_wger_logs(
-        self,
-        *,
-        start_date: date,
-        end_date: date,
-        workout_sets: Sequence[WgerWorkoutSet],
-        binding: ProviderConnection,
-        import_id: UUID,
-        omissions: Sequence[WgerWorkoutOmission],
-        raw_logs: Sequence[Mapping[str, Any]],
-        exercise_uuids: Mapping[int, UUID],
-    ) -> int:
-        """Atomically replace the supplied inclusive source window."""
-
-    def record_wger_import_failure(
-        self, *, binding: ProviderConnection, start_date: date, end_date: date
-    ) -> None:
-        """Retain unavailable coverage without deleting the last observations."""
-
-
 @dataclass(frozen=True)
 class WgerLiftEvidence:
     """Source-selected history and durable coverage, held under a source lease.
@@ -245,8 +202,6 @@ __all__ = [
     "WgerLiftEvidence",
     "WgerWorkoutImportSummary",
     "WgerWorkoutIngestResult",
-    "WgerWorkoutIngestor",
-    "WgerWorkoutRepository",
     "WgerWorkoutSet",
     "WgerWorkoutOmission",
     "WgerOutcomeOmissionReason",

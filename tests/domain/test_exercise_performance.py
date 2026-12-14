@@ -18,7 +18,6 @@ from pete_e.domain.prescription_validation import (
     PrescriptionValidationError,
     validate_performance_prescription,
     validate_plan_prescriptions,
-    validate_wger_payload_prescriptions,
 )
 
 
@@ -194,20 +193,3 @@ def test_legacy_plan_and_export_repetition_defaults_remain_compatible(load):
     )
     plan = Plan(weeks=[Week(1, workouts=[Workout(None, 1, exercise=exercise)])])
     validate_plan_prescriptions(plan)
-    validate_wger_payload_prescriptions(
-        {
-            "days": [
-                {
-                    "exercises": [
-                        {
-                            "exercise": 615,
-                            "exercise_name": exercise.name,
-                            "sets": 3,
-                            "reps": 10,
-                            "target_weight_kg": load,
-                        }
-                    ]
-                }
-            ]
-        }
-    )

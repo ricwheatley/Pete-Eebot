@@ -17,7 +17,7 @@ from pete_e.application.plan_generation_context import (
 )
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.services import PlanService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
@@ -33,7 +33,6 @@ from pete_e.config import settings
 from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
 from pete_e.domain.narrative_builder import NarrativeBuilder
-from pete_e.domain.wger_workouts import WgerWorkoutIngestor
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
 from pete_e.infrastructure.apple_health_ingestor import AppleHealthDropboxIngestor
@@ -47,8 +46,6 @@ from pete_e.infrastructure.strength_programme_repository import (
 from pete_e.infrastructure.telegram_client import TelegramClient
 from pete_e.infrastructure.telegram_notification_channel import TelegramNotificationChannel
 from pete_e.infrastructure.user_repository import PostgresUserRepository
-from pete_e.infrastructure.wger_client import WgerClient
-from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
 from pete_e.infrastructure.withings_client import WithingsClient
 
 if TYPE_CHECKING:
@@ -57,11 +54,6 @@ if TYPE_CHECKING:
 
 def provide_postgres_dal() -> PostgresDal:
     return PostgresDal()
-
-
-def provide_wger_client(*, profile_id=None, connection_id=None, timeout=None) -> WgerClient:
-    from pete_e.application.provider_connections import bound_client
-    return bound_client("wger", profile_id=profile_id, connection_id=connection_id, timeout=timeout)
 
 
 def provide_apple_dropbox_client(*, profile_id=None, connection_id=None, request_timeout=None) -> AppleDropboxClient:
@@ -233,35 +225,11 @@ def provide_profile_service(*, dal: object) -> ProfileService:
     )
 
 
-def provide_wger_export_service(
-    *,
-    dal: PostgresDal,
-    wger_client: WgerClient,
-    validation_service: ValidationService | None = None,
-) -> WgerExportService:
-    return WgerExportService(
-        dal=dal,
-        validation_service=validation_service or provide_validation_service(dal=dal),
-    )
-
-
-def provide_wger_workout_ingestor(
-    *,
-    repository: PostgresDal,
-    wger_client: WgerClient,
-) -> WgerWorkoutIngestor:
-    return WgerWorkoutLogIngestor(
-        repository=repository,
-        client=wger_client,
-    )
-
-
 def provide_daily_sync_service(
     *,
     repository: PostgresDal,
     withings_source: WithingsClient,
     apple_ingestor: AppleHealthIngestor,
-    wger_ingestor: WgerWorkoutIngestor,
     profile_service: ProfileService | None = None,
     offline_jefit_import=None,
 ) -> DailySyncService:
@@ -269,7 +237,6 @@ def provide_daily_sync_service(
         repository=repository,
         withings_source=withings_source,
         apple_ingestor=apple_ingestor,
-        wger_ingestor=wger_ingestor,
         offline_jefit_import=offline_jefit_import,
         profile_service=profile_service or provide_profile_service(dal=repository),
     )
@@ -318,6 +285,11 @@ def provide_weekly_plan_message_builder(
 ) -> WeeklyPlanMessageBuilder:
     """Compose the application weekly-plan port from legacy runtime collaborators."""
 
+    from pete_e.domain.command_target import current_target
+    from pete_e.application.weekly_plan_message import RoutineMessageBuilder
+    target=current_target()
+    if target and target.actor.get("workout_phase","").startswith("jefit:"):
+        return RoutineMessageBuilder(reader_source,target.profile_id)
     resolved_renderer = renderer if renderer is not None else provide_narrative_builder()
     return WeeklyPlanPresentationService(
         reader=select_legacy_weekly_plan_reader(reader_source),

@@ -226,7 +226,11 @@ class JefitReadiness:
                 target.actor.get("machine_client_id") == "jefit-daily"
                 and target.actor.get("auth_scheme") == "system"
                 and UUID(str(target.id))
-                == uuid5(grant["id"], target.local_date.isoformat())
+                == uuid5(
+                    grant["id"],
+                    ("routine:" if target.parameters.get("routine") else "")
+                    + target.local_date.isoformat(),
+                )
                 and (report or target.local_date == date_in_zone(source.timezone_name))
                 and daily_window(grant, target.local_date, fence)
                 == (
@@ -350,7 +354,7 @@ class JefitReadiness:
                  JOIN profile_command_targets t ON t.id=a.target_id
                  LEFT JOIN jefit_imports i ON i.target_id=a.target_id
                  WHERE a.connection_id=%s AND (r.target_id IS NULL OR
-                     (t.operation='jefit_capture' AND i.target_id IS NULL))""",
+                     (t.operation='jefit_capture' AND NOT (t.parameters ? 'routine') AND i.target_id IS NULL))""",
                     (source.id,),
                 ).fetchone()
             )
@@ -361,11 +365,7 @@ class JefitReadiness:
                 (row["start_date"], row["end_date"]) == (window.start, window.cutoff)
             )
         else:
-            require(
-                history
-                and row["start_date"] <= window.cutoff
-                and row["end_date"] >= window.start
-            )
+            require(history and row["end_date"] >= window.start)
         require(
             grant["switched"] <= row["observed_at"]
             and target.actor.get("workout_phase", "").startswith("capture:")
@@ -456,11 +456,57 @@ class JefitReadiness:
             with self.registry.lease(source) as conn:
                 row, grant = self._latest(conn, source, window, history=True)
                 if grant["overlap_days"] is not None:
-                    trees = conn.execute(
-                        "SELECT facts,omissions FROM jefit_sessions WHERE target_id=%s ORDER BY ordinal",
-                        (row["target_id"],),
-                    ).fetchall()
-                    return daily_history(source, window, row, trees)
+                    # The latest attempt gates freshness. Retain earlier closed days
+                    # from the same grant, replacing entire overlapping windows.
+                    from pete_e.domain.workout_evidence import SavedActivity
+                    from zoneinfo import ZoneInfo
+
+                    require(row["coverage"] in {"partial", "empty"})
+                    captures = (
+                        conn.cursor(row_factory=dict_row)
+                        .execute(
+                            """SELECT * FROM jefit_daily_reads WHERE grant_id=%s
+                        AND start_date<=%s AND end_date>=%s AND revision<=%s
+                        ORDER BY revision DESC""",
+                            (grant["id"], window.cutoff, window.start, row["revision"]),
+                        )
+                        .fetchall()
+                    )
+                    covered, sessions = set(), {}
+                    zone = ZoneInfo(window.timezone)
+                    for capture in captures:
+                        days = {
+                            capture["start_date"] + timedelta(days=n)
+                            for n in range(
+                                (capture["end_date"] - capture["start_date"]).days + 1
+                            )
+                        }
+                        if not days <= covered:
+                            trees = conn.execute(
+                                "SELECT facts,omissions FROM jefit_sessions WHERE target_id=%s ORDER BY ordinal",
+                                (capture["target_id"],),
+                            ).fetchall()
+                            activity = daily_history(source, window, capture, trees)
+                            if isinstance(activity, SavedActivity):
+                                for session in activity.saved:
+                                    if (
+                                        session.performed_at.astimezone(zone).date()
+                                        not in covered
+                                    ):
+                                        sessions.setdefault(
+                                            session.session_ref, session
+                                        )
+                        covered.update(days)
+                    return (
+                        SavedActivity(
+                            window,
+                            saved=tuple(
+                                sorted(sessions.values(), key=lambda w: w.performed_at)
+                            ),
+                        )
+                        if sessions
+                        else ObservedHistory(window)
+                    )
                 saved = conn.execute(
                     """SELECT s.saved_pairs FROM jefit_save_reviews s
                   JOIN auth_users u ON u.id::text=s.reviewer AND u.is_active

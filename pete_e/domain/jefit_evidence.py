@@ -91,6 +91,12 @@ def _children(row, name, issues):
 
 def _log(raw, session, issues):
     row = raw.copy()
+    # Expanded reads can include catalogue metadata. Keep only the verified
+    # reference and never ingest names or other display text as evidence.
+    if "exercise" in row:
+        detail = row.pop("exercise")
+        if not isinstance(detail, dict) or detail.get("id") != row.get("exercise_id"):
+            issues.add("identity_conflict")
     sets = _children(row, "log_sets", issues)
     result = _audit(row, LOG, issues, owner=session["user_id"])
     if any(

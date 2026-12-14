@@ -4,7 +4,7 @@ Main orchestrator for Pete-Eebot's core logic.
 Delegates tasks to specialized services for clarity and maintainability.
 """
 from __future__ import annotations
-from pete_e.domain.workout_switch import fenced, require_programming, switch_for
+from pete_e.domain.workout_switch import fenced, reporting_allowed, require_programming, switch_for
 from pete_e.domain.command_target import current_target, local_today
 
 from contextlib import nullcontext
@@ -17,7 +17,6 @@ from pete_e.application.exceptions import (
     ApplicationError,
     DataAccessError,
     PlanRolloverError,
-    ServiceUnavailableError,
 )
 from pete_e.application.composition import (
     provide_coach_voice_service,
@@ -37,7 +36,6 @@ from pete_e.application.daily_summary import (
 from pete_e.application.collaborator_contracts import (
     CycleContract,
     DataAccessContract,
-    ExportContract,
     MessagingContract,
     PlanGenerationContract,
     SyncContract,
@@ -49,7 +47,7 @@ from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_running import ProfileRunningReader
-from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.services import PlanService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
@@ -68,14 +66,12 @@ from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import DailySyncService
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
-from pete_e.domain.prescription_validation import PrescriptionValidationError
 from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.di_container import Container, get_container
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.telegram_client import TelegramClient
-from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.utils.coercion import coerce_decimal_to_float
 
 
@@ -131,7 +127,6 @@ class Orchestrator:
         narrative_builder: NarrativeBuilder | None = None,
         dal: DataAccessContract | None = None,
         plan_service: PlanGenerationContract | None = None,
-        export_service: ExportContract | None = None,
         daily_sync_service: SyncContract | None = None,
         voice_service: CoachVoiceService | None = None,
         weekly_plan_message_builder: WeeklyPlanMessageBuilder | None = None,
@@ -149,9 +144,7 @@ class Orchestrator:
             if dal is not None
             else self._resolve_profile_service(container)
         )
-        self.wger_client = None if fenced() else container.resolve(WgerClient)
         self.plan_service = plan_service or container.resolve(PlanService)
-        self.export_service = None if fenced() else export_service or container.resolve(WgerExportService)
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
         self.validation_service = validation_service or self._resolve_validation_service(container)
         self.cycle_service = cycle_service or self._resolve_cycle_service(container)
@@ -193,7 +186,6 @@ class Orchestrator:
         self.weekly_calibration_workflow = WeeklyCalibrationWorkflow(self.validation_service)
         self.cycle_rollover_workflow = CycleRolloverWorkflow(
             plan_service=self.plan_service,
-            export_service=self.export_service,
             hold_plan_generation_lock=self._hold_plan_generation_lock,
             strength_programme_service=self.strength_programme_service,
         )
@@ -286,10 +278,9 @@ class Orchestrator:
 
         if fenced():
             return WeeklyAutomationResult(
-                WeeklyCalibrationResult("Strength review disabled during source rehearsal"),
+                WeeklyCalibrationResult("Strength programming managed in JEFIT"),
                 None, False,
             )
-        self._sync_wger_before_weekly_review(review_anchor)
 
         strength_state = None
         if self.strength_programme_service is not None:
@@ -381,13 +372,6 @@ class Orchestrator:
                     review_anchor,
                     validation_decision=validation_decision,
                 )
-        else:
-            next_week_start = self._next_week_start(review_anchor)
-            self._export_active_week(
-                active_plan=active_plan,
-                week_start=next_week_start,
-                validation_decision=validation_decision,
-            )
 
         return WeeklyAutomationResult(
             calibration=calibration_result,
@@ -395,152 +379,6 @@ class Orchestrator:
             rollover_triggered=rollover_triggered
         )
 
-    def _sync_wger_before_weekly_review(self, review_anchor: date) -> None:
-        """Refresh the completed training week before calibration or rollover."""
-
-        start_date = review_anchor - timedelta(days=6)
-        sync = getattr(self.daily_sync_service, "run_wger_only", None)
-        if not callable(sync):
-            raise ServiceUnavailableError(
-                "Sunday review cannot continue because Wger-only sync is unavailable.",
-                code="weekly_wger_sync_unavailable",
-            )
-
-        log_utils.log_checkpoint(
-            checkpoint="weekly_wger_sync",
-            outcome="started",
-            correlation={
-                "workflow": "sunday_review",
-                "start_date": start_date.isoformat(),
-                "end_date": review_anchor.isoformat(),
-            },
-            summary={},
-        )
-        try:
-            result = sync(start_date=start_date, end_date=review_anchor)
-        except Exception as exc:
-            message = (
-                "Sunday review aborted because Wger workout sync failed for "
-                f"{start_date.isoformat()} through {review_anchor.isoformat()}: {exc}"
-            )
-            log_utils.error(message, "ERROR")
-            raise ServiceUnavailableError(
-                message,
-                code="weekly_wger_sync_failed",
-            ) from exc
-
-        if not bool(getattr(result, "success", False)):
-            failures = list(getattr(result, "failures", ()) or ())
-            message = (
-                "Sunday review aborted because Wger workout sync did not complete "
-                f"successfully for {start_date.isoformat()} through {review_anchor.isoformat()}"
-            )
-            if failures:
-                message += f" (failures: {', '.join(str(item) for item in failures)})"
-            log_utils.error(message, "ERROR")
-            raise ServiceUnavailableError(
-                message,
-                code="weekly_wger_sync_failed",
-            )
-
-        log_utils.log_checkpoint(
-            checkpoint="weekly_wger_sync",
-            outcome="completed",
-            correlation={
-                "workflow": "sunday_review",
-                "start_date": start_date.isoformat(),
-                "end_date": review_anchor.isoformat(),
-            },
-            summary={"statuses": dict(getattr(result, "statuses", {}) or {})},
-        )
-
-    def repair_active_plan_targets(
-        self,
-        reference_date: date | None = None,
-    ) -> Dict[str, Any]:
-        """Repair an active plan's missing targets and republish its effective week.
-
-        This is an explicit recovery operation. It checks repair eligibility
-        before refreshing Wger logs, which can invalidate assessment revisions.
-        """
-
-        require_programming()
-        run_date = reference_date or local_today(date.today)
-        active_plan = self._load_default_effective_active_plan()
-        if not active_plan:
-            raise PlanRolloverError(
-                "No active plan is available for target repair.",
-                code="active_plan_not_found",
-            )
-
-        plan_id = self._coerce_positive_int(active_plan.get("id"))
-        plan_weeks = self._coerce_positive_int(active_plan.get("weeks"))
-        plan_start = self._coerce_date(active_plan.get("start_date"))
-        if plan_id is None or plan_weeks is None or plan_start is None:
-            raise PlanRolloverError(
-                "The active plan metadata is incomplete; no repair was attempted.",
-                code="invalid_active_plan",
-            )
-
-        self.plan_service.check_target_repair_available(plan_id=plan_id)
-
-        sync_start = run_date - timedelta(days=13)
-        sync = getattr(self.daily_sync_service, "run_wger_only", None)
-        if not callable(sync):
-            raise ServiceUnavailableError(
-                "Plan repair cannot continue because Wger-only sync is unavailable.",
-                code="plan_repair_wger_sync_unavailable",
-            )
-        try:
-            sync_result = sync(start_date=sync_start, end_date=run_date)
-        except Exception as exc:
-            raise ServiceUnavailableError(
-                "Plan repair aborted because Wger workout sync failed.",
-                code="plan_repair_wger_sync_failed",
-            ) from exc
-        if not bool(getattr(sync_result, "success", False)):
-            raise ServiceUnavailableError(
-                "Plan repair aborted because Wger workout sync did not complete successfully.",
-                code="plan_repair_wger_sync_failed",
-            )
-
-        with self._hold_plan_generation_lock():
-            repair = self.plan_service.repair_missing_percentage_targets(
-                plan_id=plan_id,
-                weeks=plan_weeks,
-                recalibrate_training_maxes=True,
-            )
-
-            calculated_week = self._plan_week_index(plan_start, run_date)
-            if calculated_week is None:
-                calculated_week = 1
-            replacement: Dict[str, Any] | None = None
-            if calculated_week <= plan_weeks:
-                week_start = plan_start + timedelta(days=(calculated_week - 1) * 7)
-                replacement = self.export_service.replace_stored_plan_week(
-                    plan_id=plan_id,
-                    week_number=calculated_week,
-                    start_date=week_start,
-                )
-
-        outcome = {
-            **repair,
-            "wger_sync_start": sync_start,
-            "wger_sync_end": run_date,
-            "replacement": replacement,
-        }
-        log_utils.log_checkpoint(
-            checkpoint="active_plan_target_repair",
-            outcome="completed",
-            correlation={"workflow": "plan_repair", "plan_id": plan_id},
-            summary={
-                "workouts_updated": repair.get("workouts_updated", 0),
-                "replaced_week": calculated_week if replacement is not None else None,
-            },
-            tag="AUDIT",
-        )
-        return outcome
-        
     def run_daily_sync(self, days: int):
         """Orchestrates the daily sync of all data sources."""
         return self.daily_sync_workflow.run_daily_sync(days)
@@ -568,7 +406,7 @@ class Orchestrator:
         start_date: date,
         weeks: int = DEFAULT_PLAN_WEEKS,
     ) -> int:
-        """Create the next 4-week plan block and export week one."""
+        """Create the next 4-week plan block."""
 
         require_programming()
         validate_plan_weeks(weeks)
@@ -584,12 +422,6 @@ class Orchestrator:
                         generation_date=start_date
                     )
                 plan_id = self.plan_service.create_next_plan_for_cycle(start_date=start_date)
-                self.export_service.export_plan_week(
-                    plan_id=plan_id,
-                    week_number=1,
-                    start_date=start_date,
-                    force_overwrite=True,
-                )
             except ApplicationError:
                 raise
             except Exception as exc:  # pragma: no cover - defensive guard
@@ -602,7 +434,7 @@ class Orchestrator:
         return plan_id
 
     def generate_strength_test_week(self, start_date: date | None = None) -> bool:
-        """Create and export a one-week strength-test block."""
+        """Create a one-week strength-test block."""
 
         require_programming()
         if start_date is None:
@@ -615,20 +447,13 @@ class Orchestrator:
         with self._hold_plan_generation_lock():
             try:
                 if self.strength_programme_service is not None:
-                    stage_result = self.strength_programme_service.start_episode(
+                    self.strength_programme_service.start_episode(
                         start_date=start_date
                     )
-                    plan_id = stage_result.plan_id
                 else:
-                    plan_id = self.plan_service.create_and_persist_strength_test_week(
+                    self.plan_service.create_and_persist_strength_test_week(
                         start_date
                     )
-                self.export_service.export_plan_week(
-                    plan_id=plan_id,
-                    week_number=1,
-                    start_date=start_date,
-                    force_overwrite=True,
-                )
             except ApplicationError:
                 raise
             except Exception as exc:  # pragma: no cover - defensive guard
@@ -657,7 +482,7 @@ class Orchestrator:
     def build_daily_summary_message(self, target_date: date | None = None) -> str:
         """Return the Telegram-ready daily summary, using Ollama when enabled."""
 
-        if fenced():
+        if not reporting_allowed():
             return self.get_daily_summary(target_date)
         draft = self._build_daily_summary_draft(target_date=target_date)
         request = self._build_daily_voice_request(draft)
@@ -1038,7 +863,7 @@ class Orchestrator:
     def send_telegram_message(self, message: str) -> bool:
         """Proxy to the Telegram client while providing defensive logging."""
 
-        if fenced():
+        if not reporting_allowed():
             return False
         if not message or not message.strip():
             log_utils.warn("Skipping Telegram send because the message was empty.")
@@ -1069,10 +894,10 @@ class Orchestrator:
         if dal is None:
             return None
 
-        export_context = self._resolve_daily_export_context(action_date)
+        plan_context = self._resolve_daily_plan_context(action_date)
         owner_profile_id = (
-            export_context.get("profile_id")
-            if export_context is not None
+            plan_context.get("profile_id")
+            if plan_context is not None
             else (resolved_profile.id if resolved_profile is not None else None)
         )
         health_profile = self._resolve_plan_health_profile(
@@ -1113,7 +938,7 @@ class Orchestrator:
             )
             recent_runs = []
 
-        plan_rows = self._load_daily_plan_rows(action_date, export_context=export_context)
+        plan_rows = self._load_daily_plan_rows(action_date, plan_context=plan_context)
 
         adjustment = build_morning_training_adjustment(
             health_metrics=historical_rows,
@@ -1125,27 +950,6 @@ class Orchestrator:
             return None
 
         message = adjustment.message
-        if adjustment.should_adjust and adjustment.wger_adjustment is not None:
-            status = self._export_daily_wger_adjustment(
-                export_context=export_context,
-                adjustment=adjustment,
-            )
-            if status == "updated":
-                message = f"{message}\n\nI've sent the updates to Wger for you."
-            elif status == "no-adjustable-values":
-                message = (
-                    f"{message} Wger was left unchanged because today's session "
-                    "has no adjustable prescription values."
-                )
-            elif status == "invalid-prescription":
-                message = (
-                    f"{message} Wger was left unchanged because the stored plan "
-                    "is missing a required lift target; apply this manually today."
-                )
-            elif status == "unavailable":
-                message = f"{message} Wger update unavailable; apply this manually today."
-            else:
-                message = f"{message} Wger update failed; apply this manually today."
         return message
 
     def _resolve_plan_health_profile(
@@ -1180,18 +984,18 @@ class Orchestrator:
         self,
         action_date: date,
         *,
-        export_context: Dict[str, Any] | None,
+        plan_context: Dict[str, Any] | None,
     ) -> List[Dict[str, Any]]:
         """Load rich plan rows for today, falling back to the lightweight day view."""
 
-        if export_context is not None:
+        if plan_context is not None:
             loader = getattr(self.dal, "get_plan_week_rows", None)
             if callable(loader):
                 try:
                     rows = list(
                         loader(
-                            export_context["plan_id"],
-                            export_context["week_number"],
+                            plan_context["plan_id"],
+                            plan_context["week_number"],
                         )
                         or []
                     )
@@ -1209,8 +1013,8 @@ class Orchestrator:
 
         return list(self._load_plan_for_day(action_date))
 
-    def _resolve_daily_export_context(self, action_date: date) -> Dict[str, Any] | None:
-        """Resolve active plan details needed to refresh the current wger week."""
+    def _resolve_daily_plan_context(self, action_date: date) -> Dict[str, Any] | None:
+        """Resolve active plan details needed to read the stored week."""
 
         loader = getattr(
             self.dal,
@@ -1247,53 +1051,6 @@ class Orchestrator:
             "week_number": week_number,
             "week_start": plan_start + timedelta(days=(week_number - 1) * 7),
         }
-
-    def _export_daily_wger_adjustment(
-        self,
-        *,
-        export_context: Dict[str, Any] | None,
-        adjustment: Any,
-    ) -> str:
-        """Push today's scoped readiness adjustment into the current wger week."""
-
-        require_programming()
-        if export_context is None:
-            return "unavailable"
-        wger_adjustment = getattr(adjustment, "wger_adjustment", None)
-        validation_decision = getattr(adjustment, "validation_decision", None)
-        if wger_adjustment is None or validation_decision is None:
-            return "unavailable"
-
-        try:
-            result = self.export_service.export_plan_week(
-                plan_id=export_context["plan_id"],
-                week_number=export_context["week_number"],
-                start_date=export_context["week_start"],
-                force_overwrite=True,
-                validation_decision=validation_decision,
-                daily_adjustment=wger_adjustment,
-            )
-        except PrescriptionValidationError as exc:
-            log_utils.warn(f"Morning Wger update blocked by invalid prescription: {exc}")
-            return "invalid-prescription"
-        except TypeError as exc:
-            log_utils.warn(
-                "Morning Wger update could not be applied because the export service "
-                f"does not support daily adjustments: {exc}"
-            )
-            return "unavailable"
-        except Exception as exc:  # pragma: no cover - external API guard
-            log_utils.warn(f"Morning Wger update failed: {exc}")
-            return "failed"
-        if isinstance(result, dict) and result.get("status") == "skipped":
-            if result.get("reason") == "no-adjustable-values":
-                return "no-adjustable-values"
-            return "unavailable"
-        return "updated"
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
 
     def _build_trainer_context(self, target: date) -> Dict[str, Any]:
         """Construct contextual hints for the trainer narrative."""
@@ -1425,117 +1182,6 @@ class Orchestrator:
         if candidate <= reference_date:
             candidate += timedelta(days=7)
         return candidate
-
-    @staticmethod
-    def _resolve_export_week_number(
-        *,
-        calculated_week_number: int,
-        validation_decision: ValidationDecision | None,
-    ) -> int:
-        """Determine whether the athlete should advance or repeat the prior week."""
-
-        if calculated_week_number <= 1 or validation_decision is None:
-            return calculated_week_number
-
-        metrics = getattr(validation_decision, "recommendation", None)
-        recommendation_metrics = getattr(metrics, "metrics", {}) if metrics is not None else {}
-        adherence_metrics = (
-            recommendation_metrics.get("adherence", {})
-            if isinstance(recommendation_metrics, dict)
-            else {}
-        )
-        if not isinstance(adherence_metrics, dict):
-            return calculated_week_number
-        if not adherence_metrics.get("available"):
-            return calculated_week_number
-
-        try:
-            adherence_ratio = float(adherence_metrics.get("ratio", 1.0))
-        except (TypeError, ValueError):
-            adherence_ratio = 1.0
-
-        minimum_completion_ratio = 0.70
-        if adherence_ratio >= minimum_completion_ratio:
-            return calculated_week_number
-
-        return max(1, calculated_week_number - 1)
-
-    def _export_active_week(
-        self,
-        *,
-        active_plan: Dict[str, Any] | None,
-        week_start: date,
-        validation_decision: ValidationDecision | None,
-    ) -> None:
-        """Push the upcoming training week to wger for the active plan."""
-
-        require_programming()
-        if not active_plan:
-            log_utils.warn(
-                "Skipping weekly export because no active plan was available.",
-                "WARN",
-            )
-            return
-
-        plan_id = active_plan.get("id")
-        plan_start = self._coerce_date(active_plan.get("start_date"))
-        if not plan_id or plan_start is None:
-            log_utils.warn(
-                f"Cannot export weekly plan: invalid plan payload {active_plan}",
-                "WARN",
-            )
-            return
-
-        week_number = self._plan_week_index(plan_start, week_start)
-        if week_number is None:
-            log_utils.warn(
-                f"Cannot export weekly plan: week_start {week_start.isoformat()} precedes plan start {plan_start.isoformat()}",
-                "WARN",
-            )
-            return
-
-        exported_week_number = self._resolve_export_week_number(
-            calculated_week_number=week_number,
-            validation_decision=validation_decision,
-        )
-        if exported_week_number != week_number:
-            log_utils.info(
-                f"Holding progression for plan {plan_id}: adherence below completion threshold; "
-                f"re-exporting week {exported_week_number} into {week_start.isoformat()}."
-            )
-
-        plan_weeks = self._coerce_positive_int(active_plan.get("weeks"))
-        if plan_weeks is not None and exported_week_number > plan_weeks:
-            log_utils.warn(
-                f"Skipping weekly export for plan {plan_id}: week {exported_week_number} exceeds plan length {plan_weeks}",
-                "WARN",
-            )
-            return
-
-        log_utils.info(
-            f"Exporting plan {plan_id} week {exported_week_number} to wger for week starting {week_start.isoformat()}."
-        )
-
-        try:
-            self.export_service.export_plan_week(
-                plan_id=plan_id,
-                week_number=exported_week_number,
-                start_date=week_start,
-                force_overwrite=True,
-                validation_decision=validation_decision,
-            )
-        except ApplicationError:
-            raise
-        except Exception as exc:  # pragma: no cover - defensive guard
-            message = (
-                f"Weekly export failed for plan {plan_id} week {exported_week_number} starting {week_start.isoformat()}: {exc}"
-            )
-            log_utils.error(message, "ERROR")
-            raise PlanRolloverError(message) from exc
-        else:
-            log_utils.info(
-                f"Exported plan {plan_id} week {exported_week_number} to wger for {week_start.isoformat()}."
-            )
 
     @staticmethod
     def _summarise_active_plan(active_plan: Dict[str, Any] | None, reference_date: date) -> Dict[str, Any]:

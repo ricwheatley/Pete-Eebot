@@ -5,7 +5,10 @@ from typing import Iterable, List
 import pytest
 
 from pete_e.infrastructure.decorators import retry_on_network_error
-from pete_e.infrastructure.wger_client import WgerError
+class RemoteError(Exception):
+    def __init__(self,message,response=None):
+        super().__init__(message)
+        self.status_code=getattr(response,"status_code",None)
 
 
 class DummyClient:
@@ -19,7 +22,7 @@ class DummyClient:
         return status in (408, 429, 500, 502, 503, 504)
         """Perform should retry."""
 
-    @retry_on_network_error(lambda self, status: self._should_retry(status), exception_types=(WgerError,))
+    @retry_on_network_error(lambda self, status: self._should_retry(status), exception_types=(RemoteError,))
     def run(self) -> object:
         result = next(self._responses)
         if isinstance(result, Exception):
@@ -47,8 +50,8 @@ def test_retry_on_network_error_retries_retryable_status(monkeypatch: pytest.Mon
     monkeypatch.setattr("pete_e.infrastructure.decorators.time.sleep", lambda seconds: sleeps.append(seconds))
 
     responses = [
-        WgerError("retry", _response_with_status(503)),
-        WgerError("retry", _response_with_status(503)),
+        RemoteError("retry", _response_with_status(503)),
+        RemoteError("retry", _response_with_status(503)),
         {"ok": True},
     ]
 
@@ -62,10 +65,10 @@ def test_retry_on_network_error_retries_retryable_status(monkeypatch: pytest.Mon
 def test_retry_on_network_error_stops_on_non_retryable_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("pete_e.infrastructure.decorators.time.sleep", lambda _: None)
 
-    responses = [WgerError("fatal", _response_with_status(404))]
+    responses = [RemoteError("fatal", _response_with_status(404))]
     client = DummyClient(responses)
 
-    with pytest.raises(WgerError):
+    with pytest.raises(RemoteError):
         client.run()
     """Perform test retry on network error stops on non retryable status."""
 
@@ -75,7 +78,7 @@ def test_retry_on_network_error_handles_network_errors(monkeypatch: pytest.Monke
     monkeypatch.setattr("pete_e.infrastructure.decorators.time.sleep", lambda seconds: sleeps.append(seconds))
 
     responses = [
-        WgerError("network", None),
+        RemoteError("network", None),
         {"ok": True},
     ]
 
@@ -89,9 +92,9 @@ def test_retry_on_network_error_handles_network_errors(monkeypatch: pytest.Monke
 def test_retry_on_network_error_raises_after_exhausting_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("pete_e.infrastructure.decorators.time.sleep", lambda _: None)
 
-    responses = [WgerError("retry", _response_with_status(500))] * 4
+    responses = [RemoteError("retry", _response_with_status(500))] * 4
     client = DummyClient(responses, max_retries=3)
 
-    with pytest.raises(WgerError):
+    with pytest.raises(RemoteError):
         client.run()
     """Perform test retry on network error raises after exhausting retries."""

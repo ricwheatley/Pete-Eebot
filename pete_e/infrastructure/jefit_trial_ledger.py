@@ -67,7 +67,7 @@ class TrialLedger:
             # Trial reads intentionally never have a workout import.
             blocked, recent, prior_limit = conn.execute(
                 """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()
-                              OR (t.operation='jefit_capture' AND i.target_id IS NULL)),
+                              OR (t.operation='jefit_capture' AND NOT (t.parameters ? 'routine') AND i.target_id IS NULL)),
                           count(*) FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
                           min((t.parameters->>'per_minute')::integer)
                               FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds')

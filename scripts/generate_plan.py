@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI entrypoint for generating a plan and exporting it to wger."""
+"""CLI entrypoint for generating a plan."""
 
 import argparse
 import datetime as dt
@@ -13,7 +13,7 @@ from pete_e.application.profile_commands import (
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Create a 4-week plan and export week 1 to wger",
+        description="Create a 4-week plan",
     )
     parser.add_argument(
         "--start-date",
@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Prepare export but do not send to wger",
+        help="Retained CLI option. Plans are stored locally.",
     )
     parser.add_argument("--profile-id", type=int)
     parser.add_argument("--request-key")

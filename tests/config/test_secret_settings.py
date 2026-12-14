@@ -16,7 +16,6 @@ def _sentinel(*parts: str) -> str:
 
 
 _PLAIN_CREDENTIAL_FIELDS = {
-    "WGER_PASSWORD": _sentinel("wger", "password"),
     "DROPBOX_APP_KEY": _sentinel("dropbox", "app", "key"),
     "DROPBOX_APP_SECRET": _sentinel("dropbox", "app", "secret"),
     "DROPBOX_REFRESH_TOKEN": _sentinel("dropbox", "refresh"),
@@ -42,8 +41,6 @@ def _settings_values() -> dict[str, object]:
         "WITHINGS_CLIENT_SECRET": _sentinel("withings", "client", "secret"),
         "WITHINGS_REDIRECT_URI": "https://example.invalid/callback",
         "WITHINGS_REFRESH_TOKEN": _sentinel("withings", "refresh"),
-        "WGER_API_KEY": _sentinel("wger", "api", "key"),
-        "WGER_USERNAME": _sentinel("wger", "user"),
         "DROPBOX_HEALTH_METRICS_DIR": "health",
         "DROPBOX_WORKOUTS_DIR": "workouts",
         "DATABASE_URL": (
@@ -85,7 +82,6 @@ def test_complete_credential_inventory_uses_secret_types() -> None:
         "TELEGRAM_TOKEN",
         "WITHINGS_CLIENT_SECRET",
         "WITHINGS_REFRESH_TOKEN",
-        "WGER_API_KEY",
     ):
         assert isinstance(getattr(settings_value, field_name), SecretStr)
 
@@ -93,7 +89,6 @@ def test_complete_credential_inventory_uses_secret_types() -> None:
         "TELEGRAM_CHAT_ID",
         "WITHINGS_CLIENT_ID",
         "WITHINGS_REDIRECT_URI",
-        "WGER_USERNAME",
     ):
         assert isinstance(getattr(settings_value, identifier_field), str)
         assert not isinstance(getattr(settings_value, identifier_field), SecretStr)
@@ -164,7 +159,6 @@ def test_dotenv_names_and_plaintext_provider_values_remain_compatible(tmp_path) 
 
 
 def test_optional_secret_credentials_preserve_none() -> None:
-    settings_value = _settings(WGER_PASSWORD=None, PETEEEBOT_API_KEY=None)
+    settings_value = _settings(PETEEEBOT_API_KEY=None)
 
-    assert settings_value.WGER_PASSWORD is None
     assert settings_value.PETEEEBOT_API_KEY is None

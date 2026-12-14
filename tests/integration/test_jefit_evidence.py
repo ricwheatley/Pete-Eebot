@@ -225,8 +225,6 @@ def test_populated_upgrade(runtime, monkeypatch):
 
 def populate_legacy(runtime):
     source = exports.configured(runtime, runtime.a)
-    engine = exports.engine(runtime, source, exports.WgerServer())
-    exports.submit(engine, exports.plan(runtime, runtime.a), key="retained")
     command = target(runtime, profile=runtime.a, operation="sync")
     key = uuid5(UUID(command.id), f"wger:{source.id}:{history.START}:{history.END}")
     with runtime.pool.connection() as conn:
@@ -265,7 +263,7 @@ def populate_legacy(runtime):
 
     before = snapshot()
     saved = receipt()
-    assert all(before.values()) and saved
+    assert all(v for k,v in before.items() if not k.startswith("wger_export")) and saved
     return before, saved, snapshot, receipt
 
 

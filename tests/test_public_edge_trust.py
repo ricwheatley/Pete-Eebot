@@ -121,7 +121,6 @@ def test_repeated_public_readyz_never_constructs_external_clients(
         "provide_apple_dropbox_client",
         "provide_withings_client",
         "TelegramClient",
-        "provide_wger_client",
         "OllamaChatClient",
     ):
         monkeypatch.setattr(status_checks, name, external_client)

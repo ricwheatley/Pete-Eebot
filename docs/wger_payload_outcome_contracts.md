@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Wger payload and outcome characterization (W01)
 
 [W05](profile_rest.md) supersedes the historical week-only rest policy below.

@@ -78,9 +78,7 @@ class _NarrativeBuilder:
 def _application_orchestrator(dal: _TrendDal) -> Orchestrator:
     container = build_stub_container(
         dal=dal,
-        wger_client=SimpleNamespace(),
         plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 1),
-        export_service=SimpleNamespace(export_plan_week=lambda **_: {}),
     )
     return Orchestrator(container=container, narrative_builder=_NarrativeBuilder())
 

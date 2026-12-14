@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Profile isolation and coaching refactor: working delivery plan
 
 This is the working execution reference for the refactor after Stage 11. Each

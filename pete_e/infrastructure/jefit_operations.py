@@ -1,4 +1,4 @@
-"""Owner operations for the read-only integration. No switch or scheduler writer."""
+"""Owner operations for the read-only integration. Each action uses a retained profile and account."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -153,7 +153,80 @@ class JefitOperations(JefitReadiness):
             )
         return grant
 
-    def daily(self, profile_id, grant_id):
+    def activate_daily(self, principal, profile_id, connection_id, grant_id, first):
+        """Pin a source midnight and grant together. Never move an existing boundary."""
+        require(current_target() is None)
+        source = self.registry.select(
+            "jefit", profile_id=profile_id, connection_id=connection_id
+        )
+        lower, _ = bounds(first, first, source.timezone_name)
+        boundary = datetime.fromtimestamp(lower, timezone.utc)
+        with self.registry.lease(source) as conn, conn.cursor(
+            row_factory=dict_row
+        ) as cur:
+            owner = self._owner(conn, principal)
+            grant = cur.execute(
+                """SELECT g.*,l.first_day,l.last_day FROM jefit_read_grants g
+              JOIN jefit_daily_policies dp ON dp.grant_id=g.id
+              JOIN jefit_read_limits l ON l.grant_id=g.id
+              JOIN user_profiles p ON p.id=g.profile_id
+              WHERE g.id=%s AND g.connection_id=%s AND p.timezone=%s
+              AND now() BETWEEN g.approved_at AND g.expires_at
+              AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)""",
+                (grant_id, source.id, source.timezone_name),
+            ).fetchone()
+            require(grant and grant["approved_by"] == owner)
+            VerifiedCredentials(
+                self.root, self.verify, source.account_id, grant["version"]
+            ).read(source)
+            fence = load_switch(cur, profile_id)
+            if not fence:
+                require(
+                    grant["first_day"]
+                    <= first
+                    <= min(grant["last_day"], date_in_zone(source.timezone_name))
+                )
+                cur.execute(
+                    "INSERT INTO workout_source_fences VALUES (%s,%s,%s)",
+                    (profile_id, boundary, source.timezone_name),
+                )
+                fence = load_switch(cur, profile_id)
+            require(
+                not fence.rolled_back
+                and fence.first_day == first
+                and fence.source_zone == source.timezone_name
+            )
+            cur.execute(
+                """INSERT INTO jefit_cutover_decisions(grant_id,profile_id,approved_by)
+                        VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+                (grant_id, profile_id, owner),
+            )
+
+    def import_routine(self, principal, profile_id, connection_id, grant_id, body):
+        from psycopg.types.json import Jsonb
+        from pete_e.domain.jefit_routine import routine_view
+
+        require(current_target() is None)
+        source = self.registry.select(
+            "jefit", profile_id=profile_id, connection_id=connection_id
+        )
+        plan = routine_view(body, source.account_id)
+        with self.registry.lease(source) as conn:
+            owner = self._owner(conn, principal)
+            require(
+                conn.execute(
+                    """INSERT INTO jefit_routines(grant_id,routine)
+                SELECT g.id,%s FROM jefit_read_grants g JOIN jefit_cutover_decisions d ON d.grant_id=g.id
+                WHERE g.id=%s AND g.connection_id=%s AND d.approved_by=%s AND g.expires_at>now()
+                AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)
+                AND NOT EXISTS (SELECT FROM workout_source_rollbacks WHERE profile_id=g.profile_id)
+                ON CONFLICT(grant_id) DO UPDATE SET routine=EXCLUDED.routine,synced_at=clock_timestamp()
+                RETURNING grant_id""",
+                    (Jsonb(plan), grant_id, connection_id, owner),
+                ).fetchone()
+            )
+
+    def daily(self, profile_id, grant_id, *, routine=False):
         """One retained target per grant and source date. No user session."""
         require(current_target() is None and isinstance(grant_id, UUID))
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -171,10 +244,27 @@ class JefitOperations(JefitReadiness):
             zone = grant["timezone_name"]
             today = date_in_zone(zone)
             start, end = daily_window(grant, today, load_switch(cur, profile_id))
+        principal = AuthenticatedPrincipal.for_machine(
+            "jefit-daily", auth_scheme="system", scopes=(GLOBAL_COMMAND_SCOPE,)
+        )
+        if routine:
+            target = self.commands.prepare(
+                principal=principal,
+                profile_id=profile_id,
+                expected_zone=zone,
+                target_id=uuid5(grant_id, "routine:" + today.isoformat()),
+                operation="jefit_capture",
+                parameters=dict(
+                    start=start.isoformat(),
+                    end=end.isoformat(),
+                    grant=str(grant_id),
+                    per_minute=grant["per_minute"],
+                    routine=True,
+                ),
+            )
+            return self._sync_routine(target)
         return self.capture(
-            AuthenticatedPrincipal.for_machine(
-                "jefit-daily", auth_scheme="system", scopes=(GLOBAL_COMMAND_SCOPE,)
-            ),
+            principal,
             profile_id=profile_id,
             connection_id=grant["connection_id"],
             zone=zone,
@@ -184,6 +274,76 @@ class JefitOperations(JefitReadiness):
             end=end,
             per_minute=grant["per_minute"],
         )
+
+    def _sync_routine(self, target):
+        """Separate reservation, same grant cap, rate, deadline and backoff as sessions."""
+        from pete_e.infrastructure.jefit_trial_ledger import TrialLedger, delay_seconds
+        from pete_e.infrastructure.jefit_connection import _unique_fields
+        from pete_e.domain.jefit_routine import routine_view
+        from psycopg.types.json import Jsonb
+
+        ledger = TrialLedger(self.pool)
+        with self.commands.execution(target.id) as (retained, profile):
+            require(retained == target and target.parameters.get("routine") is True)
+            source = self.registry.select(
+                "jefit",
+                profile_id=target.profile_id,
+                connection_id=UUID(target.connections["jefit"]),
+            )
+            with self.registry.lease(source) as conn:
+                grant, creds = self._gate(conn, target, source)
+                require(grant["switched"] and grant["overlap_days"])
+                prior = ledger.prior(target)
+                if prior:
+                    return prior == "agreed"
+                require(ledger.reserve(target, source, 1))
+                _, creds = self._gate(conn, target, source)
+                headers = {"Authorization": "Bearer " + creds.read(source)["pat"]}
+                reply = self._authorized_get(
+                    target, "/api/v2/user/current-routine", headers
+                )
+                if reply.status_code == 429:
+                    ledger.finish(
+                        target,
+                        1,
+                        "throttled",
+                        delay_seconds(reply.headers.get("Retry-After")),
+                    )
+                    return False
+                outcome = "access" if reply.status_code in (401, 403) else "unexpected"
+                if reply.status_code == 200:
+                    try:
+                        body = json.loads(
+                            reply.content, object_pairs_hook=_unique_fields
+                        )
+                        plan = routine_view(body, source.account_id)
+                    except (
+                        ValueError,
+                        TypeError,
+                        KeyError,
+                        ArithmeticError,
+                        AttributeError,
+                        OverflowError,
+                        RecursionError,
+                    ):
+                        outcome = "unexpected"
+                    else:
+                        self._gate(conn, target, source)
+                        conn.execute(
+                            """INSERT INTO jefit_routines(grant_id,routine) VALUES (%s,%s)
+                            ON CONFLICT(grant_id) DO UPDATE SET routine=EXCLUDED.routine,synced_at=clock_timestamp()""",
+                            (grant["id"], Jsonb(plan)),
+                        )
+                        outcome = "agreed"
+                conn.execute(
+                    "INSERT INTO jefit_trial_results(target_id,ordinal,blocked_until) VALUES (%s,1,clock_timestamp())",
+                    (target.id,),
+                )
+                conn.execute(
+                    "INSERT INTO jefit_trial_receipts(target_id,outcome) VALUES (%s,%s)",
+                    (target.id, outcome),
+                )
+                return outcome == "agreed"
 
     def status(self, principal, profile_id, connection_id):
         """Show ledger state even after credential loss. No authority to send."""
@@ -198,7 +358,7 @@ class JefitOperations(JefitReadiness):
             return conn.execute(
                 """SELECT count(*),
               count(*) FILTER (WHERE r.target_id IS NULL),
-              count(*) FILTER (WHERE i.target_id IS NULL AND t.operation='jefit_capture'),
+              count(*) FILTER (WHERE i.target_id IS NULL AND t.operation='jefit_capture' AND NOT (t.parameters ? 'routine')),
               coalesce(bool_or(r.blocked_until>clock_timestamp()),false)
               FROM jefit_trial_attempts a
               JOIN profile_command_targets t ON t.id=a.target_id
@@ -225,12 +385,28 @@ class JefitOperations(JefitReadiness):
     def _exchange(self, request, *, allow_redirects):
         target = current_target()
         require(target and target.operation == "jefit_capture")
+        require(not target.parameters.get("routine"))
         path = jefit_https._validate_request(request, allow_redirects)
         start, end = (
             date.fromisoformat(target.parameters[k]) for k in ("start", "end")
         )
         lo, hi = bounds(start, end, target.timezone_name)
         require(path == f"/api/v2/user/sessions?startDate={int(lo)}&endDate={int(hi)}")
+        return self._authorized_get(target, path, request.headers)
+
+    def _authorized_get(self, target, path, headers):
+        require(target == current_target() and target.operation == "jefit_capture")
+        if target.parameters.get("routine"):
+            require(path == "/api/v2/user/current-routine")
+        else:
+            lo, hi = bounds(
+                date.fromisoformat(target.parameters["start"]),
+                date.fromisoformat(target.parameters["end"]),
+                target.timezone_name,
+            )
+            require(
+                path == f"/api/v2/user/sessions?startDate={int(lo)}&endDate={int(hi)}"
+            )
         with self.pool.connection() as conn:
             started = time.monotonic()
             pending = conn.execute(
@@ -246,7 +422,7 @@ class JefitOperations(JefitReadiness):
                 (target.id, target.connections["jefit"], target.parameters["grant"]),
             ).fetchone()
         require(pending and pending[0] > 0)
-        header = request.headers["Authorization"]
+        header = headers["Authorization"]
         require(header.startswith("Bearer "))
         proof = VerifiedCredentials(self.root, self.verify, pending[2], pending[1])
         deadline = started + min(20, float(pending[0]))
@@ -259,7 +435,7 @@ class JefitOperations(JefitReadiness):
 
         authorize_write()
         return jefit_https._exchange(
-            path, request.headers, deadline, before_send=authorize_write
+            path, headers, deadline, before_send=authorize_write
         )
 
     def inspect_capture(self, principal, capture):

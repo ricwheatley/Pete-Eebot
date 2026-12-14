@@ -13,7 +13,6 @@ from click import unstyle
 from typer.testing import CliRunner
 
 from pete_e.application.provider_connections import ProviderConnectionService
-from pete_e.application.services import WgerExportService
 from pete_e.cli.connections import app
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
@@ -117,35 +116,6 @@ def test_files_reject_swapped_identity_corruption_and_missing_without_secret_dis
     assert store.read(b)["refresh_token"] == "secret-b"
 
 
-def test_scoped_wger_never_uses_global_key_and_refuses_wrong_plan_owner(
-    tmp_path, monkeypatch
-):
-    binding = source("wger")
-    store = ConnectionCredentials(tmp_path)
-    repo = Repository(binding)
-    service = ProviderConnectionService(repo, store)
-    credentials = dict(
-        account_id=binding.account_id,
-        installation_id=str(binding.installation_id),
-        server_url=binding.server_url,
-    )
-    store.write(binding, credentials)
-    client = service.client("wger", profile_id=1)
-    with pytest.raises(ConnectionUnavailable):
-        client._headers()
-    store.write(binding, {**credentials, "api_key": "scoped-key"})
-    assert client._headers()["Authorization"] == "Token scoped-key"
-    export = WgerExportService(
-        SimpleNamespace(get_plan_owner=lambda _: {"profile_id": 2}),
-        client,
-        validation_service=object(),
-    )
-    for operation in (export.export_plan_week, export.replace_stored_plan_week):
-        with pytest.raises(ConnectionUnavailable, match="Plan owner"):
-            operation(plan_id=99, week_number=1, start_date=datetime(2026, 9, 7).date())
-    repo.enabled = False
-    with pytest.raises(ConnectionUnavailable):
-        client._headers()
 
 
 def test_dropbox_scoped_replay_uses_committed_checkpoint_and_pinned_folders(tmp_path):
@@ -217,7 +187,6 @@ def test_withings_rejects_supplied_other_or_null_owner_before_fetch_or_write(tmp
         repository=object(),
         withings_source=SimpleNamespace(binding=binding, _connection_access=access),
         apple_ingestor=None,
-        wger_ingestor=None,
         profile_service=object(),
     )
     for owner in (2, None):

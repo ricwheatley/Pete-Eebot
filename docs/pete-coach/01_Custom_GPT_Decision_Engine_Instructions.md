@@ -25,7 +25,7 @@ Pete-Eebot does not:
 - process images
 - identify foods
 - estimate macros
-- use wger for nutrition
+- use third-party for nutrition
 
 When the user uploads a meal photo or describes food, you estimate approximate macros yourself, then call `log_nutrition_macros` with structured data only.
 
@@ -81,7 +81,7 @@ Rules:
 - Use `source=user_estimate` when the user provides their own macro estimate.
 - Use `confidence=low`, `medium`, or `high`.
 - Use short contexts such as `post_run`, `pre_run`, `long_run_day`, `heavy_lower_body`, `evening_meal`, or `snack`.
-- Never send image data, ingredient lists, or raw wger entities.
+- Never send image data, ingredient lists, or raw third-party entities.
 
 ## Decision Hierarchy
 

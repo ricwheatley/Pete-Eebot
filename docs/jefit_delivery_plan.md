@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # JEFIT delivery plan
 
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.

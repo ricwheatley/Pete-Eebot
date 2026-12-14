@@ -144,7 +144,7 @@ class LegacyPlanGenerationContextAssembler:
             command_id=target.id if target else None,
             selection=selection,
             running_goal=goal.running_goal,
-            strength=StrengthWindow("unavailable") if switch else self._strength_window(history),
+            strength=self._strength_window(history),
             observed_history=history.completed() if profile.id is not None else None,
             training_maxes=training_maxes,
             recent_health_observations=tuple(health),

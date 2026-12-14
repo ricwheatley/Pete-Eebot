@@ -51,6 +51,8 @@ class CompletedWorkout:
     session_ref: str
     performed_at: datetime
     sets: tuple[ObservedSet, ...]
+    duration_seconds: int | None = None
+    day_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,7 +194,18 @@ def describe_sets(items: tuple[ObservedSet, ...]) -> str:
     for item in items:
         load = f" × {item.weight_kg:.2f} kg" if item.weight_kg is not None else ""
         groups.setdefault((item.log_ref, item.exercise_ref), []).append(
-            f"{item.reps} reps{load} ({item.set_type})"
+            " · ".join(
+                filter(
+                    None,
+                    (
+                        f"{item.reps} reps{load}" if item.reps is not None else "",
+                        f"{item.duration_seconds} s"
+                        if item.duration_seconds is not None
+                        else "",
+                    ),
+                )
+            )
+            + f" ({item.set_type})"
         )
     return "\n".join(
         f"{ref}  " + ", ".join(parts) for (_, ref), parts in groups.items()
@@ -215,7 +228,6 @@ class SavedActivity(ObservedHistory):
             if (
                 workout.profile_id != self.window.profile_id
                 or workout.connection_id != first.connection_id
-                or workout.revision != first.revision
                 or not workout.session_ref
                 or workout.session_ref in seen
                 or workout.performed_at.utcoffset() is None
@@ -226,7 +238,9 @@ class SavedActivity(ObservedHistory):
                 or len({(s.log_ref, s.set_ref) for s in workout.sets})
                 != len(workout.sets)
                 or any(
-                    not s.reps or (s.kind == "weight_and_reps" and s.weight_kg is None)
+                    (s.reps is not None and not s.reps)
+                    or (s.duration_seconds is not None and not s.duration_seconds)
+                    or (s.kind == "weight_and_reps" and s.weight_kg is None)
                     for s in workout.sets
                 )
             ):
@@ -250,7 +264,9 @@ class SavedActivity(ObservedHistory):
         return {
             **self.describe(),
             "volume_kg_reps": None,
-            "duration_seconds": None,
+            "duration_seconds": sum(w.duration_seconds or 0 for w in self.saved)
+            if all(w.duration_seconds for w in self.saved)
+            else None,
             "summary": "\n".join(
                 f"{w.performed_at.astimezone(zone).date()}  {len(w.sets)} sets\n{describe_sets(w.sets)}"
                 for w in self.saved

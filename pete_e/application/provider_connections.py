@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from datetime import timezone
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 from pete_e.config import get_env, settings
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
@@ -12,7 +12,6 @@ from pete_e.infrastructure.connection_credentials import (
 )
 from pete_e.infrastructure.connection_repository import PostgresConnectionRepository
 from pete_e.infrastructure.jefit_connection import JefitConnection
-from pete_e.infrastructure.wger_url_policy import WgerUrlPolicy
 
 
 def credential_store():
@@ -145,24 +144,6 @@ class ProviderConnectionService:
                 health_folder=health_folder,
                 workouts_folder=workouts_folder,
             )
-        elif provider == "wger":
-            if not account_id or not str(account_id).isdigit() or not installation_id:
-                raise ConnectionUnavailable(
-                    "Wger requires an operator-attested numeric account ID and installation UUID"
-                )
-            fields = dict(
-                account_id=str(int(account_id)),
-                installation_id=UUID(str(installation_id)),
-                server_url=WgerUrlPolicy.from_base(settings.WGER_BASE_URL).api_root,
-            )
-            credentials = dict(
-                api_key=_secret(settings.WGER_API_KEY),
-                username=getattr(settings, "WGER_USERNAME", None),
-                password=_secret(getattr(settings, "WGER_PASSWORD", None)),
-                account_id=fields["account_id"],
-                installation_id=str(fields["installation_id"]),
-                server_url=fields["server_url"],
-            )
         else:
             raise ValueError("Unsupported provider")
         binding = ProviderConnection(
@@ -258,17 +239,8 @@ class ProviderConnectionService:
             ) != (binding.health_folder_id, binding.workouts_folder_id):
                 raise ConnectionUnavailable("Dropbox folder identity mismatch")
         else:
-            if any(
-                str(credentials.get(k, "")) != str(getattr(binding, k))
-                for k in ("account_id", "installation_id", "server_url")
-            ):
-                raise ConnectionUnavailable(
-                    "Wger rotation requires the same attested installation/account identity"
-                )
-            if not credentials.get("api_key") and not (
-                credentials.get("username") and credentials.get("password")
-            ):
-                raise ConnectionUnavailable("Incomplete Wger credentials")
+
+            raise ConnectionUnavailable("Unsupported provider")
 
     def rotate(self, *, principal, binding, credentials):
         self._authorize(principal)
@@ -318,7 +290,6 @@ class ProviderConnectionService:
                 repository=dal,
                 withings_source=client,
                 apple_ingestor=None,
-                wger_ingestor=None,
                 profile_service=None,
             ).run_withings_only(days=days)
         if provider == "dropbox":
@@ -327,24 +298,13 @@ class ProviderConnectionService:
             )
 
             return AppleHealthDropboxIngestor(dal=dal, client=client).ingest()
-        if start_date is None or end_date is None:
-            raise ValueError("Wger requires an explicit start and end date")
-        from pete_e.application.wger_workout_sync import run_wger_workout_sync
-        from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
-
-        return run_wger_workout_sync(
-            start_date=start_date,
-            end_date=end_date,
-            repository=dal,
-            ingestor=WgerWorkoutLogIngestor(repository=dal, client=client),
-        )
-
     def client(self, provider, *, profile_id=None, connection_id=None, timeout=None):
+        if provider not in {"withings", "dropbox", "jefit"}:
+            raise ConnectionUnavailable("Unsupported provider")
         binding = self.repository.select(
             provider, profile_id=profile_id, connection_id=connection_id
         )
         access = ConnectionAccess(binding, self.repository, self.credentials)
-        # Fail the Wger rollout gate and disconnected/inactive checks before reading secrets.
         with access.lease():
             credentials = access.read_tokens()
             if provider == "jefit":
@@ -368,11 +328,6 @@ class ProviderConnectionService:
                     connection_access=access,
                     credentials=credentials,
                 )
-            from pete_e.infrastructure.wger_client import WgerClient
-
-            return WgerClient(
-                timeout=timeout, connection_access=access, credentials=credentials
-            )
 
 
 def bound_client(provider, *, profile_id=None, connection_id=None, timeout=None):

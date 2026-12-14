@@ -55,6 +55,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261219_j06b_limits",
     "20261220_j06d_daily",
     "20261221_repeat_summary",
+    "20261222_jefit_authority",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -755,6 +756,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT EXISTS (SELECT FROM pg_proc
           WHERE oid=to_regprocedure('public.sp_refresh_daily_summary(date,date)')
           AND strpos(prosrc, 'DROP TABLE IF EXISTS pg_temp.tmp_daily_summary;') > 0)""",
+    ),
+    SchemaProbe(
+        "20261222_jefit_authority",
+        "JEFIT daily authority and routine cache",
+        """SELECT to_regclass('public.jefit_daily_reads') IS NOT NULL
+           AND to_regclass('public.jefit_routines') IS NOT NULL
+           AND to_regclass('public.archived_strength_sets') IS NOT NULL""",
     ),
 )
 

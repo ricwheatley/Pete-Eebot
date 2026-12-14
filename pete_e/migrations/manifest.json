@@ -301,6 +301,12 @@
       "filename": "20261221_repeat_summary.sql",
       "sha256": "fa24bcbb7ae9e92b4d76acac28a6aa5cd34cdf28e1faff3596ed1c5dea5fa175",
       "transactional": true
+    },
+    {
+      "revision": "20261222_jefit_authority",
+      "filename": "20261222_jefit_authority.sql",
+      "sha256": "ad27b79cd1fc5d8fc32d439dfdf816d1fa85d131946fb71493268497cd83461c",
+      "transactional": true
     }
   ]
 }

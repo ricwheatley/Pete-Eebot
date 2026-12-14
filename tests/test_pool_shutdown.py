@@ -26,16 +26,12 @@ def test_orchestrator_close_method_closes_dal(monkeypatch):
     mock_dal.close = MagicMock()
 
     # We need to provide all required arguments to the Orchestrator constructor
-    mock_wger_client = MagicMock()
     mock_plan_service = MagicMock()
-    mock_export_service = MagicMock()
 
     # Instantiate the orchestrator with our mock DAL and other services
     container = build_stub_container(
         dal=mock_dal,
-        wger_client=mock_wger_client,
         plan_service=mock_plan_service,
-        export_service=mock_export_service,
     )
     orchestrator = Orchestrator(container=container)
 

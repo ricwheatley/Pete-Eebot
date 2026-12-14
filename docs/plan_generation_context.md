@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Plan generation context v1 and v2
 
 [17a](refactor_handoffs/17a.md) extends the immutable

@@ -706,7 +706,7 @@ def test_plan_service_uses_injected_context_for_both_generation_routes(
     assert metadata["scope"] == {
         "health_recovery": "profile_scoped_authorized_source_rows",
         "running_workouts": "profile_scoped_authorized_provider_rows",
-        "wger_strength": "scoped_external_load_window",
+        "strength": "scoped_external_load_window",
         "adherence": "unavailable_without_exact_comparison",
         "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
     }

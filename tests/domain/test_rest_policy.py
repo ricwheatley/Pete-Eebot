@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 import pytest
 
 from pete_e.domain import rest_policy
@@ -6,8 +5,7 @@ from pete_e.domain.weekly_plan_presentation import (
     normalize_weekly_plan_row,
     render_session_text,
 )
-from pete_e.application.services import WgerExportService
-from tests.wger_export_support import CATALOG_UUID
+from tests.archived_catalog import CATALOG_UUID
 
 pytestmark = pytest.mark.unit
 
@@ -58,45 +56,3 @@ def test_zero_rest_keeps_weight_and_rir():
         )
     )
     assert all(x in text for x in ["35 kg", "RIR 2", "Rest 0 s"])
-
-
-def test_mobility_expansion_and_conditioning_backoff():
-    calls = []
-    service = WgerExportService(
-        SimpleNamespace(),
-        SimpleNamespace(set_config=lambda *args: calls.append(args)),
-        validation_service=SimpleNamespace(),
-    )
-    mobility = dict(
-        session_type="stretch_routine",
-        steps=[dict(name="A"), dict(name="B")],
-        rest_policy=dict(group="mobility", seconds=15),
-    )
-    run = dict(session_type="tempo", rest_policy=dict(group="conditioning", seconds=25))
-    entries = [dict(exercise=1, details=mobility), dict(exercise=530, details=run)]
-    payload = dict(days=[dict(day_of_week=1, exercises=entries)])
-    service._annotate_week_payload(payload, 1)
-    service._apply_slot_entry_configs(
-        exercise_payload=entries[0], exercise_id=1, slot_entry_id=42
-    )
-    assert calls == [("rest", 42, 1, 15)]
-    assert [e["rest_seconds"] for e in service._expand_stretch_entry(entries[0])] == [
-        15,
-        15,
-    ]
-    service._apply_running_backoff_to_payload(
-        payload, SimpleNamespace(needs_backoff=True, severity="severe")
-    )
-    assert entries[1]["details"]["session_type"] == "easy"
-    assert (
-        entries[1]["rest_seconds"]
-        == entries[1]["details"]["rest_policy"]["seconds"]
-        == 25
-    )
-
-
-def test_flattened_export_keeps_zero_rest():
-    from pete_e.application.wger_sender import _flatten_week_payload
-
-    payload = dict(days=[dict(exercises=[dict(rest_seconds=0)])])
-    assert _flatten_week_payload(payload)["sets"][0]["rest_seconds"] == 0

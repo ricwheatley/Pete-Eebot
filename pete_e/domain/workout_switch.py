@@ -82,6 +82,11 @@ def fenced() -> bool:
     return target is not None and "workout_phase" in target.actor
 
 
+def reporting_allowed() -> bool:
+    target = current_target()
+    return not fenced() or bool(target and str(target.actor.get("workout_phase")).startswith("jefit:"))
+
+
 def switch_for(source: object, profile_id: int | None) -> WorkoutSwitch | None:
     reader = getattr(source, "get_workout_switch", None)
     if profile_id is None or not callable(reader):
@@ -96,4 +101,4 @@ def switch_for(source: object, profile_id: int | None) -> WorkoutSwitch | None:
 
 def require_programming(source: object = None, profile_id: int | None = None) -> None:
     if fenced() or switch_for(source, profile_id):
-        raise ValueError("Strength programming and Wger execution are disabled")
+        raise ValueError("Local strength programming is disabled while JEFIT manages training")

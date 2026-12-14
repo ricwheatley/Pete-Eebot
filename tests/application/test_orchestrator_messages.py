@@ -210,14 +210,11 @@ def _orchestrator_for(
     *,
     narrative_builder: _NarrativeBuilder | None = None,
     telegram_client: TelegramClient | None = None,
-    export_service=None,
     voice_service=None,
 ):
     container = build_stub_container(
         dal=dal,
-        wger_client=SimpleNamespace(),
         plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 1),
-        export_service=export_service or SimpleNamespace(export_plan_week=lambda **_: {}),
         extra_overrides={TelegramClient: lambda _c: telegram_client or _StubTelegram()},
     )
     orchestrator = Orchestrator(
@@ -307,35 +304,18 @@ class _StrengthOnlyRunGuidanceDal(_RunGuidanceDal):
     """Represent StrengthOnlyRunGuidanceDal."""
 
 
-class _RecordingExportService:
-    def __init__(self):
-        self.calls: list[dict[str, object]] = []
-        """Initialize this object."""
-
-    def export_plan_week(self, **kwargs):
-        self.calls.append(kwargs)
-        return {"status": "exported"}
-        """Perform export plan week."""
-    """Represent RecordingExportService."""
-
-
 def test_get_daily_summary_appends_running_backoff_guidance():
     action_date = date(2024, 6, 10)
     overview_rows = [{"metric_name": "weight", "yesterday_value": 82.0}]
     dal = _RunGuidanceDal(overview_rows, action_date=action_date)
     builder = _NarrativeBuilder()
-    export_service = _RecordingExportService()
 
-    orch = _orchestrator_for(dal, narrative_builder=builder, export_service=export_service)
+    orch = _orchestrator_for(dal, narrative_builder=builder)
 
     result = orch.get_daily_summary(target_date=action_date)
 
     assert result.startswith("rendered-narrative")
     assert "Today's run adjustment for Quality run" in result
-    assert "I've sent the updates to Wger for you." in result
-    assert export_service.calls
-    assert export_service.calls[0]["force_overwrite"] is True
-    assert export_service.calls[0]["daily_adjustment"].adjust_runs is True
     """Perform test get daily summary appends running backoff guidance."""
 
 
@@ -344,17 +324,14 @@ def test_get_daily_summary_does_not_label_strength_plan_as_run_adjustment():
     overview_rows = [{"metric_name": "weight", "yesterday_value": 82.0}]
     dal = _StrengthOnlyRunGuidanceDal(overview_rows, action_date=action_date)
     builder = _NarrativeBuilder()
-    export_service = _RecordingExportService()
 
-    orch = _orchestrator_for(dal, narrative_builder=builder, export_service=export_service)
+    orch = _orchestrator_for(dal, narrative_builder=builder)
 
     result = orch.get_daily_summary(target_date=action_date)
 
     assert result.startswith("rendered-narrative")
     assert "Run adjustment" not in result
     assert "adjust today's Deadlifts & Romanian Deadlift session" in result
-    assert "I've sent the updates to Wger for you." in result
-    assert export_service.calls[0]["daily_adjustment"].adjust_strength is True
     """Perform test get daily summary does not label strength plan as run adjustment."""
 
 
@@ -491,7 +468,6 @@ def test_send_telegram_message_uses_client():
     assert orch.send_telegram_message("Salut") is True
     assert telegram.messages == ["Salut"]
     """Perform test send telegram message uses client."""
-
 
 
 def test_get_daily_summary_includes_nutrition_macro_summary():

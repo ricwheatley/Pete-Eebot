@@ -1,7 +1,7 @@
 """Health check command support for the pete CLI."""
 
 from __future__ import annotations
-from pete_e.application.composition import provide_apple_dropbox_client, provide_withings_client, provide_wger_client
+from pete_e.application.composition import provide_apple_dropbox_client, provide_withings_client
 
 import concurrent.futures
 from dataclasses import dataclass
@@ -125,21 +125,18 @@ def check_telegram(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     """Perform check telegram."""
 
 
-def check_wger(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
+def check_jefit(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
+    """Report the daily reader without spending a provider request."""
+    from pete_e.infrastructure.postgres_dal import get_pool
+    from pete_e.infrastructure.jefit_dashboard import fleet_status
+
     start = perf_counter()
     try:
-        client = provide_wger_client(timeout=timeout)
-        detail = client.ping()
-    except Exception as exc:  # pragma: no cover - handled via result
-        detail = _format_exception(exc)
-        _record_result("Wger", False, start, kind="external_api")
-        alerts.emit_auth_expiry_if_needed(provider="Wger", detail=detail)
-        return CheckResult(name="Wger", ok=False, detail=detail)
-    if not detail:
-        detail = _format_duration(start)
-    _record_result("Wger", True, start, kind="external_api")
-    return CheckResult(name="Wger", ok=True, detail=detail)
-    """Perform check wger."""
+        ok, detail = fleet_status(get_pool())
+    except Exception:
+        ok, detail = False, "Sync ledger unavailable"
+    _record_result("JEFIT", ok, start, kind="external_api")
+    return CheckResult(name="JEFIT", ok=ok, detail=detail)
 
 
 def check_llm(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
@@ -179,7 +176,7 @@ def run_status_checks(
             lambda: check_dropbox(timeout),
             lambda: check_withings(timeout),
             lambda: check_telegram(timeout),
-            lambda: check_wger(timeout),
+            lambda: check_jefit(timeout),
             lambda: check_llm(timeout),
         )
 

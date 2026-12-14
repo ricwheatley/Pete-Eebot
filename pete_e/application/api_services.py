@@ -75,7 +75,6 @@ _PRIMARY_FIELDS = (
     "sleep_asleep_minutes",
     "hr_resting",
     "hrv_sdnn_ms",
-    "strength_volume_kg",
 )
 
 _LOW_TRUST_FIELDS = {
@@ -105,7 +104,7 @@ def _metric_source(metric_key: str) -> str:
     if metric_key in {"weight_kg", "body_fat_pct", "muscle_pct", "water_pct", "body_age_years"}:
         return "withings_or_body_age"
     if metric_key == "strength_volume_kg":
-        return "source_owned_wger_evidence"
+        return "jefit_or_archived_strength"
     return "apple_health"
     """Perform metric source."""
 
@@ -206,6 +205,69 @@ class MetricsService(_DateParserMixin):
         )
         """Initialize this object."""
 
+    def training_dashboard(self, *, principal, target_date, include_plan=False):
+        from pete_e.domain.workout_evidence import SavedActivity
+        from zoneinfo import ZoneInfo
+
+        profile = self._profile_service.resolve_profile(None, principal=principal)
+        status = self._dal.jefit_status(profile.id)
+        view = {
+            k: status.get(k)
+            for k in (
+                "state",
+                "synced",
+                "attempted",
+                "through",
+                "updated",
+                "workout",
+                "routine_synced",
+                "zone",
+                "routine_state",
+            )
+        }
+        zone = ZoneInfo(profile.timezone)
+        for key in ("synced", "attempted", "updated", "workout", "routine_synced"):
+            if view.get(key):
+                view[key] = view[key].astimezone(zone)
+        if include_plan:
+            # Keep observations out of the stored prescription.
+            plan = status.get("routine")
+            if plan:
+                plan = {
+                    **plan,
+                    "days": [{**day, "observed_dates": []} for day in plan["days"]],
+                }
+            view["routine"] = plan
+            history = ProfileWorkoutReader(
+                self._dal, profile, target_date - timedelta(days=27), target_date
+            ).completed()
+            sessions = (
+                history.saved
+                if isinstance(history, SavedActivity)
+                else (history.evidence.completed if history.evidence else ())
+            )
+            view["sessions"] = []
+            for session in reversed(sessions):
+                refs = set(session.day_refs)
+                matches = [
+                    day
+                    for day in (plan or {}).get("days", [])
+                    if refs and refs <= {e["ref"] for e in day["exercises"]}
+                ]
+                performed = session.performed_at.astimezone(zone).date()
+                if len(matches) == 1:
+                    matches[0]["observed_dates"].append(performed)
+                view["sessions"].append(
+                    dict(
+                        date=performed,
+                        name=matches[0]["name"] if len(matches) == 1 else None,
+                        sets=len(session.sets),
+                        reps=sum(s.reps or 0 for s in session.sets),
+                        seconds=session.duration_seconds,
+                    )
+                )
+        return view
+
     def overview_for_profile(
         self,
         iso_date: str,
@@ -225,7 +287,7 @@ class MetricsService(_DateParserMixin):
                 self._dal,
                 profile,
                 target_date=target_date,
-                include_global_strength=False,
+                include_global_strength=True,
             ).get_metrics_overview(target_date)
         except Exception as exc:
             raise DataAccessError("Failed to load profile metrics overview.") from exc
@@ -250,7 +312,7 @@ class MetricsService(_DateParserMixin):
                 self._dal,
                 profile,
                 target_date=target_date,
-                include_global_strength=False,
+                include_global_strength=True,
             ).get_daily_summary(target_date)
         except Exception as exc:
             raise DataAccessError("Failed to load profile daily summary.") from exc
@@ -275,7 +337,7 @@ class MetricsService(_DateParserMixin):
                 self._dal,
                 profile,
                 target_date=end_date,
-                include_global_strength=False,
+                include_global_strength=True,
             ).get_historical_data(start_date, end_date)
         except Exception as exc:
             raise DataAccessError("Failed to load profile health history.") from exc
@@ -300,11 +362,15 @@ class MetricsService(_DateParserMixin):
         metrics: Dict[str, Any] = {}
         missing: list[str] = []
         for key, raw_value in row.items():
-            if key == "date":
+            if key in {"date", "connection_id", "strength_status", "strength_source"}:
                 continue
             metric_entry = _shape_metric_entry(key, raw_value)
             if key in _PRIMARY_FIELDS and metric_entry["value"] is None:
                 missing.append(key)
+            if key == "strength_volume_kg" and row.get("strength_source"):
+                metric_entry["source"] = row["strength_source"]
+                if raw_value is not None:
+                    metric_entry["data_quality"] = row["strength_status"]
             metrics[key] = metric_entry
 
         completeness = MetricsService._completeness_pct([dict(row)], _PRIMARY_FIELDS)
@@ -339,7 +405,7 @@ class MetricsService(_DateParserMixin):
         days: int,
         end_date: date,
     ) -> Dict[str, Any]:
-        """Keep runs, Wger observations and completed history separate."""
+        """Keep runs, archived observations and completed history separate."""
 
         resolved_days = max(1, min(days, 90))
         try:
@@ -410,7 +476,7 @@ class MetricsService(_DateParserMixin):
                 self._dal,
                 profile,
                 target_date=target_date,
-                include_global_strength=False,
+                include_global_strength=True,
             )
             if health_reader is not None and health_reader.profile != profile:
                 raise NotFoundError("Profile not found.", code="profile_not_found")
@@ -456,6 +522,12 @@ class MetricsService(_DateParserMixin):
         )
         deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(rows=rows, last_7=last_7, target_date=target_date)
+        if plan_context.get("source") == "jefit":
+            data_quality["jefit"] = plan_context["data_quality"]
+            data_quality["jefit_synced_at"] = plan_context.get("synced_at")
+            data_quality["jefit_routine"] = plan_context.get("routine_state")
+            if data_quality["jefit"] != "current":
+                data_quality["reliability_flag"] = "low"
         possible_underfueling = self._possible_underfueling(
             weight_rate=weight_rate,
             sleep_debt=sleep_debt,
@@ -510,6 +582,7 @@ class MetricsService(_DateParserMixin):
                 "schedule_changes",
             ],
             "coaching_notes": [
+                "JEFIT saved sessions may be partial. Never infer missed sessions or lifetime records from missing observations.",
                 "Use wearable calories only as a relative trend, not as a direct calorie target.",
                 "Treat body composition percentages, body age, VO2max, and sleep stages as secondary context.",
                 "Do not progress running intensity when sleep debt and recovery deltas are adverse.",
@@ -530,6 +603,7 @@ class MetricsService(_DateParserMixin):
         resolved_running_goal = self._running_goal_resolver.resolve(
             AthleteReference(profile_id=profile.id, profile_slug=profile.slug)
         ).running_goal
+        switched = profile.id is not None and switch_for(self._dal,profile.id)
         return {
             "profile": profile.as_public_dict(),
             "running_goal": {
@@ -546,10 +620,10 @@ class MetricsService(_DateParserMixin):
             },
             "strength": {
                 "training_maxes_kg": _json_safe(
-                    self._latest_training_maxes(profile.id)
+                    {} if switched else self._latest_training_maxes(profile.id)
                 ),
                 "training_max_last_measured_at": _json_safe(
-                    self._latest_training_max_date(profile.id)
+                    None if switched else self._latest_training_max_date(profile.id)
                 ),
             },
             "performance_anchors": {} if profile.id is not None else {
@@ -579,9 +653,29 @@ class MetricsService(_DateParserMixin):
         profile_id: int | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
+        if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
+            try:
+                status = self._dal.jefit_status(profile_id)
+            except Exception:
+                status = {"state": "unavailable"}
+            return {
+                "date": target_date.isoformat(),
+                "active_plan": status.get("routine")
+                if status.get("routine_state") == "current"
+                else None,
+                "routine_state": status.get("routine_state"),
+                "synced_at": _json_safe(status.get("synced")),
+                "deload_due": False,
+                "source": "jefit",
+                "data_quality": status["state"],
+            }
         if switch_for(self._dal, profile_id):
-            return {"date": target_date.isoformat(), "active_plan": None,
-                    "deload_due": False, "data_quality": "strength_disabled"}
+            return {
+                "date": target_date.isoformat(),
+                "active_plan": None,
+                "deload_due": False,
+                "data_quality": "strength_disabled",
+            }
         active_plan_fn = getattr(
             self._dal,
             (
@@ -667,7 +761,12 @@ class MetricsService(_DateParserMixin):
         last_7: list[dict[str, Any]],
         target_date: date,
     ) -> Dict[str, Any]:
-        last_dates = [item for item in (converters.to_date(row.get("date")) for row in rows) if item is not None]
+        # A workout-only day must not advance the last health observation.
+        last_dates = [
+            observed for row in rows
+            if any(row.get(field) is not None for field in _PRIMARY_FIELDS)
+            and (observed := converters.to_date(row.get("date"))) is not None
+        ]
         last_sync = max(last_dates) if last_dates else None
         stale_days = (target_date - last_sync).days if last_sync else None
         completeness = self._completeness_pct(last_7, _PRIMARY_FIELDS)
@@ -784,6 +883,7 @@ class PlanService(_DateParserMixin):
     """Service for read-only access to stored plan snapshots."""
 
     def __init__(self, dal: PostgresDal):
+        self._dal = dal
         self._read_model = PlanReadModel(dal)
         """Initialize this object."""
 
@@ -795,10 +895,13 @@ class PlanService(_DateParserMixin):
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
         try:
-            return self._read_model.plan_for_day(
-                target_date,
-                profile_id=profile_id,
-            )
+            payload = self._read_model.plan_for_day(target_date, profile_id=profile_id)
+            if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
+                status = self._dal.jefit_status(profile_id)
+                payload["current_routine"] = status.get("routine")
+                payload["jefit_status"] = status["state"]
+                payload["routine_state"] = status.get("routine_state")
+            return payload
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested day.") from exc
         """Perform for day."""
@@ -811,10 +914,13 @@ class PlanService(_DateParserMixin):
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_start_date, "start_date")
         try:
-            return self._read_model.plan_for_week(
-                target_date,
-                profile_id=profile_id,
-            )
+            payload = self._read_model.plan_for_week(target_date, profile_id=profile_id)
+            if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
+                status = self._dal.jefit_status(profile_id)
+                payload["current_routine"] = status.get("routine")
+                payload["jefit_status"] = status["state"]
+                payload["routine_state"] = status.get("routine_state")
+            return payload
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested week.") from exc
         """Perform for week."""

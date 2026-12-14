@@ -36,12 +36,14 @@ def _safe_load(loader: Callable[[], dict[str, Any]], fallback: dict[str, Any]) -
 def _source_rows(source_statuses: dict[str, Any] | None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for name, raw_status in sorted((source_statuses or {}).items()):
+        if name.casefold() == "wger":
+            continue
         status = _display_sync_source_status(raw_status)
         rows.append(
             {
                 "name": str(name),
                 "status": status,
-                "tone": "danger" if status.lower() == "failed" else "ok",
+                "tone": "ok" if status.lower() in {"current","ok","success"} else "danger",
             }
         )
     return rows
@@ -315,7 +317,9 @@ class WebConsoleReadModel:
             {"ok": False, "checks": [], "status": "unavailable"},
         )
         coach_state = _safe_load(
-            lambda: self._metrics_service.coach_state(target_date.isoformat(), principal=principal),
+            lambda: self._metrics_service.coach_state(
+                target_date.isoformat(), principal=principal
+            ),
             {"data_quality": {"status": "unavailable"}},
         )
         sync_outcome = _safe_load(
@@ -327,6 +331,12 @@ class WebConsoleReadModel:
         return {
             "date": target_date.isoformat(),
             "health": health,
+            "jefit": _safe_load(
+                lambda: self._metrics_service.training_dashboard(
+                    principal=principal, target_date=target_date
+                ),
+                {"state": "unavailable"},
+            ),
             "sync_freshness": coach_state.get("data_quality") or {},
             "last_sync": sync_outcome,
         }
@@ -338,85 +348,21 @@ class WebConsoleReadModel:
         week_view: str = "current",
         principal: AuthenticatedPrincipal,
     ) -> dict[str, Any]:
-        week_start = current_week_start(target_date)
-        selected_view = "next" if str(week_view).strip().lower() == "next" else "current"
-        if selected_view == "next":
-            week_start = week_start + timedelta(days=7)
         if self._profile_service is None:
-            raise RuntimeError("Profile service is required for plan reads")
-        profile_id = self._profile_service.resolve_profile(None, principal=principal).id
-        context = _safe_load(
-            lambda: self._metrics_service.plan_context(
-                week_start.isoformat(), profile_id=profile_id
-            ),
-            {"active_plan": None, "data_quality": "unavailable"},
-        )
-
-        active_plan = context.get("active_plan") if isinstance(context.get("active_plan"), dict) else {}
-        active_plan_start = None
-        if active_plan:
-            raw_start = active_plan.get("start_date")
-            if hasattr(raw_start, "isoformat"):
-                active_plan_start = raw_start
-            elif isinstance(raw_start, str):
-                try:
-                    active_plan_start = date.fromisoformat(raw_start)
-                except ValueError:
-                    active_plan_start = None
-
-        week_plan = _safe_load(
-            lambda: self._plan_service.for_week(week_start.isoformat(), profile_id=profile_id),
-            {"columns": [], "rows": [], "status": "unavailable"},
-        )
-
-        plan_id = active_plan.get("id") if active_plan else None
-        week_number = context.get("current_week_number")
-        if plan_id and week_number:
-            trace = _safe_load(
-                lambda: self._plan_service.decision_trace_for_profile(
-                    profile_id=profile_id,
-                    plan_id=int(plan_id),
-                    week_number=int(week_number),
-                ),
-                {
-                    "plan_id": plan_id,
-                    "week_number": week_number,
-                    "trace": [],
-                    "status": "unavailable",
-                },
+            raise RuntimeError("Profile service unavailable")
+        try:
+            return self._metrics_service.training_dashboard(
+                principal=principal, target_date=target_date, include_plan=True
             )
-        else:
-            trace = {
-                "plan_id": plan_id,
-                "week_number": week_number,
-                "trace": [],
-                "status": "missing_plan",
+        except Exception:
+            return {
+                "state": "unavailable",
+                "error": "Could not load JEFIT training data.",
             }
 
-        preview_rows = _aggregate_plan_preview_rows(list(week_plan.get("rows") or []))
-
-        return {
-            "date": target_date.isoformat(),
-            "week_start": _format_date_ddmmyyyy(week_start),
-            "week_view": selected_view,
-            "is_next_week_available": bool(active_plan_start and week_start < active_plan_start),
-            "context": context,
-            "week_plan": {
-                **week_plan,
-                "rows": [
-                    {
-                        **row,
-                        "workout_date": _format_day_name(row.get("workout_date") or row.get("date")),
-                    }
-                    if isinstance(row, dict)
-                    else row
-                    for row in preview_rows
-                ],
-            },
-            "decision_trace": trace,
-        }
-
-    def trends(self, *, target_date: date, principal: AuthenticatedPrincipal) -> dict[str, Any]:
+    def trends(
+        self, *, target_date: date, principal: AuthenticatedPrincipal
+    ) -> dict[str, Any]:
         coach_state = _safe_load(
             lambda: self._metrics_service.coach_state(target_date.isoformat(), principal=principal),
             {"summary": {}, "derived": {}, "baselines": {}, "data_quality": {"status": "unavailable"}},
@@ -468,11 +414,11 @@ class WebConsoleReadModel:
             {
                 "label": "Volume",
                 "value": _format_number(
-                    derived.get("strength_load_7d_kg") or _metric_value(daily_summary, "strength_volume_kg"),
+                    derived.get("strength_load_7d_kg") if derived.get("strength_load_7d_kg") is not None else _metric_value(daily_summary, "strength_volume_kg"),
                     decimals=0,
                 ),
                 "unit": "kg",
-                "comparison": "strength 7d",
+                "comparison": "observed strength 7d",
                 "delta": _format_number(derived.get("run_load_7d_km"), decimals=1),
                 "delta_label": "run km 7d",
             },

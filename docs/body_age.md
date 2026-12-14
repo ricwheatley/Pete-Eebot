@@ -57,3 +57,12 @@ The enriched body-composition subscore keeps the existing body-fat score as the 
 * `15%` muscle percent score
 
 Withings metabolic age and BMR are stored for comparison, but are not direct inputs because they are derived metrics and would double-count the same scale data.
+
+## Training history
+
+Profile health joins strength activity after computing the body age window.
+Neither the scoped calculation nor the SQL calculation uses strength volume,
+frequency or session recency as a predictor or a confidence input. Recomputing
+a historical window with missing JEFIT coverage leaves body age unchanged
+when the underlying health observations are identical. Keep missing training
+load distinct from a measured zero.

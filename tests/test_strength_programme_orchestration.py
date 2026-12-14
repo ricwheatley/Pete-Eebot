@@ -52,9 +52,6 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
         create_next_plan_for_cycle=lambda **kwargs: events.append(("legacy", kwargs))
         or 999
     )
-    export_service = SimpleNamespace(
-        export_plan_week=lambda **kwargs: events.append(("export", kwargs))
-    )
 
     class Lifecycle:
         def get_active_state(self, *, generation_date):
@@ -79,9 +76,7 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
     dal = Dal(active_plan)
     container = build_stub_container(
         dal=dal,
-        wger_client=SimpleNamespace(),
         plan_service=plan_service,
-        export_service=export_service,
     )
     orchestrator = Orchestrator(
         container=container,
@@ -106,7 +101,7 @@ def test_weekly_orchestration_routes_managed_episode_away_from_legacy_rollover(
     assert calibration_calls == [(date(2024, 1, 7), {"profile_id": 41})]
     assert not any(event[0] == "legacy" for event in events)
     assert ("rollover", (date(2024, 1, 7), date(2024, 1, 8))) in events
-    assert any(
+    assert not any(
         event[0] == "export" and event[1]["plan_id"] == 11 for event in events
     )
 
@@ -139,11 +134,7 @@ def test_lets_begin_uses_lifecycle_start_and_manual_plan_checks_conflict() -> No
     )
     container = build_stub_container(
         dal=Dal(None),
-        wger_client=SimpleNamespace(),
         plan_service=plan_service,
-        export_service=SimpleNamespace(
-            export_plan_week=lambda **kwargs: events.append(("export", kwargs))
-        ),
     )
     orchestrator = Orchestrator(
         container=container,

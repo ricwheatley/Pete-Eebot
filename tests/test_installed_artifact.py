@@ -58,7 +58,6 @@ def _artifact_environment(tmp_path: Path) -> dict[str, str]:
             "WITHINGS_CLIENT_SECRET": "artifact-secret",
             "WITHINGS_REDIRECT_URI": "https://localhost/callback",
             "WITHINGS_REFRESH_TOKEN": "artifact-refresh",
-            "WGER_API_KEY": "artifact-test-key",
             "DROPBOX_HEALTH_METRICS_DIR": "/health",
             "DROPBOX_WORKOUTS_DIR": "/workouts",
             "DROPBOX_APP_KEY": "artifact-dropbox-key",
@@ -129,7 +128,9 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20261219_j06b_limits.sql",
         "pete_e/migrations/20261220_j06d_daily.sql",
         "pete_e/migrations/20261221_repeat_summary.sql",
+        "pete_e/migrations/20261222_jefit_authority.sql",
         "pete_e/cli/jefit_daily.py",
+        "pete_e/cli/jefit_schedule.py",
         "pete_e/cli/jefit_operations.py",
         "pete_e/infrastructure/jefit_operations.py",
         "pete_e/cli/jefit_attest.py",
@@ -360,9 +361,10 @@ assert settings.phrases_path.is_file()
 assert len(load_phrases()) > 100
 assert CRON_CSV.is_file()
 assert 'pete profile-jobs scheduled daily' in build_crontab_from_csv()
+assert build_crontab_from_csv().count('-m pete_e.cli.jefit_schedule') == 2
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
-assert head_revision() == "20261221_repeat_summary"
+assert head_revision() == "20261222_jefit_authority"
 
 schema = app.openapi()
 assert schema['info']['title'] == 'Pete-Eebot API'

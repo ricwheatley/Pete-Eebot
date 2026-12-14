@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Scoped strength facts and training-max policy (15)
 
 [W04](exercise_performance_contracts.md#outcome-eligibility) adds separate

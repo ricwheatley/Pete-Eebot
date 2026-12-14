@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Wger Prescription-Correctness Roadmap
 
 Delivery IDs W01-W06, status, integration dependencies and chat handoffs are

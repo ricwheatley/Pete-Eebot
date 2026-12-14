@@ -148,3 +148,92 @@ def test_standalone_timer(monkeypatch, capsys):
     result.coverage = "unavailable"
     with pytest.raises(SystemExit, match="unavailable"):
         jefit_daily.main()
+
+
+def test_duration_sets_preserve_weighted_work_in_same_session():
+    from copy import deepcopy
+
+    row = save(count=1)
+    plank = deepcopy(row["logs"][0])
+    plank.update(record_type="duration", local_id=381, exercise_id="d_55")
+    item = plank["log_sets"][0]
+    for field in ("reps", "weight", "interval"):
+        item.pop(field, None)
+    item.update(duration=60, exercise_log_id=381)
+    row["logs"].append(plank)
+    row.update(exercise_count=2, total_time=180)
+    history = projection(row)
+    assert history.saved[0].sets[-1].duration_seconds == 60
+    assert history.report()["duration_seconds"] == 180
+    assert history.report()["rep_count"] == 4
+    assert "60 s" in history.report()["summary"]
+
+
+def test_routine_order_owner_and_applicable_fields():
+    from pete_e.domain.jefit_routine import routine_view
+
+    row = dict(
+        id="u_1",
+        exercise_id=1,
+        is_system_exercise=True,
+        exercise={"name": "Plank", "id": "d_000000000001"},
+        applicable_set_fields=["duration"],
+        sets=[dict(duration=60, reps=99, weight_lbs=33, rest_time=0)],
+    )
+    body = dict(
+        data=dict(
+            id="u_2",
+            name="Plan",
+            days=[
+                dict(
+                    index=2,
+                    id="u_3",
+                    user_id=7,
+                    name="Rest",
+                    rest_day=True,
+                    day_exercises=[],
+                ),
+                dict(index=1, id="u_4", user_id=7, name="Core", day_exercises=[row]),
+            ],
+        )
+    )
+    assert routine_view(body, "7")["days"][0]["exercises"][0]["targets"] == [
+        "60 s · 0 s rest"
+    ]
+    with pytest.raises(ValueError):
+        routine_view(body, "9")
+    assert routine_view({"data": None}, "7") == {}
+    row["exercise_id"] = 2
+    with pytest.raises(ValueError, match="identity mismatch"):
+        routine_view(body, "7")
+
+
+def test_expanded_exercise_must_match_log_reference():
+    row = save(count=1)
+    log = row["logs"][0]
+    log["exercise"] = {"id": log["exercise_id"], "name": "Display only"}
+    assert isinstance(projection(row), SavedActivity)
+    log["exercise"]["id"] = "d_999999"
+    assert not isinstance(projection(row), SavedActivity)
+
+
+def test_routine_message_uses_only_current_prescriptions():
+    from types import SimpleNamespace
+    from pete_e.application.weekly_plan_message import RoutineMessageBuilder
+
+    status = {}
+    builder = RoutineMessageBuilder(SimpleNamespace(jefit_status=lambda _: status), 1)
+    assert "unavailable" in builder.build_message()
+    status.update(routine_state="stale", routine={"name": "Strength"})
+    assert "unavailable" in builder.build_message()
+    status.update(routine_state="current")
+    status["routine"]["days"] = [
+        dict(week=1, name="Push", exercises=[dict(name="Press", targets=["5 reps", "6 reps"])]),
+        dict(name="Rest", exercises=[]),
+    ]
+    assert builder.build_message().splitlines() == [
+        "JEFIT · Strength",
+        "Week 1 · Push",
+        "  Press · 2 sets",
+        "Rest",
+    ]

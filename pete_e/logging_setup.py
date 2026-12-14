@@ -292,7 +292,7 @@ TAG_MAP = {
     "telegram": "TGRAM",
     "dropbox": "APPLE",
     "apple": "APPLE",
-    "wger": "WGER",
+    "jefit": "JEFIT",
     "system": "SYS",
     "monitor": "SYS",
 }

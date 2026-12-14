@@ -79,6 +79,12 @@ def test_uuid_lookup_catalog_refresh_and_idempotent_seeding_preserve_reviewed_ru
         assert dal.get_exercise_performance_metadata([81]) == {}
         assert dal.get_exercise_performance_metadata([]) == {}
 
+        def restore_catalog(rows):
+            with pool.connection() as conn:
+                for row in rows:
+                    conn.execute("""INSERT INTO wger_exercise(id,uuid,name) VALUES (%(id)s,%(uuid)s,%(name)s)
+                        ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name""",row)
+
         def catalog_row(exercise_id, exercise_uuid, name):
             return dict(
                 id=exercise_id,
@@ -91,7 +97,7 @@ def test_uuid_lookup_catalog_refresh_and_idempotent_seeding_preserve_reviewed_ru
                 secondary_muscle_ids=[],
             )
 
-        dal.upsert_wger_exercises_and_relations(
+        restore_catalog(
             [
                 catalog_row(81, CATALOG_UUID, "Same display name"),
                 catalog_row(82, OTHER_UUID, "Same display name"),
@@ -107,7 +113,7 @@ def test_uuid_lookup_catalog_refresh_and_idempotent_seeding_preserve_reviewed_ru
             81: reviewed,
             82: ExercisePerformance(OTHER_UUID),
         }
-        dal.upsert_wger_exercises_and_relations(
+        restore_catalog(
             [catalog_row(81, CATALOG_UUID, "Renamed translation")]
         )
         dal.seed_exercise_performance_metadata()
@@ -115,7 +121,7 @@ def test_uuid_lookup_catalog_refresh_and_idempotent_seeding_preserve_reviewed_ru
         # Simulate replacement of the local mapping, not an authorized server switch.
         with pool.connection() as conn:
             conn.execute("DELETE FROM wger_exercise WHERE id IN (81, 82)")
-        dal.upsert_wger_exercises_and_relations(
+        restore_catalog(
             [
                 catalog_row(981, CATALOG_UUID, "Third translation"),
                 catalog_row(81, OTHER_UUID, "Same display name"),

@@ -1,97 +1,47 @@
 {% extends "console/base.html" %}
 {% import "console/components.html" as ui %}
-
 {% block content %}
+{% set plan = plan_view.routine %}
 <section class="page-header" aria-labelledby="page-title">
-  <p class="eyebrow">{{ page.eyebrow }}</p>
-  <h1 id="page-title">{{ page.title }}</h1>
-  <p class="page-summary">{{ page.summary }}</p>
-  <p>
-    <a href="/console/plan?week=current" {% if plan_view.week_view != "next" %}aria-current="page"{% endif %}>This week</a>
-    ·
-    <a href="/console/plan?week=next" {% if plan_view.week_view == "next" %}aria-current="page"{% endif %}>Next week</a>
-  </p>
+  <p class="eyebrow">JEFIT · Training plan</p>
+  <h1 id="page-title">{{ plan.name if plan else "Current routine" }}</h1>
+  {% if plan %}
+  <p class="page-summary">{{ [plan.focus, plan.difficulty] | select | join(" · ") | title }}{% if plan.days_per_week %} · {{ plan.days_per_week }} days per week{% endif %}</p>
+  {% if plan.description %}<p>{{ plan.description }}</p>{% endif %}
+  {% if plan_view.routine_state and plan_view.routine_state != "current" %}<p role="status">Last saved routine · Refresh {{ plan_view.routine_state }}</p>{% endif %}
+  <p>{% if plan_view.routine_synced %}Imported {{ plan_view.routine_synced | display_datetime("Unknown") }} {{ plan_view.zone or "" }}{% endif %}{% if plan.updated %}{% if plan_view.routine_synced %} · {% endif %}Routine updated {{ plan.updated | display_datetime("Unknown") }} UTC{% endif %}</p>
+  {% endif %}
 </section>
-
-<section class="panel-grid" aria-label="Current plan sections">
-  <article class="panel">
-    <h2>Plan Context</h2>
-    {% if plan_view.context.error %}
-      {{ ui.empty_state(plan_view.context.error) }}
-    {% elif plan_view.context.active_plan %}
-      <dl class="stat-list">
-        <div>
-          <dt>Week</dt>
-          <dd>{{ plan_view.context.current_week_number or "Unknown" }} of {{ plan_view.context.total_weeks or "Unknown" }}</dd>
-        </div>
-        <div>
-          <dt>Phase</dt>
-          <dd>{{ plan_view.context.strength_phase or "Unknown" }}</dd>
-        </div>
-        <div>
-          <dt>Deload due</dt>
-          <dd>{{ "Yes" if plan_view.context.deload_due else "No" }}</dd>
-        </div>
-        <div>
-          <dt>Week start</dt>
-          <dd>{{ plan_view.week_start }}</dd>
-        </div>
-      </dl>
-    {% else %}
-      {{ ui.empty_state("No active plan is available.") }}
-    {% endif %}
+<section class="panel-grid" aria-label="Training plan">
+  {% if plan_view.error %}
+  <article class="panel panel-wide" role="alert">{{ ui.empty_state(plan_view.error) }}</article>
+  {% elif not plan or not plan.days %}
+  <article class="panel panel-wide">{{ ui.empty_state("No active routine in the latest import." if plan_view.routine_synced else "JEFIT routine unavailable. No current routine has been imported.") }}</article>
+  {% else %}
+  {% for day in plan.days %}
+  <article class="panel routine-day">
+    <p class="eyebrow">{% if day.week %}Week {{ day.week }} · {% endif %}Day {{ day.index if day.index is not none else loop.index }}</p>
+    <div class="panel-heading"><h2>{{ day.name }}</h2>{{ ui.badge("Rest" if day.rest else day.exercises|length ~ " exercises", "neutral") }}</div>
+    {% if day.observed_dates %}<p>{{ day.observed_dates|length }} matching sessions in 28 days · Latest {{ day.observed_dates|first }}</p>{% endif %}
+    {% for exercise in day.exercises %}
+    <details class="routine-exercise">
+      <summary><strong>{{ loop.index }}. {{ exercise.name }}</strong> <span>{{ exercise.targets|length }} sets</span></summary>
+      <p>{{ [exercise.muscle,exercise.kind|replace("_"," ") if exercise.kind else ""] | select | join(" · ") | title }}</p>
+      {% if exercise.instructions %}<p>{{ exercise.instructions }}</p>{% endif %}
+      <ol>{% for target in exercise.targets %}<li>{{ target or "Target unavailable" }}</li>{% endfor %}</ol>
+    </details>
+    {% endfor %}
   </article>
-
+  {% endfor %}
+  {% endif %}
   <article class="panel panel-wide">
-    <h2>{% if plan_view.week_view == "next" %}Next Week Plan{% else %}Current Week Plan{% endif %}</h2>
-    {% if plan_view.week_plan.error %}
-      {{ ui.empty_state(plan_view.week_plan.error) }}
-    {% elif plan_view.week_plan.rows %}
-      <table class="data-table plan-preview-table">
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Exercise</th>
-            <th scope="col">Sets</th>
-            <th scope="col">Total reps</th>
-            <th scope="col">Max kg</th>
-            <th scope="col">Target volume kg</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in plan_view.week_plan.rows %}
-          <tr>
-            <td data-label="Day">{{ row.workout_date or row.date or "-" }}</td>
-            <td data-label="Exercise">{{ row.exercise_name or row.name or "Planned session" }}{% if row.rest_seconds is defined %} · {{ "Warm-up" if row.rest_group == "warmup" else row.rest_group|capitalize }} · Rest {{ row.rest_seconds }} s{% endif %}</td>
-            <td data-label="Sets">{{ row.sets if row.sets is not none else "-" }}</td>
-            <td data-label="Total reps">{{ row.reps if row.reps is not none else "-" }}</td>
-            <td data-label="Max kg">{{ row.max_target_weight_kg if row.max_target_weight_kg is not none else "-" }}</td>
-            <td data-label="Target volume kg">{{ row.target_volume_kg if row.target_volume_kg is not none else "-" }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      {{ ui.empty_state("No workouts are planned for this week.") }}
-    {% endif %}
-  </article>
-
-  <article class="panel panel-wide">
-    <h2>Decision Trace</h2>
-    {% if plan_view.decision_trace.error %}
-      {{ ui.empty_state(plan_view.decision_trace.error) }}
-    {% elif plan_view.decision_trace.trace %}
-      <ol class="trace-list">
-        {% for item in plan_view.decision_trace.trace %}
-        <li>
-          <strong>{{ item.stage or item.reason_code or "Decision" }}</strong>
-          <span>{{ item.reason_code or item.decision or item.summary or item.message or "Recorded planner decision" }}</span>
-        </li>
-        {% endfor %}
-      </ol>
-    {% else %}
-      {{ ui.empty_state("No decision trace is recorded for this plan week.") }}
-    {% endif %}
+    <div class="panel-heading"><h2>Saved sessions · Last 28 days</h2>{{ ui.badge(plan_view.state, "ok" if plan_view.state=="current" else "neutral") }}</div>
+    {% if plan_view.sessions %}
+    <p>{{ plan_view.sessions|length }} observed sessions. Names match logged exercises to routine days. Coverage may be partial.</p>
+    <dl class="stat-list">{% for session in plan_view.sessions %}
+      <div><dt>{{ session.date }} {{ session.name or "" }}</dt><dd>{{ session.sets }} sets · {{ session.reps }} reps{% if session.seconds %} · {{ (session.seconds/60)|round(1) }} min{% endif %}</dd></div>
+    {% endfor %}</dl>
+    {% else %}{{ ui.empty_state("No verified or saved sessions available in this window.") }}{% endif %}
   </article>
 </section>
 {% endblock %}

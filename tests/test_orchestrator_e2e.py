@@ -28,9 +28,7 @@ def test_close_invokes_dal_close():
 
     container = build_stub_container(
         dal=Closer(),
-        wger_client=SimpleNamespace(),
         plan_service=SimpleNamespace(),
-        export_service=SimpleNamespace(),
     )
     orch = Orchestrator(container=container)
 

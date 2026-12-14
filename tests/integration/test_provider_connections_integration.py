@@ -96,6 +96,11 @@ def tokens(owner, suffix="initial", *, expires=9999999999):
 
 def activate(runtime, source, credentials=None):
     saved = runtime.repository.register(source)
+    if saved.provider=="wger":
+        # Restore an already-owned historical source without provider middleware.
+        with runtime.pool.connection() as conn:
+            runtime.service._activate(conn,saved,credentials)
+        return runtime.repository.select(saved.provider,connection_id=saved.id)
     runtime.service.rotate(
         principal=PRINCIPAL,
         binding=saved,
@@ -258,7 +263,6 @@ def test_overlapping_withings_sources_rotation_failures_and_reconnect(
             repository=PostgresDal(runtime.pool),
             withings_source=client,
             apple_ingestor=None,
-            wger_ingestor=None,
             profile_service=NoDefault(),
         )
         assert service._sync_withings(
@@ -409,57 +413,6 @@ def test_apple_checkpoints_overlap_retry_and_reconnect_without_legacy_adoption(
         )
 
 
-def test_wger_selection_is_installation_account_scoped_and_second_execution_stays_gated(
-    runtime,
-):
-    a = binding(runtime.a, "wger")
-    creds = dict(
-        api_key="test-a",
-        account_id=a.account_id,
-        installation_id=str(a.installation_id),
-        server_url=a.server_url,
-    )
-    a = activate(runtime, a, creds)
-    b = replace(
-        binding(runtime.b, "wger", legacy=False), installation_id=a.installation_id
-    )
-    b = activate(runtime, b, {**creds, "account_id": b.account_id, "api_key": "test-b"})
-    client = runtime.service.client("wger", profile_id=runtime.a)
-    assert client._headers()["Authorization"] == "Token test-a"
-    assert client._timezone_name == a.timezone_name
-    runtime.service.rotate(
-        principal=PRINCIPAL,
-        binding=a,
-        credentials={**creds, "api_key": "test-a-rotated"},
-    )
-    assert client._headers()["Authorization"] == "Token test-a-rotated"
-    with pytest.raises(ConnectionUnavailable, match="Additional Wger"):
-        runtime.service.client("wger", profile_id=runtime.b)
-    with runtime.pool.connection() as conn:
-        conn.execute(
-            "UPDATE user_profiles SET is_default=false, is_active=false WHERE id=%s",
-            (runtime.a,),
-        )
-        conn.execute(
-            "UPDATE user_profiles SET is_default=true WHERE id=%s", (runtime.b,)
-        )
-    with pytest.raises(ConnectionUnavailable, match="inactive"):
-        runtime.service.client("wger")
-    with pytest.raises(ConnectionUnavailable, match="Additional Wger"):
-        runtime.service.client("wger", profile_id=runtime.b)
-    runtime.repository.disconnect(a)
-    with pytest.raises(ConnectionUnavailable, match="disconnected"):
-        runtime.service.client("wger")
-    with pytest.raises(ConnectionUnavailable, match="Additional Wger"):
-        runtime.service.client("wger", connection_id=b.id)
-    with pytest.raises(ConnectionUnavailable):
-        runtime.service.client("wger", profile_id=runtime.b, connection_id=a.id)
-    with pytest.raises(ConnectionUnavailable):
-        runtime.service.rotate(
-            principal=PRINCIPAL,
-            binding=a,
-            credentials={**creds, "account_id": b.account_id},
-        )
 
 
 def test_lifecycle_waits_for_source_operation_while_other_source_proceeds(runtime):
@@ -639,7 +592,7 @@ def test_simultaneous_refreshes_reload_rotated_token_under_database_lock(
     assert all(client.refresh_token.endswith("rotated") for client in clients)
 
 
-def test_source_timezone_controls_both_withings_and_wger_dst_windows(
+def test_source_timezone_controls_both_withings_and_jefit_dst_windows(
     runtime, monkeypatch
 ):
     from pete_e.infrastructure import withings_client
@@ -661,28 +614,10 @@ def test_source_timezone_controls_both_withings_and_wger_dst_windows(
     )
     assert client.get_summary(days_back=0)["date"] == "2026-03-29"
     assert int(windows[0][1].timestamp() - windows[0][0].timestamp()) == 23 * 3600
-    w = binding(runtime.a, "wger")
-    activate(
-        runtime,
-        w,
-        dict(
-            api_key="test",
-            account_id=w.account_id,
-            installation_id=str(w.installation_id),
-            server_url=w.server_url,
-        ),
-    )
-    wc = runtime.service.client("wger")
-    captured = []
-    monkeypatch.setattr(
-        wc, "get_all_pages", lambda path, params: captured.append(params) or []
-    )
+    from pete_e.domain.jefit_import import bounds
     from datetime import date
-
-    wc.get_workout_logs(date(2026, 3, 29), date(2026, 3, 29))
-    start = datetime.fromisoformat(captured[0]["date__gte"])
-    end = datetime.fromisoformat(captured[0]["date__lt"])
-    assert (end - start).total_seconds() == 23 * 3600
+    start,end = bounds(date(2026,3,29),date(2026,3,29),"Europe/London")
+    assert end-start == 23*3600
     assert runtime.repository.select("withings").id == a.id
 
 

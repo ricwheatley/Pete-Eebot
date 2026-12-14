@@ -48,11 +48,7 @@ def build_orchestrator(validation_service: StubValidationService | None = None):
     validation_service = validation_service or StubValidationService()
     container = build_stub_container(
         dal=DummyDal(),
-        wger_client=SimpleNamespace(),
         plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 0),
-        export_service=SimpleNamespace(
-            export_plan_week=lambda plan_id, week_number, start_date, force_overwrite=True, validation_decision=None: None
-        ),
     )
     return Orchestrator(container=container, validation_service=validation_service)
     """Perform build orchestrator."""

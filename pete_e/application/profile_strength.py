@@ -13,14 +13,16 @@ class ProfileStrengthReader:
     def get_latest_training_maxes(self):
         if self.profile.id is None:
             return {}
+        from pete_e.domain.workout_switch import switch_for
+        if switch_for(self._dal,self.profile.id):
+            return {}
         return self._dal.get_latest_training_maxes_for_profile(self.profile.id)
 
     def get_recent_strength_workouts(self, *, days=14, end_date=None):
         end = end_date or local_today(date.today)
-        facts = self._dal.get_strength_facts_for_profile(
-            self.profile.id, start_date=end - timedelta(days=days - 1), end_date=end
-        )
-        if facts["load_status"] != "available":
+        from pete_e.application.profile_workouts import ProfileWorkoutReader
+        facts = ProfileWorkoutReader(self._dal,self.profile,end-timedelta(days=days-1),end).strength()
+        if facts["load_status"] not in {"available","partial"}:
             return []
         return facts["workouts"]
 

@@ -1,27 +1,12 @@
 # Testing with real dependencies
 
-## W06 integrated coverage
+## Training integration
 
-Run the disposable PostgreSQL lane below, or use
-`python -m pytest -q --run-postgres tests/integration/test_w06_contract.py`
-with the same guarded test URL for the two new scenarios. Keep the earlier
-lanes. File names below are under `tests/integration` unless qualified.
-
-| Boundary | Retained evidence |
-| --- | --- |
-| API v2 and reviewed UUID rules | `tests/infrastructure/test_wger_payload_outcome_contract.py`, `test_exercise_performance_integration.py` and domain validation cover wire fixtures, unknown seeds, metadata and omissions. |
-| Authority and coordination | `test_profile_commands_integration.py`, `test_provider_connections_integration.py` and `test_compatibility_retirement.py` cover assignments, retained calendars, recipients, receipts, worker locks, credential rotation, leases and legacy isolation. |
-| Selection and actual prescription | `test_coordinator_prescriptions.py` exercises snapshot cutoffs, sparse/stale inputs, required work, set changes, run intensity and previews with synthetic maxima. `test_equipment_integration.py` checks overlapping inventories, calculated 33 kg to 32.5 kg and incompatible replay. |
-| Performance and rest | `test_w04_performance.py` and `test_w05_rest.py` cover generation, 30/60 seconds, zero versus unknown load, separate sides, warm-ups, overrides, adjusted output, changed settings and retained upgrades. |
-| Remote identity and recovery | `test_wger_exports_integration.py` and `test_wger_evidence_integration.py` cover overlapping IDs, UUID drift, ambiguous creates, pointer recovery, moved logs, omissions, partial pages and scoped reconciliation. |
-| Evidence consumers | `test_scoped_strength_facts_integration.py` and `test_strength_completion_integration.py` cover freshness, revision changes, unknown volume, report corrections, grants and reassessment. |
-
-[W06](refactor_handoffs/W06.md) joins the adjusted console preview to
-replacement recovery and checks prescribed side across publication and import
-replay. PostgreSQL runs the real runner, repositories and locks. The transport
-extends `tests/wger_export_support.py` with authored unit and log responses.
-It records requests and returns raw objects. It does not compute a routine,
-authenticate an account or exercise a Wger server or client UI.
+Use `tests/infrastructure/test_daily_activity.py` and the disposable PostgreSQL
+lane with `tests/integration/test_jefit_daily.py` for ordered prescriptions,
+measurement types, rolling history, activation, grant checks and disconnect.
+The JEFIT HTTPS exchange is intercepted in tests. Use the operator guide for
+a live profile. No account exports belong in fixtures.
 
 ## Earlier coverage
 
@@ -96,54 +81,8 @@ for the [J01 offline contract](jefit_rest_contract_v1.md). Keep the JSON in
 `tests/fixtures/jefit` synthetic. These examples test local decisions only.
 Do not refresh from an account or treat passing tests as provider evidence.
 
-Wger's offline payload/outcome characterization is in
-`tests/infrastructure/test_wger_payload_outcome_contract.py`, using authored
-fixtures in `tests/fixtures/wger` and the checked-in OpenAPI snapshot. It runs
-real local client/service/DAL methods with replaced application-owned HTTP/SQL
-ports. These contracts do not certify live provider acceptance, computed
-prescriptions, account ownership or PostgreSQL constraints. See
-[the W01 evidence baseline](wger_payload_outcome_contracts.md) before updating
-fixtures; never refresh them from configured live credentials.
-
-W02 canonical rules/target validation are covered in
-`tests/domain/test_exercise_performance.py`. Omission coverage in
-`tests/infrastructure/test_wger_performance_omissions.py` preserves the W01 wire
-fixtures while distinguishing unsupported/missing rows from an empty repetition
-window. `tests/integration/test_exercise_performance_integration.py` proves
-retained-data upgrade, UUID lookup, metadata constraints and repeatable seeding
-with real PostgreSQL. These checks do not implement or certify timed/side export
-or durable source-owned omission evidence; see
-[the performance contract](exercise_performance_contracts.md).
-
-13a's offline identity/credential/authority contracts are in
-`tests/application/test_provider_connections.py`. Real source transition, retained
-upgrade, constraints, overlapping health ingestion, lifecycle/default changes,
-credential refresh concurrency and source retry/checkpoint cases are in
-`tests/integration/test_provider_connections_integration.py`. Use the guarded
-PostgreSQL lane below; provider HTTP/SDK boundaries remain synthetic. Wger
-operator-attested identity is not live verification, and the second-account gate
-must remain closed. See [provider connection contracts](provider_connection_contracts.md).
-
-13b's public service/transport contracts are in
-`tests/application/test_wger_export_authority.py`. The real PostgreSQL export
-state machine, retained upgrade, constraints, equal-payload pointer replacement,
-UUID identity, overlapping sources/installations, lifecycle/rotation and injected
-provider/ledger failures are in `tests/integration/test_wger_exports_integration.py`.
-`tests/wger_export_support.py` is synthetic transport, not a provider emulator or
-live verification. Tests executing two offline state machines do not open the
-production second-account gate. Older readiness/payload-only fixtures explicitly
-use `tests/payload_export_harness.py` to replace the coordinator; they are not
-ownership or remote-lifecycle evidence. See [export contracts](wger_export_contracts.md).
-
-14's source evidence/assessment contracts are in
-`tests/integration/test_wger_evidence_integration.py`: retained historical quarantine,
-installation/table keys, scoped empty/subwindows, moved logs, immutable provenance,
-raw/omitted/failed windows, malformed pagination, UUID drift, idempotency, atomic
-assessment/TM writes, calibration, lifecycle/default changes and failure isolation.
-This uses the authoritative runner and real PostgreSQL; bound Wger clients use
-synthetic read-only transport and temporary synthetic credentials. The existing
-normalization/AMRAP/progression unit fixtures explicitly replace evidence ports;
-they are not source-ownership or live-provider proof. See [14's contract](wger_evidence_contracts.md).
+Historical source fixtures exercise retained database rows, profile ownership
+and upgrade continuity without the original API client.
 
 15's projections and consumer gates are covered by
 `tests/domain/test_scoped_strength_facts.py`,
@@ -168,7 +107,7 @@ and [completion semantics](strength_completion_contracts.md).
 Run `python -m pytest -q --run-postgres tests/integration/test_profile_commands_integration.py`
 with the disposable database below. This covers the upgrade from revision 38,
 invariants, real callback and child-process locks, profile and sender revocation,
-scheduled slots, browser and CLI routing, partial delivery recovery, Wger import
+scheduled slots, browser and CLI routing, partial delivery recovery, archived import
 identity and plan receipts. Identity, transport, clock and fault injection are
 synthetic. Run the full integration lane for source leases, job recovery,
 evidence, completion and schema regression coverage. The existing presentation
@@ -188,9 +127,7 @@ The 17b factory regressions in `tests/domain/test_factory_prescriptions.py`
 exercise generated rows. `tests/integration/test_coordinator_prescriptions.py`
 uses the guarded database below for two overlapping command owners, real scoped
 observations, persistence and previews. It substitutes owned TM receipts at
-the read port and uses a synthetic Wger transport for journaled replacement
-and retry. The other owner cannot export. This does not establish a second
-executable account or a path for bootstrapping maxima.
+the read port. Check the JEFIT daily lane separately for read authorization and replay.
 
 ### Compatibility retirement
 
@@ -255,10 +192,7 @@ From a non-repository working directory it smokes `pete --help`, `pete status
 migrations, API lifespan startup, and OpenAPI generation. It also asserts that
 the installed package did not resolve from the source checkout.
 
-W03 uses `tests/domain/test_equipment.py` and the guarded
-`tests/integration/test_equipment_integration.py`. Run alongside the coordinator,
-Wger evidence and export suites. The synthetic server checks decimal configuration
-bodies and exact-ID readback. See [equipment policy](profile_equipment.md).
+Retained equipment policy is covered by the domain and integration equipment suites.
 
 ## Wider validation
 
@@ -410,7 +344,7 @@ Run `python -m pytest -q tests/infrastructure/test_jefit_evidence_contract.py`
 for synthetic trees and omission handling. Use the guarded PostgreSQL lane
 above with `tests/integration/test_jefit_evidence.py` for authority, isolation,
 immutable revisions, rollback, readiness drift and populated J02 upgrade.
-The Wger transport and J02 proof are synthetic. No live verification.
+The J02 proof is synthetic. No live verification.
 
 ## J04 offline imports
 

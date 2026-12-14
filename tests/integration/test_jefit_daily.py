@@ -135,3 +135,91 @@ def test_daily_cap_and_end_are_hard_limits(daily):
     with pytest.raises(ConnectionUnavailable):
         s.read()
     assert s.send.call_count == 1
+
+
+def test_activation_routine_health_and_saved_history(daily):
+    import json
+
+    s = daily
+    ops.grant(s)
+    for _ in range(2):
+        s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, lab.DAY)
+    dal = PostgresDal(s.run.pool)
+    assert dal.jefit_status(s.run.a)["state"] == "awaiting sync"
+    result = s.read()
+    assert result.coverage == "partial"
+    before = dal.jefit_status(s.run.a)
+    assert before["synced"] and before["workout"] and before["updated"]
+    assert before["workout"] != before["synced"]
+    body = {
+        "data": {
+            "name": "A",
+            "id": "u_1",
+            "days": [
+                {
+                    "id": "u_2",
+                    "user_id": int(s.source.account_id),
+                    "name": "Rest",
+                    "rest_day": True,
+                    "day_exercises": [],
+                }
+            ],
+        }
+    }
+    s.send.return_value = SimpleNamespace(
+        status_code=200, content=json.dumps(body).encode(), headers={}
+    )
+    for _ in range(2):
+        assert s.api.daily(s.run.a, s.grant, routine=True)
+    assert s.send.call_count == 2
+    assert s.send.call_args.args[0] == "/api/v2/user/current-routine"
+    after = dal.jefit_status(s.run.a)
+    assert after["routine"]["name"] == "A" and after["synced"] == before["synced"]
+    profile = SimpleNamespace(id=s.run.a, timezone=lab.ZONE, is_active=True)
+    reader = profile_workouts.ProfileWorkoutReader(dal, profile, lab.DAY, s.today)
+    assert reader.strength()["observed_sessions"] == 1
+    assert reader.daily()[0]["strength_volume_kg"] > 0
+    assert dal.jefit_status(s.run.b).get("routine") is None
+    s.api.stop(s.owner, s.run.a, s.source.id)
+    assert dal.jefit_status(s.run.a)["state"] == "disconnected"
+    assert not dal.jefit_status(s.run.a).get("routine")
+
+
+def test_empty_closed_window_is_current_without_a_workout(daily):
+    s = daily
+    with s.run.pool.connection() as conn:
+        s.today = conn.execute(
+            "SELECT (now() AT TIME ZONE %s)::date", (lab.ZONE,)
+        ).fetchone()[0]
+    yesterday = s.today - timedelta(days=1)
+    s.decision = replace(s.decision, first=yesterday, last=s.today, overlap_days=1)
+    ops.grant(s)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, yesterday)
+    s.send.return_value = lab.data()
+    assert s.read().coverage == "empty"
+    health = PostgresDal(s.run.pool).jefit_status(s.run.a)
+    assert health["state"] == "current"
+    assert health["synced"] and health["through"] == yesterday
+    assert health["workout"] is health["updated"] is None
+
+
+def test_schedule_requires_activation_and_follows_source_clock(daily):
+    from datetime import datetime, timezone
+    from pete_e.cli.jefit_schedule import due_grants
+
+    s = daily
+    ops.grant(s)
+
+    def due(hour=4, minute=0, routine=False, month=10):
+        instant = datetime(2026, month, 2, hour, minute, tzinfo=timezone.utc)
+        return due_grants(s.run.pool, routine, now=instant)
+
+    assert due() == []
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, lab.DAY)
+    assert due() == [(s.run.a, s.grant)]
+    assert due(routine=True) == []
+    assert due(minute=5, routine=True) == [(s.run.a, s.grant)]
+    assert due(hour=5) == []
+    assert due(hour=5, month=12) == [(s.run.a, s.grant)]
+    s.api.stop(s.owner, s.run.a, s.source.id)
+    assert due() == []

@@ -59,7 +59,6 @@ def test_run_sync_logs_single_summary_line_success(tmp_path, monkeypatch):
                     {
                         "AppleDropbox": "ok",
                         "Withings": "ok",
-                        "Wger": "ok",
                         "BodyAge": "ok",
                     },
                     [],
@@ -76,7 +75,7 @@ def test_run_sync_logs_single_summary_line_success(tmp_path, monkeypatch):
     summary_line, trailing_lines, all_lines, summary_lines = _final_summary_bundle(log_path)
     assert "AppleDropbox=ok" in summary_line
     assert "Withings=ok" in summary_line
-    assert "Wger=ok" in summary_line
+    assert "Wger" not in summary_line
     assert "BodyAge=ok" in summary_line
     assert trailing_lines == []
     assert summary_line == all_lines[-1]
@@ -106,7 +105,6 @@ def test_run_sync_logs_failure_summary_once(tmp_path, monkeypatch):
                     {
                         "AppleDropbox": "ok",
                         "Withings": "failed",
-                        "Wger": "ok",
                         "BodyAge": "ok",
                     },
                     [],

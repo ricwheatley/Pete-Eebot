@@ -154,6 +154,11 @@ class _StatusService:
 
 
 class _MetricsService:
+    def training_dashboard(self, **kwargs):
+        return dict(state="current",sessions=[],routine=dict(name="Upper",days=[
+            dict(name="Push",index=1,exercises=[dict(name="Bench Press",targets=["5 reps · 82.5 kg"])])
+        ]))
+
     def __init__(self) -> None:
         self._dal = SimpleNamespace(
             get_historical_data=lambda start_date, end_date: [
@@ -578,7 +583,7 @@ def test_console_page_renders_authenticated_layout_with_read_only_nav(monkeypatc
 
     html = _body(response)
     assert response.status_code == 200
-    assert "Current Week Plan" in html
+    assert "JEFIT · Training plan" in html
     assert "Pete-Eebot" in html
     assert 'href="/console/plan"' in html
     assert 'href="/console/logs"' not in html
@@ -621,7 +626,7 @@ def test_status_page_renders_health_checks_and_source_level_sync_failures(
     assert "failed" in html
 
 
-def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plan_page_renders_routine_without_local_decision_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     _PlanService.authorized_trace_calls.clear()
     service = _UserService(_user(ROLE_READ_ONLY))
     _install_console_services(monkeypatch, service)
@@ -630,16 +635,10 @@ def test_plan_page_renders_current_week_plan_and_decision_trace(monkeypatch: pyt
 
     html = _body(response)
     assert response.status_code == 200
-    assert "Current Week Plan" in html
-    assert "Bench Press" in html
-    assert html.count("Bench Press") == 1
-    assert "Monday" in html
-    assert "15" in html
-    assert "82.5" in html
-    assert "962.5" in html
-    assert "2026-05-12" not in html
-    assert "constraint_heavy_strength_run_quality" in html
-    assert _PlanService.authorized_trace_calls == [(41, 42, 1)]
+    assert "JEFIT · Training plan" in html
+    assert "Bench Press" in html and "82.5 kg" in html
+    assert "Saved sessions" in html
+    assert not _PlanService.authorized_trace_calls
 
 
 def test_trends_page_renders_weight_sleep_hrv_and_volume_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1129,8 +1128,7 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert "Run Sync" in html
     assert "Withings Sync" in html
     assert "Apple Ingest" in html
-    assert "Delete and Resend wger Week" in html
-    assert "never regenerates, replaces, or adjusts the Pete-E plan" in html
+    assert "Delete and Resend wger Week" not in html
     assert "Generate Plan" in html
     assert "fixed 4-week 5/3/1 block" in html
     assert 'name="weeks"' in html
@@ -1147,7 +1145,7 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert "RUN SYNC" in html
     assert "RUN WITHINGS SYNC" in html
     assert "RUN APPLE INGEST" in html
-    assert "REPLACE WGER WEEK" in html
+    assert "REPLACE WGER WEEK" not in html
     assert "GENERATE PLAN" in html
     assert "RUN SUNDAY REVIEW" in html
     assert "BEGIN STRENGTH TEST" in html
@@ -1161,7 +1159,7 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert 'data-endpoint="/console/operations/run-sync"' in html
     assert 'data-endpoint="/console/operations/run-withings-sync"' in html
     assert 'data-endpoint="/console/operations/ingest-apple"' in html
-    assert 'data-endpoint="/console/operations/replace-wger-week"' in html
+    assert 'data-endpoint="/console/operations/replace-wger-week"' not in html
     assert 'data-endpoint="/console/operations/run-sunday-review"' in html
     assert 'data-endpoint="/console/operations/lets-begin"' in html
     assert 'data-endpoint="/console/operations/preview-message"' in html
@@ -1537,95 +1535,8 @@ def test_apple_ingest_partial_result_exposes_safe_failure_details() -> None:
     ]
 
 
-def test_console_replace_wger_week_queues_guarded_stored_plan_repair(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = _UserService(_user(ROLE_OWNER))
-    csrf_token = dependencies.generate_csrf_token(service.token)
-    job_service = _JobService()
-    audit_events: list[dict] = []
-    captured: list[date] = []
-    monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
-    monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda request, command: None)
-    monkeypatch.setattr(dependencies, "prepare_job_context", lambda request, operation: "wger-repair-job")
-    monkeypatch.setattr(dependencies, "get_job_service", lambda: job_service)
-    monkeypatch.setattr(
-        dependencies,
-        "get_profile_service",
-        lambda: SimpleNamespace(
-            resolve_profile=lambda _reference, *, principal: SimpleNamespace(id=41)
-        ),
-    )
-    monkeypatch.setattr(
-        dependencies,
-        "audit_command_event",
-        lambda request, **event: audit_events.append(event),
-    )
-
-    def _replace(*, week_start: date, profile_id: int):
-        assert profile_id == 41
-        captured.append(week_start)
-        return SimpleNamespace(summary_line=lambda: "Stored week replaced.")
-
-    monkeypatch.setattr(web, "run_wger_week_replacement", _replace)
-    response = web.console_replace_wger_week(
-        _Request(
-            path="/console/operations/replace-wger-week",
-            method="POST",
-            headers={dependencies.CSRF_HEADER_NAME: csrf_token, "X-Request-ID": "req-wger-repair"},
-            cookies={
-                dependencies.session_cookie_name(): service.token,
-                dependencies.csrf_cookie_name(): csrf_token,
-            },
-        ),
-        payload={"confirmation": "REPLACE WGER WEEK", "week_start": "2026-08-24"},
-    )
-
-    queued = job_service.enqueued[0]
-    result = queued["callback"]()
-    assert captured == [date(2026, 8, 24)]
-    assert queued["operation"] == "wger_week_replace"
-    assert queued["request_summary"] == {
-        "week_start": "2026-08-24",
-        "source": "stored_plan_week",
-        "plan_mutation": False,
-    }
-    assert queued["result_summary_builder"](result) == "Stored week replaced."
-    assert response["status"] == "queued"
-    assert response["job_id"] == "wger-repair-job"
-    assert response["plan_mutation"] is False
-    assert [event["outcome"] for event in audit_events] == ["started", "succeeded"]
 
 
-def test_console_replace_wger_week_rejects_non_monday_before_job_creation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = _UserService(_user(ROLE_OWNER))
-    csrf_token = dependencies.generate_csrf_token(service.token)
-    monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
-    monkeypatch.setattr(dependencies, "audit_command_event", lambda request, **event: None)
-    monkeypatch.setattr(
-        dependencies,
-        "prepare_job_context",
-        lambda request, operation: pytest.fail("invalid week start created a job"),
-    )
-
-    with pytest.raises(web.HTTPException) as exc_info:
-        web.console_replace_wger_week(
-            _Request(
-                path="/console/operations/replace-wger-week",
-                method="POST",
-                headers={dependencies.CSRF_HEADER_NAME: csrf_token},
-                cookies={
-                    dependencies.session_cookie_name(): service.token,
-                    dependencies.csrf_cookie_name(): csrf_token,
-                },
-            ),
-            payload={"confirmation": "REPLACE WGER WEEK", "week_start": "2026-08-25"},
-        )
-
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail["code"] == "invalid_week_start"
 
 
 def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2247,7 +2158,7 @@ def test_web_routes_are_mounted_once_outside_api_v1_namespace() -> None:
     assert ("POST", "/console/operations/run-sync") in mounted_routes
     assert ("POST", "/console/operations/run-withings-sync") in mounted_routes
     assert ("POST", "/console/operations/ingest-apple") in mounted_routes
-    assert ("POST", "/console/operations/replace-wger-week") in mounted_routes
+    assert ("POST", "/console/operations/replace-wger-week") not in mounted_routes
     assert ("POST", "/console/operations/run-sunday-review") in mounted_routes
     assert ("POST", "/console/operations/lets-begin") in mounted_routes
     assert ("POST", "/console/operations/preview-message") in mounted_routes

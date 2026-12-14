@@ -112,9 +112,7 @@ from pete_e.application.daily_summary import (
 )
 from pete_e.application.user_service import UserService, normalize_login
 from pete_e.application.sync import run_sync_with_retries, run_withings_only_with_retries
-from pete_e.application.wger_workout_sync import run_wger_workout_sync
 from pete_e.domain import body_age
-from pete_e.domain.prescription_validation import PrescriptionValidationError
 from pete_e.cli.status import DEFAULT_TIMEOUT_SECONDS, render_results, run_status_checks
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.user_repository import PostgresUserRepository
@@ -528,7 +526,7 @@ def sync(
     """
     Run the daily data synchronization.
 
-    Fetches the latest data from all sources (Withings, Apple, Wger),
+    Fetches the latest data from all sources (Withings and Apple with local JEFIT health),
     updates the database, and recalculates body age.
     """
     log_utils.log_message(f"Starting manual sync for the last {days} days.", "INFO")
@@ -563,83 +561,6 @@ def withings_sync(
         typer.echo("Withings-only sync completed. Summary written to logs/pete_history.log.")
         raise typer.Exit(code=0)
     typer.echo("Withings-only sync finished with errors. Check logs/pete_history.log for details.")
-    raise typer.Exit(code=1)
-
-
-@app.command(name="wger-sync")
-def wger_sync(
-    from_date: Annotated[
-        Optional[str],
-        Option("--from-date", help="First local workout date to reconcile (YYYY-MM-DD)."),
-    ] = None,
-    to_date: Annotated[
-        Optional[str],
-        Option("--to-date", help="Last local workout date to reconcile (YYYY-MM-DD)."),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        Option("--dry-run", help="Fetch and validate without changing workout data."),
-    ] = False,
-) -> None:
-    """Reconcile a bounded Wger workout-log window and refresh its read models."""
-
-    def _parse(value: str | None, label: str) -> date | None:
-        if value is None:
-            return None
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            _echo_error(f"Invalid {label}: {value}. Use YYYY-MM-DD.")
-            raise typer.Exit(code=2)
-
-    resolved_end = _parse(to_date, "--to-date") or local_today(date.today)
-    resolved_start = _parse(from_date, "--from-date") or (
-        resolved_end - timedelta(days=7)
-    )
-    if resolved_start > resolved_end:
-        _echo_error("--from-date must be on or before --to-date.")
-        raise typer.Exit(code=2)
-
-    operation = "wger_sync_dry_run" if dry_run else "wger_sync"
-    log_utils.log_message(
-        (
-            f"Starting Wger {'dry run' if dry_run else 'sync'} for "
-            f"{resolved_start.isoformat()} through {resolved_end.isoformat()}."
-        ),
-        "INFO",
-    )
-    try:
-        def callback():
-            return run_wger_workout_sync(
-                start_date=resolved_start,
-                end_date=resolved_end,
-                dry_run=dry_run,
-            )
-
-        if dry_run:
-            result = callback()
-        else:
-            result = _run_cli_application_job(
-                operation=operation,
-                callback=callback,
-                request_summary={
-                    "from_date": resolved_start.isoformat(),
-                    "to_date": resolved_end.isoformat(),
-                    "dry_run": dry_run,
-                    "source": "cli",
-                },
-                result_summary_builder=lambda sync_result: sync_result.summary_line(),
-            )
-    except ApplicationError as exc:
-        _exit_for_application_error(exc, context="Wger workout sync")
-    except Exception as exc:  # pragma: no cover - defensive CLI boundary
-        log_utils.log_message(f"Wger workout sync failed: {exc}", "ERROR")
-        _echo_error(f"Wger workout sync failed: {exc}")
-        raise typer.Exit(code=1)
-
-    typer.echo(result.summary_line())
-    if result.success:
-        raise typer.Exit(code=0)
     raise typer.Exit(code=1)
 
 
@@ -743,68 +664,6 @@ def plan(
     raise typer.Exit(code=1)
 
 
-@app.command("repair-plan-targets")
-def repair_plan_targets(
-    reference_date: Annotated[
-        Optional[str],
-        Option(
-            "--reference-date",
-            help="Date whose active-plan week should be republished (YYYY-MM-DD).",
-        ),
-    ] = None,
-    confirmed: Annotated[
-        bool,
-        Option(
-            "--yes",
-            help="Confirm the stored-plan repair and Wger week replacement.",
-        ),
-    ] = False,
-) -> None:
-    """Repair missing lift targets in the active plan and safely republish Wger."""
-
-    if not confirmed:
-        _echo_error("Refusing plan repair without explicit --yes confirmation.")
-        raise typer.Exit(code=2)
-
-    try:
-        resolved_date = date.fromisoformat(reference_date) if reference_date else local_today(date.today)
-    except ValueError:
-        _echo_error(f"Invalid --reference-date: {reference_date}. Use YYYY-MM-DD.")
-        raise typer.Exit(code=2)
-
-    orchestrator = _build_orchestrator()
-    try:
-        result = _run_cli_application_job(
-            operation="repair_plan_targets",
-            callback=lambda: orchestrator.repair_active_plan_targets(resolved_date),
-            request_summary={
-                "reference_date": resolved_date.isoformat(),
-                "source": "cli",
-            },
-            result_summary_builder=lambda repair: (
-                f"plan_id={repair.get('plan_id')}, "
-                f"workouts_updated={repair.get('workouts_updated', 0)}"
-            ),
-        )
-    except ApplicationError as exc:
-        _exit_for_application_error(exc, context="Plan target repair")
-    except PrescriptionValidationError as exc:
-        log_utils.log_message(f"Plan target repair failed validation: {exc}", "ERROR")
-        _echo_error(f"Plan target repair failed validation: {exc}")
-        raise typer.Exit(code=2)
-    finally:
-        closer = getattr(orchestrator, "close", None)
-        if callable(closer):
-            closer()
-
-    replacement = result.get("replacement") or {}
-    typer.echo(
-        "Plan target repair completed: "
-        f"{result.get('workouts_updated', 0)} workout target(s) repaired; "
-        f"Wger routine {replacement.get('routine_id', 'not-required')} published."
-    )
-
-
 @app.command("lets-begin")
 def lets_begin(
     start_date: Annotated[
@@ -817,7 +676,7 @@ def lets_begin(
 ) -> None:
     """
     Start a new 13-week 5/3/1 macrocycle and seed the strength test week.
-    Uses the Orchestrator’s PlanGenerationService to build and export week 1.
+    Uses the Orchestrator’s PlanGenerationService to build a local plan.
     """
     from pete_e.application.orchestrator import Orchestrator
     from pete_e.infrastructure import log_utils
@@ -850,14 +709,14 @@ def lets_begin(
 
     try:
         orchestrator.generate_strength_test_week(start_date=resolved_start)
-        typer.echo("✅ Strength test week created and exported successfully!")
+        typer.echo("✅ Strength test week created locally!")
         log_utils.log_message(
             f"Strength test week created successfully via lets-begin at {resolved_start}",
             "PLAN",
         )
     except Exception as exc:
-        log_utils.log_message(f"Failed to build or export plan: {exc}", "ERROR")
-        typer.echo(f"❌ Failed to build or export plan: {exc}", err=True)
+        log_utils.log_message(f"Failed to build plan: {exc}", "ERROR")
+        typer.echo(f"❌ Failed to build plan: {exc}", err=True)
         raise typer.Exit(code=1)
     finally:
         orchestrator.close()

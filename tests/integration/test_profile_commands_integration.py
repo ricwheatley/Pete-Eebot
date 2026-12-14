@@ -113,7 +113,7 @@ def test_upgrade_retains_history_and_creates_no_authority(disposable_database_fa
             == before
         )
     assert (
-        inspect_database(dsn).current_revision == "20261221_repeat_summary"
+        inspect_database(dsn).current_revision == "20261222_jefit_authority"
     )
 
 
@@ -544,27 +544,6 @@ def test_assignment_revocation_waits_for_running_command_then_denies_retry(runti
         repo.authorize_execution(saved.id)
 
 
-def test_exact_command_import_retry_keeps_revision_and_observation_time(runtime):
-    binding = support.source(runtime, runtime.a)
-    saved = target(runtime, profile=runtime.a)
-    ingestor = support.bound_ingestor(runtime, binding, [support.raw_log()])
-    repo = CommandTargetRepository(runtime.pool)
-    with repo.execution(saved.id):
-        first = ingestor.ingest(start_date=support.START, end_date=support.END)
-    assert first.success
-    before = support.query(runtime, "SELECT id,observed_at FROM wger_evidence_imports")
-    # The transport would now return a changed prescription outcome; exact retry
-    # must return the retained receipt without inventing fresh observation evidence.
-    ingestor._client.get_workout_logs = lambda *a: pytest.fail(
-        "exact import retry fetched again"
-    )
-    with repo.execution(saved.id):
-        repeated = ingestor.ingest(start_date=support.START, end_date=support.END)
-    assert repeated.success and repeated.summary.import_id == first.summary.import_id
-    assert (
-        support.query(runtime, "SELECT id,observed_at FROM wger_evidence_imports")
-        == before
-    )
 
 
 @pytest.mark.parametrize("switched", [False, True])
@@ -933,7 +912,7 @@ def test_rebinding_does_not_restore_revoked_telegram_commands(runtime):
         pytest.fail("Revoked sender dispatched a sync")
 
 
-def test_replacement_rejects_a_new_same_date_plan(runtime):
+def test_generation_rejects_a_new_same_date_plan(runtime):
     repo = CommandTargetRepository(runtime.pool)
     dal = support.PostgresDal(runtime.pool)
     payload = {
@@ -944,7 +923,7 @@ def test_replacement_rejects_a_new_same_date_plan(runtime):
     original = dal.save_full_plan_for_profile(runtime.a, payload)
     saved = target(
         runtime,
-        operation="wger_week_replace",
+        operation="generate_plan",
         profile=runtime.a,
         parameters={"week_start": "2026-09-07"},
     )
@@ -953,7 +932,7 @@ def test_replacement_rejects_a_new_same_date_plan(runtime):
     with pytest.raises(ConflictError, match="Active plan changed"), repo.execution(
         saved.id
     ):
-        pytest.fail("Replacement redirected to new plan")
+        pytest.fail("Generation redirected to new plan")
 
 
 def test_command_composition_without_unrelated_provider_or_global_history(
@@ -967,11 +946,6 @@ def test_command_composition_without_unrelated_provider_or_global_history(
 
     saved = target(runtime, profile=runtime.b, operation="message_resend")
     monkeypatch.setattr(postgres_dal, "get_pool", lambda: runtime.pool)
-    monkeypatch.setattr(
-        composition,
-        "provide_wger_client",
-        lambda **kw: pytest.fail("Unrequested source"),
-    )
     monkeypatch.setattr(composition, "provide_coach_voice_service", lambda **kw: None)
     with CommandTargetRepository(runtime.pool).execution(saved.id):
         orch = Orchestrator()

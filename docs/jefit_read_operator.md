@@ -1,54 +1,42 @@
-# JEFIT private owner console and daily reads
+# JEFIT training operations
 
-**Engineering only. No production action is currently authorized.**
-These steps describe a future separately approved release on Pete.
-Preserve the stopped trial, database and receipt. Never reuse its executable,
-grant, files or credential. Do not use the service environment for PATs.
+Use schema revision `20261222_jefit_authority` or later. The installation has
+two independent read-only jobs. Health sync, HTTP handlers and message workers
+use local facts only. No scheduled worker should run the retired source,
+including its catalogue imports or plan publication. Remove retired provider
+settings from the application environment and any local dotenv file. Leave
+historical tables, backups and source identity records intact.
 
-## J06C release checklist
+## Before switching a profile
 
-These are independent decisions. Record the operator, approved scope and
-expiry privately. No dates, quotas or activation are preapproved.
+Back up PostgreSQL and protected credentials separately and verify a restore.
+Drain any queued old imports, writes and sends. Keep the evidence, old plans,
+catalogue, export receipts and backup volumes. Review the date range before
+choosing the first authoritative local day. For example, run this on the
+restored database before activation.
 
-- [ ] **Deployment.** Pin and verify both delivery commits and the installed
-  artifact. Confirm the actual host, service user, profile, Europe/London
-  calendar and audit access. Inventory retained commands, pending sends,
-  Wger slots and uncertain creates. Resolve conflicts first. Preserve
-  normal Wger behaviour, schedules and the closed trial ledger. Obtain
-  separate release approval.
-- [ ] **Database.** Rehearse a matched, protected backup restore in
-  isolation and compare checksums, targets, evidence, reservations and
-  stops. Confirm the authoritative runner and probes at revision 48.
-  J06C has no migration. Any earlier production schema still needs a
-  separately authorized upgrade. No in-place downgrade.
-- [ ] **Provisioning.** Confirm approved custody, directory ownership,
-  protected backup and retention, private terminal, owner authentication
-  and independent fresh proof as described below. Obtain provisioning
-  approval. Verify staging is disconnected. Never use a trial secret.
-- [ ] **Runtime.** Use only the dedicated single-action Linux process.
-  Confirm default unblocked SIGALRM, no competing real-time timer, no
-  TLS key logging, tracing or process supervisor that retries failed
-  commands. Verify this setup without provider traffic. Never embed the
-  capture transport in the web server or a worker.
-- [ ] **Shadow admission.** Require explicit read approval for the exact
-  generation, closed dates, total cap, shared rolling limit, freshness,
-  expiry and incident owner. Coordinate external readers. Check status
-  before granting and before each authorized read. Require zero unresolved
-  sends and missing imports and no backoff. Record the UUID privately.
-  No cutover, history approval or publication follows.
-- [ ] **Closeout.** Compare the receipt, counts, dates, ownership and
-  normalized facts privately. Confirm no Wger or reporting effects. Stop
-  reads at the end of the approved exercise. Keep the ledger and follow
-  the separate revocation procedure. Any discrepancy, interrupted console
-  or alarm exit requires the [recovery checklist](durable_operation_recovery.md#j06c-interrupted-exchange).
+```sql
+SELECT profile_id, min(date), max(date), count(DISTINCT session_id), count(*)
+FROM archived_strength_sets GROUP BY profile_id;
+SELECT min(date), max(date), count(*) FROM archived_daily_load;
+SELECT profile_id, start_date, end_date, observed_at, session_count, coverage, omissions
+FROM jefit_imports ORDER BY profile_id, revision;
+```
+
+Check for unique late legacy sessions against the account's saved workouts.
+Resolve any interleaving in JEFIT first. The boundary partitions by source
+midnight, with no fuzzy exercise-name matching. Earlier profile-owned sets
+remain readable without secrets. Later archived rows stay stored but are excluded
+from totals. Unowned logs remain a separate historical series. Never assign
+them to a default user. Keep the boundary fixed on renewal.
 
 ## Deployment and custody prerequisites
 
-1. Review the exact release and dependencies, ledger and revision 48 probes.
+1. Review the exact release and dependencies, ledger and revision 51 probes.
    Protect backup, proof and service data separately. Rehearse restoration
    including post-backup operations and retained targets. Obtain deployment
-   and production migration authorization independently. Keep scheduler,
-   deliveries and Wger unchanged.
+   and production migration authorization independently. Keep unrelated schedules and
+   deliveries unchanged.
 2. Use a private Linux terminal without session recording, tracing,
    redirection or shared scrollback. The service account needs exclusive
    ownership of `/var/lib/pete-e/jefit` at 0700 under a trusted parent.
@@ -83,7 +71,7 @@ the restricted operations record.
 | Action | Scope |
 | --- | --- |
 | `stage` | Enter the persisted profile, Europe/London calendar, independent version, owner and PAT. Secret prompts are hidden. Save the returned connection UUID. No read. |
-| `authorize-reads` | Requires explicit production read authorization. Confirm profile, connection, version, zone, first and last closed dates, rolling account limit, total request cap, maximum evidence age in seconds and offset-aware expiry no later than proof expiry. Coordinate all competing readers. Confirm the exact decision. This connects the staged source without calling JEFIT or changing Wger. |
+| `authorize-reads` | Requires explicit production read authorization. Confirm profile, connection, version, zone, first and last closed dates, rolling account limit, total request cap, maximum evidence age in seconds and offset-aware expiry no later than proof expiry. Coordinate all competing readers. Confirm the exact decision. This connects the staged source without calling JEFIT. |
 | `capture` | Same granting owner and limits. Use an approved subrange. Record the displayed request UUID before confirming one GET. An exact replay of a settled request returns its receipt. Never use a new UUID to bypass a failure. |
 | `status` | Inspect account reservation totals, unresolved sends, missing imports and backoff locally, even when disconnected. These counts alone do not authorize a read. |
 | `inspect` | Privately review the capture UUID, source, dates, observation time, digest, omissions and readable exercise and set summaries. The manual approval path also displays full normalized trees. No provider access. |
@@ -98,59 +86,53 @@ protected orphans before any restart. Preserve the lifetime account binding.
 An interrupted send or missing import requires investigation even if a
 throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-owner-operations).
 
-## Separate Wger decision
+## Daily operation
 
-There is **no cutover action** in this console. A shadow capture cannot
-supply completed work. Before any future switch, follow the [J06 drain and
-backup checklist](operator_guide.md#j06-offline-rehearsal-checklist).
-Require a distinct authorized switch transaction for the exact profile,
-grant and unambiguous local midnight. A shadow-only historical grant cannot
-read future dates. Plan a fresh authorization covering closed post-boundary
-days and the associated cutover decision. Rehearse any reporting gap.
-Rollback remains a freeze. Verify cutover and review the rollback window
-before J07. JEFIT owns all programming.
+1. Authenticate with the owner action `stage` and the protected version above.
+   Run `authorize-daily` for the same profile, timezone and connection. Specify
+   an inclusive window of at most 366 days, freshness allowance, rolling minute
+   limit, grant expiry and total request cap. Budget two reads per day. A
+   36-hour freshness allowance tolerates a delayed morning run. Set the first
+   overlap large enough to include the entire desired initial backfill. Use
+   only an account on which saved work and individual pounds are confirmed.
+2. Run `python -m pete_e.cli.jefit_operations activate-daily` as the approving
+   owner. Enter the profile, connection, grant and first local JEFIT date.
+   This inserts the immutable boundary and decision atomically. Repeating
+   the same decision is safe. No shadow captures are promoted. A day already
+   read in shadow cannot be reused. Start on a new source date.
+3. Deployment installs two entries from `pete_e/resources/pete_crontab.csv`.
+   If the host uses `PETEEEBOT_CRON_SOURCE`, include both entries in that
+   override. Verify the installed schedule with `crontab -l`. Remove any
+   separate timers targeting these same reads. The dispatcher checks the
+   profile clock hourly and starts one isolated process per activated grant
+   at 05:00 for sessions and 05:05 for the routine, before weekday reporting.
+   Staged accounts, shadow grants, stopped grants and rollbacks cannot run.
+   Review Status after activation. For an immediate first read outside the
+   scheduled window, run the same two child commands as the service user.
+   Use the actual profile and grant UUID.
 
-## J06D daily reads
+```bash
+python -m pete_e.cli.jefit_daily PROFILE_ID DAILY_GRANT_UUID
+python -m pete_e.cli.jefit_daily PROFILE_ID DAILY_GRANT_UUID --routine
+```
 
-This is a future operating procedure. The prior shadow grant stays closed.
+The first reads closed days. The second reads `GET /api/v2/user/current-routine`.
+Both use the same account quota, stop policy, deadline and backoff. Replaying a
+successful job on the same source date does not spend another request. An
+owner may also use `import-routine` with a private, unmodified current-routine
+response including exercise depth. Never commit the file.
 
-1. Obtain release approval and verify revision 49. Use the custody and Linux
-   checks above. Verify the shadow stop, account ledger and external readers.
-   Provision a fresh read-only version with independent proof covering the
-   intended period. Keep the PAT out of arguments, schedule and environment.
-2. Separately agree to ongoing reads and the local saved policy. Confirm
-   only explicitly saved work is expected on this account, including short
-   sessions, and individual weighted sets represent pounds. If uncertain,
-   stay with manual review. Authenticate once through the owner console
-   using action `authorize-daily`. Select the staged profile, source, zone,
-   inclusive calendar of at most 366 days, shared minute limit, version,
-   total cap, maximum age in seconds, overlap and offset-aware expiry.
-   Future dates are permitted only in the daily envelope. Allow enough
-   time after the last date for the final read. Record the grant UUID.
-   The decision connects the source. It makes no request or switch.
-3. Only after scheduling approval, use a separate Linux process once each
-   local morning. A possible starting choice is 14 closed days of overlap,
-   one request per day and a 36-hour age limit. Choose dates and cap
-   explicitly. A hypothetical systemd oneshot on Pete would use the existing
-   service user, working directory and configuration with this invocation
-   after replacing both placeholders.
-
-   ```text
-   ExecStart=/opt/myapp/shared/venv/bin/python -m pete_e.cli.jefit_daily PROFILE_ID DAILY_GRANT_UUID
-   Restart=no
-   ```
-
-   A daily timer such as `OnCalendar=*-*-* 06:00:00 Europe/London` with
-   `Persistent=false` avoids catch-up bursts. No unit is installed by this
-   release. Keep the deadline signal available. Check exit status privately.
-   No password, MFA prompt, PAT re-entry or review is needed per workout.
-4. Until separate cutover, observations are shadow only. Follow the drain
-   checklist above and bind the switch decision to this grant. Start the
-   first reporting run after a full post-boundary day, on a fresh run date.
-   Check a private summary and the authorized recent workouts report.
-   An empty result is unknown. Exercise references are source IDs.
-5. Disable the timer and use owner action `stop` before rotation, at expiry,
-   or on a disputed save, scope, units or missing work. Revoke the old PAT
-   and proof separately. Never edit the ledger. Renewal is a new bounded
-   decision at version change or exhaustion, with a new timer grant ID.
-   A fenced profile needs its own independent decision for the new grant.
+4. Verify the commands, `pete status`, console Status and Plan, recent workouts
+   and the first saved sets. Check the source timezone, kilograms and distinct
+   session identities. Latest successful read, provider edit and recorded
+   workout have separate timestamps. A successful empty read is healthy.
+   Empty windows do not prove non-adherence. Timed holds do not add repetitions
+   or external load. Records and progress apply only to the observed window.
+   Coverage remains partial unless independently reviewed. Saved sessions are
+   never a basis for automatically changing prescriptions.
+5. Before rotation or on disputed work, use the owner action
+   `stop` and separately revoke the PAT and proof. Keep the ledger. Unsettled
+   attempts require [recovery](durable_operation_recovery.md). A new version
+   requires a new daily decision. The scheduler discovers the activated grant.
+   Stopped grants cannot publish prior snapshots. Re-read the desired history
+   under the new grant. There is no automatic source rollback.

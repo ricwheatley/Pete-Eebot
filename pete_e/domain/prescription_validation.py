@@ -53,7 +53,7 @@ def validate_performance_prescription(
 
     Unknown metadata fails by default. The explicit compatibility option validates
     only the old repetition shape, returning ``legacy_repetitions`` so it cannot be
-    mistaken for known performance semantics. This does not authorize Wger export.
+    mistaken for known performance semantics.
     """
     issues: list[str] = []
     if metadata.exercise_uuid != prescription.exercise_uuid:
@@ -166,50 +166,6 @@ def validate_plan_prescriptions(plan: Plan) -> None:
         raise PrescriptionValidationError(issues)
 
 
-def validate_wger_payload_prescriptions(payload: Mapping[str, Any]) -> None:
-    """Validate an assembled Wger payload before any remote mutation occurs."""
-
-    issues: list[str] = []
-    days = payload.get("days")
-    if not isinstance(days, list):
-        return
-
-    for day in days:
-        if not isinstance(day, Mapping):
-            continue
-        day_of_week = day.get("day_of_week")
-        exercises = day.get("exercises")
-        if not isinstance(exercises, list):
-            continue
-        for entry in exercises:
-            if not isinstance(entry, Mapping):
-                continue
-            details = entry.get("details")
-            details_map = details if isinstance(details, Mapping) else {}
-            session_type = str(details_map.get("session_type") or "").strip().lower()
-            if bool(entry.get("is_cardio")) or session_type == schedule_rules.STRETCH_SESSION_TYPE:
-                continue
-            if entry.get("exercise") is None:
-                continue
-
-            label = str(entry.get("exercise_name") or f"exercise {entry.get('exercise')}")
-            prefix = f"day {day_of_week}, {label}"
-            if not _positive_int(entry.get("sets")):
-                issues.append(f"{prefix}: missing or invalid sets")
-            if "performance" in details_map:
-                from pete_e.domain.performance_targets import validate_target
-                validate_target(details_map, entry.get("sets"), entry.get("reps"), entry.get("target_weight_kg"), entry.get("percent_1rm"))
-            elif not _positive_int(entry.get("reps")):
-                issues.append(f"{prefix}: missing or invalid reps")
-            if entry.get("percent_1rm") is not None:
-                if not _positive_number(entry.get("percent_1rm")):
-                    issues.append(f"{prefix}: missing or invalid percentage")
-                if not _positive_number(entry.get("target_weight_kg")):
-                    issues.append(f"{prefix}: missing or invalid target weight")
-
-    if issues:
-        raise PrescriptionValidationError(issues)
-
 
 __all__ = [
     "PrescriptionValidationError",
@@ -218,5 +174,4 @@ __all__ = [
     "validate_plan_prescriptions",
     "validate_performance_prescription",
     "validate_training_maxes",
-    "validate_wger_payload_prescriptions",
 ]

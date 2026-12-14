@@ -55,7 +55,7 @@ Example action payload:
 }
 ```
 
-Do not send images, ingredient lists, or wger entities to Pete-Eebot.
+Do not send images, ingredient lists, or third-party entities to Pete-Eebot.
 
 ## When to Call Nutrition Daily Summary
 

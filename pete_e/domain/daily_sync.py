@@ -4,19 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from contextlib import nullcontext
-from zoneinfo import ZoneInfo
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Callable, Mapping, Protocol, Sequence, cast
 
-from pete_e.domain.workout_switch import fenced, require_programming, switch_for
 from pete_e.domain import logging as domain_logging
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.workout_evidence import WorkoutEvidence
-from pete_e.domain.wger_workouts import WgerWorkoutIngestResult, WgerWorkoutIngestor
 
 
-WGER_SYNC_WINDOW_DAYS = 8
 
 
 @dataclass(frozen=True)
@@ -159,9 +155,6 @@ class DailyMetricsRepository(Protocol):
     def refresh_daily_summary(self, *, days: int) -> None:
         """Refresh the reporting view that powers the daily summary."""
 
-    def refresh_actual_view(self) -> None:
-        """Refresh the supporting view for actual training data."""
-
 
 class AppleHealthIngestor(Protocol):
     """Contract for components capable of importing Apple Health exports."""
@@ -190,29 +183,19 @@ class DailySyncService:
         repository: DailyMetricsRepository,
         withings_source: WithingsDataSource,
         apple_ingestor: AppleHealthIngestor,
-        wger_ingestor: WgerWorkoutIngestor | None,
         profile_service: object,
         clock: Callable[[], date] | None = None,
         offline_jefit_import: OfflineJefitImport | None = None,
-        wger_window_days: int = WGER_SYNC_WINDOW_DAYS,
     ) -> None:
-        if wger_window_days < 1:
-            raise ValueError("wger_window_days must be at least 1")
         self._repository = repository
         self._withings = withings_source
         self._apple = apple_ingestor
         self._offline_jefit_import = offline_jefit_import
-        self._wger = wger_ingestor
         self._profile_service = profile_service
         from pete_e.domain.command_target import current_target, local_today
         if current_target() is not None and clock is None:
             clock = local_today
-        wger_binding = getattr(wger_ingestor, "binding", None) if clock is None else None
-        self._clock = clock or (
-            (lambda: datetime.now(ZoneInfo(wger_binding.timezone_name)).date())
-            if wger_binding else date.today
-        )
-        self._wger_window_days = wger_window_days
+        self._clock = clock or date.today
         """Initialize this object."""
 
     def run_full(self, *, days: int) -> DailySyncResult:
@@ -231,21 +214,21 @@ class DailySyncService:
 
         withings_result = self._sync_withings(days=days, profile=profile)
         apple_result = self._ingest_apple(profile=profile)
-        parts: list[DailySyncSourceResult | AppleHealthIngestResult | WgerWorkoutIngestResult] = [
+        parts: list[DailySyncSourceResult | AppleHealthIngestResult] = [
             withings_result,
             apple_result,
         ]
-        offline = fenced() or switch_for(self._repository, profile.id) is not None
-        if offline:
-            parts.append(DailySyncSourceResult(success=True, statuses={"JEFIT": "unavailable"}))
-        else:
-            parts.append(self._ingest_wger())
-        if not offline and all(part.success for part in parts):
+        status = getattr(type(self._repository), "jefit_status", None)
+        if status and profile.id:
+            try:
+                state = status(self._repository, profile.id)["state"]
+            except Exception:
+                state = "unavailable"
+            parts.append(DailySyncSourceResult(success=True, statuses={"JEFIT": state}))
+        if all(part.success for part in parts):
             parts.append(
                 self._refresh_views(
                     days=days,
-                    include_actual=True,
-                    minimum_refresh_days= self._wger_window_days - 1,
                 )
             )
         else:
@@ -255,7 +238,7 @@ class DailySyncService:
                     statuses={"Database": "skipped"},
                 )
             )
-        if not offline and self._offline_jefit_import is not None:
+        if self._offline_jefit_import is not None:
             try:
                 receipt = self._offline_jefit_import(profile_id=profile.id)
                 status = receipt.coverage
@@ -283,35 +266,8 @@ class DailySyncService:
 
         withings_result = self._sync_withings(days=days, profile=profile)
         parts = [withings_result]
-        if withings_result.success and not fenced() and not switch_for(self._repository, profile.id):
-            parts.append(self._refresh_views(days=days, include_actual=False))
-        else:
-            parts.append(
-                DailySyncSourceResult(
-                    success=True,
-                    statuses={"Database": "skipped"},
-                )
-            )
-        return self._combine(parts)
-
-    def run_wger_only(self, *, start_date: date, end_date: date) -> DailySyncResult:
-        """Reconcile one explicit Wger window and refresh dependent read models."""
-
-        require_programming()
-        if start_date > end_date:
-            raise ValueError("start_date must be on or before end_date")
-        wger_result = self._ingest_wger_window(
-            start_date=start_date,
-            end_date=end_date,
-        )
-        parts: list[WgerWorkoutIngestResult | DailySyncSourceResult] = [wger_result]
-        if wger_result.success:
-            parts.append(
-                self._refresh_views(
-                    days=(end_date - start_date).days + 1,
-                    include_actual=True,
-                )
-            )
+        if withings_result.success:
+            parts.append(self._refresh_views(days=days))
         else:
             parts.append(
                 DailySyncSourceResult(
@@ -389,15 +345,9 @@ class DailySyncService:
         self,
         *,
         days: int,
-        include_actual: bool,
-        minimum_refresh_days: int = 0,
     ) -> DailySyncSourceResult:
         try:
-            self._repository.refresh_daily_summary(
-                days=max(days + 1, minimum_refresh_days)
-            )
-            if include_actual:
-                self._repository.refresh_actual_view()
+            self._repository.refresh_daily_summary(days=days+1)
         except Exception:
             label = "Database"
             return DailySyncSourceResult(
@@ -443,38 +393,11 @@ class DailySyncService:
             resolver(principal=trusted_profile_reader("daily-health-sync")),
         )
 
-    def _ingest_wger(self) -> WgerWorkoutIngestResult:
-        end_date = self._clock()
-        start_date = end_date - timedelta(days=self._wger_window_days - 1)
-        return self._ingest_wger_window(start_date=start_date, end_date=end_date)
-
-    def _ingest_wger_window(
-        self,
-        *,
-        start_date: date,
-        end_date: date,
-    ) -> WgerWorkoutIngestResult:
-        try:
-            if self._wger is None:
-                raise RuntimeError("Missing Wger source")
-            return self._wger.ingest(
-                start_date=start_date,
-                end_date=end_date,
-            )
-        except Exception as exc:
-            domain_logging.log_message(f"Wger sync failed: {exc}", "ERROR")
-            return WgerWorkoutIngestResult(
-                success=False,
-                failures=("Wger",),
-                statuses={"Wger": "failed"},
-                alerts=(),
-                error=str(exc),
-            )
 
     def _combine(
         self,
         parts: Sequence[
-            DailySyncSourceResult | AppleHealthIngestResult | WgerWorkoutIngestResult
+            DailySyncSourceResult | AppleHealthIngestResult
         ],
     ) -> DailySyncResult:
         success = True
@@ -506,7 +429,6 @@ __all__ = [
     "DailySyncResult",
     "DailySyncService",
     "DailySyncSourceResult",
-    "WGER_SYNC_WINDOW_DAYS",
     "WithingsDataSource",
 ]
 

@@ -234,7 +234,8 @@ def test_coach_state_exposes_derived_flags_and_context():
     payload = MetricsService(dal).coach_state("2024-01-08", principal=_principal())
 
     assert payload["derived"]["run_load_7d_km"] == 5.0
-    assert payload["derived"]["strength_load_7d_kg"] == 7000.0
+    # Unscoped summary strength must never leak into profile reporting.
+    assert payload["derived"]["strength_load_7d_kg"] is None
     assert payload["summary"]["readiness_state"] in {"green", "amber", "red"}
     assert payload["plan_context"]["current_week_number"] == 2
     assert payload["nutrition"]["data_quality"]["nutrition_data_quality"] == "partial"

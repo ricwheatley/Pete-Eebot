@@ -448,3 +448,18 @@ document.addEventListener("DOMContentLoaded", () => {
     console.error("Trend chart failed to initialize.", error);
   }
 });
+
+// The Plan page is rendered on the server. Announce navigation while it loads.
+const planLink = document.querySelector('.nav-link[href="/console/plan"]');
+if (planLink) {
+  const label = planLink.textContent;
+  planLink.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    planLink.setAttribute("aria-busy", "true");
+    planLink.textContent = "Loading plan…";
+  });
+  window.addEventListener("pageshow", () => {
+    planLink.removeAttribute("aria-busy");
+    planLink.textContent = label;
+  });
+}

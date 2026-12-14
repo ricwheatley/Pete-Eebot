@@ -21,8 +21,6 @@ PLAN_OPERATIONS = frozenset(
         "lets_begin",
         "lets-begin",
         "sunday_review",
-        "wger_week_replace",
-        "repair-plan-targets",
         "message",
         "daily",
         "message_preview",

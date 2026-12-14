@@ -111,6 +111,24 @@ def run(action, api, principal):
         print("Staged disconnected source", source.id)
         return
     connection = UUID(input("Connection UUID: "))
+    if action in {"activate-daily", "import-routine"}:
+        grant = UUID(input("Daily grant UUID: "))
+        if action == "activate-daily":
+            first = date.fromisoformat(
+                input("First JEFIT date in the source timezone: ")
+            )
+            confirm("ACTIVATE JEFIT SESSIONS AND ROUTINE")
+            api.activate_daily(principal, profile, connection, grant, first)
+        else:
+            from pete_e.infrastructure.jefit_connection import _unique_fields
+
+            with open(input("Current-routine JSON path: "), "rb") as handle:
+                payload = handle.read(1048577)
+            require(len(payload) <= 1048576)
+            body = json.loads(payload, object_pairs_hook=_unique_fields)
+            confirm("IMPORT CURRENT JEFIT ROUTINE")
+            api.import_routine(principal, profile, connection, grant, body)
+        return
     if action == "status":
         total, unresolved, missing, backoff = api.status(principal, profile, connection)
         print(
@@ -187,6 +205,8 @@ def main():
     actions = (
         "stage",
         "authorize-reads",
+        "activate-daily",
+        "import-routine",
         "authorize-daily",
         "capture",
         "inspect",

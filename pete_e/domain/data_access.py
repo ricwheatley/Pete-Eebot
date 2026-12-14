@@ -72,12 +72,6 @@ class DataAccessLayer(ABC):
         raise NotImplementedError("profile-aware Withings persistence is unavailable")
 
     @abstractmethod
-    def save_wger_log(self, day: date, exercise_id: int, set_number: int,
-                      reps: int, weight_kg: Optional[float], rir: Optional[float]) -> None:
-        pass
-        """Perform save wger log."""
-
-    @abstractmethod
     def load_lift_log(
         self,
         exercise_ids: Optional[List[int]] = None,
@@ -217,11 +211,6 @@ class DataAccessLayer(ABC):
         """Perform refresh plan view."""
 
     @abstractmethod
-    def refresh_actual_view(self) -> None:
-        pass
-        """Perform refresh actual view."""
-
-    @abstractmethod
     def apply_plan_adjustment(
         self,
         *,
@@ -240,28 +229,6 @@ class DataAccessLayer(ABC):
         pass
 
     # -------------------------------------------------------------------------
-    # Wger Catalog Upserts
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def upsert_wger_categories(self, categories: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger categories."""
-
-    @abstractmethod
-    def upsert_wger_equipment(self, equipment: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger equipment."""
-
-    @abstractmethod
-    def upsert_wger_muscles(self, muscles: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger muscles."""
-
-    @abstractmethod
-    def upsert_wger_exercises(self, exercises: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger exercises."""
-
     # -------------------------------------------------------------------------
     # Validation logs
     # -------------------------------------------------------------------------

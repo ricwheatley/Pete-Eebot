@@ -100,7 +100,7 @@ paths:
     post:
       operationId: log_nutrition_macros
       summary: Log approximate meal macros
-      description: Stores ChatGPT-estimated meal macros for the authorized profile. Do not send images, profile IDs, or raw wger entities.
+      description: Stores ChatGPT-estimated meal macros for the authorized profile. Do not send images, profile IDs, or raw third-party entities.
       parameters:
         - name: profile
           in: query

@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Connection-owned Wger export and replacement (13b)
 
 [W06](refactor_handoffs/W06.md) exercises a retained replacement after

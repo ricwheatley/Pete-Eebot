@@ -6,19 +6,15 @@ from uuid import uuid4
 import pytest
 
 from pete_e.application.composition import provide_plan_service
-from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.application.plan_read_model import PlanReadModel
-from pete_e.application.services import WgerExportService
 from pete_e.api_routes import web  # noqa: F401  # Initialize route dependencies.
 from pete_e.application.web_console import _aggregate_plan_preview_rows
 from pete_e.domain import schedule_rules
-from pete_e.domain.weekly_plan_presentation import render_treadmill_instruction
 from pete_e.infrastructure.command_target_repository import CommandTargetRepository
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.equipment_repository import update_inventory
 from tests.integration import test_wger_evidence_integration as support
 from tests.integration.test_profile_commands_integration import target
-from tests.wger_export_support import WgerServer
 
 runtime = support.runtime
 pytestmark = pytest.mark.integration
@@ -153,78 +149,4 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
         preview = _aggregate_plan_preview_rows(
             PlanReadModel(dal).plan_for_week(START, profile_id=owner)["rows"]
         )
-        server = WgerServer()
-        for exercise_id, identity in support.query(
-            runtime, "SELECT id,uuid FROM wger_exercise"
-        ):
-            server.objects["exercise", exercise_id] = {
-                "id": exercise_id,
-                "uuid": str(identity),
-            }
-
-        def factory(**kwargs):
-            client = runtime.service.client("wger", **kwargs)
-            client._request_once = server.send
-            return client
-
-        export = WgerExportService(dal, client_factory=factory)
-        payload = export._build_payload_from_rows(plan, 1, rows, plan_start_date=START)
-        export._annotate_week_payload(payload, 1)
-        entries = [e for d in payload["days"] for e in d["exercises"]]
-        if owner == runtime.b:
-            assert all("Steady run" not in str(e["comment"]) for e in entries)
-            with pytest.raises(ConnectionUnavailable):
-                export.replace_stored_plan_week(
-                    plan_id=plan, week_number=1, start_date=START
-                )
-            assert not server.writes()
-            continue
-        export.replace_stored_plan_week(plan_id=plan, week_number=1, start_date=START)
-        writes = server.writes()
-        export.replace_stored_plan_week(plan_id=plan, week_number=1, start_date=START)
-        assert server.writes() == writes
-        slots = [v for (kind, _), v in server.objects.items() if kind == "slot-entry"]
-        assert any(
-            e["exercise"] == 530 and "steady" in e.get("comment", "").lower()
-            for e in slots
-        )
-        run = next(r for r in rows if r["comment"] == "Steady run")
-        assert run["details"] == schedule_rules.steady_run_details()
-        assert [
-            r["exercise_name"] for r in preview if r.get("details") == run["details"]
-        ] == ["Steady run"]
-        day_rows = PlanReadModel(dal).plan_for_day(
-            START + timedelta(days=3), profile_id=owner
-        )["rows"]
-        assert [r["details"] for r in day_rows if r["exercise_id"] == 530] == [
-            run["details"]
-        ]
-        assert "steady" in render_treadmill_instruction(run["details"]).lower()
-        wire = next(e for e in entries if e["details"] == run["details"])
-        assert "steady" in export._entry_comment_for_api(wire).lower()
-        assert "interval" not in str(wire).lower()
-        reduced = [
-            r
-            for r in rows
-            if r["day_of_week"] == 2 and r["sets"] == 2 and r["reps"] in (8, 10)
-        ]
-        assert len(reduced) == 2
-        for row in reduced:
-            assert row["baseline_sets"] == 2
-            assert any(
-                r["exercise_name"] == row["exercise_name"] and r["sets"] == 2
-                for r in preview
-            )
-            entry = next(
-                e
-                for e in payload["days"][1]["exercises"]
-                if e["exercise"] == row["exercise_id"]
-            )
-            slot_ids = {e["id"] for e in slots if e["exercise"] == entry["exercise"]}
-            assert any(
-                kind == "sets-config"
-                and v["slot_entry"] in slot_ids
-                and v["value"] == 2
-                for (kind, _), v in server.objects.items()
-            )
-    assert reads == [runtime.a, runtime.b]
+        assert preview

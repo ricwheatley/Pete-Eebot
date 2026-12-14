@@ -63,10 +63,10 @@ DuckDNS documents the update API and confirms that the account token authorizes 
 4. Re-authorize with `pete withings-auth`, exchange the short-lived code with `pete withings-code`, and run `python -m scripts.check_auth`. Token values are saved to `WITHINGS_TOKEN_FILE` and must not be displayed.
 5. Verify that the disconnected token chain fails a non-destructive provider authentication check. Withings documents that access tokens are short lived and rotated refresh tokens have a limited overlap, so merely obtaining a new chain is not immediate proof that every old token is unusable.
 
-### Telegram, wger, and legacy Jefit
+### Telegram and training credentials
 
 - Revoke the Telegram bot token through `@BotFather`, issue a new token, update the protected runtime/GitHub secret locations, restart the listener, and confirm the old token fails a harmless Bot API identity call.
-- Revoke/regenerate the wger API key in the account API settings, update approved secret locations, and verify old-key rejection plus a read-only request with the new key.
+- Revoke any retained legacy workout key. For JEFIT, stop both timers and the grant, revoke the PAT and proof, then stage a new version.
 - Change the legacy Jefit account password, terminate other sessions where supported, enable MFA if available, and remove the GitHub secret entirely if the integration is retired.
 
 ## 3. Prepare the history rewrite

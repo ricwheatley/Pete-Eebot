@@ -29,7 +29,7 @@ def test_status_cli_all_ok(monkeypatch):
             CheckResult("Dropbox", True, "demo@account"),
             CheckResult("Withings", True, "scale reachable"),
             CheckResult("Telegram", True, "@peteeebot chat configured"),
-            CheckResult("Wger", True, "wger.de (api-key)"),
+            CheckResult("JEFIT", True, "Daily reads · current"),
             CheckResult("LLM", True, "qwen2.5:1.5b OK"),
         ]
 
@@ -43,7 +43,7 @@ def test_status_cli_all_ok(monkeypatch):
     assert "Dropbox" in result.stdout
     assert "Withings" in result.stdout
     assert "Telegram" in result.stdout
-    assert "Wger" in result.stdout
+    assert "JEFIT" in result.stdout
     assert "LLM" in result.stdout
     assert "OK" in result.stdout
 
@@ -59,7 +59,7 @@ def test_status_cli_failure_propagates(monkeypatch):
             CheckResult("Dropbox", True, "demo"),
             CheckResult("Withings", True, "scale reachable"),
             CheckResult("Telegram", True, "@peteeebot chat configured"),
-            CheckResult("Wger", True, "wger.de (api-key)"),
+            CheckResult("JEFIT", True, "Daily reads · current"),
             CheckResult("LLM", True, "disabled"),
         ]
 

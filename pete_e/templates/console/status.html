@@ -40,6 +40,19 @@
     {% endif %}
   </article>
 
+  {% set j = status_view.jefit %}
+  <article class="panel">
+    <div class="panel-heading"><h2>JEFIT</h2>{{ ui.badge(j.state or "Unavailable", "ok" if j.state=="current" else "danger") }}</div>
+    <dl class="stat-list">
+      {% for label,key in [("Last attempt","attempted"),("Last successful sync","synced"),("Last observed edit","updated"),("Latest recorded session","workout"),("Routine imported","routine_synced")] %}
+      <div><dt>{{ label }}</dt><dd>{{ j[key] | display_datetime("Unknown") }}</dd></div>
+      {% endfor %}
+      <div><dt>Routine refresh</dt><dd>{{ j.routine_state or "Unavailable" }}</dd></div>
+      <div><dt>Read through</dt><dd>{{ j.through or "Unknown" }} {{ j.zone or "" }}</dd></div>
+    </dl>
+    <p>Sync health follows the daily read, including rest days. Session coverage may be partial.</p>
+    <a href="/console/plan">View JEFIT routine</a>
+  </article>
   <article class="panel">
     <h2>Sync Freshness</h2>
     <dl class="stat-list">

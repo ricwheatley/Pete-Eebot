@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Compatibility retirement and retained data
 
 Delivery 18, 2026-12-13. This is the current consumer inventory. It supersedes
@@ -41,14 +43,11 @@ and [effective prescriptions](unified_global_planner.md).
   joins back to null plans and rolls back a mixed batch. Owned repair rejects
   before sync. Null plans cannot export. Unverified owned TM/result writers
   cannot supersede verified facts. Neither loaded gate has a bootstrap exception.
-* **Shared catalogue.** CatalogSyncService, scripts/sync_wger_catalog.py,
-  ingredient export, programming pools, equipment/category/muscle relations,
-  UUID performance metadata and schedule templates describe shared resources.
-  They confer no personal difficulty, completion, account or equipment authority.
-  Only the immutable operator-attested Wger slot executes. The old wger_logs,
-  global unlock state, wger_export_log and import checkpoints are historical.
-  No migration adopts them. Keep source leases, UUID checks, credential rotation,
-  revision/coverage history, omissions, moved IDs and journaled exact-ID recovery.
+* **Shared catalogue.** Frozen exercise keys, programming pools, muscle and
+  equipment relations and schedule templates support historical plans. Keep
+  the original wger_logs, source revisions, omissions, exports and journal
+  receipts for audit. Catalogue sync, credential use and publication have
+  been retired. See [JEFIT operations](jefit_read_operator.md) before activation.
 * **Warehouse.** Keep daily_summary, body_age_daily, sp_refresh_daily_summary,
   sp_upsert_body_age and its range wrapper for installation analytics. Their
   global birth date and cross-owner aggregates are unsuitable for coaching.

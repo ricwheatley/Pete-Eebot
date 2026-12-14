@@ -10,7 +10,6 @@ from pete_e.domain.prescription_validation import (
     PrescriptionValidationError,
     validate_plan_prescriptions,
     validate_training_maxes,
-    validate_wger_payload_prescriptions,
 )
 
 
@@ -58,28 +57,6 @@ def test_generated_percentage_lift_requires_a_positive_target() -> None:
         validate_plan_prescriptions(plan)
 
 
-def test_wger_payload_rejects_missing_target_before_remote_export() -> None:
-    payload = {
-        "days": [
-            {
-                "day_of_week": 1,
-                "exercises": [
-                    {
-                        "exercise": schedule_rules.BENCH_ID,
-                        "exercise_name": "Bench Press",
-                        "sets": 1,
-                        "reps": 5,
-                        "percent_1rm": 65.0,
-                        "target_weight_kg": None,
-                        "is_cardio": False,
-                    }
-                ],
-            }
-        ]
-    }
-
-    with pytest.raises(PrescriptionValidationError, match="Bench Press"):
-        validate_wger_payload_prescriptions(payload)
 
 
 def test_generated_lift_rejects_non_positive_percentage() -> None:

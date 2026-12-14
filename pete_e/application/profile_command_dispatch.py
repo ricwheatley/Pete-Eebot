@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pete_e.domain.workout_switch import fenced
+from pete_e.domain.workout_switch import reporting_allowed
 
 
 def execute_saved(target):
@@ -20,7 +20,6 @@ def execute_saved(target):
         run_withings_only_with_retries,
     )
     from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
-    from pete_e.application.wger_week_replacement import run_wger_week_replacement
 
     if target.operation == "daily" and not p.get("reply_recipient"):
         synced = run_sync_with_retries(days=p["days"], retries=p["retries"])
@@ -34,10 +33,6 @@ def execute_saved(target):
         )
     if target.operation == "apple_ingest":
         return run_apple_health_ingest()
-    if target.operation == "wger_week_replace":
-        return run_wger_week_replacement(
-            week_start=date.fromisoformat(p["week_start"]), profile_id=target.profile_id
-        )
     orchestrator = Orchestrator()
     try:
         if target.operation == "sunday_review":
@@ -87,7 +82,7 @@ def execute_saved(target):
                 target_date=date.fromisoformat(p["target_date"])
                 if p.get("target_date")
                 else None,
-                send=not fenced() and target.operation in {"morning_report_send", "daily"},
+                send=reporting_allowed() and target.operation in {"morning_report_send", "daily"},
             )
         if target.operation in {"message_preview", "message_resend"}:
             from pete_e.application.composition import provide_message_preview_service

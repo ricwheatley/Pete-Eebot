@@ -1,10 +1,8 @@
 """Disposable PostgreSQL proof. Provider reads below are synthetic, never live."""
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from threading import Event
 from uuid import UUID, uuid4
 
 import psycopg
@@ -15,21 +13,17 @@ from pete_e.application.strength_test import (
     ManagedStrengthTestContext,
     StrengthTestService,
 )
-from pete_e.application.wger_workout_sync import run_wger_workout_sync
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.wger_workouts import (
     WgerWorkoutSet,
     WgerWorkoutOmission,
     WgerOutcomeOmissionReason,
 )
-from pete_e.infrastructure.connection_credentials import ConnectionAccess
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.schema_migrations import upgrade_database, inspect_database
-from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure.wger_evidence_repository import (
     PostgresWgerEvidenceRepository,
 )
-from pete_e.infrastructure.wger_workout_ingestor import WgerWorkoutLogIngestor
 from tests.integration import test_provider_connections_integration as connections
 from tests.integration.test_profile_strength_evidence_integration import (
     _create_managed_assessment,
@@ -135,40 +129,8 @@ def assessment(runtime, owner):
     return ManagedStrengthTestContext(owner, episode, stage, plan)
 
 
-def bound_ingestor(runtime, binding, logs, *, fail=False, repository=None):
-    access = ConnectionAccess(binding, runtime.repository, runtime.credentials)
-    client = WgerClient(
-        connection_access=access, credentials={"api_key": "synthetic-key"}
-    )
-
-    def send(method, path, **kwargs):
-        assert method == "GET"
-        client._headers()  # Real bound credential reload/identity check; no HTTP.
-        if fail:
-            raise RuntimeError("synthetic provider failure")
-        if "/exercise/73/" in path:
-            return dict(id=73, uuid=str(CATALOG))
-        if "workoutlog" in path:
-            return dict(results=logs, next=None)
-        raise AssertionError(path)
-
-    client._request_once = send
-    return WgerWorkoutLogIngestor(
-        repository=repository or PostgresDal(runtime.pool), client=client
-    )
 
 
-def raw_log(log_id=1, **changes):
-    return dict(
-        id=log_id,
-        exercise=73,
-        date=START.isoformat(),
-        repetitions=5,
-        weight="100",
-        weight_unit="kg",
-        session=1,
-        **changes,
-    )
 
 
 def test_upgrade_retains_legacy_and_quarantines_all_owned_derivations(
@@ -309,62 +271,10 @@ def test_durable_omissions_and_partial_windows(runtime, reason, status):
         read(runtime, a).lift_history()
 
 
-def test_fetch_failure_retains_rows_marks_window_unavailable_and_retry_isolated(
-    runtime,
-):
-    a = source(runtime, runtime.a)
-    b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
-    reconcile(runtime, a, [row()])
-    reconcile(runtime, b, [row(weight=50)])
-    failed = bound_ingestor(runtime, a, [], fail=True).ingest(
-        start_date=START, end_date=END
-    )
-    assert not failed.success
-    assert read(runtime, a).status == "unavailable" and len(read(runtime, a).rows) == 1
-    assert read(runtime, b).status == "available"
-    retry = bound_ingestor(runtime, a, [raw_log()]).ingest(
-        start_date=START, end_date=END
-    )
-    assert retry.success and retry.summary.connection_id == a.id
-    assert read(runtime, a).status == "available"
-    assert query(runtime, "SELECT count(*) FROM wger_evidence_current") == [(2,)]
 
 
-def test_validation_failure_rolls_back_window_and_uuid_mismatch_is_unavailable(runtime):
-    a = source(runtime, runtime.a)
-    reconcile(runtime, a, [row()])
-    invalid = bound_ingestor(runtime, a, [{**raw_log(), "weight": "-1"}]).ingest(
-        start_date=START, end_date=END
-    )
-    assert not invalid.success and len(read(runtime, a).rows) == 1
-    query(
-        runtime, "UPDATE wger_exercise SET uuid=%s WHERE id=73 RETURNING id", (uuid4(),)
-    )
-    wrong = bound_ingestor(runtime, a, [raw_log()]).ingest(
-        start_date=START, end_date=END
-    )
-    assert not wrong.success and read(runtime, a).status == "unavailable"
-    assert query(runtime, "SELECT count(*) FROM wger_evidence_rows") == [(1,)]
 
 
-def test_sync_refresh_failure_preserves_owned_import_and_retry(runtime):
-    a = source(runtime, runtime.a)
-    dal = PostgresDal(runtime.pool)
-    dal.refresh_daily_summary_range = lambda *args: (_ for _ in ()).throw(
-        RuntimeError("refresh")
-    )
-    result = run_wger_workout_sync(
-        start_date=START,
-        end_date=END,
-        ingestor=bound_ingestor(runtime, a, [raw_log()]),
-        repository=dal,
-    )
-    assert not result.success and result.statuses == {
-        "Wger": "ok",
-        "Database": "failed",
-    }
-    assert result.summary.import_id is not None
-    assert read(runtime, a).status == "available"
 
 
 def test_managed_assessment_requires_owned_complete_evidence_and_atomic_idempotent_writes(
@@ -454,72 +364,8 @@ def test_managed_writer_rejects_forged_inputs_and_rolls_back_all_results(runtime
     assert query(runtime, "SELECT count(*) FROM training_max") == [(1,)]
 
 
-def test_disconnect_defaults_inactivity_and_secondary_execution_never_redirect(runtime):
-    a = source(runtime, runtime.a)
-    b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
-    context = assessment(runtime, runtime.a)
-    reconcile(runtime, a, [row()])
-    query(runtime, "UPDATE user_profiles SET is_default=false RETURNING id")
-    query(
-        runtime,
-        "UPDATE user_profiles SET is_default=true WHERE id=%s RETURNING id",
-        (runtime.b,),
-    )
-    dal = PostgresDal(runtime.pool)
-    assert (
-        StrengthTestService(dal)
-        .evaluate_managed_test_week_and_update_tms(context)
-        .lifts_updated
-        == 1
-    )
-    runtime.repository.disconnect(a)
-    with pytest.raises(ConflictError, match="disconnected"):
-        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    with pytest.raises(ConnectionUnavailable, match="Additional Wger"):
-        dal.load_lift_log([73], START, END, profile_id=runtime.b)
-    assert (
-        not bound_ingestor(runtime, b, [])
-        .ingest(start_date=START, end_date=END)
-        .success
-    )
-    runtime.service.rotate(
-        principal=connections.PRINCIPAL,
-        binding=a,
-        credentials=runtime.credentials.read(a),
-    )
-    query(
-        runtime,
-        "UPDATE user_profiles SET is_active=false WHERE id=%s RETURNING id",
-        (runtime.a,),
-    )
-    with pytest.raises(ConflictError, match="inactive"):
-        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    assert query(runtime, "SELECT connection_id FROM wger_evidence_current") == [
-        (a.id,)
-    ]
 
 
-def test_source_lease_covers_ingest_and_disconnect_waits(runtime):
-    a = source(runtime, runtime.a)
-    entered, release = Event(), Event()
-    ingestor = bound_ingestor(runtime, a, [raw_log()])
-    original = ingestor._client.get_workout_logs
-
-    def delayed(*args):
-        entered.set()
-        assert release.wait(10)
-        return original(*args)
-
-    ingestor._client.get_workout_logs = delayed
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        pending = workers.submit(ingestor.ingest, start_date=START, end_date=END)
-        assert entered.wait(5)
-        disconnect = workers.submit(runtime.repository.disconnect, a)
-        assert not disconnect.done()
-        release.set()
-        assert pending.result(10).success
-        disconnect.result(10)
-    assert len(read(runtime, a).rows) == 1
 
 
 def test_fixed_import_retry_does_not_republish_superseded_window(runtime):
@@ -534,34 +380,8 @@ def test_fixed_import_retry_does_not_republish_superseded_window(runtime):
         reconcile(runtime, a, [row(weight=200)], import_id=key)
 
 
-@pytest.mark.parametrize(
-    "page", [None, {}, {"results": []}, {"results": "invalid", "next": None}]
-)
-def test_malformed_provider_pages_never_become_empty_evidence(runtime, page):
-    a = source(runtime, runtime.a)
-    reconcile(runtime, a, [row()])
-    ingestor = bound_ingestor(runtime, a, [])
-    ingestor._client._request_once = lambda *args, **kwargs: page
-    result = ingestor.ingest(start_date=START, end_date=END)
-    assert not result.success
-    assert read(runtime, a).status == "unavailable"
-    assert len(read(runtime, a).rows) == 1
 
 
-def test_missing_credentials_and_catalog_reuse_cannot_authorize_evidence(runtime):
-    a = source(runtime, runtime.a)
-    reconcile(runtime, a, [row()])
-    (runtime.credentials.root / f"{a.id}.json").unlink()
-    assert (
-        not bound_ingestor(runtime, a, [])
-        .ingest(start_date=START, end_date=END)
-        .success
-    )
-    assert len(read(runtime, a).rows) == 1
-    query(
-        runtime, "UPDATE wger_exercise SET uuid=%s WHERE id=73 RETURNING id", (uuid4(),)
-    )
-    assert read(runtime, a).status == "unavailable"
 
 
 def test_scoped_lift_reader_never_unions_legacy_or_other_profiles(runtime):
@@ -684,23 +504,6 @@ def test_empty_reconcile_of_overlapping_subwindow_retains_same_source_outside(ru
     assert read(runtime, a, END, END).status == "available"
 
 
-def test_paginated_partial_response_count_and_safe_retry(runtime):
-    a = source(runtime, runtime.a)
-    reconcile(runtime, a, [row()])
-    ingestor = bound_ingestor(runtime, a, [])
-    pages = iter(
-        [
-            {"results": [raw_log()], "count": 2, "next": "?page=2"},
-            {"results": [], "count": 2, "next": None},
-        ]
-    )
-    ingestor._client._request_once = lambda *args, **kwargs: next(pages)
-    assert not ingestor.ingest(start_date=START, end_date=END).success
-    assert read(runtime, a).status == "unavailable"
-    assert len(read(runtime, a).rows) == 1
-    retry = bound_ingestor(runtime, a, [raw_log(), raw_log(2)])
-    assert retry.ingest(start_date=START, end_date=END).success
-    assert len(read(runtime, a).rows) == 2
 
 
 def test_secondary_dal_writes_remain_disabled_even_with_known_owned_evidence(runtime):

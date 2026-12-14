@@ -84,13 +84,13 @@ def test_optional_context_uses_scoped_port_and_prior_day_cutoff():
 
         def get_strength_facts_for_profile(self, profile_id, **window):
             calls.append((profile_id, window))
-            return {"load_status": "available", "workouts": [{"volume_kg": 500}]}
+            return dict(**window,profile_id=profile_id,timezone="UTC",status="available",load_status="available",connection_id="archive",workouts=[{"volume_kg":500}])
 
         def get_latest_training_maxes(self):
             raise AssertionError("global fallback")
 
     dal = Dal()
-    reader = ProfileStrengthReader(dal, SimpleNamespace(id=5))
+    reader = ProfileStrengthReader(dal, SimpleNamespace(id=5,is_active=True,timezone="UTC"))
     context = ContextAssembler(dal, strength_source=reader).assemble(
         plan_start_date=date(2026, 9, 8), week_number=1
     )
@@ -110,7 +110,7 @@ def test_optional_context_keeps_unknown_strength_unavailable():
 
     dal = Dal()
     context = ContextAssembler(
-        dal, strength_source=ProfileStrengthReader(dal, SimpleNamespace(id=5))
+        dal, strength_source=ProfileStrengthReader(dal, SimpleNamespace(id=5,is_active=True,timezone="UTC"))
     ).assemble(plan_start_date=date(2026, 9, 8), week_number=1)
     assert context.recent_strength_workload is None
     assert "limited_strength_history" in context.insufficient_data_flags

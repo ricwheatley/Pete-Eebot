@@ -31,41 +31,13 @@ The important operating concepts are:
 - `profile_running_goals`: at most one complete transitional running-goal row
   per stable coached-person profile ID. Missing command goals are unavailable
 - `exercise_programming_metadata`: Pete-owned programming metadata used to choose assistance and core exercises
-- `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and export
-- `wger_export_log`: retained legacy history. Use the owned export journal for recovery
+- `wger_exercise`: the local exercise catalogue used for IDs, names, categories, and archived prescriptions
+- `wger_export_log`: retained legacy history. Keep the journal for audit
 - `nutrition_log`: approximate macro events with nullable persisted profile ownership; Postgres is the source of truth
 
-Current plan generation behaviour
-
-- Read the [command contract](profile_command_contracts.md) before scheduling
-  personal jobs. Use `pete --profile-id ID plan` for a four-week block and
-  `pete --profile-id ID lets-begin` for a managed assessment. Both need
-  eligible owned maxima. There is no onboarding exemption or owned target repair.
-- Commands assemble the retained profile's owned observations and running goal.
-  Missing goals are unavailable. See [plan inputs](plan_generation_context.md),
-  [strength evidence](scoped_strength_facts.md) and
-  [reported completion](strength_completion_contracts.md).
-- Only the previous active plan of this profile can be deactivated. Legacy plans
-  remain separate. Managed episodes keep assistance/core assignments across
-  Blocks 1-3. A manual plan cannot replace an active managed episode.
-- The exercise catalog is shared. Only the attested legacy Wger slot executes.
-  Review [export recovery](wger_export_contracts.md) before a retry.
-
-Weekly automation behaviour:
-
-For unified planner internals (context assembly, stress budget, constraint catalog, and decision trace semantics), see `docs/unified_global_planner.md`.
-
-Planner experiments are gated by feature flags. See `docs/planner_feature_flags.md` for safe defaults, override syntax, audit-log checks, and rollback steps.
-
-- the Sunday review path resolves the managed episode/profile before validation
-  and calibrates the upcoming week against that exact profile-owned plan;
-  legacy review uses only the null-profile plan
-- if a managed strength episode is at its rollover point, Pete advances test -> Block 1 -> Block 2 -> Block 3; after Block 3 it completes the episode and starts the next test episode
-- otherwise it re-exports the upcoming active week to wger
-- the current rollover decision is calendar-based and uses authoritative strength episode stages for managed plans; legacy plans still use active plan dates and length, and `training_cycle`/`training_blocks` are not authoritative
-- readiness assessment is non-mutating; application is transactional and derives effective sets/RIR from the stored baseline
-- managed Sunday readiness uses the episode profile, and explicit plan export
-  readiness uses the persisted plan owner even after the default changes
+For training, follow [JEFIT operations](jefit_read_operator.md). The local
+planner sections below document retained plans. Never run them to change a
+JEFIT prescription. Readiness advice cannot mutate the remote routine.
 
 Follow the [18 inventory, preservation and rollback procedure](compatibility_retirement.md).
 Profile plans, previews, replacement and explicit trace reads require exact
@@ -159,7 +131,6 @@ Copy `.env.sample` to `.env` and fill in:
 - Telegram: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`
 - Withings: `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET`, `WITHINGS_REDIRECT_URI`, `WITHINGS_REFRESH_TOKEN`
 - Dropbox: `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN`, `DROPBOX_HEALTH_METRICS_DIR`, `DROPBOX_WORKOUTS_DIR`
-- wger: `WGER_API_KEY`
 - Postgres: either `DATABASE_URL` alone or `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, optional `POSTGRES_PORT`, and `POSTGRES_DB`
 - API/Webhook if you use them: `PETEEEBOT_API_KEY`, trusted-proxy CIDRs,
   `GITHUB_WEBHOOK_SECRET`, immutable GitHub repository ID, exact deploy ref,
@@ -239,19 +210,9 @@ Dropbox and Withings local sanity check:
 python -m scripts.check_auth
 ```
 
-### 2.5 Seed the Exercise Catalogue
+### 2.5 Training
 
-The local `wger_exercise` catalogue should exist before you start editing plans by exercise ID.
-
-```bash
-python -m scripts.sync_wger_catalog
-```
-
-This refreshes the catalogue and seeds:
-
-- `wger_exercise.is_main_lift`
-- missing `exercise_programming_metadata` rows with `difficulty = 0`
-- first-run default ratings and role flags from `pete_e/domain/schedule_rules.py`
+Follow [JEFIT operations](jefit_read_operator.md). Section 2.6 concerns legacy plans only.
 
 ### 2.6 Seed Training Maxes
 
@@ -384,7 +345,7 @@ pete message --trainer --send
 
 ### 3.3 Weekly Operation
 
-Create and export the next 4-week block:
+Create and archived prescriptions the next 4-week block:
 
 ```bash
 pete plan --start-date 2026-04-06
@@ -688,7 +649,6 @@ Notes:
 
 - for cardio rows, `sets=1` and `reps=1` is the existing convention
 - duration is not stored in `training_plan_workouts`
-- wger comments for cardio are limited compared with the main lift annotations
 
 #### Add recurring runs to every newly generated plan
 
@@ -713,7 +673,7 @@ This is mostly a database job.
 
 Current behaviour:
 
-- WGER sync keeps the catalogue aligned with WGER
+- The frozen catalogue supports retained plans only
 - `exercise_programming_metadata` stores Pete-owned ratings and role eligibility
 - episode creation samples 2 assistance exercises per lifting day from rows rated `1` through the current adaptive cap; legacy generation performs that sample per plan week
 - `difficulty = 0` excludes an exercise from generated plans
@@ -919,41 +879,9 @@ Changed inputs can require reassessment. Manual rows, unverified historical
 values and null-owned maxima cannot supply missing lifts. Neither loaded route
 has an onboarding exemption. Do not edit assessment rows or bypass quarantine.
 
-## 9. Adding New Exercises to the Catalogue
+## 9. Adding exercises
 
-Preferred route:
-
-```bash
-python -m scripts.sync_wger_catalog
-```
-
-If the exercise exists upstream in wger, that is the cleanest way to get it locally.
-
-If the exercise does not exist upstream and you want a local-only exercise:
-
-1. insert a new `wger_exercise` row with a locally reserved integer ID
-2. attach category, equipment, and muscle rows as needed
-3. add or update the matching `exercise_programming_metadata` row if it should be programmable
-
-Example local insert:
-
-```sql
-INSERT INTO wger_exercise (id, uuid, name, description, is_main_lift, category_id)
-VALUES (
-    900001,
-    '11111111-1111-1111-1111-111111111111',
-    'Steady State Run',
-    'Local-only cardio entry used by Pete Eebot planning.',
-    false,
-    <category_id>
-);
-```
-
-Practical advice:
-
-- keep local-only IDs in a clearly reserved range such as `900000+`
-- document them in the repo if they become part of plan generation
-- avoid colliding with upstream wger IDs
+Use the JEFIT application. Historical catalogue identifiers have no correspondence to JEFIT exercise IDs.
 
 ## 10. Safe Workflow for Plan Surgery
 
@@ -964,7 +892,6 @@ When changing already persisted workouts:
 3. export the current rows before editing
 4. apply your `INSERT`, `UPDATE`, or `DELETE`; for an intentional strength prescription change, update `baseline_sets`/`baseline_rir` and effective `sets`/`rir` together
 5. refresh `plan_muscle_volume` if analytics depend on the changed rows
-6. if needed, re-export the week to wger
 
 Quick export before editing:
 
@@ -972,7 +899,6 @@ Quick export before editing:
 pete db "SELECT * FROM training_plan_workouts WHERE week_id = <week_id>" --json-file week_backup.json
 ```
 
-If you need to push the edited week back out, the cleanest operator route is usually to run the weekly review or invoke the relevant export path through code. Pete's automated paths use force overwrite to reassess idempotently and resend/replace the wger routine; force does not compound the readiness adjustment. See `docs/readiness_adjustments.md` for baseline, audit, and migration semantics.
 
 ## 11. API Operations
 
@@ -1152,155 +1078,6 @@ If you only remember three operating rules, use these:
 
 ## JEFIT history availability
 
-J05 is offline only. In recent workouts, unavailable completed history means
-Pete cannot verify the requested window. Leave training volume and completion
-unknown. A successful test import cannot clear this state. Do not reconnect,
-backfill, change the active source or enable a schedule to clear it. Preserve
-all evidence and receipts. Existing Wger observations remain separate.
-See [history gates](jefit_evidence_contracts.md#j05-scoped-history).
-
-## J06 offline rehearsal checklist
-
-Use only the [guarded synthetic exercise](testing.md#j06-source-switch).
-There is no supported live switch or scheduler change. The earlier programme
-and repair instructions do not apply to a fenced profile.
-
-- [ ] Confirm an isolated disposable test server, synthetic profiles, stub
-  transports and disabled sends. Identify the exact owner, source IDs,
-  attested accounts and matching source/profile IANA zone. Record the
-  boundary in UTC and local time. Stop on conflicting calendars or accounts.
-- [ ] Stop new requests, scheduler polling, listeners and retries. Drain
-  queued and running jobs, child processes and source leases. Obtain the
-  exclusive installation and profile barriers. For both transitions also
-  exclude new registrations and operation lock acquisition. Lock every
-  binding of the selected owner in the same transaction as the inventory
-  and marker. Stop on contention, even with no active jobs. An expired
-  heartbeat alone cannot establish a drain.
-- [ ] Inventory retained targets including unstarted and failed requests,
-  application locks, plan receipts, pending deliveries, import attempts,
-  revisions, Wger intents, objects and operations. Preserve identities and
-  original payloads. Stop on any unresolved delivery, create, replacement
-  or ownership question. Follow [recovery](durable_operation_recovery.md#j06-source-fence).
-- [ ] Protect a consistent backup of database, release, manifest and matched
-  synthetic credential directory separately. Restore a clone in isolation.
-  Compare ledger checksums, profiles, bindings, histories, grants, plans,
-  journals and receipts. Match each protected UUID file to its restored
-  identity and check permissions and contents privately. Stop on missing,
-  unexpected or changed files. Upgrade only the restore with the authoritative
-  runner and verify probes. Keep the backup immutable.
-- [ ] In the disposable fixture only, stage one profile. Check before, at
-  and after midnight, wrong owner, overlap and outage. Keep excluded rows
-  for review by provider, connection and revision. Leave JEFIT unavailable
-  without independent proof. Never infer completion or transfer ownership.
-- [ ] Rehearse startup, weekdays and Sunday without Wger credentials.
-  Inspect scoped runs, health, meals, daily previews and job receipts.
-  Verify no strength instructions, new plan, readiness change, Wger sync,
-  exported operation or sent message. Verify a sibling remains unchanged.
-- [ ] Drain again, preserve new observations, exercise the one-way rollback
-  and verify both earlier command generations fail. Recheck sibling commands
-  and observations, then run fresh synthetic health and report jobs. Compare
-  the retained state again, allowing only expected additions. Keep outbound writes
-  and production schedules off. Record exceptions and retain both snapshots.
-
-**Stop here.** Actual activation requires separate provider verification,
-a reviewed recovery plan and an explicit operator decision. Retirement
-also requires documented cutover and a reviewed rollback window.
-
-## J06V verification follow-up
-
-The operator's [observations](jefit_rest_contract_v1.md#j06v-extension-v11)
-inform a disabled client and a [proposed local save policy](jefit_evidence_contracts.md#j06v-review).
-JEFIT owns all programming and execution. An intentionally shortened,
-explicitly saved workout can qualify as performed. Never fill in the rest
-of the routine. Do not paste a PAT, enable a schedule, change a binding,
-import a browser session or use an environment variable as proof of scope.
-
-For the next decision, review a separate trial proposal specifying the one
-owner, protected read-only scope, Elite access, IANA zone, dates, consent,
-request ceiling, shared quota enforcement and private evidence handling.
-Require a new command identity and an independently reviewed approval record
-with expiry and revocation before operational use. Stop on drift, hidden
-logs, throttle, access failure, boundary mismatch, unexpected paging or
-uncertain revisions. Preserve the original receipt. After an unexpected
-empty result leave prior history intact and withhold completion. A persistent
-personal-record badge cannot resolve absence. No automatic retries across
-phases, Wger fallback, coaching changes or sends.
-
-Trial authorization, approval of the save policy and production activation
-are separate decisions. Keep the J06 checklist and rollback barriers. J07
-requires verified cutover and a reviewed rollback window.
-
-## J06T readiness review
-
-Offline only. There is no live trial command to run. Require a new decision
-on the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
-
-- Confirm one consenting owner, independently confirmed account, current
-  Elite and exact read-only PAT issuance proof. Decline ambiguous scope.
-  Do not supply credentials or private controls in chat.
-- Review the independent verifier, revocation, protected trial-only source,
-  approved account rate, all competing clients, clock health, absolute
-  transport deadlines, privacy controls and recovery procedure.
-- Approve exact adjacent populated historical dates, matching IANA zone,
-  independent controls, retained UUID, request cap, expiry and reviewer.
-  No additional probe, retry or schedule. Missing controls stop preparation.
-- Stop on any anomaly including access loss, throttle, empty response,
-  unexpected paging, omissions, cache uncertainty, boundary or unit drift,
-  or disagreement with controls. Follow [recovery](durable_operation_recovery.md#j06t-trial-stop).
-- Record only reviewed non-identifying conclusions. Review the one-day
-  anomaly separately. Trial consent cannot approve the save policy, enable
-  production history, authorize activation or begin retirement.
-
-## J06L standalone operator trial
-
-The operator reported agreement, three reservations, none unresolved and
-closed admission. Preserve the stopped isolated ledger. The [runbook](jefit_trial_operator.md)
-is historical. No further reads are authorized.
-
-## J06A readiness checklist
-
-No host action is due. J06B adds a [private owner console](jefit_read_operator.md) and a
-local approved-history reader. No live grant or cutover has been issued. Before proposing enablement, complete these reviews separately.
-
-1. **Production reads.** Review the exact build, backup restoration,
-   revision 47 upgrade, least-privilege service and database roles, protected
-   directory, retention, incident owner and independent proof source.
-   Use a fresh generation of an independently verified read-only PAT for
-   the intended Elite account and persisted profile. Never use chat, Git,
-   process arguments, service defaults, a read/write PAT or trial storage.
-   Bind the source calendar explicitly. Agree the closed dates, maximum
-   span, account-wide request budget including external clients, expiry,
-   maximum evidence age and stop authority. Review the actual secret
-   provisioner, HTTPS transport, grant issuer and audit access before
-   deployment. Obtain explicit operator approval for activation. Even an
-   approved shadow capture cannot change Wger or supply completed history.
-2. **Wger cutover.** Obtain separate explicit operator approval for the
-   profile, read generation, unambiguous London midnight, reconciliation
-   checklist and rollback window. Follow the J06 drain and backup checklist
-   above under all barriers. Resolve pending and uncertain creates before
-   switching. Commit the exact fence and decision together under exclusive
-   locks. Reject pre-switch targets. Verify retained Wger history strictly
-   before the boundary, no new Wger work, and a new post-boundary capture.
-   Require the [owner review](jefit_evidence_contracts.md#j06a-local-review-policy-1)
-   before publishing completed work. Check missing activity stays unknown.
-3. **Recovery and retirement.** Stop on ambiguous identity, stale evidence,
-   quota uncertainty, conflicts, mixed sources or any unexpected send.
-   Follow [recovery](durable_operation_recovery.md#j06a-stop-and-recovery).
-   Review the rollback window and verify cutover before considering J07.
-   JEFIT owns all programming. Pete records performed work only.
-
-## J06C shadow-read preflight
-
-Use the [release checklist](jefit_read_operator.md#j06c-release-checklist)
-for deployment, database, provisioning and shadow admission decisions.
-A process alarm can end a capture without console output. Disable automatic
-restarts and follow [interrupted exchange recovery](durable_operation_recovery.md#j06c-interrupted-exchange).
-Wger cutover remains a separate decision under the J06 barriers.
-
-## J06D daily activity
-
-See [the daily procedure](jefit_read_operator.md#j06d-daily-reads).
-Deployment and migration leave the reader off. The owner can inspect
-normalized activity without reading JSON. Separate recurring authorization
-and timer installation from the switch decision. Keep Wger restrictions,
-retained commands and both ledgers. J07 remains blocked.
+Follow [JEFIT training operations](jefit_read_operator.md) for setup, custody,
+history reconciliation, daily jobs, monitoring and recovery. Earlier rehearsal
+procedures do not activate the production readers.

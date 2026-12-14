@@ -438,3 +438,25 @@ __all__ = [
     "select_plan_week",
     "weekly_plan_required_terms",
 ]
+
+
+class RoutineMessageBuilder:
+    def __init__(self, source: Any, profile_id: int):
+        self.source = source
+        self.profile_id = profile_id
+
+    def build_message(
+        self, *, target_date: date | None = None, current_date: date | None = None
+    ) -> str:
+        status = self.source.jefit_status(self.profile_id)
+        plan = status.get("routine")
+        if not plan or status.get("routine_state") != "current":
+            return "JEFIT current routine unavailable."
+        lines = [f"JEFIT · {plan['name']}"]
+        for day in plan["days"]:
+            label = f"Week {day['week']} · " if day.get("week") else ""
+            lines.append(label + str(day["name"]))
+            lines.extend(
+                f"  {e['name']} · {len(e['targets'])} sets" for e in day["exercises"]
+            )
+        return "\n".join(lines)

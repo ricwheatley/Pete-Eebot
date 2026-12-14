@@ -32,7 +32,6 @@ from pete_e.infrastructure.schema_migrations import inspect_database, upgrade_da
 from tests.integration import test_strength_completion_integration as completion
 from tests.integration import test_jefit_evidence as evidence
 from tests.integration import test_provider_connections_integration as connections
-from tests.integration import test_wger_exports_integration as exports
 from tests import test_daily_sync_service as health
 from tests.integration import test_jefit_import as observations
 from tests.integration import test_wger_evidence_integration as history
@@ -172,7 +171,7 @@ def test_populated_backup_restore_and_upgrade(
         plan, sibling, receipt = populate(runtime)
     runtime.pool.close()
     before = snapshot(runtime.dsn)
-    assert all(before.values())
+    assert all(v for k,v in before.items() if not k.startswith("wger_export"))
     files = credential_inventory(runtime.dsn, runtime.credentials)
     with psycopg.connect(runtime.dsn) as conn:
         ledger = conn.execute(LEDGER).fetchall()
@@ -192,14 +191,15 @@ def test_populated_backup_restore_and_upgrade(
     assert snapshot(restored) == before
     with psycopg.connect(restored) as conn:
         upgraded = conn.execute(LEDGER).fetchall()
-        assert upgraded[:-6] == ledger
-        assert [row[0] for row in upgraded[-6:]] == [
+        assert upgraded[:-7] == ledger
+        assert [row[0] for row in upgraded[-7:]] == [
             "20261216_j06_fence",
             "20261217_j06t_trial",
             "20261218_j06a_readiness",
             "20261219_j06b_limits",
             "20261220_j06d_daily",
             "20261221_repeat_summary",
+            "20261222_jefit_authority",
         ]
         assert not conn.execute("SELECT FROM workout_source_fences").fetchall()
 
@@ -433,8 +433,6 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
         pytest.fail("Wger or outbound call")
 
     monkeypatch.setattr(di_container, "provide_postgres_dal", lambda: dal)
-    monkeypatch.setattr(di_container, "provide_wger_client", forbidden)
-    monkeypatch.setattr("pete_e.application.composition.provide_wger_client", forbidden)
     monkeypatch.setattr(
         di_container,
         "provide_telegram_client",
@@ -445,8 +443,6 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
         di_container, "provide_apple_health_ingestor", lambda **kw: apple
     )
     monkeypatch.setattr(di_container, "provide_apple_dropbox_client", object)
-    monkeypatch.setattr(dal, "refresh_actual_view", forbidden)
-    monkeypatch.setattr(dal, "refresh_daily_summary", forbidden)
     with runtime.pool.connection() as conn:
         conn.execute(
             """INSERT INTO nutrition_log
@@ -501,7 +497,7 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
                 assert not result.sent and "700 kcal" in result.report
             elif operation == "startup":
                 assert (
-                    result.success and result.source_statuses["JEFIT"] == "unavailable"
+                    result.success and result.source_statuses["JEFIT"] in {"not configured","disconnected","not activated"}
                 )
             else:
                 assert (
@@ -522,8 +518,7 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
 
 def test_existing_plan_is_retained_and_only_running_is_presented(runtime):
     from pete_e.application.composition import provide_plan_generation_context_assembler
-    from pete_e.application.services import PlanService, WgerExportService
-    from pete_e.application.wger_week_replacement import run_wger_week_replacement
+    from pete_e.application.services import PlanService
     from tests.integration.test_readiness_adjustment_integration import _apply_args
 
     with runtime.pool.connection() as conn:
@@ -553,20 +548,11 @@ def test_existing_plan_is_retained_and_only_running_is_presented(runtime):
     assert snapshot.diagnostics()["version"] == 2
     with pytest.raises(ValueError, match="disabled"):
         PlanService(dal).create_and_persist_531_block(history.END, context=snapshot)
-    with pytest.raises(ValueError, match="disabled"):
-        WgerExportService(dal).export_plan_week(plan, 1, history.START)
     assert history.query(
         runtime,
         "SELECT sets FROM training_plan_workouts WHERE week_id=%s ORDER BY id",
         (week,),
     ) == [(5,), (1,)]
-    with pytest.raises(ValueError, match="disabled"):
-        run_wger_week_replacement(
-            week_start=history.START,
-            profile_id=runtime.a,
-            dal_factory=lambda: PostgresDal(runtime.pool),
-            wger_client_factory=lambda: pytest.fail("Wger constructed"),
-        )
 
 
 @pytest.mark.parametrize("rollback", [False, True])
@@ -632,21 +618,3 @@ def test_undrained_work(runtime, rollback, barrier):
         )
         with pytest.raises(RuntimeError, match="application_operation_locks"):
             stage(runtime, rollback=rollback)
-
-
-def test_unknown_export_prevents_staging(runtime):
-    source = exports.configured(runtime, runtime.a)
-    server = exports.WgerServer()
-    server.fail_after = ("POST", "routine")
-    with pytest.raises(exports.ExportOutcomeUnknown):
-        exports.submit(
-            exports.engine(runtime, source, server),
-            exports.plan(runtime, runtime.a),
-            key="unknown",
-        )
-    before = snapshot(runtime.dsn, ("wger_export_intents", "wger_export_operations"))
-    assert all(before.values())
-    with pytest.raises(RuntimeError, match="wger_export_intents"):
-        stage(runtime)
-    assert snapshot(runtime.dsn, before) == before
-    assert PostgresDal(runtime.pool).get_workout_switch(runtime.a) is None

@@ -45,18 +45,9 @@ class ExplodingCycleService:
 def _make_orchestrator(**overrides) -> Orchestrator:
     container = build_stub_container(
         dal=overrides.get("dal", StubDal()),
-        wger_client=SimpleNamespace(),
         plan_service=overrides.get(
             "plan_service",
             SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 99),
-        ),
-        export_service=overrides.get(
-            "export_service",
-            SimpleNamespace(
-                export_plan_week=lambda plan_id, week_number, start_date, force_overwrite=True, validation_decision=None: {
-                    "status": "exported"
-                }
-            ),
         ),
     )
     return Orchestrator(
@@ -82,29 +73,6 @@ def test_run_weekly_calibration_raises_validation_error(monkeypatch: pytest.Monk
     assert "validation boom" in str(excinfo.value)
     assert captured and "validation boom" in captured[0]
     """Perform test run weekly calibration raises validation error."""
-
-
-def test_run_cycle_rollover_wraps_export_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: list[str] = []
-    monkeypatch.setattr(
-        "pete_e.application.orchestrator.log_utils.error",
-        lambda message, tag=None: captured.append(message),
-    )
-
-    def _explode(**kwargs):
-        raise RuntimeError("export boom")
-        """Perform explode."""
-
-    orch = _make_orchestrator(
-        export_service=SimpleNamespace(export_plan_week=_explode)
-    )
-
-    with pytest.raises(PlanRolloverError) as excinfo:
-        orch.run_cycle_rollover(reference_date=date(2024, 5, 5))
-
-    assert "export boom" in str(excinfo.value)
-    assert captured and "export boom" in captured[0]
-    """Perform test run cycle rollover wraps export errors."""
 
 
 def test_run_end_to_end_week_raises_for_dal_failures(monkeypatch: pytest.MonkeyPatch) -> None:

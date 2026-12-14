@@ -23,7 +23,6 @@ _TEST_ENV = {
     "WITHINGS_CLIENT_SECRET": "",
     "WITHINGS_REDIRECT_URI": "",
     "WITHINGS_REFRESH_TOKEN": "",
-    "WGER_API_KEY": "dummy",
     "DROPBOX_HEALTH_METRICS_DIR": "/health",
     "DROPBOX_WORKOUTS_DIR": "/workouts",
     "DROPBOX_APP_KEY": "",
@@ -208,16 +207,11 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
     job_service = jobs.ApplicationJobService(repository)
     process_payloads: list[dict[str, object]] = []
     generated: list[date] = []
-    exported: list[dict[str, object]] = []
 
     class _PlanPort:
         def create_next_plan_for_cycle(self, *, start_date: date) -> int:
             generated.append(start_date)
             return 84
-
-    class _ExportPort:
-        def export_plan_week(self, **values) -> None:
-            exported.append(values)
 
     class _Process:
         def __init__(self, command: list[str], **kwargs) -> None:  # noqa: ARG002
@@ -236,7 +230,6 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
             orchestrator.dal = SimpleNamespace(hold_plan_generation_lock=lambda: nullcontext())
             orchestrator.plan_service = _PlanPort()
             orchestrator.strength_programme_service = None
-            orchestrator.export_service = _ExportPort()
             try:
                 plan_id = orchestrator.generate_and_deploy_next_plan(
                     start_date=start_date,
@@ -363,7 +356,6 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
 
     assert [payload["weeks"] for payload in process_payloads] == [4, 4, 4]
     assert len(generated) == 3
-    assert len(exported) == 3
     assert [item["outcome"] for item in job_metrics] == ["succeeded"] * 3
     assert [item["outcome"] for item in job_alerts] == ["succeeded"] * 3
     return {

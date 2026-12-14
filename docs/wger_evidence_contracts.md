@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Profile-owned Wger evidence and assessment inputs (14)
 
 [W06](refactor_handoffs/W06.md) checks side attribution before and after publication.

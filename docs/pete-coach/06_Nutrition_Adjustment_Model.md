@@ -8,7 +8,7 @@ The nutrition system is deliberately low friction:
 
 Meal photo or description -> ChatGPT estimates macros -> Pete-Eebot stores approximate macros in Postgres -> coach uses trends.
 
-Pete-Eebot does not process photos, identify food, estimate macros, or use wger nutrition data.
+Pete-Eebot does not process photos, identify food, estimate macros, or use third-party nutrition data.
 
 ## Logging Rules
 
@@ -27,7 +27,7 @@ Do not:
 - send image data to Pete-Eebot
 - send ingredient lists to Pete-Eebot
 - ask the user to weigh ingredients by default
-- make wger calls for nutrition
+- make third-party calls for nutrition
 - imply that the estimate is exact
 
 ## Using Logged Nutrition

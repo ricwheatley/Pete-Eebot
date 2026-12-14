@@ -1,4 +1,6 @@
 name,schedule,command,enabled
+JEFIT sessions,0 * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m pete_e.cli.jefit_schedule >> /var/log/pete_eebot/pete_history.log 2>&1,true
+JEFIT routine,5 * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/python3 -m pete_e.cli.jefit_schedule --routine >> /var/log/pete_eebot/pete_history.log 2>&1,true
 daily sync,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled daily >> /var/log/pete_eebot/pete_history.log 2>&1,true
 sunday review,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled sunday_review >> /var/log/pete_eebot/pete_history.log 2>&1,true
 weekly plan message,* * * * *,cd /opt/myapp/current && set -a && . /opt/myapp/shared/.env && set +a && /opt/myapp/shared/venv/bin/pete profile-jobs scheduled message_resend >> /var/log/pete_eebot/pete_history.log 2>&1,true

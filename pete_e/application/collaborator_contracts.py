@@ -50,27 +50,6 @@ class PlanGenerationContract(Protocol):
     ) -> Dict[str, Any]: ...
 
 
-class ExportContract(Protocol):
-    def export_plan_week(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        start_date: date,
-        force_overwrite: bool,
-        validation_decision: Any | None = None,
-        daily_adjustment: Any | None = None,
-        request_key: str | None = None,
-    ) -> Dict[str, Any]: ...
-
-    def replace_stored_plan_week(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        start_date: date,
-        request_key: str | None = None,
-    ) -> Dict[str, Any]: ...
 
 
 class SyncContract(Protocol):
@@ -78,7 +57,6 @@ class SyncContract(Protocol):
 
     def run_withings_only(self, *, days: int) -> Any: ...
 
-    def run_wger_only(self, *, start_date: date, end_date: date) -> Any: ...
 
 
 class MessagingContract(Protocol):
@@ -101,7 +79,6 @@ __all__ = [
     "CycleContract",
     "CycleService",
     "DataAccessContract",
-    "ExportContract",
     "MessagingContract",
     "PlanGenerationContract",
     "SyncContract",

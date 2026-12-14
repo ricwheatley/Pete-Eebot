@@ -1,23 +1,18 @@
 """Disposable DB, real equipment workflow, synthetic Wger only."""
 
 from copy import deepcopy
-from decimal import Decimal
-from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
 import pytest
 
-from pete_e.application.services import WgerExportService
-from pete_e.application.wger_export_state import ExportVerificationFailed
 from pete_e.domain.equipment import EquipmentError
-from pete_e.domain.morning_coach import DailyWgerAdjustment
 from pete_e.infrastructure.equipment_repository import read_inventory, update_inventory
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.schema_migrations import upgrade_database
 from tests.integration import test_profile_commands_integration as commands
 from tests.integration import test_wger_exports_integration as exports
-from tests.wger_export_support import CATALOG_UUID, WgerServer
+from tests.archived_catalog import CATALOG_UUID
 
 runtime = exports.runtime
 pytestmark = pytest.mark.integration
@@ -129,56 +124,6 @@ def test_overlapping_loads_activation_rollback_and_revocation(runtime):
     assert PLAN["plan_weeks"][0]["workouts"][0]["target_weight_kg"] == 33
 
 
-def test_wire_adjustment_recheck_and_exact_recovery(runtime):
-    source = exports.configured(runtime, runtime.a)
-    dal = PostgresDal(runtime.pool)
-    pid = dal.save_full_plan_for_profile(runtime.a, PLAN)
-    server = WgerServer()
-    client = runtime.service.client("wger", profile_id=runtime.a)
-    client._request_once = server.send
-    service = WgerExportService(dal, client, validation_service=SimpleNamespace())
-    args = dict(plan_id=pid, week_number=1, start_date=START)
-    preview = service.export_plan_week(
-        **args,
-        dry_run=True,
-        validation_decision=SimpleNamespace(),
-        daily_adjustment=DailyWgerAdjustment(
-            1, "mild", 0.95, 1, 0, adjust_strength=True
-        ),
-    )
-    entry = preview["payload"]["days"][0]["exercises"][0]
-    assert entry["target_weight_kg"] == 30
-    assert Decimal(entry["daily_load"]["calculated_kg"]) == Decimal("30.875")
-    assert entry["export_load"]["prescribed_kg"] == 30
-    assert not server.writes()
-    server.alter_read = (
-        lambda kind, row: {**row, "value": "999"} if kind == "weight-config" else row
-    )
-    with pytest.raises(ExportVerificationFailed):
-        service.replace_stored_plan_week(**args, request_key="frozen")
-    writes = server.writes()
-    assert [body["value"] for _, kind, body in writes if kind == "weight-config"] == [
-        "32.5"
-    ]
-    server.alter_read = None
-    with runtime.pool.connection() as conn:
-        original = read_inventory(conn, runtime.a)[1]
-    put(runtime, runtime.a, 1, FIXED)
-    with pytest.raises(EquipmentError):
-        service.replace_stored_plan_week(**args, request_key="frozen")
-    assert server.writes() == writes
-    put(runtime, runtime.a, 2, original)
-    result = service.replace_stored_plan_week(**args, request_key="frozen")
-    assert result == service.replace_stored_plan_week(**args, request_key="frozen")
-    assert len([w for w in server.writes() if w[0] == "POST"]) == len(writes)
-    intent = exports.PostgresWgerExportRepository(runtime.pool).current(source, START)
-    frozen = intent["payload"]["days"][0]["exercises"][0]
-    assert frozen["export_load"]["revision"] == 1
-    assert frozen["details"]["load_history"][0]["calculated_kg"] == "33"
-    put(runtime, runtime.a, 3, {})
-    with pytest.raises(EquipmentError):
-        service.replace_stored_plan_week(**args)
-    assert dal.get_plan_week_rows(pid, 1)[0]["target_weight_kg"] == 32.5
 
 
 def test_upgrade_retention_constraints_and_transaction_rollback(
@@ -234,15 +179,12 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
 
     exports.configured(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
-    server = WgerServer()
     with runtime.pool.connection() as conn:
         conn.execute("""INSERT INTO wger_exercise(id,uuid,name)
             SELECT i,gen_random_uuid(),'Synthetic '||i FROM generate_series(1,2000) i
             ON CONFLICT(id) DO NOTHING""")
         catalog = conn.execute("SELECT id,uuid FROM wger_exercise").fetchall()
         bar = read_inventory(conn, runtime.a)[1][CATALOG_UUID]
-    for ex, identity in catalog:
-        server.objects["exercise", ex] = dict(id=ex, uuid=str(identity))
     inventory = {
         str(identity): bar
         for ex, identity in catalog
@@ -276,24 +218,6 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
         deadlift["details"]["load_history"][0]["calculated_kg"]
     ) == pytest.approx(33)
     assert calculate_target_weight(35, 85, legacy_grid=False) == 29.75
-    client = runtime.service.client("wger", profile_id=runtime.a)
-    client._request_once = server.send
-    WgerExportService(dal, client).replace_stored_plan_week(
-        plan_id=pid, week_number=1, start_date=START
-    )
-    slot = next(
-        row["id"]
-        for (kind, _), row in server.objects.items()
-        if kind == "slot-entry" and row["exercise"] == schedule_rules.DEADLIFT_ID
-    )
-    assert [
-        row["value"]
-        for (kind, _), row in server.objects.items()
-        if kind == "weight-config" and row["slot_entry"] == slot
-    ] == ["32.5"]
-    put(runtime, runtime.a, 2, {})
-    with CommandTargetRepository(runtime.pool).execution(command.id):
-        assert service.create_and_persist_strength_test_week(START) == pid
 
 
 def test_local_operator_round_trip_and_serialized_replacement(
@@ -325,9 +249,9 @@ def test_local_operator_round_trip_and_serialized_replacement(
         started.set()
         return put(runtime, runtime.a, 2, {})
 
-    client = runtime.service.client("wger", profile_id=runtime.a)
+    source = runtime.repository.select("wger",profile_id=runtime.a)
     with ThreadPoolExecutor() as workers:
-        with client._connection_access.lease():
+        with runtime.repository.lease(source):
             pending = workers.submit(change)
             assert started.wait(3)
             assert put(runtime, runtime.b, 0, FIXED) == 1

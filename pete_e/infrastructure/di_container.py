@@ -22,16 +22,13 @@ from pete_e.application.composition import (
     provide_telegram_notification_channel,
     provide_user_service,
     provide_validation_service,
-    provide_wger_client,
-    provide_wger_export_service,
-    provide_wger_workout_ingestor,
     provide_withings_client,
 )
 from pete_e.application.adapter_contracts import NotificationChannel
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.application.services import PlanService, WgerExportService
+from pete_e.application.services import PlanService
 from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
@@ -40,11 +37,9 @@ from pete_e.domain.configuration import DomainSettings, configure as configure_d
 from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
 from pete_e.domain.planner_flags import parse_planner_feature_flags
-from pete_e.domain.wger_workouts import WgerWorkoutIngestor
 from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.telegram_client import TelegramClient
-from pete_e.infrastructure.wger_client import WgerClient
 from pete_e.infrastructure.withings_client import WithingsClient
 
 configure_domain(
@@ -108,7 +103,6 @@ class Container:
 def _register_defaults(container: Container) -> None:
     """Register the production service graph with the container."""
     container.register(PostgresDal, factory=lambda _c: provide_postgres_dal())
-    container.register(WgerClient, factory=lambda _c: provide_wger_client())
     container.register(AppleDropboxClient, factory=lambda _c: provide_apple_dropbox_client())
     container.register(WithingsClient, factory=lambda _c: provide_withings_client())
     container.register(TelegramClient, factory=lambda _c: provide_telegram_client())
@@ -162,27 +156,11 @@ def _register_defaults(container: Container) -> None:
     )
     container.register(UserService, factory=lambda c: provide_user_service(dal=c.resolve(PostgresDal)))
     container.register(
-        WgerExportService,
-        factory=lambda c: provide_wger_export_service(
-            dal=c.resolve(PostgresDal),
-            wger_client=c.resolve(WgerClient),
-            validation_service=c.resolve(ValidationService),
-        ),
-    )
-    container.register(
-        WgerWorkoutIngestor,
-        factory=lambda c: provide_wger_workout_ingestor(
-            repository=c.resolve(PostgresDal),
-            wger_client=c.resolve(WgerClient),
-        ),
-    )
-    container.register(
         DailySyncService,
         factory=lambda c: provide_daily_sync_service(
             repository=c.resolve(PostgresDal),
             withings_source=c.resolve(WithingsClient),
             apple_ingestor=c.resolve(AppleHealthIngestor),
-            wger_ingestor=c.resolve(WgerWorkoutIngestor),
             profile_service=c.resolve(ProfileService),
         ),
     )

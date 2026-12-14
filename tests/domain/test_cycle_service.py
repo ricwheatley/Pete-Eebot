@@ -49,9 +49,7 @@ def test_orchestrator_delegates_rollover_decision():
 
     container = build_stub_container(
         dal=dal,
-        wger_client=MagicMock(),
         plan_service=MagicMock(),
-        export_service=MagicMock(),
     )
     orchestrator = Orchestrator(container=container, cycle_service=cycle_service)
 

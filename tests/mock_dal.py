@@ -50,17 +50,6 @@ class MockableDal(DataAccessLayer):
         pass
         """Perform save withings measure groups."""
 
-    def save_wger_log(
-        self,
-        day: date,
-        exercise_id: int,
-        set_number: int,
-        reps: int,
-        weight_kg: Optional[float],
-        rir: Optional[float],
-    ) -> None:
-        pass
-        """Perform save wger log."""
 
     def load_lift_log(
         self,
@@ -303,23 +292,8 @@ class MockableDal(DataAccessLayer):
         """Perform apply plan adjustment."""
 
     # ------------------------------------------------------------------
-    # Wger Catalog Upserts
     # ------------------------------------------------------------------
-    def upsert_wger_categories(self, categories: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger categories."""
 
-    def upsert_wger_equipment(self, equipment: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger equipment."""
-
-    def upsert_wger_muscles(self, muscles: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger muscles."""
-
-    def upsert_wger_exercises(self, exercises: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform upsert wger exercises."""
 
     # ------------------------------------------------------------------
     # Validation logs
@@ -327,18 +301,3 @@ class MockableDal(DataAccessLayer):
     def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
         pass
         """Perform save validation log."""
-
-    def was_week_exported(self, plan_id: int, week_number: int) -> bool:
-        return False
-        """Perform was week exported."""
-
-    def record_wger_export(
-        self,
-        plan_id: int,
-        week_number: int,
-        payload: Dict[str, Any],
-        response: Optional[Dict[str, Any]] = None,
-        routine_id: Optional[int] = None,
-    ) -> None:
-        pass
-        """Perform record wger export."""

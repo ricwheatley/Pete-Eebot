@@ -832,3 +832,10 @@ h2 {
     text-align: left;
   }
 }
+
+.routine-day { min-width: 0; overflow-wrap: anywhere; }
+.routine-exercise { border-top: 1px solid var(--border, #d7dee5); }
+.routine-exercise summary { cursor: pointer; padding: .65rem 0; }
+.routine-exercise summary span { white-space: nowrap; color: var(--muted, #52657b); }
+.routine-exercise ol { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
+.routine-exercise li { padding: .18rem 0; }

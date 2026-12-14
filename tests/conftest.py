@@ -26,7 +26,6 @@ _TEST_ENV = {
     "WITHINGS_CLIENT_SECRET": "",
     "WITHINGS_REDIRECT_URI": "",
     "WITHINGS_REFRESH_TOKEN": "",
-    "WGER_API_KEY": "test-wger-key",
     "DROPBOX_HEALTH_METRICS_DIR": "/health",
     "DROPBOX_WORKOUTS_DIR": "/workouts",
     "DROPBOX_APP_KEY": "",

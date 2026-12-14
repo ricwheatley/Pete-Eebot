@@ -1,6 +1,6 @@
 # Pete-Eebot
 
-Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from Dropbox, Withings measurements, and wger workout data into PostgreSQL, then generates readiness summaries, training plans, coaching messages, and Telegram updates.
+Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from Dropbox, Withings measurements, and JEFIT workout data into PostgreSQL, then generates readiness summaries, training plans, coaching messages, and Telegram updates.
 
 The active runtime model is a native Python virtual environment with PostgreSQL running separately. Docker is used for PostgreSQL infrastructure only; the application itself is not currently packaged or deployed as a container image.
 
@@ -12,7 +12,7 @@ Pete-Eebot follows a layered architecture:
 pete_e/
   domain/            Business rules, entities, planning, validation, readiness logic
   application/       Use cases, orchestration services, jobs, workflow coordination
-  infrastructure/    PostgreSQL, Dropbox, Withings, wger, Telegram, cron, adapters
+  infrastructure/    PostgreSQL, Dropbox, Withings, JEFIT, Telegram, cron, adapters
   cli/               Typer command entrypoints exposed through the `pete` command
   api_routes/        FastAPI route modules and browser console surfaces
   migrations/        Authoritative ordered SQL history and checksum manifest
@@ -30,8 +30,7 @@ tests/               Unit, application, integration, and CLI coverage
 The domain layer owns policy. The application layer coordinates workflows. Infrastructure isolates IO and external services. CLI and API surfaces call into the application layer.
 
 The [profile and coaching refactor](docs/refactor_delivery_plan.md) closed at W06.
-The [JEFIT delivery plan](docs/jefit_delivery_plan.md) tracks the transition to
-recording completed workouts. Start with its [current opening prompt](docs/jefit_handoffs/next_prompt.md).
+See the [JEFIT operator guide](docs/jefit_read_operator.md) for account custody, activation, scheduled reads and recovery.
 
 ## Current Deployment Model
 
@@ -57,7 +56,7 @@ Not supported today:
 - Docker and Docker Compose if using the local PostgreSQL container
 - Dropbox app credentials for Apple Health Auto Export files
 - Withings API credentials
-- wger API key
+- JEFIT Elite read-only access for training
 - Telegram bot token and chat ID if messaging is enabled
 
 ### 1. Create the Python environment
@@ -160,13 +159,10 @@ python -m scripts.check_auth
 pete status
 ```
 
-### 7. Seed wger catalogue data
+### 7. Connect JEFIT
 
-```bash
-python -m scripts.sync_wger_catalog
-```
-
-This refreshes the local `wger_exercise` catalogue and seeds supporting exercise metadata used by plan generation.
+Stage the read-only profile binding and grant using the [owner console](docs/jefit_read_operator.md).
+Deployment installs both isolated daily readers. They run only for explicitly activated grants. The ordinary health sync reads local status only.
 
 ## Local Development
 
@@ -406,8 +402,6 @@ UV_BIN=/opt/myapp/shared/uv-tool/bin/uv
 
 ```bash
 pete sync --days 3 --retries 3
-pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23 --dry-run
-pete wger-sync --from-date 2026-08-17 --to-date 2026-08-23
 pete --profile-id 41 morning-report --send
 pete message --summary --send
 pete message --trainer --send
@@ -416,26 +410,10 @@ pete message --plan --send
 
 ### Planning
 
-```bash
-pete plan --start-date 2026-06-01
-pete lets-begin --start-date 2026-06-01
-python -m scripts.run_sunday_review
-```
-
-`pete lets-begin` starts a profile-owned 13-week strength episode and creates/exports its strength-test week. Sunday review advances that episode through exactly three four-week 5/3/1 blocks, then starts the next episode with another test week. `pete plan` retains legacy four-week generation but is rejected while a managed strength episode is active. See [Strength programme episode lifecycle](docs/strength_programme_episodes.md).
-
-Managed compatibility plans carry the episode profile ID and have one active
-lane per profile. Null-owned history remains the legacy lane; profile-facing
-readers prefer the authorized/default profile plan and otherwise fall back to
-legacy without exposing another profile's plan.
-
-Standard plan generation has one duration contract across CLI, API, and browser console: four weeks. Omitting `weeks` selects `4`; an explicit unsupported duration is rejected before a background job is created. The separate `pete lets-begin` strength-test workflow remains a one-week plan.
-
-Readiness adjustment keeps generated `baseline_sets`/`baseline_rir` separate
-from exported effective `sets`/`rir`. Assessment is non-mutating; durable
-application is keyed by plan week, policy, source snapshot, and baseline
-prescription so retries and force-overwrites converge instead of compounding.
-See [`docs/readiness_adjustments.md`](docs/readiness_adjustments.md).
+Edit training in JEFIT. Check the latest routine and saved sessions on
+`/console/plan` and data health on `/console/status`. The day/week APIs include
+`current_routine` separately from calendar rows. A numbered day does not imply
+a particular weekday. Local strength generation and rollover stop at activation.
 
 ### Telegram listener
 
@@ -445,7 +423,7 @@ The Telegram listener is intentionally short-lived and is designed to be called 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
-Use `/summary slug`, `/sync slug` and `/lets-begin slug` from a bound private
+Use `/summary slug`, `/sync slug` from a bound private
 chat. [Explicit command setup](docs/profile_command_contracts.md) covers recipient
 binding, profile-local schedules, worker authority and failure recovery.
 
@@ -631,16 +609,6 @@ Settings representations and must not be logged.
 | `WITHINGS_REFRESH_TOKEN` | Initial refresh token; runtime tokens are persisted by the Withings client. |
 | `WITHINGS_TOKEN_FILE` | Explicit runtime Withings token file, for example `/opt/myapp/shared/runtime/withings/.withings_tokens.json`. |
 | `WITHINGS_ALERT_REAUTH` | Enables reauthorization alerts when token checks fail. |
-
-### wger
-
-| Variable | Purpose |
-| --- | --- |
-| `WGER_API_KEY` | wger API key. |
-| `WGER_BASE_URL`, `WGER_USERNAME`, `WGER_PASSWORD` | Optional wger API/auth overrides. |
-| `WGER_TIMEOUT`, `WGER_MAX_RETRIES`, `WGER_BACKOFF_BASE` | wger client retry controls. |
-| `WGER_DRY_RUN`, `WGER_FORCE_OVERWRITE`, `WGER_EXPORT_DEBUG`, `WGER_EXPAND_STRETCH_ROUTINES` | Export behavior controls. |
-| `WGER_BLAZE_MODE`, `WGER_ROUTINE_PREFIX` | wger routine export customization. |
 
 ### Telegram
 

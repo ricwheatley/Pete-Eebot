@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from pete_e.infrastructure.mappers import PlanMapper, PlanMappingError, WgerPayloadMapper
+from pete_e.infrastructure.mappers import PlanMapper, PlanMappingError
 
 
 @pytest.fixture()
@@ -59,20 +59,6 @@ def test_database_rows_to_payload_round_trip(sample_rows: tuple[dict[str, object
     persistence_payload = plan_mapper.to_persistence_payload(plan)
     reconstructed = plan_mapper.from_dict(persistence_payload)
     assert reconstructed == plan
-
-    payload_mapper = WgerPayloadMapper()
-    week_payload = payload_mapper.build_week_payload(plan, week_number=1, plan_id=42)
-
-    assert week_payload["plan_id"] == 42
-    assert week_payload["week_number"] == 1
-    assert len(week_payload["days"]) == 2
-    squat_entry = next(day for day in week_payload["days"] if day["day_of_week"] == 1)["exercises"][0]
-    assert squat_entry["exercise"] == 100
-    assert squat_entry["sets"] == 5
-    assert squat_entry["reps"] == 5
-    assert squat_entry["rir"] == 2
-    """Perform test database rows to payload round trip."""
-
 
 def test_invalid_rows_raise_validation_error() -> None:
     plan_mapper = PlanMapper()

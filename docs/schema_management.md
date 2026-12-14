@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261221_repeat_summary` (revision 50). The function
+The current head is `20261222_jefit_authority` (revision 51). It snapshots
+the unowned daily load series, preserves original evidence and plan keys,
+and adds `archived_strength_sets`, `jefit_daily_reads` and `jefit_routines`.
+The global refresh reads the snapshot. Profile calculations use the scoped
+history reader. Applying this migration does not connect a provider or move
+a profile boundary. See [JEFIT operations](jefit_read_operator.md).
+
+The previous head was `20261221_repeat_summary` (revision 50). The function
 recreates only its session-local scratch table before each refresh. Upgrade
 before using an unpatched application. The two refreshes and body age update
 remain atomic. No historical ownership or persistent data is changed.

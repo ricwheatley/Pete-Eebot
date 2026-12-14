@@ -37,15 +37,27 @@ def _sets(row):
     for log in row["logs"]:
         kind = log["record_type"]
         if (
-            kind not in {"weight_and_reps", "reps"}
+            kind
+            not in {
+                "weight_and_reps",
+                "reps",
+                "duration",
+                "reps_and_duration",
+                "cardio",
+            }
             or log.get("unit_system") != "metric"
         ):
             raise ValueError("Unsupported measurement")
         for item in log["log_sets"]:
+            duration = None
+            if kind in {"duration", "reps_and_duration", "cardio"}:
+                if item.get("duration") is None or item.get("weight") is not None:
+                    raise ValueError("Missing duration or conflicting dimensions")
+                duration = Decimal(str(item["duration"]))
             pounds = item.get("weight")
             kg = None
             if kind == "weight_and_reps" and pounds is not None:
-                value = Decimal(pounds)
+                value = Decimal(str(pounds))
                 with localcontext() as ctx:
                     ctx.prec = max(ctx.prec, len(value.as_tuple().digits) + 8)
                     kg = ObservedSet.kilograms(value)
@@ -54,7 +66,7 @@ def _sets(row):
                 kind,
                 item.get("reps"),
                 kg,
-                None,
+                duration,
                 str(log["local_id"]),
                 str(item["local_id"]),
                 item["type"],
@@ -193,6 +205,14 @@ def daily_history(binding, window, capture, rows):
                     f"{row['id']}/{row['local_id']}",
                     stamp,
                     tuple(_sets(row)),
+                    row.get("total_time")
+                    if type(row.get("total_time")) is int and row["total_time"] > 0
+                    else None,
+                    tuple(
+                        log["day_exercise_id"]
+                        for log in row["logs"]
+                        if log.get("day_exercise_id")
+                    ),
                 )
             )
     if not selected:
@@ -208,6 +228,6 @@ def private_summary(row, issues, zone):
     try:
         day = datetime.fromtimestamp(row["date"], ZoneInfo(zone)).date()
         sets = tuple(_sets(row))
-        return f"{day}  {len(row['logs'])} exercises, {len(sets)} sets, {sum(s.reps for s in sets)} reps\n{describe_sets(sets)}"
+        return f"{day}  {len(row['logs'])} exercises, {len(sets)} sets, {sum(s.reps or 0 for s in sets)} reps\n{describe_sets(sets)}"
     except (ValueError, TypeError, KeyError, ArithmeticError, OSError):
         return "Unsupported observation"

@@ -1,3 +1,5 @@
+> Historical design record. For current strength sources and operations, see [JEFIT operations](jefit_read_operator.md).
+
 # Profile-owned provider connections (13a/13b/14)
 
 15 now supplies [explicit reported completion and scoped difficulty](strength_completion_contracts.md).

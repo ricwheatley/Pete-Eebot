@@ -1216,7 +1216,7 @@ class PostgresDal(PlanRepository):
         return max(dates) if dates else None
     
     # ----------------------------------------------
-    # --- Wger & Withings Log Management ---
+    # --- Health logs ---
     # ----------------------------------------------
     def save_withings_daily(
         self,
@@ -1872,40 +1872,6 @@ class PostgresDal(PlanRepository):
             )
             return cur.fetchall()
 
-    def save_wger_log(self, day: date, exercise_id: int, set_number: int, reps: int, weight_kg: Optional[float], rir: Optional[float]) -> None:
-        self._check_command_profile(None)
-        sql = "INSERT INTO wger_logs (date, exercise_id, set_number, reps, weight_kg, rir) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (date, exercise_id, set_number) DO UPDATE SET reps = EXCLUDED.reps, weight_kg = EXCLUDED.weight_kg, rir = EXCLUDED.rir;"
-        with self._get_cursor() as cur:
-            cur.execute(sql, (day, exercise_id, set_number, reps, weight_kg, rir))
-        """Perform save wger log."""
-
-    @staticmethod
-    def _missing_wger_exercise_ids(cur, exercise_ids: List[int]) -> List[int]:
-        if not exercise_ids:
-            return []
-        cur.execute(
-            "SELECT id FROM wger_exercise WHERE id = ANY(%s);",
-            (exercise_ids,),
-        )
-        present = {
-            int(row["id"] if isinstance(row, dict) else row[0])
-            for row in cur.fetchall()
-        }
-        return sorted(set(exercise_ids) - present)
-
-    def validate_wger_exercise_ids(self, exercise_ids: Sequence[int]) -> None:
-        """Ensure every workout-log exercise exists in the local catalogue."""
-
-        normalized = sorted({int(exercise_id) for exercise_id in exercise_ids})
-        with self._get_cursor() as cur:
-            missing = self._missing_wger_exercise_ids(cur, normalized)
-        if missing:
-            missing_text = ", ".join(str(exercise_id) for exercise_id in missing)
-            raise ValueError(
-                "Wger catalogue is missing exercise id(s): "
-                f"{missing_text}. Run the Wger catalogue sync first."
-            )
-
     @staticmethod
     def _require_wger_evidence_source(binding):
         from pete_e.domain.provider_connection import ConnectionUnavailable
@@ -2060,40 +2026,6 @@ class PostgresDal(PlanRepository):
             for row in rows
         }
 
-    def upsert_wger_categories(self, categories: List[Dict[str, Any]]) -> None:
-        rows = [
-            {"id": item["id"], "name": item.get("name") or ""}
-            for item in categories
-            if item.get("id") is not None and item.get("name")
-        ]
-        self._bulk_upsert("wger_category", rows, ["id"], ["name"])
-        """Perform upsert wger categories."""
-
-    def upsert_wger_equipment(self, equipment: List[Dict[str, Any]]) -> None:
-        rows = [
-            {"id": item["id"], "name": item.get("name") or ""}
-            for item in equipment
-            if item.get("id") is not None and item.get("name")
-        ]
-        self._bulk_upsert("wger_equipment", rows, ["id"], ["name"])
-        """Perform upsert wger equipment."""
-
-    def upsert_wger_muscles(self, muscles: List[Dict[str, Any]]) -> None:
-        rows = []
-        for item in muscles:
-            if item.get("id") is None or not item.get("name"):
-                continue
-            rows.append(
-                {
-                    "id": item["id"],
-                    "name": item.get("name") or "",
-                    "name_en": item.get("name_en"),
-                    "is_front": bool(item.get("is_front", False)),
-                }
-            )
-        self._bulk_upsert("wger_muscle", rows, ["id"], ["name", "name_en", "is_front"])
-        """Perform upsert wger muscles."""
-
     def _bulk_upsert(self, table_name: str, data: List[Dict[str, Any]], conflict_keys: List[str], update_keys: List[str]):
         if not data:
             return
@@ -2106,55 +2038,6 @@ class PostgresDal(PlanRepository):
             cur.executemany(stmt, values)
             log_utils.info(f"Upserted {len(data)} rows into \"{table_name}\".")
         """Perform bulk upsert."""
-
-    def upsert_wger_exercises_and_relations(self, exercises: List[Dict[str, Any]]):
-        if not exercises:
-            return
-        exercise_data = [{"id": ex["id"], "uuid": ex["uuid"], "name": ex["name"], "description": ex["description"], "category_id": ex["category_id"]} for ex in exercises]
-        self._bulk_upsert("wger_exercise", exercise_data, ["id"], ["uuid", "name", "description", "category_id"])
-        equipment, primary, secondary, exercise_ids = [], [], [], [ex["id"] for ex in exercises]
-        for ex in exercises:
-            for eq_id in ex["equipment_ids"]:
-                equipment.append({"exercise_id": ex["id"], "equipment_id": eq_id})
-            for m_id in ex["primary_muscle_ids"]:
-                primary.append({"exercise_id": ex["id"], "muscle_id": m_id})
-            for m_id in ex["secondary_muscle_ids"]:
-                secondary.append({"exercise_id": ex["id"], "muscle_id": m_id})
-        with self._get_cursor() as cur:
-            cur.execute(
-                "DELETE FROM wger_exercise_equipment WHERE exercise_id = ANY(%s)",
-                (exercise_ids,),
-            )
-            cur.execute(
-                "DELETE FROM wger_exercise_muscle_primary WHERE exercise_id = ANY(%s)",
-                (exercise_ids,),
-            )
-            cur.execute(
-                "DELETE FROM wger_exercise_muscle_secondary WHERE exercise_id = ANY(%s)",
-                (exercise_ids,),
-            )
-        if equipment:
-            self._bulk_upsert(
-                "wger_exercise_equipment",
-                equipment,
-                ["exercise_id", "equipment_id"],
-                [],
-            )
-        if primary:
-            self._bulk_upsert(
-                "wger_exercise_muscle_primary",
-                primary,
-                ["exercise_id", "muscle_id"],
-                [],
-            )
-        if secondary:
-            self._bulk_upsert(
-                "wger_exercise_muscle_secondary",
-                secondary,
-                ["exercise_id", "muscle_id"],
-                [],
-            )
-        """Perform upsert wger exercises and relations."""
 
     def seed_main_lifts(self, main_lift_ids: List[int]) -> None:
         main_lift_id_list = [int(exercise_id) for exercise_id in main_lift_ids]
@@ -2530,6 +2413,16 @@ class PostgresDal(PlanRepository):
                 },
             )
             return [dict(row) for row in cur.fetchall()]
+
+    def archived_strength(self, profile_id, start, end, zone):
+        from pete_e.infrastructure.jefit_dashboard import archived_sets
+        self._require_profile_id(profile_id)
+        return archived_sets(self.pool,profile_id,start,end,zone)
+
+    def jefit_status(self, profile_id):
+        from pete_e.infrastructure.jefit_dashboard import status
+        self._require_profile_id(profile_id)
+        return status(self.pool, profile_id)
 
     def approved_jefit_history(self, window):
         from pete_e.infrastructure.jefit_operations import STORE, verify_token
@@ -2907,13 +2800,6 @@ class PostgresDal(PlanRepository):
             cur.execute("REFRESH MATERIALIZED VIEW plan_muscle_volume;")
         """Perform refresh plan view."""
     
-    def refresh_actual_view(self) -> None:
-        with self._get_cursor() as cur:
-            cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
-            cur.execute("REFRESH MATERIALIZED VIEW actual_muscle_volume;")
-        """Perform refresh actual view."""
-
-    # ----------------------------------------------
     # --- Export & Validation Logging ---
     # ----------------------------------------------
     # Historical wger_export_log rows are retained by migration only. Operational

@@ -87,3 +87,27 @@ def test_generated_crontab_is_written_to_an_external_target(
     assert cron_manager.save_crontab_file() == output
     assert output.is_file()
     assert "pete profile-jobs scheduled daily" in output.read_text(encoding="utf-8")
+
+
+def test_jefit_schedule_isolates_dispatch_and_reports_failures(monkeypatch):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    from uuid import uuid4
+    import pytest
+    from pete_e.cli import jefit_schedule
+
+    text = build_crontab_from_csv()
+    jobs = [line for line in text.splitlines() if "-m pete_e.cli.jefit_schedule" in line]
+    assert len(jobs) == 2
+    assert jobs[0].startswith("0 * * * * ") and "--routine" not in jobs[0]
+    assert jobs[1].startswith("5 * * * * ") and "--routine" in jobs[1]
+    grants = [(1, uuid4()), (2, uuid4())]
+    monkeypatch.setattr(jefit_schedule, "due_grants", lambda *args: grants)
+    run = Mock(side_effect=[SimpleNamespace(returncode=1), SimpleNamespace(returncode=0)])
+    monkeypatch.setattr(jefit_schedule.subprocess, "run", run)
+    with pytest.raises(SystemExit, match="failed for 1"):
+        jefit_schedule.dispatch(None, True)
+    assert [c.args[0][1:] for c in run.call_args_list] == [
+        ["-m", "pete_e.cli.jefit_daily", str(profile), str(grant), "--routine"]
+        for profile, grant in grants
+    ]

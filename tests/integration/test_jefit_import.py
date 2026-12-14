@@ -93,7 +93,6 @@ def test_access_failure_isolated_and_retained(runtime):
         repository=repository,
         withings_source=daily._Withings(),
         apple_ingestor=daily._Apple(),
-        wger_ingestor=daily._Wger(),
         profile_service=daily._ProfileService(profile_id=runtime.a),
         offline_jefit_import=run,
     )
@@ -102,11 +101,10 @@ def test_access_failure_isolated_and_retained(runtime):
     assert result.statuses == {
         "Withings": "ok",
         "Apple Health": "ok",
-        "Wger": "ok",
         "Database": "ok",
         "JEFIT": "unavailable",
     }
-    assert repository.actual_refreshes == 1
+    assert repository.actual_refreshes == 0
     receipt = run(profile_id=runtime.a)
     assert "entitlement_required" in receipt.omissions
     assert receipt.coverage == "unavailable" and len(h.calls) == 2

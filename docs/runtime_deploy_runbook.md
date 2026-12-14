@@ -24,6 +24,9 @@ Not supported today:
 ### 1.1 CLI entrypoints
 
 - Installed CLI command: `pete` (from `pyproject.toml` -> `pete_e.cli.messenger:app`).
+- Daily JEFIT dispatch runs through `python3 -m pete_e.cli.jefit_schedule` and
+  its `--routine` variant. See [grant activation and verification](jefit_read_operator.md).
+  The migration and restart do not issue account grants.
 - Main automation commands in active cron CSV:
   - `pete sync --days 3 --retries 3`
   - `pete morning-report --send`
@@ -638,7 +641,7 @@ Structured alert logs use `tag=ALERT`, `event=alert_event`, `alert_type`, `sever
 | Severity | Meaning | Response expectation |
 | --- | --- | --- |
 | `P1` | Automation cannot be trusted or an auth token is unrecoverable without action. Examples: no ingest baseline at all, ingest stale for 7+ days, repeated failures continuing well past threshold, invalid refresh token. | Acknowledge immediately during waking hours. Stop relying on generated coaching output until status is green or the incident is understood. Rotate/reauth/fix before the next scheduled report. |
-| `P2` | Core workflow degraded but diagnosis can start from the console. Examples: ingest stale for 3-6 days, Withings/Dropbox/wger auth check reports token expiry, sync/plan/message command failure streak reaches threshold. | Investigate same day. Use console Status, Logs, and Operations pages to isolate source and run one confirmed remediation command if appropriate. |
+| `P2` | Core workflow degraded but diagnosis can start from the console. Examples: ingest stale for 3-6 days, Withings/Dropbox/JEFIT auth check reports token expiry, sync/plan/message command failure streak reaches threshold. | Investigate same day. Use console Status, Logs, and Operations pages to isolate source and run one confirmed remediation command if appropriate. |
 | `P3` | Warning-level degradation or early signal. Examples: lower freshness threshold in a test profile, transient alert before repeated-failure threshold escalates. | Review during next operating window. Watch for repeat alerts or worsening readiness/source quality. |
 
 ### 9.2 No-shell incident diagnosis
@@ -687,7 +690,7 @@ Response:
 
 - Withings: complete the Withings browser auth flow documented in `docs/operator_guide.md`, then verify with `/console/status`.
 - Dropbox: refresh the Dropbox app credentials/refresh token in the environment, then restart through normal deploy/service operations.
-- wger: verify `WGER_API_KEY` or username/password auth settings.
+- JEFIT reads require a valid grant, proof and settled ledger. See [training operations](jefit_read_operator.md).
 - Do not repeatedly run sync while auth remains expired; it will only extend the failure streak.
 
 ### 9.5 Repeated failure playbook
