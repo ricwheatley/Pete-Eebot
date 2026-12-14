@@ -31,7 +31,7 @@ def command_phase(cur, profile_id, zone, operation, parameters):
         "morning_report_preview",
     }
     if not switch.rolled_back:
-        allowed.add("jefit_evidence_offline")
+        allowed.update({"jefit_evidence_offline", "jefit_capture"})
     if (
         operation not in allowed
         or parameters.get("reply_recipient")
@@ -41,6 +41,8 @@ def command_phase(cur, profile_id, zone, operation, parameters):
         raise ConflictError(
             "Unavailable during workout rehearsal", code="workout_fenced"
         )
+    if operation == "jefit_capture":
+        return "capture:" + switch.first_day.isoformat()
     # Validate the instant even for commands which don't load history.
     return (
         "rollback:" if switch.rolled_back else "offline:"

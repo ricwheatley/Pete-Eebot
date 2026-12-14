@@ -51,6 +51,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261215_j03_evidence",
     "20261216_j06_fence",
     "20261217_j06t_trial",
+    "20261218_j06a_readiness",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -715,6 +716,20 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             (to_regclass('public.jefit_trial_attempts'), 'retain_trial_attempt'),
             (to_regclass('public.jefit_trial_results'), 'retain_trial_result'),
             (to_regclass('public.jefit_trial_receipts'), 'retain_trial_receipt'))""",
+    ),
+    SchemaProbe(
+        "20261218_j06a_readiness",
+        "JEFIT credential, activation, cutover and review retention",
+        """SELECT count(*) = 8 FROM pg_trigger WHERE tgenabled = 'O'
+          AND (tgrelid, tgname) IN (
+            (to_regclass('public.provider_connections'), 'stop_jefit_grant'),
+            (to_regclass('public.jefit_save_reviews'), 'jefit_review_bound'),
+            (to_regclass('public.jefit_credentials'), 'retain_jefit_credentials'),
+            (to_regclass('public.jefit_read_grants'), 'retain_jefit_read_grants'),
+            (to_regclass('public.jefit_read_stops'), 'retain_jefit_read_stops'),
+            (to_regclass('public.jefit_cutover_decisions'), 'retain_jefit_cutover_decisions'),
+            (to_regclass('public.jefit_save_reviews'), 'retain_jefit_save_reviews'),
+            (to_regclass('public.jefit_review_stops'), 'retain_jefit_review_stops'))""",
     ),
 )
 

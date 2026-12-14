@@ -12,7 +12,16 @@ STATUSES = {"available", "partial", "unsupported", "stale", "empty", "unavailabl
 
 
 class ProfileWorkoutReader:
-    def __init__(self, dal, profile: UserProfile, start: date, cutoff: date):
+    def __init__(
+        self,
+        dal,
+        profile: UserProfile,
+        start: date,
+        cutoff: date,
+        *,
+        approved_history=None,
+    ):
+        self.approved_history = approved_history
         self.dal = dal
         self.profile = profile
         self.start = start
@@ -48,7 +57,7 @@ class ProfileWorkoutReader:
         return min(self.cutoff, switch.last_wger_day) if switch else self.cutoff
 
     def selected_history(self, history: ObservedHistory):
-        """Tests supply a proven window. Runtime has no eligible JEFIT reader."""
+        """Partition a proven window against the current fence."""
         if history.window != self._scope():
             raise ValueError("Unrelated history")
         target = current_target()
@@ -74,8 +83,13 @@ class ProfileWorkoutReader:
     def completed(self, *, synthetic: ObservedHistory | None = None) -> ObservedHistory:
         if synthetic is not None:
             return self.selected_history(synthetic)[0]
-        # No live proof exists. Do not even inspect the registry or audit tables.
-        return ObservedHistory(self._scope())
+        scope = self._scope()
+        if self.approved_history is not None:
+            try:
+                return self.selected_history(self.approved_history(scope))[0]
+            except Exception:
+                return ObservedHistory(scope)
+        return ObservedHistory(scope)
 
     def _check(self, facts, scope: HistoryWindow) -> None:
         target = current_target()

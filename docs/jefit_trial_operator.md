@@ -1,11 +1,9 @@
 # J06L · One controlled read on the Pete host
 
-The operator confirmed the existing Elite account, read-only PAT,
-Europe/London calendar and local save and correction policies. The
-Postman comparisons in [v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
-stand as operator evidence. There is no need to repeat them. This trial
-checks Pete's own narrow read path. **Dates agreed privately. No trial has run.** The operator authorized one trial conditional on agreed dates and
-secure local provisioning. No activation, cutover or scheduled work.
+> **Closed on 2026-12-14. Do not run these historical instructions.**
+> [Operator closeout](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
+> records agreement and closed admission. Preserve the isolated ledger.
+> No production activation, cutover or reuse of the grant.
 
 ## Update an already prepared J06L checkout
 

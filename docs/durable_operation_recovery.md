@@ -121,3 +121,22 @@ and J06T reservation rules. The consumed marker and dedicated PostgreSQL
 container, data volume and protected directory are one recovery unit.
 A hard alarm or lost SSH connection can leave no receipt. Do not infer
 that no request was sent. No production rollback or source change.
+
+## J06A stop and recovery
+
+Keep the closed J06L ledger isolated and unchanged. For a future operational
+incident, stop admission, drain commands and disconnect under the source
+lease. Disconnect records a permanent grant stop. Revoke affected reviews
+and the token independently. Preserve all immutable rows, protected versions,
+backoff deadlines and evidence for restricted review. Never refund a slot,
+reset a target, or replay a lost response. A 429 persists its full numeric
+delay independently. Unknown delays block indefinitely. Investigate any
+unsettled attempt or missing import before considering further access.
+
+Use the J06 barriers and pending-work inventory, including uncertain Wger
+creates. Restore a matched backup in isolation and compare the post-backup
+ledger, grants, stops, targets, reviews, fence and external effects before
+any restart. A stale restore cannot authorize a send. If rollback is
+separately approved, append the rollback under the exclusive barrier.
+Withhold JEFIT history and keep Wger execution and programming fenced.
+Never delete a fence, downgrade in place or reactivate an earlier token.

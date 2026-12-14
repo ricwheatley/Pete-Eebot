@@ -360,3 +360,14 @@ The audit projection keeps one canonical session owner. Trial overlap
 comparison still checks the original parsed trees, including any repeated
 fields. The strict trial now also rejects repeated set indices within a
 log. No live headers, single-day query behavior or coverage inferred.
+
+## J06A capture boundary
+
+The [closed J06L trial](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
+supports the tested London comparisons only. No new provider guarantee.
+J06A reuses v1.1 validation for one fixed sessions GET over consecutive
+closed source dates with an exclusive next-midnight upper bound. No retry,
+pagination inference, write method or network default. The test transport
+receives a validated prepared request. A future production adapter must
+retain the single-hop TLS, size, timeout and redaction controls and pass
+separate review. No activation is implicit in a successful local test.

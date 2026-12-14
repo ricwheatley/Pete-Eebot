@@ -479,3 +479,13 @@ Run `python -m pytest -q tests/infrastructure/test_jefit_operator.py tests/infra
 and, under the disposable guard, `python -m pytest -q -m integration --run-postgres tests/integration/test_jefit_operator_integration.py`.
 Synthetic inputs and a patched HTTPSConnection exercise the console down
 to the wire boundary. Never invoke a real trial in test lanes.
+
+## J06A readiness
+
+Use the guarded PostgreSQL procedure above with
+`tests/integration/test_jefit_readiness.py`. Synthetic grants, decisions,
+fake PAT proofs and intercepted requests belong only in the disposable
+fixture. Exercise the 46 to 47 upgrade, staged identity, shadow and fenced
+captures, replay, quotas, uncertain sends, review expiry limits, correction,
+absence, revocation, rotation and rollback. Retain the populated J06 restore
+and the original trial isolation checks. Never run the operator trial as a test.

@@ -232,3 +232,30 @@ This supersedes the earlier pending policy decision only. Every operational
 review, coverage, freshness and unit gate remains. No approval issuer for
 completed history, deletion by absence or coaching change. The one-use
 trial grant authorizes comparison only. No workout data enters Pete.
+
+## J06A local review policy 1
+
+The closed trial grants no history approval. Operational and offline trees
+are reconciled separately. Each operational import retains normalized facts
+and omissions. The receipt alone always withholds completion. Only the
+latest operational capture for the source can qualify, with exactly matching
+dates, profile, connection, current grant and source zone. Even another
+window, an empty result or a failed import supersedes earlier eligibility.
+An unresolved send or reservation without an import also blocks reporting.
+
+A live owner must independently verify the exact digest and complete set of
+saved session ID pairs, identity and scope, current full trees, fresh complete
+window and individual weight units. Explicitly saved shortened workouts count
+only as performed. Recheck reviewer authority and original command authority.
+Approval expires no later than grant expiry or observation plus approved
+freshness. Expiry or append-only withdrawal requires a new capture and review.
+No automatic approval from timestamps, plan matches or successful comparisons.
+
+Keep prior trees. Review a verified advancing correction as one replacement.
+Hold ties, regressions, ambiguous moves, missing sessions or children and
+conflicts for investigation. Never infer deletion or combine set generations.
+Require supported metric trees and set kinds. Convert independently confirmed
+individual pounds to kg once. Keep absent metrics unknown and never substitute
+session aggregates. Stale, unsupported, empty or incomplete evidence cannot
+prove zero activity. Projection is opt-in for authorized profile readers only.
+Normal reports, coaching, prescriptions and messages remain unchanged.

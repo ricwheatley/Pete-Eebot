@@ -1253,7 +1253,38 @@ on the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
 
 ## J06L standalone operator trial
 
-The [runbook](jefit_trial_operator.md) supersedes J06T's lack of an
-operator console for one conditional read-only trial. No trial has run.
-Use the isolated checkout on the existing Pete host. Agree dates first.
-Never provision through chat, the service environment or a normal binding.
+The operator reported agreement, three reservations, none unresolved and
+closed admission. Preserve the stopped isolated ledger. The [runbook](jefit_trial_operator.md)
+is historical. No further reads are authorized.
+
+## J06A readiness checklist
+
+No host action is due. The service is deliberately absent from normal
+composition. Before proposing enablement, complete these reviews separately.
+
+1. **Production reads.** Review the exact build, backup restoration,
+   revision 47 upgrade, least-privilege service and database roles, protected
+   directory, retention, incident owner and independent proof source.
+   Use a fresh generation of an independently verified read-only PAT for
+   the intended Elite account and persisted profile. Never use chat, Git,
+   process arguments, service defaults, a read/write PAT or trial storage.
+   Bind the source calendar explicitly. Agree the closed dates, maximum
+   span, account-wide request budget including external clients, expiry,
+   maximum evidence age and stop authority. Review the actual secret
+   provisioner, HTTPS transport, grant issuer and audit access before
+   deployment. Obtain explicit operator approval for activation. Even an
+   approved shadow capture cannot change Wger or supply completed history.
+2. **Wger cutover.** Obtain separate explicit operator approval for the
+   profile, read generation, unambiguous London midnight, reconciliation
+   checklist and rollback window. Follow the J06 drain and backup checklist
+   above under all barriers. Resolve pending and uncertain creates before
+   switching. Commit the exact fence and decision together under exclusive
+   locks. Reject pre-switch targets. Verify retained Wger history strictly
+   before the boundary, no new Wger work, and a new post-boundary capture.
+   Require the [owner review](jefit_evidence_contracts.md#j06a-local-review-policy-1)
+   before publishing completed work. Check missing activity stays unknown.
+3. **Recovery and retirement.** Stop on ambiguous identity, stale evidence,
+   quota uncertainty, conflicts, mixed sources or any unexpected send.
+   Follow [recovery](durable_operation_recovery.md#j06a-stop-and-recovery).
+   Review the rollback window and verify cutover before considering J07.
+   JEFIT owns all programming. Pete records performed work only.

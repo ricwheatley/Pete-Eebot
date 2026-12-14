@@ -3,11 +3,11 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06L compatibility update complete offline. The live trial has not run.**
-The operator authorized one [controlled trial](jefit_trial_operator.md)
-on the Pete host. Dates are agreed. Update the prepared checkout before
-secure PAT provisioning.
-Activation and J07 remain blocked. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
+**J06L agreed and closed. J06A readiness complete offline.**
+Next is an offline production readiness review. The [trial record](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
+is operator evidence. Preserve the isolated ledger and do not repeat the run.
+Production activation and Wger cutover each require separate authorization.
+J07 remains blocked. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
 for operator observations superseding the original evidence baseline.
 
 [J01 v1](jefit_rest_contract_v1.md) closes offline
@@ -45,7 +45,8 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J06 | Prepare and verify the source switch | J05 | complete offline including recovery | [J06](jefit_handoffs/J06.md) |
 | J06V | Implement operator verification follow-up | J06 and independent review | complete offline | [J06V](jefit_handoffs/J06V.md) |
 | J06T | Prepare isolated trial controls | J06V and preparation decision | complete offline | [J06T](jefit_handoffs/J06T.md) |
-| J06L | Isolated operator trial runner | J06T and conditional operator authorization | complete offline, trial pending | [J06L](jefit_handoffs/J06L.md) |
+| J06L | Isolated operator trial runner | J06T and conditional operator authorization | complete, operator agreed | [J06L](jefit_handoffs/J06L.md) |
+| J06A | Prepare production reads and approved history | J06L agreed and operator authority for engineering | complete offline | [J06A](jefit_handoffs/J06A.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -257,8 +258,17 @@ Prepare a standalone Pete-host console for the J06T command. Preserve all
 offline gates. Use an isolated installation and trial database, the existing
 revision 46 ledger, a private one-use grant, fixed GET transport, absolute
 deadlines and independent count comparisons. Verify with synthetic inputs,
-mocked HTTPS and disposable PostgreSQL. Keep the actual trial pending the
-[operator steps](jefit_trial_operator.md). No activation or J07.
+mocked HTTPS and disposable PostgreSQL. The [operator steps](jefit_trial_operator.md) are historical. No activation or J07.
+
+### J06A — Production integration readiness
+
+Prove protected version staging, independent binding and token proof,
+retained single-request ingestion, shared reservation and stop handling,
+immutable correction history and expiring exact-window owner review.
+Test positive reporting and withdrawal under the fence on disposable
+data. Require independent read and cutover decisions. Keep the issuer,
+transport, grants, scheduler and report wiring out of production.
+Prepare the activation and rollback checklist. Stop for offline review.
 
 ### J07 — Retire obsolete paths and verify regressions
 

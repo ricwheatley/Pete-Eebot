@@ -277,6 +277,12 @@
       "filename": "20261217_j06t_trial.sql",
       "sha256": "549b4745f053f8fa62f1994daae5527c394f702bc9f7193eb116255a9b64ac97",
       "transactional": true
+    },
+    {
+      "revision": "20261218_j06a_readiness",
+      "filename": "20261218_j06a_readiness.sql",
+      "sha256": "0bbb31b163e4d9429a64fcc8fe109ed43c80013ad732e8f5b08cf17999265126",
+      "transactional": true
     }
   ]
 }

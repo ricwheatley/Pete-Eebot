@@ -15,9 +15,10 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J06 | [Source switch and populated recovery](J06.md) · complete offline on delivery/J06-continuation |
 | J06V | [Operator verification follow-up](J06V.md) · complete offline |
 | J06T | [Trial preparation](J06T.md) · complete offline |
-| J06L | [Operator trial runner](J06L.md) · complete offline, live trial pending |
+| J06L | [Operator trial runner](J06L.md) · complete, operator agreed and admission closed |
+| J06A | [Production integration readiness](J06A.md) · complete offline |
 
-Dates agreed. Apply the [J06L update](J06L.md#compatibility-update) and follow the [operator runbook](../jefit_trial_operator.md).
+Next is an offline review. Preserve the isolated trial ledger. No further admission.
 J07 is blocked pending verified
 cutover and a reviewed rollback window. No production activation.
 

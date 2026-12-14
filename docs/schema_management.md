@@ -1,6 +1,15 @@
 # Authoritative database schema management
 
-The current head is `20261217_j06t_trial` (revision 46). The transactional
+The current head is `20261218_j06a_readiness` (revision 47). This transactional
+migration adds six empty tables for credential metadata, read decisions,
+cutover decisions, owner reviews and stops. Eight trigger checks cover
+retention, digest binding and disconnect. The existing trial reservation
+and import guards also admit the distinct bounded capture operation.
+There is no token column, grant seed, fence insertion or schedule change.
+Preserve every earlier checksum. Test only on isolated restores and keep
+production migration separately authorized. Never upgrade the closed trial.
+
+Revision 46 is `20261217_j06t_trial`. The transactional
 migration adds empty reservation, result and receipt tables. The readiness
 probe checks their retention triggers and the trial source guard. It seeds
 no authority, edits no earlier checksum and enables no traffic. Restrict

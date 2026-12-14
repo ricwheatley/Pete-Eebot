@@ -1,4 +1,4 @@
-"""Offline observations and atomic command receipts."""
+"""Leased observations and atomic command receipts."""
 
 from datetime import date
 from hashlib import sha256
@@ -40,37 +40,43 @@ class PostgresJefitEvidenceRepository:
         lower, upper = bounds(*dates, binding.timezone_name)
         with self.registry.lease(binding) as conn:
             self.credentials.read(binding)
-            prior = conn.execute(
-                """SELECT coverage, omissions FROM jefit_imports
-                WHERE target_id=%s AND profile_id=%s AND connection_id=%s""",
-                (target.id, binding.profile_id, binding.id),
-            ).fetchone()
-            if prior:
-                codes = conn.execute(
-                    "SELECT omissions FROM jefit_sessions WHERE target_id=%s",
-                    (target.id,),
+            return self._ingest_under_lease(conn, target, binding, reader, lower, upper)
+
+    def _ingest_under_lease(self, conn, target, binding, reader, lower, upper):
+        prior = conn.execute(
+            """SELECT coverage, omissions FROM jefit_imports
+            WHERE target_id=%s AND profile_id=%s AND connection_id=%s""",
+            (target.id, binding.profile_id, binding.id),
+        ).fetchone()
+        if prior:
+            codes = conn.execute(
+                "SELECT omissions FROM jefit_sessions WHERE target_id=%s",
+                (target.id,),
+            )
+            return self._receipt(binding, target, prior[0], prior[1], codes)
+        sessions, coverage, reason = reader.read_under_lease(
+            binding, self.credentials, target.parameters, lower, upper
+        )
+        issues = {reason} if reason else set()
+        if isinstance(reader, SessionsReader):
+            issues.add("data_only_unverified")
+        if coverage != "unavailable":
+            rows = [facts for facts, _ in observations(sessions, binding.account_id)]
+            with conn.cursor(name="prior_jefit") as history:
+                history.execute(
+                    """SELECT s.facts FROM jefit_sessions s
+                    JOIN profile_command_targets t ON t.id=s.target_id
+                    WHERE s.profile_id=%s AND s.connection_id=%s AND s.account_id=%s AND t.operation=%s""",
+                    (
+                        binding.profile_id,
+                        binding.id,
+                        binding.account_id,
+                        target.operation,
+                    ),
                 )
-                return self._receipt(binding, target, prior[0], prior[1], codes)
-            sessions, coverage, reason = reader.read_under_lease(
-                binding, self.credentials, target.parameters, lower, upper
-            )
-            issues = {reason} if reason else set()
-            if isinstance(reader, SessionsReader):
-                issues.add("data_only_unverified")
-            if coverage != "unavailable":
-                rows = [
-                    facts for facts, _ in observations(sessions, binding.account_id)
-                ]
-                with conn.cursor(name="prior_jefit") as history:
-                    history.execute(
-                        "SELECT facts FROM jefit_sessions WHERE profile_id=%s AND connection_id=%s AND account_id=%s",
-                        (binding.profile_id, binding.id, binding.account_id),
-                    )
-                    issues.update(reconcile(history, rows, lower, upper))
-            self.credentials.read(binding)
-            return self._record(
-                conn, target, binding, sessions, coverage, sorted(issues)
-            )
+                issues.update(reconcile(history, rows, lower, upper))
+        self.credentials.read(binding)
+        return self._record(conn, target, binding, sessions, coverage, sorted(issues))
 
     def review(self, binding, window, approval=None):
         """Synthetic rehearsal only. Never select via the audit pointer."""
@@ -85,7 +91,7 @@ class PostgresJefitEvidenceRepository:
             latest = conn.execute(
                 """SELECT target_id, coverage, omissions, start_date, end_date
                    FROM jefit_imports WHERE profile_id=%s AND connection_id=%s AND account_id=%s
-                   ORDER BY revision DESC LIMIT 1""",
+                   AND target_id IN (SELECT id FROM profile_command_targets WHERE operation='jefit_evidence_offline') ORDER BY revision DESC LIMIT 1""",
                 (binding.profile_id, binding.id, binding.account_id),
             ).fetchone()
             if (

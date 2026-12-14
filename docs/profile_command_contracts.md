@@ -234,3 +234,21 @@ seeded profile by literal slug and matching London zone there. Never use
 the production default or configure a user-selected DSN. The sole live
 invocation consumes its grant before registration. After interruption
 use status, never generic retry or a replacement UUID. No job registration.
+
+## J06A retained capture
+
+Only the unregistered JefitReadiness.capture service admits `jefit_capture`.
+It retains actor, request UUID, profile, connection, calendar, local date,
+inclusive closed source dates, read grant and rolling minute limit. The
+grant fixes one credential version, expiry, maximum date span and freshness
+ceiling. No automatic selection, nested invocation, generic retry or schedule.
+The command rechecks assignment and phase under the command barrier and
+source lease. A post-fence capture requires a separate decision and dates
+wholly on or after the fence. Rollback blocks both capture and selection.
+
+One reservation precedes one GET. Replay returns the stored withheld receipt
+after live checks. A prior reservation without an import cannot resume.
+The account budget spans token rotations on the same ledger. Reserve pool
+capacity for the command, lease and independent ledger transaction. External
+clients and the isolated trial database cannot automatically share this
+budget. Exclude competing readers or coordinate them before any activation.

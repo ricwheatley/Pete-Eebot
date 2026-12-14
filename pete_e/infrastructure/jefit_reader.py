@@ -172,6 +172,7 @@ class OfflineSessionsReader:
         self.attest = attest
         self.budget = budget
 
+    retry_once = True
     observed = False
     parse = staticmethod(_page)
 
@@ -187,7 +188,7 @@ class OfflineSessionsReader:
         if binding.provider != "jefit" or not binding.connected:
             return [], "unavailable", "access"
         account = binding.account_id
-        retry = True
+        retry = self.retry_once
         number = 1
         expected = None
         result = []

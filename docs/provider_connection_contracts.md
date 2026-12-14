@@ -328,3 +328,21 @@ file, environment fallback, scope inference from GET or remote probe.
 The operator must be able to corroborate the exact token independently.
 Process exit ends the grant. A local stop marker prevents later sends.
 It does not revoke a PAT at JEFIT. No normal provider is activated.
+
+## J06A protected staging
+
+Only a live authenticated owner can stage a version for an active profile
+with the same source timezone. The lifetime numeric account reservation is
+immutable. Staging leaves it disconnected. The trusted local verifier must
+independently bind the exact token to an opaque unique version, account,
+read-only scope, Elite entitlement and unexpired proof. HTTP success alone
+cannot establish these facts. Revalidate during use, including receipt
+replay and history selection. There is no production verifier in this build.
+
+Protect the dedicated service-owned root and version directories at 0700
+and identity envelopes at 0600. Restrict backups equally. Keep only version
+metadata in PostgreSQL. Disconnect before rotating, invalidate the old
+grant, verify the new version and obtain fresh decisions. Never fall back
+to an older version. A failed write can leave a disconnected reservation
+or orphan directory. Quarantine it and reconcile against the metadata
+without printing secrets. No automatic reconnect or credential deletion.
