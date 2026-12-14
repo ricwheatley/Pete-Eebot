@@ -1,20 +1,22 @@
-In ricwheatley/Pete-Eebot, review J06B for a separate production
+In ricwheatley/Pete-Eebot, review J06C for a separate production
 shadow-read decision. Offline decision brief only. Inspect Git state,
 HEAD, origin and applicable AGENTS.md. Preserve unrelated work. Fetch
-delivery/J06B and main. Verify the delivery tip matches origin, has sole
-parent 911399862922705bfc83b2fd91bad7e05337b17f and changes only
+delivery/J06C and main. Verify the delivery tip matches origin, has sole
+parent 95f42e9acad08fdaed9b48ced9d2c4f60b471f2d and changes only
 docs/jefit_handoffs/next_prompt.md. Compare the fetched prompt with this
 text. Stop on mismatch. Check subsequent main changes.
 
-Read docs/jefit_delivery_plan.md, handoff index, J06 through J06B,
+Read docs/jefit_delivery_plan.md, handoff index, J06 through J06C,
 docs/jefit_read_operator.md, REST v1.1, evidence, provider and command
 contracts, operator guide, recovery, schema and testing guidance. Accept
 the operator-reported J06L agreement. Preserve its closed isolated ledger.
 
 Review revision 48, the independent attestor, owner console, retained
-capture, shared quota, HTTPS gate, evidence and report boundaries.
+capture, absolute deadline, account-wide missing-import stop, shared
+quota, HTTPS gate, evidence and report boundaries. Check J06C failure
+and recovery tests and the release checklist. No dates or caps are approved.
 Give separate decisions for deployment, production migration, provisioning,
-shadow reads and Wger cutover. Specify outstanding checks, approved dates
+shadow reads and Wger cutover. Specify outstanding checks, dates
 and caps still needed, stop criteria, recovery and operator decisions.
 Report passed, failed and unrun checks. Scope any fixes separately under
 the two-commit protocol.
