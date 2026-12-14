@@ -4,10 +4,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pete_e.domain.jefit_import import bounds
 from pete_e.domain.workout_evidence import (
     CompletedWorkout,
+    SavedActivity,
+    describe_sets,
     HistoryProof,
     HistoryWindow,
     ObservedHistory,
@@ -138,3 +141,73 @@ def reviewed_history(binding, window, review, capture, coverage, issues, rows):
             True,
         ),
     )
+
+
+def daily_history(binding, window, capture, rows):
+    """Project only compatible positive observations within both windows."""
+    if (
+        not binding.connected
+        or binding.provider != "jefit"
+        or window.profile_id != binding.profile_id
+        or window.timezone != binding.timezone_name
+        or capture["coverage"] != "partial"
+        or "data_only_unverified" not in capture["omissions"]
+        or set(capture["omissions"])
+        - {
+            "data_only_unverified",
+            "hidden_logs_possible",
+            "cache_unverified",
+            "revision_uncertain",
+        }
+        or len(rows) != capture["session_count"]
+    ):
+        return ObservedHistory(window)
+    zone = ZoneInfo(window.timezone)
+    selected = []
+    ids, locals_seen = set(), set()
+    for row, issues in rows:
+        if (
+            issues
+            or str(row["user_id"]) != binding.account_id
+            or row["unit_system"] != "metric"
+            or row["id"] in ids
+            or row["local_id"] in locals_seen
+            or any(
+                len({s["index"] for s in log["log_sets"]}) != len(log["log_sets"])
+                for log in row["logs"]
+            )
+        ):
+            return ObservedHistory(window)
+        ids.add(row["id"])
+        locals_seen.add(row["local_id"])
+        stamp = datetime.fromtimestamp(row["date"], timezone.utc)
+        day = stamp.astimezone(zone).date()
+        if not capture["start_date"] <= day <= capture["end_date"]:
+            return ObservedHistory(window)
+        if window.start <= day <= window.cutoff:
+            selected.append(
+                CompletedWorkout(
+                    window.profile_id,
+                    binding.id,
+                    capture["target_id"],
+                    f"{row['id']}/{row['local_id']}",
+                    stamp,
+                    tuple(_sets(row)),
+                )
+            )
+    if not selected:
+        return ObservedHistory(window)
+    return SavedActivity(
+        window, saved=tuple(sorted(selected, key=lambda w: w.performed_at))
+    )
+
+
+def private_summary(row, issues, zone):
+    if issues:
+        return "Withheld (" + ", ".join(issues) + ")"
+    try:
+        day = datetime.fromtimestamp(row["date"], ZoneInfo(zone)).date()
+        sets = tuple(_sets(row))
+        return f"{day}  {len(row['logs'])} exercises, {len(sets)} sets, {sum(s.reps for s in sets)} reps\n{describe_sets(sets)}"
+    except (ValueError, TypeError, KeyError, ArithmeticError, OSError):
+        return "Unsupported observation"

@@ -53,6 +53,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261217_j06t_trial",
     "20261218_j06a_readiness",
     "20261219_j06b_limits",
+    "20261220_j06d_daily",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -739,6 +740,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND (tgrelid, tgname) IN (
             (to_regclass('public.jefit_read_limits'), 'retain_jefit_limits'),
             (to_regclass('public.jefit_trial_attempts'), 'jefit_limits_bound'))""",
+    ),
+    SchemaProbe(
+        "20261220_j06d_daily",
+        "Immutable JEFIT daily opt-in",
+        """SELECT EXISTS (SELECT FROM pg_trigger WHERE tgenabled='O'
+          AND tgrelid=to_regclass('public.jefit_daily_policies')
+          AND tgname='retain_jefit_daily')""",
     ),
 )
 

@@ -11,7 +11,7 @@ import warnings
 
 from pete_e.application.user_service import UserService
 from pete_e.domain.auth import AuthenticatedPrincipal
-from pete_e.domain.jefit_review import SaveReview
+from pete_e.domain.jefit_review import SaveReview, private_summary
 from pete_e.infrastructure.jefit_operations import JefitOperations, ReadDecision
 from pete_e.infrastructure.jefit_readiness import require
 
@@ -49,7 +49,9 @@ def review(api, principal, capture, *, approve):
     )
     print("Observed", observed, coverage, issues, "digest", digest)
     for facts, omissions in trees:
-        print(json.dumps(facts, ensure_ascii=True), omissions)
+        print(private_summary(facts, omissions, window.timezone))
+        if approve:
+            print(json.dumps(facts, ensure_ascii=True), omissions)
     if not approve:
         return
     require(coverage == "partial" and trees)
@@ -128,19 +130,37 @@ def run(action, api, principal):
         print("Disconnected. Revoke the PAT and proof separately.")
         return
     zone = input("Source IANA zone: ")
-    first = date.fromisoformat(input("First closed day (YYYY-MM-DD): "))
-    last = date.fromisoformat(input("Last closed day inclusive (YYYY-MM-DD): "))
+    first = date.fromisoformat(input("First authorized day (YYYY-MM-DD): "))
+    last = date.fromisoformat(input("Last authorized day inclusive (YYYY-MM-DD): "))
     rate = int(input("Shared rolling minute limit: "))
-    if action == "authorize-reads":
+    if action in {"authorize-reads", "authorize-daily"}:
         version = UUID(input("Staged version: "))
         cap = int(input("Total requests for this grant: "))
         fresh = int(input("Maximum observation age in seconds: "))
+        overlap = None
+        if action == "authorize-daily":
+            overlap = int(input("Rolling closed days per daily read (1-366): "))
+            confirm("SAVED ACTIVITY AND INDIVIDUAL POUNDS")
         decision = ReadDecision(
-            profile, connection, version, zone, first, last, cap, rate, fresh, expiry()
+            profile,
+            connection,
+            version,
+            zone,
+            first,
+            last,
+            cap,
+            rate,
+            fresh,
+            expiry(),
+            overlap,
         )
         print(decision)
         confirm("EXTERNAL READERS COORDINATED")
-        confirm("AUTHORIZE PRODUCTION READS ONLY")
+        confirm(
+            "AUTHORIZE DAILY READS"
+            if overlap is not None
+            else "AUTHORIZE PRODUCTION READS ONLY"
+        )
         print("Read grant", api.authorize_reads(principal, decision))
         return
     require(action == "capture")
@@ -167,6 +187,7 @@ def main():
     actions = (
         "stage",
         "authorize-reads",
+        "authorize-daily",
         "capture",
         "inspect",
         "approve",

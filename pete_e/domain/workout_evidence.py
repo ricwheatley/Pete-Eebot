@@ -185,3 +185,74 @@ class ObservedHistory:
             "volume_kg_reps": str(volume) if volume is not None else None,
             "duration_seconds": str(sum(times)) if times else None,
         }
+
+
+def describe_sets(items: tuple[ObservedSet, ...]) -> str:
+    groups: dict[tuple[str, str], list[str]] = {}
+    for item in items:
+        load = f" × {item.weight_kg:.2f} kg" if item.weight_kg is not None else ""
+        groups.setdefault((item.log_ref, item.exercise_ref), []).append(
+            f"{item.reps} reps{load} ({item.set_type})"
+        )
+    return "\n".join(
+        f"{ref}  " + ", ".join(parts) for (_, ref), parts in groups.items()
+    )
+
+
+@dataclass(frozen=True)
+class SavedActivity(ObservedHistory):
+    """Local inference only. Never carries a complete-window proof."""
+
+    saved: tuple[CompletedWorkout, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.evidence or self.proof or not self.saved:
+            raise ValueError("Expected positive observations only")
+        zone = ZoneInfo(self.window.timezone)
+        first = self.saved[0]
+        seen = set()
+        for workout in self.saved:
+            if (
+                workout.profile_id != self.window.profile_id
+                or workout.connection_id != first.connection_id
+                or workout.revision != first.revision
+                or not workout.session_ref
+                or workout.session_ref in seen
+                or workout.performed_at.utcoffset() is None
+                or not self.window.start
+                <= workout.performed_at.astimezone(zone).date()
+                <= self.window.cutoff
+                or not workout.sets
+                or len({(s.log_ref, s.set_ref) for s in workout.sets})
+                != len(workout.sets)
+                or any(
+                    not s.reps or (s.kind == "weight_and_reps" and s.weight_kg is None)
+                    for s in workout.sets
+                )
+            ):
+                raise ValueError("Invalid daily observation")
+            seen.add(workout.session_ref)
+
+    def describe(self) -> dict[str, str | int | None]:
+        return {
+            **super().describe(),
+            "coverage": "partial",
+            "freshness": "observed",
+            "status": "partial",
+            "reason": "local_saved_policy",
+            "workout_count": len(self.saved),
+            "set_count": sum(len(w.sets) for w in self.saved),
+            "rep_count": sum(s.reps or 0 for w in self.saved for s in w.sets),
+        }
+
+    def report(self) -> dict[str, str | int | None]:
+        zone = ZoneInfo(self.window.timezone)
+        return {
+            **self.describe(),
+            "volume_kg_reps": None,
+            "duration_seconds": None,
+            "summary": "\n".join(
+                f"{w.performed_at.astimezone(zone).date()}  {len(w.sets)} sets\n{describe_sets(w.sets)}"
+                for w in self.saved
+            ),
+        }

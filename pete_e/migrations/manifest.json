@@ -289,6 +289,12 @@
       "filename": "20261219_j06b_limits.sql",
       "sha256": "2f3d83bc612bd0cb1543d95fad491f1717ef5ced73da700d99f39decf7a3a053",
       "transactional": true
+    },
+    {
+      "revision": "20261220_j06d_daily",
+      "filename": "20261220_j06d_daily.sql",
+      "sha256": "f0d6cdbc2f81c376645723014f98638f8b1319c79ba94a2418dcd944f35340be",
+      "transactional": true
     }
   ]
 }

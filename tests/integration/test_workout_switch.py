@@ -192,12 +192,13 @@ def test_populated_backup_restore_and_upgrade(
     assert snapshot(restored) == before
     with psycopg.connect(restored) as conn:
         upgraded = conn.execute(LEDGER).fetchall()
-        assert upgraded[:-4] == ledger
-        assert [row[0] for row in upgraded[-4:]] == [
+        assert upgraded[:-5] == ledger
+        assert [row[0] for row in upgraded[-5:]] == [
             "20261216_j06_fence",
             "20261217_j06t_trial",
             "20261218_j06a_readiness",
             "20261219_j06b_limits",
+            "20261220_j06d_daily",
         ]
         assert not conn.execute("SELECT FROM workout_source_fences").fetchall()
 

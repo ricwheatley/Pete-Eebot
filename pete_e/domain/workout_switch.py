@@ -5,7 +5,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from pete_e.domain.command_target import current_target
-from pete_e.domain.workout_evidence import CompletedWorkout, ObservedHistory
+from pete_e.domain.workout_evidence import (
+    CompletedWorkout,
+    ObservedHistory,
+    SavedActivity,
+)
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,10 @@ class WorkoutSwitch:
             self.source_zone,
         ):
             raise ValueError("Incompatible history")
+        if isinstance(history, SavedActivity):
+            if self.rolled_back or history.window.start < self.first_day:
+                return ObservedHistory(history.window), history.saved
+            return history, ()
         evidence = history.evidence
         proof = history.proof
         if evidence is None or proof is None:

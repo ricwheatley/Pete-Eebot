@@ -400,3 +400,12 @@ The isolated trial keeps its own timer. No offline command gains authority.
 A hard alarm can terminate the dedicated process without returning a
 receipt. An interrupted request may already have reached the provider.
 Never infer that a timeout prevented transmission or refund its reservation.
+
+## J06D local interpretation
+
+Daily mode uses the same bounded data-only sessions request. The operator's
+successful shadow comparison supports a local saved-activity inference for
+the approved account and units. No new API guarantee follows. There is no
+explicit finality bit. A rolling overlap can catch later saves and compatible
+edits inside it. It cannot prove absence, deletion, uncached data, exhaustive
+coverage or updates outside that interval.

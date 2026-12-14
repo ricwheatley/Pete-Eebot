@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261219_j06b_limits` (revision 48). The transactional
+The current head is `20261220_j06d_daily` (revision 49). This transactional
+migration creates an empty append-only daily policy table referencing
+existing limits and probes its retention trigger. No older grant is enrolled.
+Preserve all prior checksums, evidence and stops. Upgrade through the
+authoritative runner only after separate approval and a verified backup.
+Never remove the policy table to revert a deployment.
+
+Revision 48 is `20261219_j06b_limits`. The transactional
 migration adds an empty immutable limit table, a capture reservation guard
 and probes for both triggers. No grants or limits are inferred. Prior grants
 without limits cannot capture or project history. Keep all 47 prior checksums

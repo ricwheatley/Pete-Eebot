@@ -511,3 +511,12 @@ connections only. Under the guarded disposable PostgreSQL procedure run
 Cover proof withdrawal during handshake, failure after independent 429
 settlement, restart, rotation, successful throttle persistence, retained
 receipts, trial isolation and rollback. Never invoke a real operator command.
+
+## J06D daily observations
+
+Use `python -m pytest -q tests/infrastructure/test_daily_activity.py tests/infrastructure/test_jefit_console.py`
+and guarded `python -m pytest -q -m integration --run-postgres tests/integration/test_jefit_daily.py`.
+Keep HTTPS intercepted. Check empty enrollment on upgrade, same-day replay,
+caps, grant separation, positive observations, corrections, disappearance,
+stop and rollback. The wheel includes the daily module and revision 49.
+No test requires installing a timer or making an external request.

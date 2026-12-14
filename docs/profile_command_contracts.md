@@ -278,3 +278,13 @@ grant changes and credential rotation. Trial attempts without imports
 remain valid by design. A settled capture with its immutable import can
 still return a retained receipt without another send. A new command remains
 subject to all limits and authorization. Never resubmit an uncertain read.
+
+## J06D daily command
+
+Only a standalone local system actor named jefit-daily may exercise a daily
+policy. The owner grants it once. The retained operation stays jefit_capture
+with exact dates, grant, rate, pinned source, profile, calendar and phase.
+The target UUID is UUIDv5 of grant and ISO source run date. Resolve yesterday
+and clip the rolling start to the grant and any switch. Revalidate under
+lease before dispatch. Never replay across phases or borrow a manual grant.
+No generic job, web, message or existing schedule gains provider access.

@@ -277,3 +277,22 @@ this closed portion can appear, with its own dates. Never label today as
 complete. Keep the original requested window unavailable if proof fails.
 Other ranges do not inherit approval. Wger history stays strictly before
 the boundary. Do not blend sources, change training targets or infer rest.
+
+## J06D local saved activity
+
+A daily policy is independent of SaveReview. Select only the latest timely
+post-cutover capture under a still-authorized daily grant for this profile,
+connection and source zone. Intersect its returned sessions with the closed
+requested range. Never use a shadow capture or carry older observations
+forward on failure. Emit SavedActivity with partial status, counts and
+exercise references. It carries neither complete evidence nor HistoryProof.
+
+Require coherent owned nonempty trees, distinct identities and indexes,
+metric labels, recognized types, positive reps and all required metrics.
+Accept a shortened save without comparing to a routine. Under the standing
+unit decision convert individual weighted pounds once to kg, rounded only
+for display. Reps-only stays unweighted. No inferred total load or recovery
+score. Replace a compatible advancing edit as a whole. Withhold on missing
+work, conflicting identities, moves, ties, regressions or unsupported data.
+An empty response proves no rest day. Expiry, lost proof, stop, unresolved
+send, missing import and rollback suppress projection. Preserve audit rows.

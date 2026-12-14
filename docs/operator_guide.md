@@ -1296,3 +1296,11 @@ for deployment, database, provisioning and shadow admission decisions.
 A process alarm can end a capture without console output. Disable automatic
 restarts and follow [interrupted exchange recovery](durable_operation_recovery.md#j06c-interrupted-exchange).
 Wger cutover remains a separate decision under the J06 barriers.
+
+## J06D daily activity
+
+See [the daily procedure](jefit_read_operator.md#j06d-daily-reads).
+Deployment and migration leave the reader off. The owner can inspect
+normalized activity without reading JSON. Separate recurring authorization
+and timer installation from the switch decision. Keep Wger restrictions,
+retained commands and both ledgers. J07 remains blocked.

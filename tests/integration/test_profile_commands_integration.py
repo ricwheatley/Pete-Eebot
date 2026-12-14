@@ -113,7 +113,7 @@ def test_upgrade_retains_history_and_creates_no_authority(disposable_database_fa
             == before
         )
     assert (
-        inspect_database(dsn).current_revision == "20261219_j06b_limits"
+        inspect_database(dsn).current_revision == "20261220_j06d_daily"
     )
 
 

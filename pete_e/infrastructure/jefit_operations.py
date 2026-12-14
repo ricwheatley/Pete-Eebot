@@ -1,21 +1,26 @@
 """Owner operations for the read-only integration. No switch or scheduler writer."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import stat
 import time
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
+from psycopg.rows import dict_row
+
+from pete_e.domain.auth import AuthenticatedPrincipal, GLOBAL_COMMAND_SCOPE
+from pete_e.infrastructure.workout_switch import load_switch
 from pete_e.domain.command_target import current_target, date_in_zone
 from pete_e.domain.jefit_import import bounds
 from pete_e.domain.workout_evidence import HistoryWindow
 from pete_e.infrastructure import jefit_https
 from pete_e.infrastructure.jefit_readiness import (
     JefitReadiness,
+    daily_window,
     TokenProof,
     VerifiedCredentials,
     require,
@@ -66,6 +71,7 @@ class ReadDecision:
     per_minute: int
     fresh_seconds: int
     expires_at: datetime
+    overlap_days: int | None = None
 
 
 class JefitOperations(JefitReadiness):
@@ -79,7 +85,13 @@ class JefitOperations(JefitReadiness):
         lower, _ = bounds(d.first, d.last, d.zone)
         require(
             lower >= 0
-            and d.last < date_in_zone(d.zone)
+            and (
+                d.last < date_in_zone(d.zone)
+                if d.overlap_days is None
+                else type(d.overlap_days) is int
+                and 1 <= d.overlap_days <= 366
+                and d.last >= date_in_zone(d.zone) - timedelta(days=1)
+            )
             and all(
                 type(n) is int and n > 0 for n in (d.cap, d.per_minute, d.fresh_seconds)
             )
@@ -130,11 +142,48 @@ class JefitOperations(JefitReadiness):
                 "INSERT INTO jefit_read_limits(grant_id,first_day,last_day,request_cap) VALUES (%s,%s,%s,%s)",
                 (grant, d.first, d.last, d.cap),
             )
+            if d.overlap_days is not None:
+                conn.execute(
+                    "INSERT INTO jefit_daily_policies(grant_id,overlap_days,saved_policy) VALUES (%s,%s,1)",
+                    (grant, d.overlap_days),
+                )
             conn.execute(
                 "UPDATE provider_connections SET connected=true WHERE id=%s",
                 (source.id,),
             )
         return grant
+
+    def daily(self, profile_id, grant_id):
+        """One retained target per grant and source date. No user session."""
+        require(current_target() is None and isinstance(grant_id, UUID))
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            grant = cur.execute(
+                """SELECT g.connection_id,g.per_minute,l.first_day,l.last_day,p.overlap_days,c.timezone_name
+                   FROM jefit_read_grants g JOIN jefit_daily_policies p ON p.grant_id=g.id
+                   JOIN jefit_read_limits l ON l.grant_id=g.id
+                   JOIN provider_connections c ON c.id=g.connection_id AND c.connected
+                   WHERE g.id=%s AND g.profile_id=%s AND p.saved_policy=1
+                     AND clock_timestamp() BETWEEN g.approved_at AND g.expires_at
+                     AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)""",
+                (grant_id, profile_id),
+            ).fetchone()
+            require(grant)
+            zone = grant["timezone_name"]
+            today = date_in_zone(zone)
+            start, end = daily_window(grant, today, load_switch(cur, profile_id))
+        return self.capture(
+            AuthenticatedPrincipal.for_machine(
+                "jefit-daily", auth_scheme="system", scopes=(GLOBAL_COMMAND_SCOPE,)
+            ),
+            profile_id=profile_id,
+            connection_id=grant["connection_id"],
+            zone=zone,
+            grant_id=grant_id,
+            request_id=uuid5(grant_id, today.isoformat()),
+            start=start,
+            end=end,
+            per_minute=grant["per_minute"],
+        )
 
     def status(self, principal, profile_id, connection_id):
         """Show ledger state even after credential loss. No authority to send."""

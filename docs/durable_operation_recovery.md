@@ -175,3 +175,15 @@ and no-resumption barriers. No in-place downgrade.
 4. Preserve Wger restrictions and pending-operation records. This is a
    read incident and cannot authorize a source switch, rollback marker,
    schedule change or retry of an uncertain create.
+
+## J06D timer recovery
+
+Disable the timer on failed or uncertain execution. Use local status and
+inspect the retained target, attempt, settlement and import privately.
+Never replay a possibly sent request, change the grant to escape backoff,
+or reset attempts. A committed same-day result is reused. After a settled
+incident and clearance, the next authorized run covers its own overlap.
+Longer gaps and out-of-window corrections require separate review. Stopping
+withdraws daily eligibility. Preserve all revisions, policies, protected
+credentials and stops through restore. Reconcile post-backup sends before
+any restart. Rollback freezes both paths and cannot resume Wger automatically.

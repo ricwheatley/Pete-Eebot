@@ -3,8 +3,10 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06L agreed and closed. J06C hardening complete offline.**
-Next is a separate shadow-read decision. The [trial record](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
+**J06L closed. J06C shadow read matched and stopped per operator.**
+[J06D](jefit_handoffs/J06D.md) adds an opt-in daily reader offline.
+Next is a release review for revision 49. No recurring access or switch
+is authorized. The [trial record](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
 is operator evidence. Preserve the isolated ledger and do not repeat the run.
 Production activation and Wger cutover each require separate authorization.
 J07 remains blocked. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
@@ -49,6 +51,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J06A | Prepare production reads and approved history | J06L agreed and operator authority for engineering | complete offline | [J06A](jefit_handoffs/J06A.md) |
 | J06B | Production read and review controls | J06A review and engineering authority | complete offline | [J06B](jefit_handoffs/J06B.md) |
 | J06C | Shadow-read deadline and recovery hardening | J06B assessment and engineering authorization | complete offline | [J06C](jefit_handoffs/J06C.md) |
+| J06D | Daily saved activity and corrections | J06C shadow comparison and engineering authority | complete offline | [J06D](jefit_handoffs/J06D.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -289,6 +292,14 @@ Block account admission after interrupted capture even when a throttle
 settled separately. Prove expiry, restart and rotation on synthetic data,
 retain the isolated trial rules and complete the deployment checklist.
 No live authorization, switch or retirement.
+
+### J06D — Opt-in daily observations
+
+Require separate recurring consent, deterministic closed-date reads under
+existing controls, positive-only short saves, replacement of compatible
+revisions and withholding on conflicts. Show readable scoped activity in
+reports and recovery context after cutover only. Preserve inactive defaults,
+manual review, Wger restrictions and rollback. Verify revision 49 offline.
 
 ### J07 — Retire obsolete paths and verify regressions
 

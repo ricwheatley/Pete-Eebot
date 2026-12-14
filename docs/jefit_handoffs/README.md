@@ -18,7 +18,8 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J06L | [Operator trial runner](J06L.md) · complete, operator agreed and admission closed |
 | J06A | [Production integration readiness](J06A.md) · complete offline |
 | J06B | [Production integration](J06B.md) · complete offline |
-| J06C | [Shadow-read hardening](J06C.md) · complete offline |
+| J06C | [Shadow-read hardening](J06C.md) · operator shadow comparison complete |
+| J06D | [Daily saved activity](J06D.md) · complete offline |
 
 Next is a separate shadow-read decision. Preserve the closed trial ledger.
 J07 is blocked pending verified

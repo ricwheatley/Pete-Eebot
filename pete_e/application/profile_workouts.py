@@ -1,11 +1,12 @@
 """Local history for a profile already resolved by the caller's authority boundary."""
 
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from pete_e.domain.workout_switch import switch_for
 from pete_e.domain.command_target import current_target, date_in_zone
 from pete_e.domain.profile import UserProfile
-from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory
+from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory, SavedActivity
 
 
 STATUSES = {"available", "partial", "unsupported", "stale", "empty", "unavailable"}
@@ -67,6 +68,12 @@ class ProfileWorkoutReader:
             and target.connections.get("jefit") != str(history.evidence.connection_id)
         ):
             raise ValueError("Unrelated source")
+        if (
+            isinstance(history, SavedActivity)
+            and target
+            and target.connections.get("jefit") != str(history.saved[0].connection_id)
+        ):
+            raise ValueError("Unrelated daily source")
         switch = self.switch()
         if switch is None:
             return ObservedHistory(history.window), ()
@@ -105,7 +112,9 @@ class ProfileWorkoutReader:
                             scope.profile_id, scope.timezone, start, cutoff
                         )
                         history = loader(self.dal, closed)
-                        if history.evidence and history.window == closed:
+                        if (
+                            history.evidence or isinstance(history, SavedActivity)
+                        ) and history.window == closed:
                             return ProfileWorkoutReader(
                                 self.dal, self.profile, start, cutoff
                             ).selected_history(history)[0]
@@ -166,10 +175,12 @@ class ProfileWorkoutReader:
     def daily(self):
         scope = self._scope()
         end = self._wger_end()
-        if end < self.start:
-            return []
-        rows = self.dal.get_strength_history_for_profile(
-            scope.profile_id, self.start, end, timezone_name=scope.timezone
+        rows = (
+            []
+            if end < self.start
+            else self.dal.get_strength_history_for_profile(
+                scope.profile_id, self.start, end, timezone_name=scope.timezone
+            )
         )
         result = []
         dates = set()
@@ -198,4 +209,29 @@ class ProfileWorkoutReader:
                     )
                 }
             )
+        if end < self.cutoff:
+            history = self.completed()
+            if isinstance(history, SavedActivity):
+                daily = {}
+                for workout in history.saved:
+                    day = workout.performed_at.astimezone(
+                        ZoneInfo(scope.timezone)
+                    ).date()
+                    if day <= end:
+                        raise ValueError("Overlapping workout sources")
+                    activity = daily.setdefault(
+                        day,
+                        dict(
+                            date=day,
+                            strength_status="partial",
+                            strength_volume_kg=None,
+                            connection_id=str(workout.connection_id),
+                            strength_source="jefit",
+                            observed_sets=0,
+                            observed_reps=0,
+                        ),
+                    )
+                    activity["observed_sets"] += len(workout.sets)
+                    activity["observed_reps"] += sum(s.reps or 0 for s in workout.sets)
+                result.extend(daily.values())
         return result

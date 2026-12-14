@@ -358,3 +358,12 @@ from the service user, restrict the credential root and disable core dumps.
 The verifier rechecks the token on replay, capture, projection and at the
 transport boundary. Disconnect permanently stops the grant. Upstream
 revocation and removal of independent proof are separate custody steps.
+
+## J06D recurring consent
+
+Daily authority requires an immutable policy on a new grant and active
+granting owner. Reuse the same protected read-only version for its approved
+term. Every exchange and report rechecks the version and independent proof.
+Manual, stopped and trial versions gain no daily authority. Shared account
+reservations and backoff survive rotation. A source fence additionally
+requires an independent decision on the exact grant. Rollback freezes reads.

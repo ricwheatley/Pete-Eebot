@@ -1,7 +1,7 @@
 """Leased capture and owner review shared by isolated tests and J06B."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import re
 from uuid import UUID, NAMESPACE_URL, uuid5
@@ -9,9 +9,9 @@ from uuid import UUID, NAMESPACE_URL, uuid5
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from pete_e.domain.command_target import current_target
+from pete_e.domain.command_target import current_target, date_in_zone
 from pete_e.domain.jefit_import import bounds
-from pete_e.domain.jefit_review import SaveReview, reviewed_history
+from pete_e.domain.jefit_review import SaveReview, reviewed_history, daily_history
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
 from pete_e.domain.workout_evidence import ObservedHistory
 from pete_e.infrastructure.command_target_repository import CommandTargetRepository
@@ -24,6 +24,16 @@ from pete_e.infrastructure.jefit_reader import SessionsReader
 from pete_e.infrastructure.jefit_https import _validate_request
 from pete_e.infrastructure.jefit_trial_ledger import TrialLedger, delay_seconds
 from pete_e.infrastructure.workout_switch import load_switch
+
+
+def daily_window(grant, today, fence):
+    end = today - timedelta(days=1)
+    start = max(grant["first_day"], today - timedelta(days=grant["overlap_days"]))
+    if fence:
+        require(not fence.rolled_back)
+        start = max(start, fence.first_day)
+    require(start <= end <= grant["last_day"])
+    return start, end
 
 
 def require(condition):
@@ -190,11 +200,12 @@ class JefitReadiness:
             self.commands.authorize_jefit(cur, target, source)
             fence = load_switch(cur, source.profile_id)
             grant = cur.execute(
-                """SELECT g.*, l.first_day, l.last_day, d.approved_at AS switched FROM jefit_read_grants g
+                """SELECT g.*, l.first_day, l.last_day, policy.overlap_days, d.approved_at AS switched FROM jefit_read_grants g
                JOIN jefit_read_limits l ON l.grant_id=g.id
                JOIN auth_users u ON u.id::text=g.approved_by AND u.is_active
                JOIN auth_user_roles r ON r.user_id=u.id AND r.role_name='owner'
                JOIN user_profiles p ON p.id=g.profile_id
+               LEFT JOIN jefit_daily_policies policy ON policy.grant_id=g.id
                LEFT JOIN jefit_cutover_decisions d ON d.grant_id=g.id
                WHERE g.id=%s AND g.connection_id=%s AND p.timezone=%s
                  AND clock_timestamp() BETWEEN g.approved_at AND g.expires_at
@@ -210,6 +221,19 @@ class JefitReadiness:
             <= date.fromisoformat(target.parameters["end"])
             <= grant["last_day"]
         )
+        if grant["overlap_days"] is not None:
+            require(
+                target.actor.get("machine_client_id") == "jefit-daily"
+                and target.actor.get("auth_scheme") == "system"
+                and UUID(str(target.id))
+                == uuid5(grant["id"], target.local_date.isoformat())
+                and (report or target.local_date == date_in_zone(source.timezone_name))
+                and daily_window(grant, target.local_date, fence)
+                == (
+                    date.fromisoformat(target.parameters["start"]),
+                    date.fromisoformat(target.parameters["end"]),
+                )
+            )
         if fence:
             require(
                 not fence.rolled_back
@@ -274,7 +298,8 @@ class JefitReadiness:
             )
             with self.registry.lease(source) as conn:
                 grant, creds = self._gate(conn, target, source)
-                require(self._owner(conn, principal) == grant["approved_by"])
+                if grant["overlap_days"] is None:
+                    require(self._owner(conn, principal) == grant["approved_by"])
                 require((end - start).days < grant["max_days"])
                 require(
                     not conn.execute(
@@ -309,7 +334,7 @@ class JefitReadiness:
                 self._gate(conn, target, source)
                 return receipt
 
-    def _latest(self, conn, source, window):
+    def _latest(self, conn, source, window, *, history=False):
         with conn.cursor(row_factory=dict_row) as cur:
             row = cur.execute(
                 """SELECT i.* FROM jefit_imports i JOIN profile_command_targets t ON t.id=i.target_id
@@ -317,11 +342,7 @@ class JefitReadiness:
                 ORDER BY i.revision DESC LIMIT 1""",
                 (source.id,),
             ).fetchone()
-            require(
-                row
-                and (row["start_date"], row["end_date"])
-                == (window.start, window.cutoff)
-            )
+            require(row)
             require(
                 not cur.execute(
                     """SELECT 1 FROM jefit_trial_attempts a
@@ -335,6 +356,16 @@ class JefitReadiness:
             )
         target = self.commands.get(str(row["target_id"]))
         grant, _ = self._gate(conn, target, source, report=True)
+        if grant["overlap_days"] is None:
+            require(
+                (row["start_date"], row["end_date"]) == (window.start, window.cutoff)
+            )
+        else:
+            require(
+                history
+                and row["start_date"] <= window.cutoff
+                and row["end_date"] >= window.start
+            )
         require(
             grant["switched"] <= row["observed_at"]
             and target.actor.get("workout_phase", "").startswith("capture:")
@@ -423,7 +454,13 @@ class JefitReadiness:
         try:
             source = self.registry.select("jefit", profile_id=window.profile_id)
             with self.registry.lease(source) as conn:
-                row, grant = self._latest(conn, source, window)
+                row, grant = self._latest(conn, source, window, history=True)
+                if grant["overlap_days"] is not None:
+                    trees = conn.execute(
+                        "SELECT facts,omissions FROM jefit_sessions WHERE target_id=%s ORDER BY ordinal",
+                        (row["target_id"],),
+                    ).fetchall()
+                    return daily_history(source, window, row, trees)
                 saved = conn.execute(
                     """SELECT s.saved_pairs FROM jefit_save_reviews s
                   JOIN auth_users u ON u.id::text=s.reviewer AND u.is_active
