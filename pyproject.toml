@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools==84.0.0", "wheel==0.48.0"]
+requires = ["setuptools==84.1.0", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -37,15 +37,15 @@ dev = [
     "pip==26.2.1",
     "pip-audit==2.10.1",
     "pytest>=9.0.3,<10",
-    "setuptools==84.0.0",
+    "setuptools==84.1.0",
     "twine==6.2.0",
     "ruff==0.5.0",
-    "uv==0.12.5",
+    "uv==0.13.4",
     "wheel==0.48.0",
 ]
 
 [tool.uv]
-required-version = "==0.12.5"
+required-version = "==0.13.4"
 required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
     "sys_platform == 'linux' and platform_machine == 'aarch64'",

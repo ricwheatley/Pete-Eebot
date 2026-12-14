@@ -198,7 +198,7 @@ UV_PROJECT_ENVIRONMENT=/opt/myapp/shared/venv \
 /opt/myapp/shared/uv-tool/bin/uv pip check --python /opt/myapp/shared/venv/bin/python
 ```
 
-Provision the required uv 0.12.5 tool environment separately as documented in
+Provision the required uv 0.13.4 tool environment separately as documented in
 `docs/venv_setup.md`. Do not regenerate `uv.lock` on the production host.
 
 ### 2.3 Database

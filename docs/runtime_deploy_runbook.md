@@ -74,13 +74,32 @@ Not supported today:
 
 ---
 
+## Existing host upgrade to uv 0.13.4
+
+Before merging the new lock, coordinate the tool change with the release.
+The stable wrapper runs the deploy script from the incoming commit. The
+older checkout requires uv 0.12.5, so avoid other deployments during the
+change. Keep the application venv and the independent tool venv separate.
+After release approval, run as the deployment user outside the checkout.
+
+```bash
+cd /opt/myapp/shared
+./uv-tool/bin/python -m pip install --upgrade 'uv==0.13.4'
+./uv-tool/bin/uv --version
+```
+
+Confirm the version and update any explicit EXPECTED_UV_VERSION override
+before the main push. If reverting the release, restore the corresponding
+tool version before deploying the older checkout. Do not change the schema
+or activate new jobs for this dependency update.
+
 ## 2) Local Development Run Steps
 
 1. Provision the pinned uv tool and create the application venv.
 
 ```bash
 python3 -m venv /opt/myapp/shared/uv-tool
-/opt/myapp/shared/uv-tool/bin/python -m pip install uv==0.12.5
+/opt/myapp/shared/uv-tool/bin/python -m pip install uv==0.13.4
 python3 -m venv /opt/myapp/shared/venv
 ```
 
@@ -134,7 +153,7 @@ Assumed host layout used by deploy scripts:
 
 - `/opt/myapp/shared/.env`
 - `/opt/myapp/shared/venv`
-- `/opt/myapp/shared/uv-tool/bin/uv` (uv 0.12.5)
+- `/opt/myapp/shared/uv-tool/bin/uv` (uv 0.13.4)
 - `/opt/myapp/current` (git checkout)
 
 ### 3.1 API service (manual start command)

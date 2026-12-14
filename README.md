@@ -52,7 +52,7 @@ Not supported today:
 ### Prerequisites
 
 - Python 3.11, 3.12, or 3.13
-- uv 0.12.5 (the required version is enforced by `pyproject.toml`)
+- uv 0.13.4 (the required version is enforced by `pyproject.toml`)
 - PostgreSQL client tools (`psql`, `pg_dump`, `pg_restore`)
 - Docker and Docker Compose if using the local PostgreSQL container
 - Dropbox app credentials for Apple Health Auto Export files

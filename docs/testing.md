@@ -43,7 +43,7 @@ modules.
 ## Install the locked dependency set
 
 `pyproject.toml` is the only hand-edited dependency input. CI uses its declared
-Python matrix and uv 0.12.5 to install the exact development graph from
+Python matrix and uv 0.13.4 to install the exact development graph from
 `uv.lock`:
 
 ```bash
