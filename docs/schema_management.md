@@ -1,6 +1,11 @@
 # Authoritative database schema management
 
-The current head is `20261220_j06d_daily` (revision 49). This transactional
+The current head is `20261221_repeat_summary` (revision 50). The function
+recreates only its session-local scratch table before each refresh. Upgrade
+before using an unpatched application. The two refreshes and body age update
+remain atomic. No historical ownership or persistent data is changed.
+
+The preceding head was `20261220_j06d_daily` (revision 49). This transactional
 migration creates an empty append-only daily policy table referencing
 existing limits and probes its retention trigger. No older grant is enrolled.
 Preserve all prior checksums, evidence and stops. Upgrade through the

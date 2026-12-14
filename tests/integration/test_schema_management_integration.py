@@ -198,7 +198,7 @@ def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20261220_j06d_daily"
+    assert upgraded.current_revision == "20261221_repeat_summary"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT profile_id FROM nutrition_log WHERE id = %s",
@@ -951,7 +951,7 @@ def test_structured_running_migration_preserves_legacy_rows_and_adds_owner(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20261220_j06d_daily"
+    assert upgraded.current_revision == "20261221_repeat_summary"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             'SELECT profile_id FROM "Workout" WHERE workout_id = %s',
@@ -977,3 +977,31 @@ def test_structured_running_migration_preserves_legacy_rows_and_adds_owner(
         assert connection.execute(
             "SELECT to_regclass('ix_workout_profile_start_time')"
         ).fetchone() == ("ix_workout_profile_start_time",)
+
+def test_daily_summary_repeat_upgrade(disposable_database_factory) -> None:
+    dsn = disposable_database_factory("repeat-summary")
+    upgrade_database(dsn, target_revision="20261220_j06d_daily")
+    with ConnectionPool(dsn, min_size=1, max_size=1) as pool:
+        dal = PostgresDal(pool=pool)
+        with pytest.raises(psycopg.errors.DuplicateTable) as failure:
+            dal.refresh_daily_summary(days=1)
+        assert failure.value.sqlstate == "42P07"
+        with pool.connection() as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM daily_summary"
+            ).fetchone() == (0,)
+            connection.execute("CREATE TABLE public.tmp_daily_summary (marker integer)")
+            connection.execute("INSERT INTO public.tmp_daily_summary VALUES (42)")
+
+        assert upgrade_database(dsn).compatible
+        dal.refresh_daily_summary(days=1)
+        with pool.connection() as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM daily_summary"
+            ).fetchone() == (2,)
+            assert connection.execute(
+                "SELECT * FROM public.tmp_daily_summary"
+            ).fetchone() == (42,)
+            assert connection.execute(
+                "SELECT to_regclass('pg_temp.tmp_daily_summary')"
+            ).fetchone() == (None,)

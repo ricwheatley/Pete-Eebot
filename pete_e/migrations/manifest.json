@@ -295,6 +295,12 @@
       "filename": "20261220_j06d_daily.sql",
       "sha256": "f0d6cdbc2f81c376645723014f98638f8b1319c79ba94a2418dcd944f35340be",
       "transactional": true
+    },
+    {
+      "revision": "20261221_repeat_summary",
+      "filename": "20261221_repeat_summary.sql",
+      "sha256": "fa24bcbb7ae9e92b4d76acac28a6aa5cd34cdf28e1faff3596ed1c5dea5fa175",
+      "transactional": true
     }
   ]
 }
