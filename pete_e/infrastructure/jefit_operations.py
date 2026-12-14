@@ -185,7 +185,7 @@ class JefitOperations(JefitReadiness):
         with self.pool.connection() as conn:
             started = time.monotonic()
             pending = conn.execute(
-                """SELECT extract(epoch FROM g.expires_at-clock_timestamp()),g.version,c.account_id
+                """SELECT extract(epoch FROM g.expires_at-clock_timestamp()),g.version,c.account_id,g.expires_at
                 FROM jefit_trial_attempts a JOIN jefit_read_grants g ON g.connection_id=a.connection_id
                 JOIN jefit_read_limits l ON l.grant_id=g.id
                 JOIN provider_connections c ON c.id=g.connection_id AND c.connected
@@ -200,10 +200,18 @@ class JefitOperations(JefitReadiness):
         header = request.headers["Authorization"]
         require(header.startswith("Bearer "))
         proof = VerifiedCredentials(self.root, self.verify, pending[2], pending[1])
-        proof.attest(header[7:])
         deadline = started + min(20, float(pending[0]))
-        require(time.monotonic() < deadline)
-        return jefit_https._exchange(path, request.headers, deadline)
+
+        def authorize_write():
+            proof.attest(header[7:])
+            require(
+                datetime.now(timezone.utc) < pending[3] and time.monotonic() < deadline
+            )
+
+        authorize_write()
+        return jefit_https._exchange(
+            path, request.headers, deadline, before_send=authorize_write
+        )
 
     def inspect_capture(self, principal, capture):
         """Private owner display. Approval re-reads this revision under the source lease."""

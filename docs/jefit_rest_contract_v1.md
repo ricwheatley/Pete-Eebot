@@ -384,3 +384,19 @@ unresolved reservation. A 429 records the full numeric delay independently.
 Unparseable delay blocks indefinitely. One-use trial controls are unchanged.
 There is no new provider observation, completeness promise or numeric
 provider quota. No deployment or read authorization follows from this code.
+
+## J06C absolute exchange deadline
+
+The one-shot production owner process bounds the exchange by the earlier
+of 20 seconds and remaining database grant lifetime. Arm the Linux real-time
+timer before connection setup. Retain the five-second maximum socket timeout.
+Connect explicitly without automatic reconnect, then recheck the exact PAT
+proof, UTC grant expiry and monotonic deadline before writing. Reject equality
+at the deadline. Check through response headers and each body read. The
+timer also covers blocked DNS, TLS, writes, headers and slow progress.
+Reject competing or masked alarms, secondary threads and TLS key logging.
+The isolated trial keeps its own timer. No offline command gains authority.
+
+A hard alarm can terminate the dedicated process without returning a
+receipt. An interrupted request may already have reached the provider.
+Never infer that a timeout prevented transmission or refund its reservation.

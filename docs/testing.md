@@ -501,3 +501,13 @@ total limits, intercepted exchange, shadow exclusion, checked owner review,
 closed-day projection, revocation and unresolved attempts. The installed
 artifact must include both console modules and revision 48. Never invoke
 the live console, privileged helper or trial as a test.
+
+## J06C deadline and recovery
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_deadline.py`.
+The Linux alarm cases terminate isolated child processes using mocked
+connections only. Under the guarded disposable PostgreSQL procedure run
+`python -m pytest -q -m integration --run-postgres tests/integration/test_jefit*.py tests/integration/test_workout_switch.py --tb=short`.
+Cover proof withdrawal during handshake, failure after independent 429
+settlement, restart, rotation, successful throttle persistence, retained
+receipts, trial isolation and rollback. Never invoke a real operator command.

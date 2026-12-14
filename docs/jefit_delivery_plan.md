@@ -3,7 +3,7 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06L agreed and closed. J06B engineering complete offline.**
+**J06L agreed and closed. J06C hardening complete offline.**
 Next is a separate shadow-read decision. The [trial record](jefit_handoffs/J06L.md#operator-closeout--2026-12-14)
 is operator evidence. Preserve the isolated ledger and do not repeat the run.
 Production activation and Wger cutover each require separate authorization.
@@ -48,6 +48,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J06L | Isolated operator trial runner | J06T and conditional operator authorization | complete, operator agreed | [J06L](jefit_handoffs/J06L.md) |
 | J06A | Prepare production reads and approved history | J06L agreed and operator authority for engineering | complete offline | [J06A](jefit_handoffs/J06A.md) |
 | J06B | Production read and review controls | J06A review and engineering authority | complete offline | [J06B](jefit_handoffs/J06B.md) |
+| J06C | Shadow-read deadline and recovery hardening | J06B assessment and engineering authorization | complete offline | [J06C](jefit_handoffs/J06C.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -279,6 +280,15 @@ Enforce cumulative and rolling caps under the account lock. Exercise
 inspection, approval, correction, withdrawal and scoped closed-day reporting
 on disposable data. Retain trial isolation and Wger barriers. No production
 actions. See the [owner runbook](jefit_read_operator.md).
+
+### J06C — Shadow-read hardening
+
+Enforce the absolute production exchange deadline through connection,
+transmission and response. Recheck authority after the TLS handshake.
+Block account admission after interrupted capture even when a throttle
+settled separately. Prove expiry, restart and rotation on synthetic data,
+retain the isolated trial rules and complete the deployment checklist.
+No live authorization, switch or retirement.
 
 ### J07 — Retire obsolete paths and verify regressions
 

@@ -1288,3 +1288,11 @@ local approved-history reader. No live grant or cutover has been issued. Before 
    Follow [recovery](durable_operation_recovery.md#j06a-stop-and-recovery).
    Review the rollback window and verify cutover before considering J07.
    JEFIT owns all programming. Pete records performed work only.
+
+## J06C shadow-read preflight
+
+Use the [release checklist](jefit_read_operator.md#j06c-release-checklist)
+for deployment, database, provisioning and shadow admission decisions.
+A process alarm can end a capture without console output. Disable automatic
+restarts and follow [interrupted exchange recovery](durable_operation_recovery.md#j06c-interrupted-exchange).
+Wger cutover remains a separate decision under the J06 barriers.

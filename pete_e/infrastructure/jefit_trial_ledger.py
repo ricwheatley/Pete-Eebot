@@ -62,13 +62,18 @@ class TrialLedger:
                 if not allowed or not allowed[0]:
                     return False
             limit = target.parameters["per_minute"]
+            # A 429 can commit before the import transaction fails. Even a
+            # settled slot then needs reconciliation, across all generations.
+            # Trial reads intentionally never have a workout import.
             blocked, recent, prior_limit = conn.execute(
-                """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()),
+                """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()
+                              OR (t.operation='jefit_capture' AND i.target_id IS NULL)),
                           count(*) FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
                           min((t.parameters->>'per_minute')::integer)
                               FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds')
                    FROM jefit_trial_attempts a LEFT JOIN jefit_trial_results r USING(target_id, ordinal)
                    JOIN profile_command_targets t ON t.id=a.target_id
+                   LEFT JOIN jefit_imports i ON i.target_id=a.target_id
                    WHERE a.connection_id=%s""",
                 (binding.id,),
             ).fetchone()

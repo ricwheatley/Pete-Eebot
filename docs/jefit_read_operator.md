@@ -1,9 +1,46 @@
-# J06B private owner console
+# J06B private owner console with J06C safeguards
 
 **Engineering only. No production action is currently authorized.**
 These steps describe a future separately approved release on Pete.
 Preserve the stopped trial, database and receipt. Never reuse its executable,
 grant, files or credential. Do not use the service environment for PATs.
+
+## J06C release checklist
+
+These are independent decisions. Record the operator, approved scope and
+expiry privately. No dates, quotas or activation are preapproved.
+
+- [ ] **Deployment.** Pin and verify both delivery commits and the installed
+  artifact. Confirm the actual host, service user, profile, Europe/London
+  calendar and audit access. Inventory retained commands, pending sends,
+  Wger slots and uncertain creates. Resolve conflicts first. Preserve
+  normal Wger behaviour, schedules and the closed trial ledger. Obtain
+  separate release approval.
+- [ ] **Database.** Rehearse a matched, protected backup restore in
+  isolation and compare checksums, targets, evidence, reservations and
+  stops. Confirm the authoritative runner and probes at revision 48.
+  J06C has no migration. Any earlier production schema still needs a
+  separately authorized upgrade. No in-place downgrade.
+- [ ] **Provisioning.** Confirm approved custody, directory ownership,
+  protected backup and retention, private terminal, owner authentication
+  and independent fresh proof as described below. Obtain provisioning
+  approval. Verify staging is disconnected. Never use a trial secret.
+- [ ] **Runtime.** Use only the dedicated single-action Linux process.
+  Confirm default unblocked SIGALRM, no competing real-time timer, no
+  TLS key logging, tracing or process supervisor that retries failed
+  commands. Verify this setup without provider traffic. Never embed the
+  capture transport in the web server or a worker.
+- [ ] **Shadow admission.** Require explicit read approval for the exact
+  generation, closed dates, total cap, shared rolling limit, freshness,
+  expiry and incident owner. Coordinate external readers. Check status
+  before granting and before each authorized read. Require zero unresolved
+  sends and missing imports and no backoff. Record the UUID privately.
+  No cutover, history approval or publication follows.
+- [ ] **Closeout.** Compare the receipt, counts, dates, ownership and
+  normalized facts privately. Confirm no Wger or reporting effects. Stop
+  reads at the end of the approved exercise. Keep the ledger and follow
+  the separate revocation procedure. Any discrepancy, interrupted console
+  or alarm exit requires the [recovery checklist](durable_operation_recovery.md#j06c-interrupted-exchange).
 
 ## Deployment and custody prerequisites
 

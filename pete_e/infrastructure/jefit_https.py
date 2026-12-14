@@ -1,9 +1,12 @@
 """Single-hop TLS. Existing reader and probe operations remain offline."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from http.client import HTTPSConnection
+import os
 import re
+import signal
+import threading
 import time
 
 from requests.structures import CaseInsensitiveDict
@@ -50,11 +53,52 @@ def protected_get(request, *, allow_redirects=False):
     return _exchange(path, request.headers, time.monotonic() + 20)
 
 
-def _exchange(path, authorization, deadline):
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if not 0 < remaining <= 20:
+        raise TimeoutError
+    return remaining
+
+
+@contextmanager
+def _capture_timer(deadline):
+    # Dedicated Linux owner process only. The kernel terminates stalled
+    # DNS, TLS and slow streams even when Python cannot regain control.
+    # An interrupted process leaves the precommitted reservation unsettled.
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or "SSLKEYLOGFILE" in os.environ
+        or signal.getsignal(signal.SIGALRM) != signal.SIG_DFL
+        or signal.SIGALRM in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+        or signal.getitimer(signal.ITIMER_REAL) != (0, 0)
+    ):
+        raise ConnectionUnavailable("Exclusive capture timer unavailable")
+    signal.setitimer(signal.ITIMER_REAL, _remaining(deadline))
     try:
-        with closing(HTTPSConnection("www.jefit.com", timeout=5)) as conn:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def _exchange(path, authorization, deadline, *, before_send=None):
+    try:
+        # The isolated trial already owns its process timer.
+        timer = _capture_timer(deadline) if before_send is not None else nullcontext()
+        with timer, closing(
+            HTTPSConnection("www.jefit.com", timeout=min(5, _remaining(deadline)))
+        ) as conn:
+            # Explicit connect prevents a lazy handshake between the last
+            # authorization check and the first authenticated write.
+            conn.auto_open = False
+            conn.connect()
+            _remaining(deadline)
+            if before_send is not None:
+                before_send()
+            _remaining(deadline)
             conn.request("GET", path, headers=dict(authorization))
+            _remaining(deadline)
             with conn.getresponse() as response:
+                _remaining(deadline)
                 headers = CaseInsensitiveDict(response.getheaders())
                 if (
                     len(headers) != len(response.getheaders())
@@ -69,9 +113,11 @@ def _exchange(path, authorization, deadline):
                     raise ValueError
                 body = bytearray()
                 while True:
+                    _remaining(deadline)
                     chunk = response.read1(min(16384, MAX_BYTES + 1 - len(body)))
                     body.extend(chunk)
-                    if len(body) > MAX_BYTES or time.monotonic() > deadline:
+                    _remaining(deadline)
+                    if len(body) > MAX_BYTES:
                         raise ValueError
                     if not chunk:
                         break

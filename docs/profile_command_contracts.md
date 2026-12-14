@@ -268,3 +268,13 @@ The dedicated capture rechecks its immutable target, phase, bounds, source,
 grant, proof and committed pending ordinal before one fixed TLS request.
 No generic retry, message, schedule or cutover route is registered. Stop and
 status remain available after proof loss. See the [runbook](jefit_read_operator.md).
+
+## J06C interrupted capture
+
+The shared account lock now excludes new reservations when any previous
+operational capture lacks its import, even after a separately committed
+429 deadline passes. The guard applies across request IDs, processes,
+grant changes and credential rotation. Trial attempts without imports
+remain valid by design. A settled capture with its immutable import can
+still return a retained receipt without another send. A new command remains
+subject to all limits and authorization. Never resubmit an uncertain read.

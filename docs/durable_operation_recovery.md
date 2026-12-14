@@ -155,3 +155,23 @@ check the disconnected identity and protected version directory privately.
 Reconcile post-backup activity before admitting work. Disconnect remains
 separate from source rollback. Maintain the J06 drain, uncertain-create
 and no-resumption barriers. No in-place downgrade.
+
+## J06C interrupted exchange
+
+1. Treat an alarm exit, lost connection or missing receipt as uncertain.
+   Stop admission. Do not restart the capture process automatically. Use
+   the private status action from a fresh process and preserve the request
+   UUID, reservation, result, import and backoff state.
+2. Distinguish a missing result from a settled throttle with a missing
+   import. Both block account admission. Zero unresolved sends alone is
+   insufficient. A 429 can commit independently before the import rolls
+   back. Never shorten the recorded delay or substitute another key.
+3. Disconnect under the source lease. Coordinate external readers and
+   revoke the PAT and proof independently. Reconcile restricted evidence
+   with the incident owner. A stale restore cannot clear the stop. Keep
+   the ledger intact across any release rollback. There is no automatic
+   repair, override or reset. An unresolved gap requires separately reviewed
+   recovery before reopening. Never synthesize a successful import.
+4. Preserve Wger restrictions and pending-operation records. This is a
+   read incident and cannot authorize a source switch, rollback marker,
+   schedule change or retry of an uncertain create.

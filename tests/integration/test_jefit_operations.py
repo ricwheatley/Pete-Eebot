@@ -19,6 +19,7 @@ from tests.integration import test_jefit_readiness as lab
 from tests.integration.test_workout_switch import stage
 
 runtime = lab.runtime
+REAL_EXCHANGE = ops.jefit_https._exchange
 pytestmark = pytest.mark.integration
 
 
@@ -182,7 +183,7 @@ def test_unsettled_attempt_blocks_history_and_replay(prepared, monkeypatch):
     assert report(s)["workout_count"] == 1
     original = s.proof
 
-    def lost(*args):
+    def lost(*args, **kwargs):
         s.proof = replace(original, elite=False)
         raise TimeoutError
 
@@ -196,3 +197,85 @@ def test_unsettled_attempt_blocks_history_and_replay(prepared, monkeypatch):
     with pytest.raises(ConnectionUnavailable):
         s.capture(request_id=key)
     assert s.send.call_count == 2
+
+
+def test_settled_throttle_without_import_blocks_account_after_restart(
+    prepared, monkeypatch
+):
+    from pete_e.infrastructure.jefit_evidence_repository import (
+        PostgresJefitEvidenceRepository,
+    )
+    from tests.infrastructure.test_jefit_reader import page
+
+    s = prepared
+    grant(s)
+    key = uuid4()
+    # Backoff expires immediately, with ample rolling and grant budget left.
+    s.send.return_value = page(status=429, headers={"Retry-After": "0"})
+    with monkeypatch.context() as failed:
+        failed.setattr(
+            PostgresJefitEvidenceRepository,
+            "_record",
+            Mock(side_effect=RuntimeError("interrupted")),
+        )
+        with pytest.raises(RuntimeError, match="interrupted"):
+            s.capture(request_id=key)
+    s.api = ops.JefitOperations(s.run.pool)
+    assert s.api.status(s.owner, s.run.a, s.source.id) == (1, 0, 1, False)
+    with pytest.raises(ConnectionUnavailable):
+        s.capture(request_id=key)
+    assert "limit" in s.capture().omissions
+    s.api.stop(s.owner, s.run.a, s.source.id)
+    s.proof = replace(s.proof, version=uuid4())
+    s.fields["version"] = s.proof.version
+    s.bind()
+    s.decision = replace(s.decision, version=s.proof.version)
+    grant(s)
+    assert "limit" in s.capture().omissions
+    assert s.api.status(s.owner, s.run.a, s.source.id) == (1, 0, 1, False)
+    assert s.send.call_count == 1
+
+
+def test_committed_throttle_allows_fresh_command_after_backoff(prepared):
+    from tests.infrastructure.test_jefit_reader import page
+
+    s = prepared
+    grant(s)
+    s.send.side_effect = [
+        page(status=429, headers={"Retry-After": "0"}),
+        lab.data(lab.workout()),
+    ]
+    result = s.capture()
+    assert "limit" in result.omissions
+    assert s.api.status(s.owner, s.run.a, s.source.id) == (1, 0, 0, False)
+    s.api = ops.JefitOperations(s.run.pool)
+    assert s.capture(request_id=result.revision) == result
+    assert s.capture().coverage == "partial"
+    assert s.send.call_count == 2
+
+
+def test_revocation_during_handshake_blocks_write_and_new_key(prepared, monkeypatch):
+    from unittest.mock import MagicMock
+
+    s = prepared
+    grant(s)
+    proof = s.proof
+    connection = MagicMock()
+
+    def revoke():
+        s.proof = replace(proof, elite=False)
+
+    connection.connect.side_effect = revoke
+    monkeypatch.setattr(
+        ops.jefit_https, "HTTPSConnection", Mock(return_value=connection)
+    )
+    monkeypatch.setattr(ops.jefit_https, "_exchange", REAL_EXCHANGE)
+    with pytest.raises(ConnectionUnavailable):
+        s.capture()
+    connection.connect.assert_called_once()
+    connection.request.assert_not_called()
+    s.proof = proof
+    s.api = ops.JefitOperations(s.run.pool)
+    assert s.api.status(s.owner, s.run.a, s.source.id) == (1, 1, 1, False)
+    assert "limit" in s.capture().omissions
+    connection.connect.assert_called_once()
