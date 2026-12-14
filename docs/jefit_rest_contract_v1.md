@@ -348,3 +348,15 @@ not a new provider introspection endpoint. Counts for each day are multisets
 of log and set counts per workout checked again on the union. No raw values
 are retained. Successful agreement cannot prove complete days or resolve
 all one-day anomalies. No live results were collected during implementation.
+
+## J06L repeated child owners
+
+Operator-supplied list JSON included user_id on logs and individual sets.
+Validate every supplied child owner as a positive integer equal to the
+already account-checked session owner, even when an intermediate log omits
+its owner. Missing child fields remain compatible with earlier fixtures.
+Explicit null, coercion and conflicting owners fail the whole read.
+The audit projection keeps one canonical session owner. Trial overlap
+comparison still checks the original parsed trees, including any repeated
+fields. The strict trial now also rejects repeated set indices within a
+log. No live headers, single-day query behavior or coverage inferred.

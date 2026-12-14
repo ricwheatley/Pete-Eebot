@@ -72,3 +72,47 @@ def test_untrusted_window():
         response.headers[key] = "1"
         with pytest.raises(ValueError):
             validated_rows(response, "701", lower, upper)
+
+
+def test_repeated_owner_is_checked_without_changing_audit_facts():
+    from pete_e.domain.jefit_evidence import observations
+
+    row = save(logs=2)
+    baseline = observations([row], "701")
+    for log in row["logs"]:
+        log["user_id"] = row["user_id"]
+        for item in log["log_sets"]:
+            item["user_id"] = row["user_id"]
+    result = validated_rows(data(row), "701", *bounds(DAY, DAY, "UTC"))
+    assert (
+        result[row["id"], row["local_id"]]["logs"][1]["log_sets"][1]["user_id"] == 701
+    )
+    assert observations([row], "701") == baseline
+
+
+@pytest.mark.parametrize("level", ["log", "set", "set_without_log_owner"])
+@pytest.mark.parametrize("bad", [702, None, True, 701.0, "701", 0])
+def test_reject_bad_nested_owner_anywhere(level, bad):
+    row = save(logs=2)
+    log = row["logs"][-1]
+    if level != "set_without_log_owner":
+        log["user_id"] = 701
+    item = log["log_sets"][-1]
+    item["user_id"] = 701
+    child = log if level == "log" else item
+    child["user_id"] = bad
+    with pytest.raises(ValueError, match="Invalid child owner"):
+        validated_rows(data(row), "701", *bounds(DAY, DAY, "UTC"))
+
+
+def test_matching_owner_cannot_override_parent_or_index_checks():
+    row = save()
+    log = row["logs"][0]
+    log["user_id"] = 701
+    item = log["log_sets"][-1]
+    item.update(user_id=701, exercise_log_id=999)
+    with pytest.raises(ValueError):
+        validated_rows(data(row), "701", *bounds(DAY, DAY, "UTC"))
+    item.update(exercise_log_id=log["local_id"], index=log["log_sets"][0]["index"])
+    with pytest.raises(ValueError):
+        validated_rows(data(row), "701", *bounds(DAY, DAY, "UTC"))

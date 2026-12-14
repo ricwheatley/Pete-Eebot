@@ -17,7 +17,7 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J06T | [Trial preparation](J06T.md) · complete offline |
 | J06L | [Operator trial runner](J06L.md) · complete offline, live trial pending |
 
-Next agree eligible dates and follow the [operator runbook](../jefit_trial_operator.md).
+Dates agreed. Apply the [J06L update](J06L.md#compatibility-update) and follow the [operator runbook](../jefit_trial_operator.md).
 J07 is blocked pending verified
 cutover and a reviewed rollback window. No production activation.
 

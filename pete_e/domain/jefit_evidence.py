@@ -28,13 +28,17 @@ def _positive(value):
     return type(value) is int and 0 < value < 2**63
 
 
-def _audit(row, fields, issues):
+def _audit(row, fields, issues, *, owner=None):
     if not isinstance(row, dict):
         raise ValueError("Invalid observation")
-    if fields is not SESSION and "user_id" in row:
-        raise ValueError("Unexpected child owner")
     result = {}
     for key, value in row.items():
+        if key == "user_id" and fields is not SESSION:
+            # Some list responses repeat the session owner on logs and sets.
+            # Verify each independently, keeping one canonical audit owner.
+            if not _positive(value) or value != owner:
+                raise ValueError("Invalid child owner")
+            continue
         if key in fields:
             if value is not None and type(value) not in (int, float, Decimal):
                 raise ValueError("Invalid numeric evidence")
@@ -88,7 +92,7 @@ def _children(row, name, issues):
 def _log(raw, session, issues):
     row = raw.copy()
     sets = _children(row, "log_sets", issues)
-    result = _audit(row, LOG, issues)
+    result = _audit(row, LOG, issues, owner=session["user_id"])
     if any(
         not _positive(row.get(field)) or row[field] != session[parent]
         for field, parent in (("session_id", "id"), ("local_session_id", "local_id"))
@@ -126,7 +130,7 @@ def _log(raw, session, issues):
         result["log_sets"] = (
             None
             if raw["log_sets"] is None
-            else [_audit(item, SET, issues) for item in sets]
+            else [_audit(item, SET, issues, owner=session["user_id"]) for item in sets]
         )
     return result
 

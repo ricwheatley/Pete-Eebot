@@ -3,9 +3,10 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06L implementation is complete. The live trial has not run.**
+**J06L compatibility update complete offline. The live trial has not run.**
 The operator authorized one [controlled trial](jefit_trial_operator.md)
-on the Pete host after date agreement and secure PAT provisioning.
+on the Pete host. Dates are agreed. Update the prepared checkout before
+secure PAT provisioning.
 Activation and J07 remain blocked. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
 for operator observations superseding the original evidence baseline.
 

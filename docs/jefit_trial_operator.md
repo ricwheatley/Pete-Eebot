@@ -4,9 +4,38 @@ The operator confirmed the existing Elite account, read-only PAT,
 Europe/London calendar and local save and correction policies. The
 Postman comparisons in [v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
 stand as operator evidence. There is no need to repeat them. This trial
-checks Pete's own narrow read path. **Dates are pending. No trial has
-run.** The operator authorized one trial conditional on agreed dates and
+checks Pete's own narrow read path. **Dates agreed privately. No trial has run.** The operator authorized one trial conditional on agreed dates and
 secure local provisioning. No activation, cutover or scheduled work.
+
+## Update an already prepared J06L checkout
+
+Keep the original SSH account, private home, running trial container and
+checkout. Do not repeat prepare. Start in the original trial directory.
+Check for a clean tree, the original published J06L tip and unused status.
+Stop if any check differs or a trial was attempted.
+
+```bash
+cd "$HOME/Pete-J06L"
+git status --short
+git rev-parse HEAD
+bash scripts/jefit_trial.sh status
+git fetch origin refs/heads/delivery/J06L-compat
+git rev-parse FETCH_HEAD
+```
+
+Compare FETCH_HEAD with the published compatibility handoff SHA before
+continuing. Check that the fetched commit is a descendant of the original
+tip. The single-branch clone may lack a remote tracking branch for the fix.
+
+```bash
+git merge-base --is-ancestor HEAD FETCH_HEAD && git switch --detach FETCH_HEAD
+```
+
+Confirm the new HEAD and a clean tree. Then run
+`bash scripts/jefit_trial.sh update`. This rebuilds the private package
+and invokes only status. Check for no receipt, zero reservations, zero
+unresolved and unused admission. Stop on any failure. No PAT is needed.
+The trial database, private metadata and admission state must survive.
 
 ## Prepare without a token
 
@@ -24,7 +53,7 @@ private directory. Never overwrite an existing checkout or trial.
 
 ```bash
 umask 077
-git clone --branch delivery/J06L --single-branch https://github.com/ricwheatley/Pete-Eebot.git "$HOME/Pete-J06L"
+git clone --branch delivery/J06L-compat --single-branch https://github.com/ricwheatley/Pete-Eebot.git "$HOME/Pete-J06L"
 cd "$HOME/Pete-J06L"
 git rev-parse HEAD
 ```

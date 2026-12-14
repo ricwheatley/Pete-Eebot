@@ -21,9 +21,9 @@ def payload(index):
     day = date(2025, 3, 30 + index)
     stamp = int(bounds(day, day, cli.ZONE)[0]) + 3600
     data.update(date=stamp, edit_time=stamp + 10)
-    data["logs"][0]["date"] = stamp
+    data["logs"][0].update(date=stamp, user_id=data["user_id"])
     for item in data["logs"][0]["log_sets"]:
-        item["date"] = stamp
+        item.update(date=stamp, user_id=data["user_id"])
     return data
 
 
@@ -37,6 +37,7 @@ def payload(index):
         ("throttle", "throttled", 1),
         ("timeout", "uncertain", 1),
         ("owner", "unexpected", 1),
+        ("foreign_set", "unexpected", 1),
     ],
 )
 def test_console(runtime, tmp_path, monkeypatch, capsys, mode, expected, calls):
@@ -84,6 +85,8 @@ def test_console(runtime, tmp_path, monkeypatch, capsys, mode, expected, calls):
             rows = []
         if mode == "owner":
             rows[0]["user_id"] = 702
+        if mode == "foreign_set":
+            rows[0]["logs"][0]["log_sets"][-1]["user_id"] = 702
         response.read1.side_effect = [json.dumps({"data": rows}).encode(), b""]
         return mock
 

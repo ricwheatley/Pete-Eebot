@@ -99,6 +99,7 @@ def validated_rows(response, account, lower, upper):
         or any(
             log.get("unit_system") != "metric"
             or log["record_type"] not in {"weight_and_reps", "reps"}
+            or len({item["index"] for item in log["log_sets"]}) != len(log["log_sets"])
             or any(type(item.get("reps")) is not int for item in log["log_sets"])
             for log in row["logs"]
         )
