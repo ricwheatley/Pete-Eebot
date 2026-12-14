@@ -9,7 +9,7 @@ from psycopg_pool import ConnectionPool
 from pete_e.application.composition import provide_metrics_service
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.infrastructure.postgres_dal import PostgresDal
-from pete_e.infrastructure.schema_migrations import upgrade_database
+from pete_e.infrastructure.schema_migrations import load_manifest, upgrade_database
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +74,7 @@ def test_upgrade_and_retry_keep_warehouse_out_of_profile_reads(
                 ).fetchall() == [(99,)]
                 assert conn.execute(
                     "SELECT count(*) FROM petee_schema_migrations"
-                ).fetchone() == (48,)
+                ).fetchone() == (len(load_manifest()),)
             dal = PostgresDal(pool)
             assert (
                 dal.get_health_history_for_profile(None, day, day)[0]["weight_kg"]
