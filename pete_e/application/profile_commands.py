@@ -94,6 +94,8 @@ def run_target(target, *, callback=None, job_service=None):
         target = CommandTargetRepository(service.repository.pool).authorize_execution(
             target.id
         )
+        if target.operation == "jefit_trial_read":
+            raise ValueError("Trial receipts require the isolated trial command")
         # Success is a durable terminal receipt. Failed/abandoned attempts retain the target.
         with service.repository.pool.connection() as conn:
             prior = conn.execute(

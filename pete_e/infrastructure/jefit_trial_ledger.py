@@ -1,0 +1,81 @@
+"""Append-only trial metadata. Each write commits independently of the source lease."""
+
+import re
+
+
+def delay_seconds(header):
+    if isinstance(header, str) and re.fullmatch("[0-9]{1,9}", header):
+        return int(header)
+    return None  # Unknown deadline blocks indefinitely.
+
+
+class TrialLedger:
+    def __init__(self, pool):
+        self.pool = pool
+
+    def prior(self, target):
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT outcome FROM jefit_trial_receipts WHERE target_id=%s",
+                (target.id,),
+            ).fetchone()
+            if row:
+                return row[0]
+            if conn.execute(
+                "SELECT 1 FROM jefit_trial_attempts WHERE target_id=%s", (target.id,)
+            ).fetchone():
+                # Interrupted even between successful sends. Never resume this UUID.
+                return self._receipt(conn, target, "uncertain")
+        return None
+
+    @staticmethod
+    def _receipt(conn, target, outcome):
+        conn.execute(
+            "INSERT INTO jefit_trial_receipts(target_id,outcome) VALUES (%s,%s)",
+            (target.id, outcome),
+        )
+        return outcome
+
+    def stop(self, target, outcome):
+        with self.pool.connection() as conn:
+            return self._receipt(conn, target, outcome)
+
+    def reserve(self, target, binding, ordinal):
+        # One lifetime connection per account, across all tokens. The source
+        # lock also serializes command execution. Never hold this extra
+        # transaction open over I/O or reuse the caller's transaction.
+        with self.pool.connection() as conn:
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 4606))",
+                (binding.account_id,),
+            )
+            limit = target.parameters["per_minute"]
+            blocked, recent, prior_limit = conn.execute(
+                """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()),
+                          count(*) FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
+                          min((t.parameters->>'per_minute')::integer)
+                              FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds')
+                   FROM jefit_trial_attempts a LEFT JOIN jefit_trial_results r USING(target_id, ordinal)
+                   JOIN profile_command_targets t ON t.id=a.target_id
+                   WHERE a.connection_id=%s""",
+                (binding.id,),
+            ).fetchone()
+            if blocked or recent >= min(limit, prior_limit or limit):
+                return False
+            conn.execute(
+                """INSERT INTO jefit_trial_attempts(target_id,ordinal,connection_id)
+                   VALUES (%s,%s,%s)""",
+                (target.id, ordinal, binding.id),
+            )
+            return True
+
+    def finish(self, target, ordinal, outcome, delay=0):
+        with self.pool.connection() as conn:
+            conn.execute(
+                """INSERT INTO jefit_trial_results(target_id,ordinal,blocked_until)
+                   VALUES (%s,%s,COALESCE(clock_timestamp() + %s::integer * interval '1 second',
+                                          'infinity'::timestamptz))""",
+                (target.id, ordinal, delay),
+            )
+            if outcome:
+                return self._receipt(conn, target, outcome)

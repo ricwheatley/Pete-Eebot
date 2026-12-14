@@ -96,3 +96,20 @@ binary cannot enforce these barriers. Restore the matched backup to a
 separate isolated database, preserve the later database intact, and
 reconcile every intervening revision and operation before any separately
 approved recovery. Never overwrite the only copy of newer evidence.
+
+## J06T trial stop
+
+Close trial admission and revoke the independent grant. Inspect retained
+outcomes and reservations privately under the original authority. Preserve
+all rows, including pending attempts. An uncertain send or unknown throttle
+requires account-wide suspension. No bypass by rotation, restart, fresh
+request key or direct SQL. No automatic release exists for an unresolved
+reservation or infinite deadline. Require independently verified provider
+state and a separately reviewed recovery change. Restore never refunds
+quota. Preserve later ledgers and reconcile intervening requests and
+deadlines before any further admission. On exposure isolate diagnostics
+and follow incident handling, including separately authorized revocation.
+
+No trial changes a source phase. Preserve both J06 drain barriers, pending
+operations, Wger reservations, history and rollback markers. Keep workers
+and outbound traffic off during isolated restore. No downgrade or replay.

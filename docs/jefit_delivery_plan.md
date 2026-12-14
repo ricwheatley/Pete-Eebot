@@ -3,9 +3,9 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06V completes offline verification implementation. J07 remains blocked.**
-Next decide whether to authorize preparation for a controlled integration
-trial and assess activation readiness. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
+**J06T completes offline trial preparation. Live trials, activation and J07 remain blocked.**
+Next independently review trial readiness, including missing live proof,
+transport, controls and separate operator authorization. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
 for operator observations superseding the original evidence baseline.
 
 [J01 v1](jefit_rest_contract_v1.md) closes offline
@@ -42,6 +42,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J05 | Read history and supply observed context | J04 | complete | [J05](jefit_handoffs/J05.md) |
 | J06 | Prepare and verify the source switch | J05 | complete offline including recovery | [J06](jefit_handoffs/J06.md) |
 | J06V | Implement operator verification follow-up | J06 and independent review | complete offline | [J06V](jefit_handoffs/J06V.md) |
+| J06T | Prepare isolated trial controls | J06V and preparation decision | complete offline | [J06T](jefit_handoffs/J06T.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -236,6 +237,16 @@ ambiguity and disappearance handling, reviewed saved-workout eligibility,
 exact set conversion and withheld runtime history. Preserve J06 recovery,
 all existing commands and the retirement gate. No operational approval,
 provider call or activation is part of J06V.
+
+### J06T — Prepare a controlled read-only trial offline
+
+Keep the HTTPS refusal and retained operations intact. Use only synthetic
+ports, an independently approved inactive source, immutable trial identity,
+two adjacent historical dates and at most three GETs. Exercise denial,
+expiry, revocation, quota races, backoff, restart, replay, uncertain sends
+and in-memory agreement. Prove clean and retained upgrades and regression
+lanes. No production issuance, live provider access or admission to history.
+Return for a separate trial decision under the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
 
 ### J07 — Retire obsolete paths and verify regressions
 

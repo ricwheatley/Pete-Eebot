@@ -292,3 +292,40 @@ rate, durable reservation or throttle deadline service exists. Before any
 trial require a separate authorized command, durable shared limits including
 retries and probes, protected scope verification and an approved bounded
 protocol. Never enable networking for retained offline operations.
+
+## J06T offline trial protocol
+
+The v1.1 network refusal remains absolute. A separate [trial command](../pete_e/infrastructure/jefit_trial.py)
+rehearses the following stricter proposal with injected synthetic ports.
+No legacy probe, reader, sync operation or CLI can invoke it as a live read.
+
+* Preselect two adjacent **known populated** historical dates, earlier first,
+  in the exact profile and source IANA zone. Check all three midnight boundaries
+  individually. Request each day then their union, using v1.1 seconds. A day
+  unexpectedly empty ends this experiment immediately. Do not widen the range
+  or substitute seven dates. Independent controls must be available for all
+  three requests. No creation or editing to manufacture controls.
+* Three attempts total. No additional probe, retry, detail, catalog or identity
+  request. One 60-second command budget including admission, at most 20 seconds
+  per send and never beyond grant expiry. The mock receives an absolute
+  monotonic deadline. Reject late success. These are admission and acceptance
+  limits. A future reviewed transport must also enforce cancellation during
+  connect, headers and body, the existing five-second socket and 1 MiB stream
+  limits, fixed-origin TLS and all v1.1 redaction rules.
+* Validate every nested identity, timestamp, count and metric using strict
+  projection. Restrict samples to metric-labelled weight and reps or reps
+  logs with supported complete sets. Require independent comparison in
+  memory for each result, then exact session-pair and tree agreement across
+  the union. Order of sessions may differ. Even benign child drift stops
+  this experiment. Neither agreement nor HTTP success certifies coverage.
+* [PostgreSQL reservations](../pete_e/infrastructure/jefit_trial_ledger.py)
+  serialize on the lifetime account. Count outstanding attempts and use a
+  conservative rolling minute from result time. Commit before each send on
+  a separate connection. Any outstanding attempt blocks the account. A 429
+  ends the command and persists at least the entire decimal Retry-After
+  delay from database time, including delays over 60 seconds. Invalid,
+  oversized or absent delay blocks indefinitely. No automatic reset.
+  A trusted verifier must supply the same independently established account
+  budget across clients. No numeric provider limit has been established.
+  All prospective clients including probes must coordinate before any live
+  use. External clients must be quiesced or accounted for separately.

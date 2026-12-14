@@ -271,6 +271,12 @@
       "filename": "20261216_j06_fence.sql",
       "sha256": "1fe38baa79fbaed4b8075814b922cd0d69d77a53220e7745a13a4a35f628464f",
       "transactional": true
+    },
+    {
+      "revision": "20261217_j06t_trial",
+      "filename": "20261217_j06t_trial.sql",
+      "sha256": "549b4745f053f8fa62f1994daae5527c394f702bc9f7193eb116255a9b64ac97",
+      "transactional": true
     }
   ]
 }

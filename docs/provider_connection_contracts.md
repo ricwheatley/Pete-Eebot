@@ -297,3 +297,23 @@ protected UUID envelope, source lease, owner check and per-attempt read-only
 attestation. No environment fallback or scope inference. The J02 synthetic
 probe remains isolated. A real trial requires independently verified account
 and PAT scope plus durable quota coordination across all clients.
+
+## J06T inactive trial reservation
+
+Only synthetic fixtures register a dedicated, never-activated JEFIT source
+and protected trial credential envelope. The trial uses the original
+retained actor, assignment and active-profile checks under the profile
+barrier and JEFIT source row lease. It requires an inactive row and separate
+positive proof of a trial-only reservation. A disconnected operational row
+is ineligible. No existing binding, default or credential is changed.
+
+The independent approval lookup is keyed by retained request UUID. It must
+return exact terms, original actor, independently confirmed owner, current
+Elite, trial-only status and explicit unrevoked operator consent. Re-read
+the protected envelope and independently attest the exact PAT generation,
+owner and explicit read-only scope before reservation, again before send
+and before accepting a successful comparison. Refuse null scope, rotation,
+drift or missing proof. No probe is permitted to bootstrap this proof.
+There is no installed issuer, real attestation source, live credential
+provisioner or provider connection. Require independent review of these
+dependencies and a separate operator decision before any real trial.

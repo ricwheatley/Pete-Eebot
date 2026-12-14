@@ -50,6 +50,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261214_j02_connection",
     "20261215_j03_evidence",
     "20261216_j06_fence",
+    "20261217_j06t_trial",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -704,6 +705,16 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND (tgrelid, tgname) IN (
             (to_regclass('public.workout_source_fences'), 'retain_workout_fence'),
             (to_regclass('public.workout_source_rollbacks'), 'retain_workout_rollback'))""",
+    ),
+    SchemaProbe(
+        "20261217_j06t_trial",
+        "JEFIT trial source and retention checks",
+        """SELECT count(*) = 4 FROM pg_trigger WHERE tgenabled = 'O'
+          AND (tgrelid, tgname) IN (
+            (to_regclass('public.jefit_trial_attempts'), 'trial_source'),
+            (to_regclass('public.jefit_trial_attempts'), 'retain_trial_attempt'),
+            (to_regclass('public.jefit_trial_results'), 'retain_trial_result'),
+            (to_regclass('public.jefit_trial_receipts'), 'retain_trial_receipt'))""",
     ),
 )
 

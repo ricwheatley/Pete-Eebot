@@ -206,3 +206,19 @@ prevents a whole-window volume. Unsupported measurements stay in the audit
 tree and withhold review. No duration, distance, speed, record, session
 aggregate, plan adherence, maximum, calibration, progression or coaching
 input is inferred. Never add Apple Health or Dropbox totals.
+
+## J06T restricted trial evidence
+
+The trial never calls the evidence repository. Compare private fields only
+in memory under separately approved controls. Discard response bodies and
+comparison inputs. Store only a bounded outcome with the retained UUID,
+reservation ordinal, connection and coordination timestamps in restricted
+PostgreSQL metadata. Protect command targets and backups as sensitive
+because dates, source and actor are retained there. No response, PAT,
+header, exception, exercise, session ID or workout value belongs in
+receipts, logs, public summaries or fixtures. No runtime grants, automatic
+expiry or purge. Approve retention and incident handling before real use.
+
+An agreed result says only that three comparisons passed. It never issues
+SaveReview, creates a history revision, advances freshness or establishes
+zero activity. The J06V saved-workout policy remains proposed and inactive.

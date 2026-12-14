@@ -1,6 +1,15 @@
 # Authoritative database schema management
 
-The current head is `20261216_j06_fence` (revision 45). This transactional
+The current head is `20261217_j06t_trial` (revision 46). The transactional
+migration adds empty reservation, result and receipt tables. The readiness
+probe checks their retention triggers and the trial source guard. It seeds
+no authority, edits no earlier checksum and enables no traffic. Restrict
+these tables, targets and dumps to authorized operators. Keep unresolved
+reservations and throttle deadlines across recovery. Use the authoritative
+runner on an isolated restore and follow [trial recovery](durable_operation_recovery.md#j06t-trial-stop).
+No production migration or downgrade.
+
+Revision 45 is `20261216_j06_fence`. This transactional
 revision adds empty per-profile switch and rollback tables and probes their
 retention triggers. No backfill, activation or change to the 44 existing
 checksums. Only disposable fixtures insert rows. Use the

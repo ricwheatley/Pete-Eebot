@@ -461,3 +461,14 @@ immutable trees, full set-ID replacement, preservation, separate review
 and a later empty result. Replay must leave all six receipts unchanged.
 Keep the full J06 backup and rollback checks. Never substitute private
 captures or live networking.
+
+## J06T trial preparation
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_trial.py` for
+calendar, strict envelope and delay cases. With the guarded disposable
+PostgreSQL setup above, run
+`python -m pytest -q --run-postgres -m integration tests/integration/test_jefit_trial_integration.py tests/integration/test_compatibility_retirement.py`.
+Exercise the populated 45 upgrade, authority and revocation, concurrency,
+replay, failed responses, pending reservations, blocked deadlines and
+independent comparisons. Include the complete J06 and J06V lanes. No live
+credential, network transport or real control sample is permitted.

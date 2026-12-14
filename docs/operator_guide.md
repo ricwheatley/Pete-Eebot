@@ -1229,3 +1229,24 @@ phases, Wger fallback, coaching changes or sends.
 Trial authorization, approval of the save policy and production activation
 are separate decisions. Keep the J06 checklist and rollback barriers. J07
 requires verified cutover and a reviewed rollback window.
+
+## J06T readiness review
+
+Offline only. There is no live trial command to run. Require a new decision
+on the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
+
+- Confirm one consenting owner, independently confirmed account, current
+  Elite and exact read-only PAT issuance proof. Decline ambiguous scope.
+  Do not supply credentials or private controls in chat.
+- Review the independent verifier, revocation, protected trial-only source,
+  approved account rate, all competing clients, clock health, absolute
+  transport deadlines, privacy controls and recovery procedure.
+- Approve exact adjacent populated historical dates, matching IANA zone,
+  independent controls, retained UUID, request cap, expiry and reviewer.
+  No additional probe, retry or schedule. Missing controls stop preparation.
+- Stop on any anomaly including access loss, throttle, empty response,
+  unexpected paging, omissions, cache uncertainty, boundary or unit drift,
+  or disagreement with controls. Follow [recovery](durable_operation_recovery.md#j06t-trial-stop).
+- Record only reviewed non-identifying conclusions. Review the one-day
+  anomaly separately. Trial consent cannot approve the save policy, enable
+  production history, authorize activation or begin retirement.

@@ -210,3 +210,18 @@ No existing command becomes a live request or a completion decision. Review
 requires the current authorized offline target in the rehearsal phase, an
 exact source and window, and a separate synthetic approval. A future trial
 needs its own command and explicit authorization.
+
+## J06T isolated command
+
+The internal synthetic TrialCommand retains jefit_trial_read with an
+explicit profile, connection, actor, request UUID, credential version,
+protocol version, expiry, rate, three-attempt cap, zone and dates. The
+immutable registry supplies account identity. Require pre-fence phase.
+No nested invocation, ordinary profile-job retry, HTTP, CLI, scheduler,
+message or generic dispatch. Existing offline operations stay offline.
+
+A committed outcome can be inspected by replay through the original
+authorized target and inactive source, without reusing any network grant.
+A changed target conflicts. An interrupted sequence cannot resume. Only
+a separately approved fresh UUID could run a new experiment, subject to
+all outstanding account blocks. See [recovery](durable_operation_recovery.md#j06t-trial-stop).
