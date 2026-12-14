@@ -50,7 +50,7 @@ def test_reject_ambiguous_or_non_midnight_and_no_outage_fallback():
 
     for instant, zone in [
         (SWITCH.boundary, "UTC"),
-        (datetime(2026, 11, 1, 4, tzinfo=timezone.utc), "America/Havana"),
+        (datetime(2020, 11, 1, 4, tzinfo=timezone.utc), "America/Havana"),
         (datetime(2026, 1, 1), "UTC"),
     ]:
         with pytest.raises(ValueError):

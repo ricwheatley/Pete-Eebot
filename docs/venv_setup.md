@@ -15,10 +15,10 @@ These steps provision the native Python virtual environment used by the Ubuntu p
   sudo apt install -y python3-venv
   ```
 * **Git and build tooling.** Psycopg wheels bundle libpq, so no extra headers are required, but `git` is needed to clone the repo: `sudo apt install -y git`.
-* **uv 0.12.5 in a separate tool environment.** Keeping uv outside the application venv lets an exact sync safely remove packages that are not in the application lock:
+* **uv 0.13.4 in a separate tool environment.** Keeping uv outside the application venv lets an exact sync safely remove packages that are not in the application lock:
   ```bash
   python3 -m venv /opt/myapp/shared/uv-tool
-  /opt/myapp/shared/uv-tool/bin/python -m pip install uv==0.12.5
+  /opt/myapp/shared/uv-tool/bin/python -m pip install uv==0.13.4
   /opt/myapp/shared/uv-tool/bin/uv --version
   ```
 

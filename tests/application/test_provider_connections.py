@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import dropbox
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from pete_e.application.provider_connections import ProviderConnectionService
@@ -191,7 +192,7 @@ def test_cli_binding_requires_explicit_profile_and_timezone_and_hides_candidate_
     runner = CliRunner()
     result = runner.invoke(app, ["bind-configured", "withings"])
     assert result.exit_code == 2
-    assert "profile-id" in result.output
+    assert "profile-id" in unstyle(result.output)
     assert runner.invoke(app, ["--help"]).exit_code == 0
     # Candidate parsing errors must not echo secret data or the JSON document.
     candidate = tmp_path / "candidate.json"
