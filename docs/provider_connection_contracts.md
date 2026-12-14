@@ -346,3 +346,15 @@ grant, verify the new version and obtain fresh decisions. Never fall back
 to an older version. A failed write can leave a disconnected reservation
 or orphan directory. Quarantine it and reconcile against the metadata
 without printing secrets. No automatic reconnect or credential deletion.
+
+## J06B independent attestation
+
+The [owner console](jefit_read_operator.md) now supplies the J06A verifier.
+The root-controlled attestation binds exact PAT fingerprint, independent
+canonical account, read-only issuance, Elite and explicit expiry to a fresh
+version. This is local human evidence and can go stale. Fail closed on
+missing, expired, wrong-owner or unsafe proof. Protect the proof directory
+from the service user, restrict the credential root and disable core dumps.
+The verifier rechecks the token on replay, capture, projection and at the
+transport boundary. Disconnect permanently stops the grant. Upstream
+revocation and removal of independent proof are separate custody steps.

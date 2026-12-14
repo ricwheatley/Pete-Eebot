@@ -2531,6 +2531,14 @@ class PostgresDal(PlanRepository):
             )
             return [dict(row) for row in cur.fetchall()]
 
+    def approved_jefit_history(self, window):
+        from pete_e.infrastructure.jefit_operations import STORE, verify_token
+        from pete_e.infrastructure.jefit_readiness import JefitReadiness
+
+        return JefitReadiness(
+            self.pool, STORE, verify=verify_token, transport=None
+        ).history(window)
+
     def get_workout_switch(self, profile_id):
         from pete_e.infrastructure.workout_switch import load_switch
 

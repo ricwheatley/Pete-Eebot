@@ -17,8 +17,9 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J06T | [Trial preparation](J06T.md) · complete offline |
 | J06L | [Operator trial runner](J06L.md) · complete, operator agreed and admission closed |
 | J06A | [Production integration readiness](J06A.md) · complete offline |
+| J06B | [Production integration](J06B.md) · complete offline |
 
-Next is an offline review. Preserve the isolated trial ledger. No further admission.
+Next is a separate shadow-read decision. Preserve the closed trial ledger.
 J07 is blocked pending verified
 cutover and a reviewed rollback window. No production activation.
 

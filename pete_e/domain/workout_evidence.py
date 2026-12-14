@@ -82,7 +82,7 @@ class HistoryWindow:
 
 @dataclass(frozen=True)
 class HistoryProof:
-    """Independent attestation for a complete window. Only tests can supply one."""
+    """Independent attestation for one exact, complete window."""
 
     window: HistoryWindow
     connection_id: UUID

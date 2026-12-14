@@ -489,3 +489,15 @@ fixture. Exercise the 46 to 47 upgrade, staged identity, shadow and fenced
 captures, replay, quotas, uncertain sends, review expiry limits, correction,
 absence, revocation, rotation and rollback. Retain the populated J06 restore
 and the original trial isolation checks. Never run the operator trial as a test.
+
+## J06B production boundary
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_console.py` for
+synthetic proof files, MFA, staged versus authorized actions and transport
+denial. Under the disposable database guard run
+`python -m pytest -q -m integration --run-postgres tests/integration/test_jefit*.py tests/integration/test_workout_switch.py`.
+Cover the populated upgrade, inert prior grants, exact dates, concurrent
+total limits, intercepted exchange, shadow exclusion, checked owner review,
+closed-day projection, revocation and unresolved attempts. The installed
+artifact must include both console modules and revision 48. Never invoke
+the live console, privileged helper or trial as a test.

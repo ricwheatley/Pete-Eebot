@@ -49,6 +49,18 @@ class TrialLedger:
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 4606))",
                 (binding.account_id,),
             )
+            if target.operation == "jefit_capture":
+                allowed = conn.execute(
+                    """SELECT l.request_cap > (
+                    SELECT count(*) FROM jefit_trial_attempts a
+                    JOIN profile_command_targets t ON t.id=a.target_id
+                    WHERE a.connection_id=%s AND t.operation='jefit_capture'
+                    AND t.parameters->>'grant'=l.grant_id::text)
+                    FROM jefit_read_limits l WHERE l.grant_id=%s""",
+                    (binding.id, target.parameters["grant"]),
+                ).fetchone()
+                if not allowed or not allowed[0]:
+                    return False
             limit = target.parameters["per_minute"]
             blocked, recent, prior_limit = conn.execute(
                 """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()),

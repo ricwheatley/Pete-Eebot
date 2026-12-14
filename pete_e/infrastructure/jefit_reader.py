@@ -247,7 +247,7 @@ class OfflineSessionsReader:
 
 
 class SessionsReader(OfflineSessionsReader):
-    """Operator-observed envelope. Only injected doubles can run today."""
+    """Operator-observed envelope. Default transport remains disabled."""
 
     observed = True
 

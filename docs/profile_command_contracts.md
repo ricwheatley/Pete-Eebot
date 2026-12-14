@@ -252,3 +252,19 @@ The account budget spans token rotations on the same ledger. Reserve pool
 capacity for the command, lease and independent ledger transaction. External
 clients and the isolated trial database cannot automatically share this
 budget. Exclude competing readers or coordinate them before any activation.
+
+## J06B owner commands
+
+The private console binds a live authenticated owner, including configured
+MFA, to the J06A service. Stage, authorize, capture and review are distinct
+operations. An approved read decision is restricted to the issuing owner,
+one generation, inclusive closed dates, absolute expiry, maximum age,
+rolling account rate and cumulative request count. Only a new reservation
+spends the cap. Competing commands serialize through the shared account
+lock. There is no extra fetch for verification or reporting. Neither a
+trial grant nor a legacy read grant without limits is sufficient.
+
+The dedicated capture rechecks its immutable target, phase, bounds, source,
+grant, proof and committed pending ordinal before one fixed TLS request.
+No generic retry, message, schedule or cutover route is registered. Stop and
+status remain available after proof loss. See the [runbook](jefit_read_operator.md).

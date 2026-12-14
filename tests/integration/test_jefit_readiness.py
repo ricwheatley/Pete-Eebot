@@ -84,8 +84,19 @@ class Setup:
             conn.execute(
                 """INSERT INTO jefit_read_grants
                (id,version,connection_id,profile_id,approved_by,expires_at,per_minute,max_days,fresh_seconds)
-               VALUES(%s,%s,%s,%s,'synthetic',clock_timestamp()+interval '1 hour',10,2,600)""",
-                (self.grant, self.proof.version, self.source.id, self.run.a),
+               VALUES(%s,%s,%s,%s,%s,clock_timestamp()+interval '1 hour',10,2,600)""",
+                (
+                    self.grant,
+                    self.proof.version,
+                    self.source.id,
+                    self.run.a,
+                    str(self.owner.user.id),
+                ),
+            )
+
+            conn.execute(
+                "INSERT INTO jefit_read_limits VALUES (%s,%s,%s,10)",
+                (self.grant, DAY - timedelta(days=1), DAY),
             )
 
     def switch(self):
@@ -326,8 +337,8 @@ def test_retains_trial_ledger_without_creating_grants(runtime):
     upgrade_database(runtime.dsn)
     assert snapshot() == before
     with runtime.pool.connection() as conn:
-        assert not conn.execute("SELECT FROM jefit_read_grants").fetchone()
-        assert not conn.execute("SELECT FROM jefit_cutover_decisions").fetchone()
+        assert not conn.execute("SELECT 1 FROM jefit_read_grants").fetchone()
+        assert not conn.execute("SELECT 1 FROM jefit_cutover_decisions").fetchone()
 
 
 def test_proof_loss_while_reserving(ready, monkeypatch):
@@ -348,7 +359,7 @@ def test_proof_loss_while_reserving(ready, monkeypatch):
         assert conn.execute("SELECT count(*) FROM jefit_trial_attempts").fetchone() == (
             1,
         )
-        assert not conn.execute("SELECT FROM jefit_trial_results").fetchone()
+        assert not conn.execute("SELECT 1 FROM jefit_trial_results").fetchone()
 
 
 def test_generic_job_replay_and_tampered_envelope(ready):

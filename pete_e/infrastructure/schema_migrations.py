@@ -52,6 +52,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261216_j06_fence",
     "20261217_j06t_trial",
     "20261218_j06a_readiness",
+    "20261219_j06b_limits",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -730,6 +731,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             (to_regclass('public.jefit_cutover_decisions'), 'retain_jefit_cutover_decisions'),
             (to_regclass('public.jefit_save_reviews'), 'retain_jefit_save_reviews'),
             (to_regclass('public.jefit_review_stops'), 'retain_jefit_review_stops'))""",
+    ),
+    SchemaProbe(
+        "20261219_j06b_limits",
+        "JEFIT immutable read limits and reservation guard",
+        """SELECT count(*) = 2 FROM pg_trigger WHERE tgenabled = 'O'
+          AND (tgrelid, tgname) IN (
+            (to_regclass('public.jefit_read_limits'), 'retain_jefit_limits'),
+            (to_regclass('public.jefit_trial_attempts'), 'jefit_limits_bound'))""",
     ),
 )
 

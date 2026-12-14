@@ -1,7 +1,7 @@
-"""J06A ports. No production issuer, activation writer or registered transport."""
+"""Leased capture and owner review shared by isolated tests and J06B."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 import re
 from uuid import UUID, NAMESPACE_URL, uuid5
@@ -190,17 +190,26 @@ class JefitReadiness:
             self.commands.authorize_jefit(cur, target, source)
             fence = load_switch(cur, source.profile_id)
             grant = cur.execute(
-                """SELECT g.*, d.approved_at AS switched FROM jefit_read_grants g
+                """SELECT g.*, l.first_day, l.last_day, d.approved_at AS switched FROM jefit_read_grants g
+               JOIN jefit_read_limits l ON l.grant_id=g.id
+               JOIN auth_users u ON u.id::text=g.approved_by AND u.is_active
+               JOIN auth_user_roles r ON r.user_id=u.id AND r.role_name='owner'
                JOIN user_profiles p ON p.id=g.profile_id
                LEFT JOIN jefit_cutover_decisions d ON d.grant_id=g.id
                WHERE g.id=%s AND g.connection_id=%s AND p.timezone=%s
                  AND clock_timestamp() BETWEEN g.approved_at AND g.expires_at
                  AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)
                  AND g.version=(SELECT version FROM jefit_credentials WHERE connection_id=g.connection_id
-                                ORDER BY sequence DESC LIMIT 1)""",
+                                ORDER BY sequence DESC LIMIT 1) FOR SHARE OF u,r""",
                 (target.parameters["grant"], source.id, source.timezone_name),
             ).fetchone()
         require(grant and target.parameters["per_minute"] == grant["per_minute"])
+        require(
+            grant["first_day"]
+            <= date.fromisoformat(target.parameters["start"])
+            <= date.fromisoformat(target.parameters["end"])
+            <= grant["last_day"]
+        )
         if fence:
             require(
                 not fence.rolled_back
@@ -265,10 +274,11 @@ class JefitReadiness:
             )
             with self.registry.lease(source) as conn:
                 grant, creds = self._gate(conn, target, source)
+                require(self._owner(conn, principal) == grant["approved_by"])
                 require((end - start).days < grant["max_days"])
                 require(
                     not conn.execute(
-                        """SELECT FROM jefit_trial_attempts a LEFT JOIN jefit_imports i USING(target_id)
+                        """SELECT 1 FROM jefit_trial_attempts a LEFT JOIN jefit_imports i USING(target_id)
                     WHERE a.target_id=%s AND i.target_id IS NULL""",
                         (target.id,),
                     ).fetchone()
@@ -314,7 +324,7 @@ class JefitReadiness:
             )
             require(
                 not cur.execute(
-                    """SELECT FROM jefit_trial_attempts a
+                    """SELECT 1 FROM jefit_trial_attempts a
                  LEFT JOIN jefit_trial_results r USING(target_id,ordinal)
                  JOIN profile_command_targets t ON t.id=a.target_id
                  LEFT JOIN jefit_imports i ON i.target_id=a.target_id

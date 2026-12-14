@@ -1259,8 +1259,8 @@ is historical. No further reads are authorized.
 
 ## J06A readiness checklist
 
-No host action is due. The service is deliberately absent from normal
-composition. Before proposing enablement, complete these reviews separately.
+No host action is due. J06B adds a [private owner console](jefit_read_operator.md) and a
+local approved-history reader. No live grant or cutover has been issued. Before proposing enablement, complete these reviews separately.
 
 1. **Production reads.** Review the exact build, backup restoration,
    revision 47 upgrade, least-privilege service and database roles, protected

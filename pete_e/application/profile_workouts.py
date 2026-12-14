@@ -1,9 +1,9 @@
 """Local history for a profile already resolved by the caller's authority boundary."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from pete_e.domain.workout_switch import switch_for
-from pete_e.domain.command_target import current_target
+from pete_e.domain.command_target import current_target, date_in_zone
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.workout_evidence import HistoryWindow, ObservedHistory
 
@@ -87,6 +87,28 @@ class ProfileWorkoutReader:
         if self.approved_history is not None:
             try:
                 return self.selected_history(self.approved_history(scope))[0]
+            except Exception:
+                return ObservedHistory(scope)
+        loader = getattr(type(self.dal), "approved_jefit_history", None)
+        if callable(loader):
+            try:
+                switch = self.switch()
+                if switch and not switch.rolled_back:
+                    target = current_target()
+                    today = date_in_zone(scope.timezone)
+                    if target:
+                        today = min(today, target.local_date)
+                    start = max(scope.start, switch.first_day)
+                    cutoff = min(scope.cutoff, today - timedelta(days=1))
+                    if start <= cutoff:
+                        closed = HistoryWindow(
+                            scope.profile_id, scope.timezone, start, cutoff
+                        )
+                        history = loader(self.dal, closed)
+                        if history.evidence and history.window == closed:
+                            return ProfileWorkoutReader(
+                                self.dal, self.profile, start, cutoff
+                            ).selected_history(history)[0]
             except Exception:
                 return ObservedHistory(scope)
         return ObservedHistory(scope)

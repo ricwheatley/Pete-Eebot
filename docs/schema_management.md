@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261218_j06a_readiness` (revision 47). This transactional
+The current head is `20261219_j06b_limits` (revision 48). The transactional
+migration adds an empty immutable limit table, a capture reservation guard
+and probes for both triggers. No grants or limits are inferred. Prior grants
+without limits cannot capture or project history. Keep all 47 prior checksums
+and every reservation. Restore and run the authoritative upgrade and probes
+in isolation first. No live migration or trial upgrade is authorized.
+
+Revision 47 is `20261218_j06a_readiness`. This transactional
 migration adds six empty tables for credential metadata, read decisions,
 cutover decisions, owner reviews and stops. Eight trigger checks cover
 retention, digest binding and disconnect. The existing trial reservation

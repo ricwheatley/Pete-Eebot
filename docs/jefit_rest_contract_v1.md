@@ -371,3 +371,16 @@ pagination inference, write method or network default. The test transport
 receives a validated prepared request. A future production adapter must
 retain the single-hop TLS, size, timeout and redaction controls and pass
 separate review. No activation is implicit in a successful local test.
+
+## J06B authorized transport
+
+The private production command can now compose the existing single-hop
+exchange under the J06A lease and revision 48 reservation. Generic
+protected_get remains closed. Validate the exact retained Unix-second URL,
+read-only account proof and unexpired pending slot. Bound the streaming
+deadline by remaining grant time and 20 seconds. Socket timeout and
+response-size limits remain. No retries. On lost response preserve the
+unresolved reservation. A 429 records the full numeric delay independently.
+Unparseable delay blocks indefinitely. One-use trial controls are unchanged.
+There is no new provider observation, completeness promise or numeric
+provider quota. No deployment or read authorization follows from this code.

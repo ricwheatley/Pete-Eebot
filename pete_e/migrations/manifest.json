@@ -283,6 +283,12 @@
       "filename": "20261218_j06a_readiness.sql",
       "sha256": "0bbb31b163e4d9429a64fcc8fe109ed43c80013ad732e8f5b08cf17999265126",
       "transactional": true
+    },
+    {
+      "revision": "20261219_j06b_limits",
+      "filename": "20261219_j06b_limits.sql",
+      "sha256": "2f3d83bc612bd0cb1543d95fad491f1717ef5ced73da700d99f39decf7a3a053",
+      "transactional": true
     }
   ]
 }

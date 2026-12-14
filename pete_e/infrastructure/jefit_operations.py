@@ -1,0 +1,232 @@
+"""Owner operations for the read-only integration. No switch or scheduler writer."""
+
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import stat
+import time
+from uuid import UUID, uuid4
+
+from pete_e.domain.command_target import current_target, date_in_zone
+from pete_e.domain.jefit_import import bounds
+from pete_e.domain.workout_evidence import HistoryWindow
+from pete_e.infrastructure import jefit_https
+from pete_e.infrastructure.jefit_readiness import (
+    JefitReadiness,
+    TokenProof,
+    VerifiedCredentials,
+    require,
+)
+
+PROOFS = Path("/etc/pete-e/jefit-proofs")
+STORE = Path("/var/lib/pete-e/jefit")
+
+
+def proof_path(pat):
+    # The external attestor and runtime independently identify the same PAT.
+    return PROOFS / (sha256(pat.encode()).hexdigest() + ".json")
+
+
+def _trusted(metadata):
+    require(metadata.st_uid == 0 and not metadata.st_mode & 0o027)
+
+
+def verify_token(pat):
+    for directory in (PROOFS.parent, PROOFS):
+        info = directory.lstat()
+        _trusted(info)
+        require(stat.S_ISDIR(info.st_mode))
+    fd = os.open(proof_path(pat), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(fd)
+        _trusted(info)
+        require(stat.S_ISREG(info.st_mode) and info.st_size <= 2048)
+        record = json.load(handle)
+    return TokenProof(
+        UUID(record["version"]),
+        record["account_id"],
+        record["scope"],
+        record["elite"],
+        datetime.fromisoformat(record["expires_at"]),
+    )
+
+
+@dataclass(frozen=True)
+class ReadDecision:
+    profile_id: int
+    connection_id: UUID
+    version: UUID
+    zone: str
+    first: date
+    last: date
+    cap: int
+    per_minute: int
+    fresh_seconds: int
+    expires_at: datetime
+
+
+class JefitOperations(JefitReadiness):
+    def __init__(self, pool):
+        # Only this dedicated command can dispatch. Local projections never get a transport.
+        super().__init__(pool, STORE, verify=verify_token, transport=self._exchange)
+
+    def authorize_reads(self, principal, decision: ReadDecision):
+        require(current_target() is None)
+        d = decision
+        lower, _ = bounds(d.first, d.last, d.zone)
+        require(
+            lower >= 0
+            and d.last < date_in_zone(d.zone)
+            and all(
+                type(n) is int and n > 0 for n in (d.cap, d.per_minute, d.fresh_seconds)
+            )
+        )
+        source = self.registry.select(
+            "jefit", profile_id=d.profile_id, connection_id=d.connection_id
+        )
+        require(source.timezone_name == d.zone and not source.connected)
+        grant = uuid4()
+        with self.registry.lease(source, require_connected=False) as conn:
+            owner = self._owner(conn, principal)
+            require(
+                conn.execute(
+                    """SELECT 1 FROM provider_connections c JOIN user_profiles p ON p.id=c.profile_id
+                WHERE c.id=%s AND NOT c.connected AND p.timezone=%s
+                AND NOT EXISTS (SELECT FROM workout_source_rollbacks WHERE profile_id=p.id)
+                AND %s::uuid=(SELECT version FROM jefit_credentials WHERE connection_id=c.id
+                             ORDER BY sequence DESC LIMIT 1)""",
+                    (source.id, d.zone, d.version),
+                ).fetchone()
+            )
+            creds = VerifiedCredentials(
+                self.root, self.verify, source.account_id, d.version
+            )
+            pat = creds.read(source)["pat"]
+            proof = self.verify(pat)
+            require(
+                proof.version == d.version
+                and datetime.now(timezone.utc) < d.expires_at <= proof.expires_at
+            )
+            conn.execute(
+                """INSERT INTO jefit_read_grants
+                (id,version,connection_id,profile_id,approved_by,expires_at,per_minute,max_days,fresh_seconds)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (
+                    grant,
+                    d.version,
+                    source.id,
+                    d.profile_id,
+                    owner,
+                    d.expires_at,
+                    d.per_minute,
+                    (d.last - d.first).days + 1,
+                    d.fresh_seconds,
+                ),
+            )
+            conn.execute(
+                "INSERT INTO jefit_read_limits(grant_id,first_day,last_day,request_cap) VALUES (%s,%s,%s,%s)",
+                (grant, d.first, d.last, d.cap),
+            )
+            conn.execute(
+                "UPDATE provider_connections SET connected=true WHERE id=%s",
+                (source.id,),
+            )
+        return grant
+
+    def status(self, principal, profile_id, connection_id):
+        """Show ledger state even after credential loss. No authority to send."""
+        require(current_target() is None)
+        source = self.registry.select(
+            "jefit", profile_id=profile_id, connection_id=connection_id
+        )
+        with self.registry.lease(
+            source, require_connected=False, execution=False
+        ) as conn:
+            self._owner(conn, principal)
+            return conn.execute(
+                """SELECT count(*),
+              count(*) FILTER (WHERE r.target_id IS NULL),
+              count(*) FILTER (WHERE i.target_id IS NULL AND t.operation='jefit_capture'),
+              coalesce(bool_or(r.blocked_until>clock_timestamp()),false)
+              FROM jefit_trial_attempts a
+              JOIN profile_command_targets t ON t.id=a.target_id
+              LEFT JOIN jefit_trial_results r USING(target_id,ordinal)
+              LEFT JOIN jefit_imports i ON i.target_id=a.target_id
+              WHERE a.connection_id=%s""",
+                (source.id,),
+            ).fetchone()
+
+    def stop(self, principal, profile_id, connection_id):
+        require(current_target() is None)
+        source = self.registry.select(
+            "jefit", profile_id=profile_id, connection_id=connection_id
+        )
+        with self.registry.lease(
+            source, require_connected=False, execution=False
+        ) as conn:
+            self._owner(conn, principal)
+            conn.execute(
+                "UPDATE provider_connections SET connected=false WHERE id=%s",
+                (source.id,),
+            )
+
+    def _exchange(self, request, *, allow_redirects):
+        target = current_target()
+        require(target and target.operation == "jefit_capture")
+        path = jefit_https._validate_request(request, allow_redirects)
+        start, end = (
+            date.fromisoformat(target.parameters[k]) for k in ("start", "end")
+        )
+        lo, hi = bounds(start, end, target.timezone_name)
+        require(path == f"/api/v2/user/sessions?startDate={int(lo)}&endDate={int(hi)}")
+        with self.pool.connection() as conn:
+            started = time.monotonic()
+            pending = conn.execute(
+                """SELECT extract(epoch FROM g.expires_at-clock_timestamp()),g.version,c.account_id
+                FROM jefit_trial_attempts a JOIN jefit_read_grants g ON g.connection_id=a.connection_id
+                JOIN jefit_read_limits l ON l.grant_id=g.id
+                JOIN provider_connections c ON c.id=g.connection_id AND c.connected
+                JOIN profile_command_targets t ON t.id=a.target_id AND t.operation='jefit_capture'
+                  AND t.parameters->>'grant'=g.id::text
+                WHERE a.target_id=%s AND a.ordinal=1 AND a.connection_id=%s AND g.id=%s
+                  AND NOT EXISTS (SELECT FROM jefit_trial_results WHERE target_id=a.target_id)
+                  AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)""",
+                (target.id, target.connections["jefit"], target.parameters["grant"]),
+            ).fetchone()
+        require(pending and pending[0] > 0)
+        header = request.headers["Authorization"]
+        require(header.startswith("Bearer "))
+        proof = VerifiedCredentials(self.root, self.verify, pending[2], pending[1])
+        proof.attest(header[7:])
+        deadline = started + min(20, float(pending[0]))
+        require(time.monotonic() < deadline)
+        return jefit_https._exchange(path, request.headers, deadline)
+
+    def inspect_capture(self, principal, capture):
+        """Private owner display. Approval re-reads this revision under the source lease."""
+        require(current_target() is None)
+        with self.commands.execution(str(capture)) as (target, _):
+            require(target.operation == "jefit_capture")
+            source = self.registry.select("jefit", profile_id=target.profile_id)
+            with self.registry.lease(source) as conn:
+                self._owner(conn, principal)
+                row = conn.execute(
+                    """SELECT digest,coverage,omissions,observed_at FROM jefit_imports
+                    WHERE target_id=%s AND connection_id=%s""",
+                    (capture, source.id),
+                ).fetchone()
+                require(row)
+                trees = conn.execute(
+                    "SELECT facts,omissions FROM jefit_sessions WHERE target_id=%s ORDER BY ordinal",
+                    (capture,),
+                ).fetchall()
+                window = HistoryWindow(
+                    source.profile_id,
+                    source.timezone_name,
+                    date.fromisoformat(target.parameters["start"]),
+                    date.fromisoformat(target.parameters["end"]),
+                )
+                return source, window, row, trees

@@ -259,3 +259,21 @@ individual pounds to kg once. Keep absent metrics unknown and never substitute
 session aggregates. Stale, unsupported, empty or incomplete evidence cannot
 prove zero activity. Projection is opt-in for authorized profile readers only.
 Normal reports, coaching, prescriptions and messages remain unchanged.
+
+## J06B owner review and report window
+
+The private console displays restricted normalized evidence. Require a
+matching digest, full saved pair set and explicit policy 1 confirmations.
+Withdrawals append stops. A correction needs a new capture and review.
+Do not autoapprove shortened saves, lower missing-session safeguards or
+substitute totals. An unresolved reservation or missing import suppresses
+previous eligibility even after restart.
+
+PostgresDal supplies only a local reader. For the authorized profile, use
+the later of requested start and switch day through the earlier of requested
+cutoff and yesterday in the source zone. A retained command cannot advance
+past its own previous local day. Only an exact latest reviewed match for
+this closed portion can appear, with its own dates. Never label today as
+complete. Keep the original requested window unavailable if proof fails.
+Other ranges do not inherit approval. Wger history stays strictly before
+the boundary. Do not blend sources, change training targets or infer rest.

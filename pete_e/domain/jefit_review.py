@@ -1,4 +1,4 @@
-"""Independent local review of one exact capture. No runtime approval issuer."""
+"""Independent local review of one exact capture under owner policy."""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone

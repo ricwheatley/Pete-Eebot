@@ -140,3 +140,18 @@ any restart. A stale restore cannot authorize a send. If rollback is
 separately approved, append the rollback under the exclusive barrier.
 Withhold JEFIT history and keep Wger execution and programming fenced.
 Never delete a fence, downgrade in place or reactivate an earlier token.
+
+## J06B owner operations
+
+Use the private [status action](jefit_read_operator.md#single-actions)
+under owner authority. Freeze on uncertain reads, unaccounted imports,
+stale restores, conflicting proof, credential compromise or operator loss.
+Preserve target, reservations, deadlines, immutable grant limits, approvals
+and withdrawals. Status is diagnostic only. Never manufacture a completion,
+erase a slot, or bypass backoff with a fresh credential or request UUID.
+Stop under lease and revoke the upstream token and independent proof.
+Preserve restricted evidence for investigation. For an interrupted stage
+check the disconnected identity and protected version directory privately.
+Reconcile post-backup activity before admitting work. Disconnect remains
+separate from source rollback. Maintain the J06 drain, uncertain-create
+and no-resumption barriers. No in-place downgrade.
