@@ -15,8 +15,10 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J06 | [Source switch and populated recovery](J06.md) · complete offline on delivery/J06-continuation |
 | J06V | [Operator verification follow-up](J06V.md) · complete offline |
 | J06T | [Trial preparation](J06T.md) · complete offline |
+| J06L | [Operator trial runner](J06L.md) · complete offline, live trial pending |
 
-Next independently review controlled trial readiness. No trial authorized. J07 is blocked pending verified
+Next agree eligible dates and follow the [operator runbook](../jefit_trial_operator.md).
+J07 is blocked pending verified
 cutover and a reviewed rollback window. No production activation.
 
 Add one linked `<ID>.md` here and in the register at closeout. Append dated

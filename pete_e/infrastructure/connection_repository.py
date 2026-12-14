@@ -5,7 +5,13 @@ from contextlib import contextmanager
 from psycopg.rows import dict_row
 
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
-from pete_e.infrastructure.postgres_dal import get_pool
+
+
+def get_pool():
+    # Explicit trial pools must never load production settings.
+    from pete_e.infrastructure.postgres_dal import get_pool as default_pool
+
+    return default_pool()
 
 
 class PostgresConnectionRepository:

@@ -472,3 +472,10 @@ Exercise the populated 45 upgrade, authority and revocation, concurrency,
 replay, failed responses, pending reservations, blocked deadlines and
 independent comparisons. Include the complete J06 and J06V lanes. No live
 credential, network transport or real control sample is permitted.
+
+## J06L operator runner
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_operator.py tests/infrastructure/test_jefit_verification.py`
+and, under the disposable guard, `python -m pytest -q -m integration --run-postgres tests/integration/test_jefit_operator_integration.py`.
+Synthetic inputs and a patched HTTPSConnection exercise the console down
+to the wire boundary. Never invoke a real trial in test lanes.

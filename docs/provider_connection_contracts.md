@@ -317,3 +317,14 @@ drift or missing proof. No probe is permitted to bootstrap this proof.
 There is no installed issuer, real attestation source, live credential
 provisioner or provider connection. Require independent review of these
 dependencies and a separate operator decision before any real trial.
+
+## J06L one-process grant
+
+The [isolated console](jefit_trial_operator.md) accepts prior operator
+evidence and a current explicit attestation of the supplied token's
+read-only issuance. It binds one in-memory credential version to the
+independently entered owner and fresh inactive reservation. No token
+file, environment fallback, scope inference from GET or remote probe.
+The operator must be able to corroborate the exact token independently.
+Process exit ends the grant. A local stop marker prevents later sends.
+It does not revoke a PAT at JEFIT. No normal provider is activated.

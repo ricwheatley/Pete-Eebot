@@ -113,3 +113,11 @@ and follow incident handling, including separately authorized revocation.
 No trial changes a source phase. Preserve both J06 drain barriers, pending
 operations, Wger reservations, history and rollback markers. Keep workers
 and outbound traffic off during isolated restore. No downgrade or replay.
+
+## J06L isolated host recovery
+
+Follow the [stop procedure](jefit_trial_operator.md#stop-and-recover)
+and J06T reservation rules. The consumed marker and dedicated PostgreSQL
+container, data volume and protected directory are one recovery unit.
+A hard alarm or lost SSH connection can leave no receipt. Do not infer
+that no request was sent. No production rollback or source change.

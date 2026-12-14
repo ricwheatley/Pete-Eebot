@@ -329,3 +329,22 @@ No legacy probe, reader, sync operation or CLI can invoke it as a live read.
   budget across clients. No numeric provider limit has been established.
   All prospective clients including probes must coordinate before any live
   use. External clients must be quiesced or accounted for separately.
+
+## J06L conditional operator invocation
+
+The [operator runner](jefit_trial_operator.md) implements the J06T proposal.
+It supersedes the earlier absence of a live adapter for this single
+invocation. Existing protected_get still refuses before connection.
+Only the separately composed [operator session](../pete_e/infrastructure/jefit_operator.py)
+uses the fixed TLS exchange after checking the exact target, actor, PAT,
+URL, ordinal, expiry, revocation and committed pending reservation. An
+active Linux real-time alarm bounds the standalone process to 60 seconds
+after approval and each exchange to at most 20 seconds, including DNS.
+A hard stop leaves a charged pending reservation. No retry.
+
+The operator confirms the provider-side scope for the exact supplied PAT,
+owner, Elite and available budget independently. This is a local attestation,
+not a new provider introspection endpoint. Counts for each day are multisets
+of log and set counts per workout checked again on the union. No raw values
+are retained. Successful agreement cannot prove complete days or resolve
+all one-day anomalies. No live results were collected during implementation.

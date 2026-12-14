@@ -3,9 +3,10 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**J06T completes offline trial preparation. Live trials, activation and J07 remain blocked.**
-Next independently review trial readiness, including missing live proof,
-transport, controls and separate operator authorization. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
+**J06L implementation is complete. The live trial has not run.**
+The operator authorized one [controlled trial](jefit_trial_operator.md)
+on the Pete host after date agreement and secure PAT provisioning.
+Activation and J07 remain blocked. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
 for operator observations superseding the original evidence baseline.
 
 [J01 v1](jefit_rest_contract_v1.md) closes offline
@@ -43,6 +44,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J06 | Prepare and verify the source switch | J05 | complete offline including recovery | [J06](jefit_handoffs/J06.md) |
 | J06V | Implement operator verification follow-up | J06 and independent review | complete offline | [J06V](jefit_handoffs/J06V.md) |
 | J06T | Prepare isolated trial controls | J06V and preparation decision | complete offline | [J06T](jefit_handoffs/J06T.md) |
+| J06L | Isolated operator trial runner | J06T and conditional operator authorization | complete offline, trial pending | [J06L](jefit_handoffs/J06L.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -247,6 +249,15 @@ expiry, revocation, quota races, backoff, restart, replay, uncertain sends
 and in-memory agreement. Prove clean and retained upgrades and regression
 lanes. No production issuance, live provider access or admission to history.
 Return for a separate trial decision under the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
+
+### J06L — Isolated operator trial runner
+
+Prepare a standalone Pete-host console for the J06T command. Preserve all
+offline gates. Use an isolated installation and trial database, the existing
+revision 46 ledger, a private one-use grant, fixed GET transport, absolute
+deadlines and independent count comparisons. Verify with synthetic inputs,
+mocked HTTPS and disposable PostgreSQL. Keep the actual trial pending the
+[operator steps](jefit_trial_operator.md). No activation or J07.
 
 ### J07 — Retire obsolete paths and verify regressions
 

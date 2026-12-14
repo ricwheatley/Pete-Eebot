@@ -1250,3 +1250,10 @@ on the [protocol](jefit_rest_contract_v1.md#j06t-offline-trial-protocol).
 - Record only reviewed non-identifying conclusions. Review the one-day
   anomaly separately. Trial consent cannot approve the save policy, enable
   production history, authorize activation or begin retirement.
+
+## J06L standalone operator trial
+
+The [runbook](jefit_trial_operator.md) supersedes J06T's lack of an
+operator console for one conditional read-only trial. No trial has run.
+Use the isolated checkout on the existing Pete host. Agree dates first.
+Never provision through chat, the service environment or a normal binding.

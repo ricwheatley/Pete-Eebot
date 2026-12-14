@@ -225,3 +225,12 @@ authorized target and inactive source, without reusing any network grant.
 A changed target conflicts. An interrupted sequence cannot resume. Only
 a separately approved fresh UUID could run a new experiment, subject to
 all outstanding account blocks. See [recovery](durable_operation_recovery.md#j06t-trial-stop).
+
+## J06L standalone operator entry
+
+The [launcher](jefit_trial_operator.md) supplies the J06T ports only for
+a fresh isolated trial database and local operator. Explicitly select the
+seeded profile by literal slug and matching London zone there. Never use
+the production default or configure a user-selected DSN. The sole live
+invocation consumes its grant before registration. After interruption
+use status, never generic retry or a replacement UUID. No job registration.

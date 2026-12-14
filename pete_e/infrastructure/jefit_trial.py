@@ -1,4 +1,4 @@
-"""Offline trial command. No installed issuer, verifier, dispatch or live transport."""
+"""Isolated trial command. Only the explicit operator console supplies live ports."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -109,7 +109,7 @@ def validated_rows(response, account, lower, upper):
 
 
 class TrialCommand:
-    """Injected ports are synthetic only. All three reads need independent controls."""
+    """All three reads need independent controls. No default transport."""
 
     def __init__(
         self, registry, trial_credentials, *, verify, attest, compare, transport

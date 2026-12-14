@@ -11,7 +11,6 @@ from psycopg.types.json import Jsonb
 from pete_e.application.exceptions import ConflictError, ForbiddenError, NotFoundError
 from pete_e.domain.auth import GLOBAL_COMMAND_SCOPE
 from pete_e.domain.command_target import CommandTarget, date_in_zone, target_scope
-from pete_e.infrastructure.postgres_dal import get_pool
 from pete_e.infrastructure.workout_switch import command_phase
 
 
@@ -98,6 +97,13 @@ def _api_epoch():
         else str(configured or "")
     )
     return sha256(key.encode()).hexdigest() if key else None
+
+
+def get_pool():
+    # Explicit trial pools must never load production settings.
+    from pete_e.infrastructure.postgres_dal import get_pool as default_pool
+
+    return default_pool()
 
 
 class CommandTargetRepository:

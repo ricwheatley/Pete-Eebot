@@ -222,3 +222,13 @@ expiry or purge. Approve retention and incident handling before real use.
 An agreed result says only that three comparisons passed. It never issues
 SaveReview, creates a history revision, advances freshness or establishes
 zero activity. The J06V saved-workout policy remains proposed and inactive.
+
+## J06L operator decision
+
+The operator confirmed the local single-owner saved-workout policy,
+including explicitly saved shortened sessions, independently verified
+corrections, preserved prior trees and review of disappearances.
+This supersedes the earlier pending policy decision only. Every operational
+review, coverage, freshness and unit gate remains. No approval issuer for
+completed history, deletion by absence or coaching change. The one-use
+trial grant authorizes comparison only. No workout data enters Pete.

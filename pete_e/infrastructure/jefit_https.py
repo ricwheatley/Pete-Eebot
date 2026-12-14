@@ -1,4 +1,4 @@
-"""Single-hop JEFIT transport. No production quota authority is installed."""
+"""Single-hop TLS. Existing reader and probe operations remain offline."""
 
 from contextlib import closing
 from dataclasses import dataclass
@@ -22,12 +22,11 @@ class _Reply:
 
 
 def _require_trial_authority():
-    # Never route retained offline commands to the network. A future distinct
-    # trial command must reserve durable account quota here before each send.
+    # Never route retained offline commands to the trial transport.
     raise ConnectionUnavailable("JEFIT trial authority and durable quota unavailable")
 
 
-def protected_get(request, *, allow_redirects=False):
+def _validate_request(request, allow_redirects):
     """No session, proxy, cookies, redirect handling or implicit retries."""
     match = re.fullmatch(
         re.escape(SESSIONS) + r"\?startDate=([0-9]{1,12})&endDate=([0-9]{1,12})",
@@ -42,17 +41,29 @@ def protected_get(request, *, allow_redirects=False):
         or not 0 < int(match[2]) - int(match[1]) <= 367 * 86400
     ):
         raise ConnectionUnavailable("Invalid JEFIT read")
+    return f"/api/v2/user/sessions?startDate={match[1]}&endDate={match[2]}"
+
+
+def protected_get(request, *, allow_redirects=False):
+    path = _validate_request(request, allow_redirects)
     _require_trial_authority()
+    return _exchange(path, request.headers, time.monotonic() + 20)
+
+
+def _exchange(path, authorization, deadline):
     try:
         with closing(HTTPSConnection("www.jefit.com", timeout=5)) as conn:
-            deadline = time.monotonic() + 20
-            conn.request("GET", request.path_url, headers=dict(request.headers))
+            conn.request("GET", path, headers=dict(authorization))
             with conn.getresponse() as response:
                 headers = CaseInsensitiveDict(response.getheaders())
                 if (
                     len(headers) != len(response.getheaders())
                     or headers.get("Content-Encoding", "identity") != "identity"
+                    or not re.fullmatch(
+                        "[0-9]{1,10}", headers.get("Content-Length", "0")
+                    )
                     or int(headers.get("Content-Length", "0")) > MAX_BYTES
+                    or headers.get("Transfer-Encoding", "chunked").lower() != "chunked"
                     or ("Content-Length" in headers and "Transfer-Encoding" in headers)
                 ):
                     raise ValueError
