@@ -86,8 +86,8 @@ def report(repo, profile, workout, *, status="completed", performed=date(2026, 5
     return request
 
 
-def setup(runtime, *, later=False, complete=True):
-    binding = support.source(runtime, runtime.a)
+def setup(runtime, *, later=False, complete=True, binding=None):
+    binding = binding or support.source(runtime, runtime.a)
     uuids = {73: support.CATALOG, 74: uuid4(), 75: uuid4()}
     with runtime.pool.connection() as conn:
         for exercise, identity in uuids.items():

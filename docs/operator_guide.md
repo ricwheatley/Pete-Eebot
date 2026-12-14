@@ -1171,8 +1171,11 @@ and repair instructions do not apply to a fenced profile.
   boundary in UTC and local time. Stop on conflicting calendars or accounts.
 - [ ] Stop new requests, scheduler polling, listeners and retries. Drain
   queued and running jobs, child processes and source leases. Obtain the
-  exclusive installation and profile barriers. An expired heartbeat alone
-  cannot establish a drain.
+  exclusive installation and profile barriers. For both transitions also
+  exclude new registrations and operation lock acquisition. Lock every
+  binding of the selected owner in the same transaction as the inventory
+  and marker. Stop on contention, even with no active jobs. An expired
+  heartbeat alone cannot establish a drain.
 - [ ] Inventory retained targets including unstarted and failed requests,
   application locks, plan receipts, pending deliveries, import attempts,
   revisions, Wger intents, objects and operations. Preserve identities and
@@ -1181,8 +1184,10 @@ and repair instructions do not apply to a fenced profile.
 - [ ] Protect a consistent backup of database, release, manifest and matched
   synthetic credential directory separately. Restore a clone in isolation.
   Compare ledger checksums, profiles, bindings, histories, grants, plans,
-  journals and receipts. Upgrade with the authoritative runner and verify
-  probes. Keep the backup immutable.
+  journals and receipts. Match each protected UUID file to its restored
+  identity and check permissions and contents privately. Stop on missing,
+  unexpected or changed files. Upgrade only the restore with the authoritative
+  runner and verify probes. Keep the backup immutable.
 - [ ] In the disposable fixture only, stage one profile. Check before, at
   and after midnight, wrong owner, overlap and outage. Keep excluded rows
   for review by provider, connection and revision. Leave JEFIT unavailable
@@ -1192,7 +1197,9 @@ and repair instructions do not apply to a fenced profile.
   Verify no strength instructions, new plan, readiness change, Wger sync,
   exported operation or sent message. Verify a sibling remains unchanged.
 - [ ] Drain again, preserve new observations, exercise the one-way rollback
-  and verify both earlier command generations fail. Keep outbound writes
+  and verify both earlier command generations fail. Recheck sibling commands
+  and observations, then run fresh synthetic health and report jobs. Compare
+  the retained state again, allowing only expected additions. Keep outbound writes
   and production schedules off. Record exceptions and retain both snapshots.
 
 **Stop here.** Actual activation requires separate provider verification,

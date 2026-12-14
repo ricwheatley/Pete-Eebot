@@ -80,6 +80,13 @@ receipts and reconcile unknown external effects under the original source
 contract. Never replay, relabel or create substitute requests to bypass a
 phase conflict. Keep Wger source reservations, export mappings and journals.
 
+A job inventory can be empty while an independent source transaction is
+still reading or rotating credentials. The disposable fixture takes the
+[connection locks](provider_connection_contracts.md#j06-offline-fence)
+before checking pending work on both transitions. On any refusal leave the
+phase intact, drain the owner and repeat the complete inventory. Do not
+cancel leases or discard pending rows to force progress.
+
 Rollback is an appended stop marker on the isolated J06 database. It
 disables further synthetic JEFIT imports and preserves the Wger cutoff,
 later observations and all receipts. It does not reconnect or re-enable

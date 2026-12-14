@@ -281,3 +281,10 @@ active legacy slot under lease. No credential or fallback is required for
 the switched health/report graph. JEFIT verification, protected token
 access and inactive unverified bindings are unchanged. See the
 [rehearsal checklist](operator_guide.md#j06-offline-rehearsal-checklist).
+
+For either disposable transition, hold the registration barrier and take
+`FOR NO KEY UPDATE NOWAIT` on all of the owner's source rows until commit.
+This conflicts with ordinary source leases even outside job execution,
+including a permitted Wger history read. A busy row aborts the transaction.
+An independent sibling lease need not drain for this row check. The global
+job, command and pending-work checks still apply. No live setter exists.

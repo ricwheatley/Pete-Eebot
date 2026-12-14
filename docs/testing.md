@@ -438,3 +438,13 @@ Use the guarded PostgreSQL lane above for
 The backup exercise clones only databases created by that test's factory.
 The scheduler is enumerated in process with synthetic dates and providers.
 No cron, external delivery, live identity or production switch is tested.
+
+The populated case seeds revision 44 using the earlier selection policy
+only during setup. It closes the pool before cloning, copies private
+synthetic envelopes separately and compares full rows and ledger entries.
+Only the restore advances to 45. It runs the real command and lease checks,
+appends a correction and rollback, and exercises fresh local jobs with
+stub providers. Separate cases hold independent source leases, commands,
+queued and running jobs, operation locks, pending deliveries and an uncertain
+export. The clones share a disposable server. This gives no evidence about
+off-host backup media or production recovery timing.

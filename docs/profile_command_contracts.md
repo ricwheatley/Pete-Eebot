@@ -178,9 +178,10 @@ sources and refresh. No CLI, dispatch, schedule or production registration.
 
 After a lost acknowledgement reuse the target ID. Recheck retained authority
 and source under lease even on replay. A committed attempt including failure
-returns the same withheld receipt without transport or updates. After rollback
-a retry can read again. For a new observation after correction or restored
-access select a new target. Never change earlier command inputs or bypass
+returns the same withheld receipt without transport or updates. If the database
+transaction rolled back, a retry can read again within the same command
+phase. The J06 rollback marker closes imports. For a new observation after
+correction or restored access select a new target. Never change earlier command inputs or bypass
 disconnect. Preserve the database, credentials and history together on recovery.
 
 ## J06 offline commands

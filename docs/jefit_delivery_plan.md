@@ -3,7 +3,7 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**Next step is a verification decision only. J07 is gated.** [J01 v1](jefit_rest_contract_v1.md) closes offline
+**Next step is a separate verification readiness review. J07 is gated.** [J01 v1](jefit_rest_contract_v1.md) closes offline
 characterization. J02 proves offline identity and isolation only.
 [J03 storage](jefit_evidence_contracts.md) retains synthetic observations only.
 Audit pointers cannot supply completed history or authorize reconciliation.
@@ -11,7 +11,8 @@ Audit pointers cannot supply completed history or authorize reconciliation.
 observation is eligible for completed history or coaching context.
 [J05](jefit_handoffs/J05.md) reports this explicitly in scoped history
 and v2 context. [J06](jefit_handoffs/J06.md) completes disposable
-rehearsal only. No cutover or reviewed rollback window exists.
+rehearsal including populated recovery on delivery/J06-continuation.
+No cutover or reviewed rollback window exists.
 Do not begin retirement.
 Keep unverified connections inactive and sync off. Account
 identity, finality, window coverage and enabled units still require verification. The
@@ -34,7 +35,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J03 | Store workout evidence and revisions | J02 | complete | [J03](jefit_handoffs/J03.md) |
 | J04 | Import, backfill and reconcile | J03 | complete | [J04](jefit_handoffs/J04.md) |
 | J05 | Read history and supply observed context | J04 | complete | [J05](jefit_handoffs/J05.md) |
-| J06 | Prepare and verify the source switch | J05 | complete offline | [J06](jefit_handoffs/J06.md) |
+| J06 | Prepare and verify the source switch | J05 | complete offline including recovery | [J06](jefit_handoffs/J06.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol

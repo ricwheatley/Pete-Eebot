@@ -12,9 +12,9 @@ acceptance. Start from the [current prompt](next_prompt.md). The prior
 | J03 | [Workout evidence and revisions](J03.md) · complete offline |
 | J04 | [Import, backfill and reconciliation](J04.md) · complete offline |
 | J05 | [Scoped history and observed context](J05.md) · complete offline |
-| J06 | [Source switch rehearsal](J06.md) · complete offline |
+| J06 | [Source switch and populated recovery](J06.md) · complete offline on delivery/J06-continuation |
 
-Next is a verification decision only. J07 is blocked pending verified
+Next is a separate verification readiness review only. J07 is blocked pending verified
 cutover and a reviewed rollback window. No production activation.
 
 Add one linked `<ID>.md` here and in the register at closeout. Append dated
