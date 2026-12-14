@@ -1,19 +1,19 @@
-In ricwheatley/Pete-Eebot, support the operator's one conditional J06L
-read-only trial. Inspect Git state, HEAD, origin and applicable AGENTS.md.
-Preserve unrelated work. Fetch delivery/J06L and main. Check origin, sole
-parent 185461a4291c190dd585990456179ac0e8e97e2d, prompt-only diff at
-docs/jefit_handoffs/next_prompt.md and exact prompt. Stop on mismatch.
-Check subsequent main changes. Read docs/jefit_delivery_plan.md, handoff
-index, J06 through J06L records, docs/jefit_trial_operator.md and contracts.
+In ricwheatley/Pete-Eebot, guide the operator one step at a time through
+the prepared J06L trial update. Inspect Git status, HEAD, origin and
+applicable AGENTS.md. Fetch delivery/J06L-compat and main. Verify origin,
+sole parent b1a14880f2f1d852b08aaf24db95d3648e6fcc97, prompt-only diff
+at docs/jefit_handoffs/next_prompt.md and exact text. Stop on mismatch.
+Check later main changes. Preserve unrelated work.
 
-Accept prior Postman evidence. Agree two adjacent populated historical
-Europe/London dates first. Guide private SSH setup on the existing Pete
-host using the isolated launcher. Never request a PAT or private records
-in chat. Require verified account headroom, controls and secure local PAT
-entry. Only the operator invokes run once, maximum three GETs, no retries.
-If already attempted, review only sanitized status and apply stop rules.
+Read docs/jefit_delivery_plan.md, handoff index, J06 through J06L including
+the compatibility update, operator runbook and contracts. Dates agreed.
+Verify original unused checkout and fetched SHA before switching. Use
+bash scripts/jefit_trial.sh update and confirm zero reservations, no receipt
+and unused admission. Never repeat prepare. If already attempted, stop
+and review sanitized status only.
 
-Report passed, failed and unrun checks. No edits, automatic trial, sync,
-sends, schedules, production migration, merge, deployment, activation or
-J07. Preserve Wger and rollback barriers. Activation needs separate approval.
-Retirement requires verified cutover and a reviewed rollback window.
+Only the operator invokes run after confirming private controls, budget
+and read-only PAT locally. Three GETs maximum, no retries. Never request
+secrets or payloads. No edits, automatic trial, sync, messages, schedule
+changes, deployment, migration, merge, activation or J07. Keep Wger and
+rollback barriers. Report passed, failed and unrun checks.
