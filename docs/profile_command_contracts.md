@@ -200,3 +200,13 @@ harness before rollback. Deny plan, adjustment, repair, export, replacement,
 Wger sync and resend paths. No new scheduler registration. Daily health
 success is independent of unavailable JEFIT. The shared warehouse refresh
 is skipped because scoped reporting derives from owned source rows.
+
+## J06V synthetic verification
+
+The retained offline command still pins calendar dates and returns the
+original immutable receipt. A test may inject the [data-only reader](jefit_rest_contract_v1.md#j06v-extension-v11)
+on a fresh capture. Wire seconds derive from the same bound source calendar.
+No existing command becomes a live request or a completion decision. Review
+requires the current authorized offline target in the rehearsal phase, an
+exact source and window, and a separate synthetic approval. A future trial
+needs its own command and explicit authorization.

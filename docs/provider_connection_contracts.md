@@ -288,3 +288,12 @@ This conflicts with ordinary source leases even outside job execution,
 including a permitted Wger history read. A busy row aborts the transaction.
 An independent sibling lease need not drain for this row check. The global
 job, command and pending-work checks still apply. No live setter exists.
+
+## J06V protected transport
+
+The [bounded HTTPS adapter](jefit_rest_contract_v1.md#j06v-extension-v11)
+refuses network access before connecting. Offline doubles exercise the same
+protected UUID envelope, source lease, owner check and per-attempt read-only
+attestation. No environment fallback or scope inference. The J02 synthetic
+probe remains isolated. A real trial requires independently verified account
+and PAT scope plus durable quota coordination across all clients.

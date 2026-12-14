@@ -63,6 +63,14 @@ class ProfileWorkoutReader:
             return ObservedHistory(history.window), ()
         return switch.partition(history)
 
+    def reviewed_capture(self, repository, binding, approval=None) -> ObservedHistory:
+        """Explicit offline rehearsal. Normal reports never issue approvals."""
+        scope = self._scope()
+        switch = self.switch()
+        if switch is None or switch.rolled_back or scope.start < switch.first_day:
+            return ObservedHistory(scope)
+        return self.selected_history(repository.review(binding, scope, approval))[0]
+
     def completed(self, *, synthetic: ObservedHistory | None = None) -> ObservedHistory:
         if synthetic is not None:
             return self.selected_history(synthetic)[0]

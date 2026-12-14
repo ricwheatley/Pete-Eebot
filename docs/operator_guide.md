@@ -1205,3 +1205,27 @@ and repair instructions do not apply to a fenced profile.
 **Stop here.** Actual activation requires separate provider verification,
 a reviewed recovery plan and an explicit operator decision. Retirement
 also requires documented cutover and a reviewed rollback window.
+
+## J06V verification follow-up
+
+The operator's [observations](jefit_rest_contract_v1.md#j06v-extension-v11)
+inform a disabled client and a [proposed local save policy](jefit_evidence_contracts.md#j06v-review).
+JEFIT owns all programming and execution. An intentionally shortened,
+explicitly saved workout can qualify as performed. Never fill in the rest
+of the routine. Do not paste a PAT, enable a schedule, change a binding,
+import a browser session or use an environment variable as proof of scope.
+
+For the next decision, review a separate trial proposal specifying the one
+owner, protected read-only scope, Elite access, IANA zone, dates, consent,
+request ceiling, shared quota enforcement and private evidence handling.
+Require a new command identity and an independently reviewed approval record
+with expiry and revocation before operational use. Stop on drift, hidden
+logs, throttle, access failure, boundary mismatch, unexpected paging or
+uncertain revisions. Preserve the original receipt. After an unexpected
+empty result leave prior history intact and withhold completion. A persistent
+personal-record badge cannot resolve absence. No automatic retries across
+phases, Wger fallback, coaching changes or sends.
+
+Trial authorization, approval of the save policy and production activation
+are separate decisions. Keep the J06 checklist and rollback barriers. J07
+requires verified cutover and a reviewed rollback window.

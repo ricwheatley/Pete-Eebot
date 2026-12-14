@@ -9,9 +9,11 @@ from psycopg.types.json import Jsonb
 
 from pete_e.domain.command_target import current_target
 from pete_e.domain.jefit_evidence import observations
-from pete_e.domain.jefit_import import bounds, reconcile
+from pete_e.domain.jefit_import import bounds, reconcile, CONFLICTS
+from pete_e.domain.jefit_review import reviewed_history
+from pete_e.infrastructure.jefit_reader import SessionsReader
 from pete_e.domain.provider_connection import ConnectionUnavailable
-from pete_e.domain.workout_evidence import WorkoutEvidence
+from pete_e.domain.workout_evidence import WorkoutEvidence, ObservedHistory
 
 
 class PostgresJefitEvidenceRepository:
@@ -53,14 +55,16 @@ class PostgresJefitEvidenceRepository:
                 binding, self.credentials, target.parameters, lower, upper
             )
             issues = {reason} if reason else set()
+            if isinstance(reader, SessionsReader):
+                issues.add("data_only_unverified")
             if coverage != "unavailable":
                 rows = [
                     facts for facts, _ in observations(sessions, binding.account_id)
                 ]
                 with conn.cursor(name="prior_jefit") as history:
                     history.execute(
-                        "SELECT facts FROM jefit_sessions WHERE profile_id=%s AND connection_id=%s",
-                        (binding.profile_id, binding.id),
+                        "SELECT facts FROM jefit_sessions WHERE profile_id=%s AND connection_id=%s AND account_id=%s",
+                        (binding.profile_id, binding.id, binding.account_id),
                     )
                     issues.update(reconcile(history, rows, lower, upper))
             self.credentials.read(binding)
@@ -68,8 +72,45 @@ class PostgresJefitEvidenceRepository:
                 conn, target, binding, sessions, coverage, sorted(issues)
             )
 
+    def review(self, binding, window, approval=None):
+        """Synthetic rehearsal only. Never select via the audit pointer."""
+        target = self._target(binding)
+        if (
+            window.profile_id != binding.profile_id
+            or window.timezone != target.timezone_name
+        ):
+            raise ConnectionUnavailable("Unrelated history")
+        with self.registry.lease(binding) as conn:
+            self.credentials.read(binding)
+            latest = conn.execute(
+                """SELECT target_id, coverage, omissions, start_date, end_date
+                   FROM jefit_imports WHERE profile_id=%s AND connection_id=%s AND account_id=%s
+                   ORDER BY revision DESC LIMIT 1""",
+                (binding.profile_id, binding.id, binding.account_id),
+            ).fetchone()
+            if (
+                not latest
+                or str(latest[0]) != target.id
+                or latest[3:] != (window.start, window.cutoff)
+                or not target.actor.get("workout_phase", "").startswith("offline:")
+            ):
+                return ObservedHistory(window)
+            first_day = date.fromisoformat(target.actor["workout_phase"].split(":")[1])
+            if window.start < first_day:
+                return ObservedHistory(window)
+            rows = conn.execute(
+                """SELECT facts, omissions FROM jefit_sessions
+                   WHERE target_id=%s AND profile_id=%s AND connection_id=%s AND account_id=%s
+                   ORDER BY ordinal""",
+                (latest[0], binding.profile_id, binding.id, binding.account_id),
+            ).fetchall()
+            return reviewed_history(binding, window, approval, *latest[:3], rows)
+
     def record(self, binding, *, sessions, coverage, omissions=()) -> WorkoutEvidence:
         target = self._target(binding)
+        omissions = tuple(omissions)
+        if "data_only_unverified" in omissions:
+            raise ValueError("Wire provenance requires a validated read")
         with self.registry.lease(binding) as conn:
             self.credentials.read(binding)
             return self._record(conn, target, binding, sessions, coverage, omissions)
@@ -88,6 +129,8 @@ class PostgresJefitEvidenceRepository:
             raise ValueError("Invalid observation window or coverage")
         omissions = tuple(omissions)
         if set(omissions) - {
+            *CONFLICTS,
+            "data_only_unverified",
             "access",
             "limit",
             "entitlement_required",
@@ -96,9 +139,7 @@ class PostgresJefitEvidenceRepository:
             "cache_unverified",
             "hidden_logs_possible",
             "missing_session",
-            "possible_move",
             "revision_uncertain",
-            "missing_log",
             "truncated",
             "missing_page",
             "cache",

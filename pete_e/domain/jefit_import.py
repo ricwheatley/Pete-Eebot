@@ -1,4 +1,4 @@
-"""Synthetic source-day bounds and conservative revision comparison."""
+"""Calendar source-day bounds and conservative revision comparison."""
 
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -54,23 +54,85 @@ def window(
     return {"start": start.isoformat(), "end": end.isoformat()}
 
 
+# These block automatic selection even with an advancing provider clock.
+CONFLICTS = {
+    "identity_conflict",
+    "possible_move",
+    "missing_log",
+    "missing_set",
+    "edit_regression",
+    "edit_tie",
+    "tree_conflict",
+}
+
+
+def _canonical(row):
+    return {
+        **row,
+        "logs": {
+            log["local_id"]: {
+                **log,
+                "log_sets": {
+                    item["local_id"]: item for item in log.get("log_sets") or []
+                },
+            }
+            for log in row.get("logs") or []
+        },
+    }
+
+
+def _compare(old, new):
+    before, after = _canonical(old), _canonical(new)
+    if before == after:
+        return set()
+    issues = {"revision_uncertain"}
+    if old.get("date") != new["date"]:
+        issues.add("possible_move")
+    stamp = old.get("edit_time")
+    if type(stamp) is not int or stamp > new["edit_time"]:
+        issues.add("edit_regression")
+    elif stamp == new["edit_time"]:
+        issues.add("edit_tie")
+    if old.get("unit_system") != new.get("unit_system"):
+        issues.add("tree_conflict")
+    for key, log in before["logs"].items():
+        other = after["logs"].get(key)
+        if not other:
+            issues.add("missing_log")
+            continue
+        if any(
+            log.get(field) != other.get(field)
+            for field in ("exercise_id", "record_type", "unit_system", "date")
+        ):
+            issues.add("tree_conflict")
+        left, right = log["log_sets"], other["log_sets"]
+        # Complete ID regeneration is compatible only with the same indexed
+        # structure. A mixture of surviving and lost identities needs review.
+        if left.keys() - right.keys():
+            if left.keys() & right.keys() or {
+                s.get("index") for s in left.values()
+            } != {s["index"] for s in right.values()}:
+                issues.add("missing_set")
+        for identity in left.keys() & right.keys():
+            if left[identity].get("index") != right[identity]["index"]:
+                issues.add("tree_conflict")
+    return issues
+
+
 def reconcile(history, rows, lower, upper):
-    """Compare against all variants. No date has verified coverage to invalidate."""
+    """Compare whole revisions, never union child identities across saves."""
     issues = {"cache_unverified", "hidden_logs_possible"}
     seen = {(row["id"], row["local_id"]): row for row in rows}
+    globals_seen = {key[0] for key in seen}
+    locals_seen = {key[1] for key in seen}
     for (old,) in history:
         stamp = old.get("date")
         new = seen.get((old["id"], old["local_id"]))
         if new is None:
+            if old["id"] in globals_seen or old["local_id"] in locals_seen:
+                issues.add("identity_conflict")
             if type(stamp) is int and lower <= stamp < upper:
                 issues.add("missing_session")
             continue
-        if old != new:
-            issues.add("revision_uncertain")
-        if stamp != new["date"]:
-            issues.add("possible_move")
-        if {log["local_id"] for log in old.get("logs") or []} - {
-            log["local_id"] for log in new["logs"]
-        }:
-            issues.add("missing_log")
+        issues.update(_compare(old, new))
     return issues

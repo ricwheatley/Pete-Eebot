@@ -3,11 +3,16 @@
 Created 2026-12-13 on main `42fd6778321d32b4d287a268fc283e9134a57b8f`.
 [Current prompt](jefit_handoffs/next_prompt.md) · [Handoffs](jefit_handoffs/README.md) · [API guide](jefit-mcp.md)
 
-**Next step is a separate verification readiness review. J07 is gated.** [J01 v1](jefit_rest_contract_v1.md) closes offline
+**J06V completes offline verification implementation. J07 remains blocked.**
+Next decide whether to authorize preparation for a controlled integration
+trial and assess activation readiness. See [REST v1.1](jefit_rest_contract_v1.md#j06v-extension-v11)
+for operator observations superseding the original evidence baseline.
+
+[J01 v1](jefit_rest_contract_v1.md) closes offline
 characterization. J02 proves offline identity and isolation only.
 [J03 storage](jefit_evidence_contracts.md) retains synthetic observations only.
 Audit pointers cannot supply completed history or authorize reconciliation.
-[J04](jefit_handoffs/J04.md) tests import and replay offline. No JEFIT
+[J04](jefit_handoffs/J04.md) tests import and replay offline. No real JEFIT
 observation is eligible for completed history or coaching context.
 [J05](jefit_handoffs/J05.md) reports this explicitly in scoped history
 and v2 context. [J06](jefit_handoffs/J06.md) completes disposable
@@ -36,6 +41,7 @@ Preserve running, nutrition, body composition, health and their delivery paths.
 | J04 | Import, backfill and reconcile | J03 | complete | [J04](jefit_handoffs/J04.md) |
 | J05 | Read history and supply observed context | J04 | complete | [J05](jefit_handoffs/J05.md) |
 | J06 | Prepare and verify the source switch | J05 | complete offline including recovery | [J06](jefit_handoffs/J06.md) |
+| J06V | Implement operator verification follow-up | J06 and independent review | complete offline | [J06V](jefit_handoffs/J06V.md) |
 | J07 | Retire obsolete paths and verify regressions | J06, verified cutover and reviewed rollback window | blocked | — |
 
 ## Delivery protocol
@@ -221,6 +227,15 @@ full cycle without Wger credentials, strength prescriptions or outbound
 mutations. Verify running, health, nutrition and reporting still work.
 Actual activation is a separate operator decision after verification.
 Rollback must preserve new evidence and never resume remote writes implicitly.
+
+### J06V — Verification follow-up before activation
+
+Exercise bounded Unix-second reads and the data-only envelope with protected
+synthetic credentials. Retain edits as whole trees. Prove ID replacement,
+ambiguity and disappearance handling, reviewed saved-workout eligibility,
+exact set conversion and withheld runtime history. Preserve J06 recovery,
+all existing commands and the retirement gate. No operational approval,
+provider call or activation is part of J06V.
 
 ### J07 — Retire obsolete paths and verify regressions
 

@@ -160,3 +160,49 @@ deduplicate between providers, add their totals or infer exercise links.
 The operational completed window remains unavailable for all actual reads.
 No audit view, attempt, account connection or elapsed time grants eligibility.
 Rollback retains only the frozen Wger prefix for reporting.
+
+## J06V review
+
+The [v1.1 observations](jefit_rest_contract_v1.md#j06v-extension-v11)
+supersede the guide-only baseline. Storage remains synthetic. No schema
+change. A command receipt always describes the original attempt. Its
+omissions include `data_only_unverified` for the observed wire format.
+No receipt or audit pointer is an eligibility grant.
+
+Compare every retained tree within profile, connection and account using
+the global/local session pair. Reordering children alone has no effect.
+A split identity, move, divergent clock tie, regression, lost log or set,
+conflicting exercise or unit, or partially replaced set IDs blocks selection.
+Full set-ID replacement with matching indices can be reviewed, as can a
+correction retaining IDs. An advancing edit clock is only a hint. Changed
+trees retain revision uncertainty until independently checked. Never merge
+sets across captures. A later absent in-window pair records missing_session
+even for an otherwise valid empty list. Keep all receipts and revisions.
+Future deletion reconciliation would need separate explicit confirmation
+of exact owner, pair and revision and an append-only decision with provenance.
+No deletion mechanism or personal-record input exists here.
+
+**Proposed single-owner policy, inactive.** The owner explicitly saves
+finished workouts and may deliberately omit exercises. Require independent
+confirmation of those saves for the exact pair set in one immutable capture,
+identity and token scope, current trees, fresh complete window, individual
+pound interpretation and explicit operator approval. The synthetic
+[SaveReview](../pete_e/domain/jefit_review.py) models that record. There is
+no production issuer or durable approval store. A successful request,
+elapsed time, activity count, lack of active sessions or an import pointer
+cannot supply any gate. Recheck the retained command and credential under
+lease. Only the latest capture for this source, matching the entire requested
+window after the rehearsal boundary, can qualify. Even a later unrelated
+attempt conservatively invalidates selection. Empty, stale, structurally
+ambiguous and missing-session windows remain withheld.
+
+The explicit rehearsal reader returns J05 history for reporting and v2
+context. Runtime reports remain unavailable with unknown freshness and
+coverage. Only separate review can certify completeness. Earlier evidence
+and omissions stay immutable. For metric-labelled weight_and_reps use exact
+Decimal pounds × 0.45359237 × recorded reps once, retaining type and raw
+precision. Measured zero counts. Missing external load or reps-only work
+prevents a whole-window volume. Unsupported measurements stay in the audit
+tree and withhold review. No duration, distance, speed, record, session
+aggregate, plan adherence, maximum, calibration, progression or coaching
+input is inferred. Never add Apple Health or Dropbox totals.

@@ -448,3 +448,16 @@ stub providers. Separate cases hold independent source leases, commands,
 queued and running jobs, operation locks, pending deliveries and an uncertain
 export. The clones share a disposable server. This gives no evidence about
 off-host backup media or production recovery timing.
+
+## J06V verification follow-up
+
+Run `python -m pytest -q tests/infrastructure/test_jefit_verification.py`
+for authored data-only samples, calendar boundaries, transport with a
+mock TLS connection, exact set conversion, policy refusal and context.
+Use the guarded disposable database above for
+`python -m pytest -q --run-postgres tests/integration/test_jefit*.py tests/integration/test_workout_switch.py`.
+The correction case stages only the synthetic fence. It checks three
+immutable trees, full set-ID replacement, preservation, separate review
+and a later empty result. Replay must leave all six receipts unchanged.
+Keep the full J06 backup and rollback checks. Never substitute private
+captures or live networking.

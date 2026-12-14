@@ -12,7 +12,9 @@ transformed data and successful writes cannot validate a read contract.
 
 ## Evidence and decisions
 
-Direct provider observations are **none for every row**. Section numbers cite
+The original J01 matrix below records the guide and synthetic baseline.
+[J06V](#j06v-extension-v11) supersedes earlier claims of no provider observations
+and the hypothetical query and pagination requirements for new captures. Section numbers cite
 the supplied beta guide. Tests exercise authored JSON and local policy only.
 Even the envelope, counts, IDs, timestamps and parent convention in the fixtures
 are hypotheses. Each no-go stays closed until direct evidence or an explicitly
@@ -245,3 +247,48 @@ delays block the account until due. Missing or invalid delays block it for
 the harness lifetime. Access failures stop immediately. An Elite lapse is
 unavailable. Verify real limits and implement durable coordination across
 processes, probes and restarts before any live work. No live quota inferred.
+
+## J06V extension v1.1
+
+2026-12-14. Evidence has four separate sources. The guide describes the list
+route, bearer access, account limits, ID conventions and pound weights. J01–J06
+and J06V tests use authored examples. The following observations come from
+the operator's read-only Postman comparisons and their controlled mobile and
+web actions. Codex did not reproduce them. The proposed installation policy
+in [evidence contracts](jefit_evidence_contracts.md#j06v-review) has **no
+operator approval**. No sample establishes a universal provider guarantee.
+
+| Operator observation | Limit on inference |
+| --- | --- |
+| Elite account, read-only bearer PAT, both Unix-second bounds. Compared owner, sessions, exercises and sets privately with the website. Two dates yielded one workout and seven dates yielded four, 23 logs and 93 sets. Overlap agreed. | A one-day request unexpectedly returned no rows. ISO date strings also returned none. End inclusivity, provider timezone, DST, caps, pagination, cache and complete coverage remain unknown. |
+| Only data → logs → log_sets arrays, coherent session pair, owner, parent IDs, dates and counts. | No terminal page, total or snapshot proof. Hidden custom logs remain possible. |
+| Empty before and during recording, then one session and two sets after explicit save. Same routine on separate dates yielded 6 exercises / 24 sets and 2 / 12 after deliberate shortening. | No completion flag. No inference about all active workouts. No plan comparison or skipped rows. |
+| Metric labels with individual pound loads. 79 sampled weighted sets were plausible after conversion and displayed kg were independently compared. | No authority for other metric conversions, maxima or unilateral factors. |
+| Web edit replaced both warm-up set IDs. Mobile preserved the replacement IDs with slight pound drift. Owner, session pair and log stayed stable. Edit clock advanced by 148 then 143 seconds. | Different clients recalculated totals, record, time, rest and calories differently. Audit only. No universal ordering proof. |
+| Explicit mobile deletion followed by the same query returned empty. A calendar personal-record indicator persisted. | Cache or separate metadata are possibilities. Neither absence nor that indicator proves existence, deletion, completion, zero training or a maximum. |
+
+[SessionsReader](../pete_e/infrastructure/jefit_reader.py) uses only
+`GET https://www.jefit.com/api/v2/user/sessions?startDate=<seconds>&endDate=<seconds>`.
+Resolve both source-local midnights independently including the day after
+the last requested date. Reject ambiguous or absent midnights. Locally
+require all nested event dates in that half-open range. An edit clock can
+lie outside it. The 366-date ceiling is local. Reject unknown envelope
+fields, pagination hints, malformed JSON, mixed owners, duplicate identities,
+bad parents, duplicate set indices and truncated trees. Never follow links.
+Only the historical offline doubles use ISO queries and synthetic pages.
+
+[Transport](../pete_e/infrastructure/jefit_https.py) uses fixed-host TLS,
+a five-second socket timeout, a 20-second elapsed check during streaming
+and a 1 MiB identity-encoded body limit. No redirect, cookie, proxy,
+browser endpoint, environment PAT, tracing or automatic network retries.
+The reader applies the J04 account budget, Retry-After and single shared
+429/5xx retry, rechecking the protected PAT and exact scope before each
+attempt under lease. Access failures including Elite lapse stop the read.
+Empty, partial and stale responses confer no training coverage.
+
+**Outbound traffic is hard-disabled.** A process-local rolling minute
+budget cannot coordinate probes, workers or restarts. No verified account
+rate, durable reservation or throttle deadline service exists. Before any
+trial require a separate authorized command, durable shared limits including
+retries and probes, protected scope verification and an approved bounded
+protocol. Never enable networking for retained offline operations.
