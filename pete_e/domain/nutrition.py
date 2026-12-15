@@ -94,7 +94,7 @@ def build_nutrition_log_record(
     if protein == 0 and carbs == 0 and fat == 0:
         raise NutritionValidationError("At least one macro value must be greater than zero.")
 
-    calories = estimated_total_calories or _estimate_calories(
+    calories = estimated_total_calories if estimated_total_calories is not None else _estimate_calories(
         protein_g=protein, carbs_g=carbs, fat_g=fat, alcohol_g=alcohol
     )
     if calories > _MAX_CALORIES:
@@ -270,3 +270,22 @@ def _dedupe_fingerprint(
     }
     body = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+class NutritionConflictError(ValueError):
+    """A newer edit or existing event prevents this change."""
+
+
+def nutrition_revision(row: Mapping[str, Any]) -> str:
+    """Opaque optimistic lock token, independent of the connection time zone."""
+    stamp = row.get("updated_at") or row.get("created_at")
+    if isinstance(stamp, datetime):
+        stamp = stamp.astimezone(timezone.utc).isoformat()
+    return hashlib.sha256(f"{row['id']}|{stamp}".encode()).hexdigest()
+
+
+def nutrition_warnings(row: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(_warnings(
+        protein=row["protein_g"], carbs=row["carbs_g"],
+        fat=row["fat_g"], calories=row["calories_est"],
+    ))

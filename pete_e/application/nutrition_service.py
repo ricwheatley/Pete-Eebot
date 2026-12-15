@@ -6,9 +6,12 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Mapping
 
-from pete_e.application.exceptions import BadRequestError, DataAccessError, NotFoundError
+from pete_e.application.exceptions import BadRequestError, ConflictError, DataAccessError, NotFoundError
 from pete_e.config import settings
-from pete_e.domain.nutrition import NutritionValidationError, build_nutrition_log_record
+from pete_e.domain.nutrition import (
+    NutritionConflictError, NutritionValidationError, build_nutrition_log_record,
+    nutrition_revision, nutrition_warnings,
+)
 from pete_e.utils import converters
 
 
@@ -57,6 +60,7 @@ class NutritionService:
         *,
         timezone_name: str | None = None,
         now: datetime | None = None,
+        strict_replay: bool = False,
     ) -> dict[str, Any]:
         """Persist an event with ownership supplied by resolved profile state."""
 
@@ -78,7 +82,29 @@ class NutritionService:
         except Exception as exc:
             raise DataAccessError("Failed to persist nutrition log.") from exc
 
+        if strict_replay and duplicate and any(
+            row.get(key) != value for key, value in record.as_insert_dict().items()
+            if key not in {"raw_payload_json", "dedupe_fingerprint"}
+        ):
+            raise ConflictError("An existing meal differs from this request.", code="nutrition_conflict")
         return self._shape_log_row(row, duplicate=duplicate, warnings=record.warnings)
+
+    def get_log_for_profile(
+        self, profile_id: int | None, *, log_id: int | None, client_event_id: str | None,
+    ) -> dict[str, Any]:
+        if (log_id is None) == (client_event_id is None) or (
+            log_id is not None and not 0 < log_id < 2**63
+        ) or (client_event_id is not None and not 1 <= len(client_event_id.strip()) <= 120):
+            raise BadRequestError("Supply exactly one valid nutrition log ID or client event ID.")
+        try:
+            row = self._dal.get_nutrition_log_for_profile(
+                profile_id, log_id=log_id, client_event_id=client_event_id,
+            )
+        except Exception as exc:
+            raise DataAccessError("Failed to retrieve nutrition log.") from exc
+        if not row:
+            raise NotFoundError("Nutrition log not found.", code="nutrition_log_not_found")
+        return self._shape_log_row(row, duplicate=False, warnings=nutrition_warnings(row))
 
     @staticmethod
     def _build_record(
@@ -108,6 +134,10 @@ class NutritionService:
             raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
         try:
             row = self._dal.update_nutrition_log(log_id, patch)
+        except NutritionValidationError as exc:
+            raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
+        except NutritionConflictError as exc:
+            raise ConflictError(str(exc), code="nutrition_conflict") from exc
         except KeyError as exc:
             raise NotFoundError("Nutrition log not found.", code="nutrition_log_not_found") from exc
         except Exception as exc:
@@ -124,6 +154,7 @@ class NutritionService:
         *,
         timezone_name: str | None = None,
         now: datetime | None = None,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         """Update a row through one persistence-level ownership predicate."""
 
@@ -142,7 +173,14 @@ class NutritionService:
         if not callable(updater):
             raise DataAccessError("Profile-aware nutrition persistence is unavailable.")
         try:
-            row = updater(profile_id, log_id, patch)
+            if expected_revision is None:
+                row = updater(profile_id, log_id, patch)
+            else:
+                row = updater(profile_id, log_id, patch, expected_revision=expected_revision)
+        except NutritionValidationError as exc:
+            raise BadRequestError(str(exc), code="invalid_nutrition_payload") from exc
+        except NutritionConflictError as exc:
+            raise ConflictError(str(exc), code="nutrition_conflict") from exc
         except KeyError as exc:
             raise NotFoundError(
                 "Nutrition log not found.",
@@ -152,7 +190,8 @@ class NutritionService:
             raise DataAccessError("Failed to update nutrition log.") from exc
 
         self._refresh_summary(row)
-        return self._shape_log_row(row, duplicate=False, warnings=())
+        warnings = nutrition_warnings(row) if expected_revision is not None else ()
+        return self._shape_log_row(row, duplicate=False, warnings=warnings)
 
     def daily_summary(self, iso_date: str) -> dict[str, Any]:
         target_date = _parse_iso_date(iso_date)
@@ -222,6 +261,7 @@ class NutritionService:
     ) -> dict[str, Any]:
         return {
             "id": row.get("id"),
+            "revision": nutrition_revision(row) if row.get("id") else None,
             "eaten_at": _json_safe(row.get("eaten_at")),
             "local_date": _json_safe(row.get("local_date")),
             "protein_g": _json_safe(row.get("protein_g")),

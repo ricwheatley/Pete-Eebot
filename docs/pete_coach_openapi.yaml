@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Pete-Eebot Coach API
-  version: 1.0.0
-  description: Coaching endpoints for a private Custom GPT action, including approximate nutrition logging.
+  version: 1.1.0
+  description: Coaching endpoints including the private nutrition adapter. Browser sessions also use the existing role and CSRF checks.
 servers:
-  - url: https://api.myroadmapp.com
+  - url: https://api.myroadmapp.com/api/v1
     description: HTTPS base URL that fronts Pete-Eebot.
 security:
   - ApiKeyAuth: []
@@ -97,7 +97,36 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
   /nutrition/log-macros:
+    get:
+      security:
+        - NutritionBearer: []
+        - ApiKeyAuth: []
+      operationId: get_nutrition_log
+      summary: Read a stored entry by exactly one ID within the authorised profile
+      parameters:
+        - { name: log_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: client_event_id, in: query, schema: { type: string, minLength: 1, maxLength: 120 } }
+        - { name: profile, in: query, schema: { type: string } }
+      responses:
+        "403": { description: Profile or operation forbidden. }
+        "429": { description: Rate limited. }
+        "200":
+          description: Current stored event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NutritionLogResponse" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NutritionNotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     post:
+      security:
+        - NutritionBearer: []
+        - ApiKeyAuth: []
       operationId: log_nutrition_macros
       summary: Log approximate meal macros
       description: Stores ChatGPT-estimated meal macros for the authorized profile. Do not send images, profile IDs, or raw third-party entities.
@@ -115,8 +144,11 @@ paths:
             schema:
               $ref: "#/components/schemas/NutritionLogRequest"
       responses:
+        "403": { description: Profile or operation forbidden. }
+        "429": { description: Rate limited. }
+        "409": { description: Conflicting event ID or fingerprint. }
         "200":
-          description: Canonical stored nutrition event.
+          description: Canonical stored nutrition event. A matching replay returns duplicate true.
           content:
             application/json:
               schema:
@@ -131,9 +163,16 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
   /nutrition/log-macros/{log_id}:
     patch:
+      security:
+        - NutritionBearer: []
+        - ApiKeyAuth: []
       operationId: update_nutrition_log
       summary: Partially update a nutrition log entry
       parameters:
+        - name: If-Match
+          in: header
+          description: Required with NutritionBearer. Send the revision enclosed in double quotes.
+          schema: { type: string }
         - name: log_id
           in: path
           required: true
@@ -145,7 +184,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Optional profile slug. A log ID is only a locator and must belong to this authorized profile/default legacy scope.
+          description: Optional profile slug. A log ID is only a locator and must belong to this authorized profile.
       requestBody:
         required: true
         content:
@@ -153,6 +192,9 @@ paths:
             schema:
               $ref: "#/components/schemas/NutritionLogPatchRequest"
       responses:
+        "403": { description: Profile or operation forbidden. }
+        "429": { description: Rate limited. }
+        "409": { description: Stale revision or edit collides with another event. }
         "200":
           description: Updated nutrition event.
           content:
@@ -169,6 +211,9 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
   /nutrition/daily-summary:
     get:
+      security:
+        - NutritionBearer: []
+        - ApiKeyAuth: []
       operationId: get_nutrition_daily_summary
       summary: Get daily nutrition macro totals
       parameters:
@@ -186,6 +231,8 @@ paths:
             type: string
           description: Optional profile slug. Omission uses the principal-aware default.
       responses:
+        "403": { description: Profile or operation forbidden. }
+        "429": { description: Rate limited. }
         "200":
           description: Daily nutrition summary from approximate macro logs.
           content:
@@ -315,6 +362,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
+    NutritionBearer:
+      type: http
+      scheme: bearer
+      description: Restricted to one configured active profile on versioned nutrition routes. Omit profile. Writes require separate activation.
     ApiKeyAuth:
       type: apiKey
       in: header
@@ -340,7 +391,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     NutritionNotFound:
-      description: The selected profile is missing or unassigned, or the nutrition log is missing or outside that profile's owned/default legacy scope. These cases are intentionally indistinguishable within their public error code.
+      description: The selected profile is missing or unassigned, or the nutrition log is missing or outside that profile's ownership. These cases are intentionally indistinguishable within their public error code.
       content:
         application/json:
           schema:
@@ -538,123 +589,75 @@ components:
               type: boolean
             strength_available:
               type: boolean
+    NutritionFields:
+      type: object
+      properties:
+        protein_g: { type: number, minimum: 0, maximum: 500 }
+        carbs_g: { type: number, minimum: 0, maximum: 500 }
+        fat_g: { type: number, minimum: 0, maximum: 500 }
+        alcohol_g: { type: [number, "null"], minimum: 0, maximum: 500 }
+        fiber_g: { type: [number, "null"], minimum: 0, maximum: 500 }
+        estimated_total_calories: { type: [number, "null"], minimum: 0, maximum: 5000 }
+        source: { type: string, maxLength: 80 }
+        confidence: { type: string, enum: [low, medium, high] }
+        meal_label: { type: [string, "null"], maxLength: 80 }
+        context: { type: [string, "null"], maxLength: 80 }
+        notes: { type: [string, "null"], maxLength: 500 }
     NutritionLogRequest:
+      description: NutritionBearer also requires timestamp with offset and stable client_event_id. At least one core macro must be positive. Effective kcal must be at most 5000.
+      allOf:
+        - $ref: "#/components/schemas/NutritionFields"
       type: object
       required: [protein_g, carbs_g, fat_g]
       properties:
-        protein_g:
-          type: number
-          minimum: 0
-        carbs_g:
-          type: number
-          minimum: 0
-        fat_g:
-          type: number
-          minimum: 0
-        timestamp:
-          type: string
-          format: date-time
-          description: Approximate meal time. If omitted, Pete-Eebot uses server-local current time.
-        source:
-          type: string
-          default: photo_estimate
-        context:
-          type: string
-          nullable: true
-          description: Optional coaching context such as post_run or evening_meal.
-        confidence:
-          type: string
-          enum: [low, medium, high]
-          default: medium
-        meal_label:
-          type: string
-          nullable: true
-        notes:
-          type: string
-          nullable: true
-        client_event_id:
-          type: string
-          nullable: true
-          description: Optional idempotency key generated by the caller.
+        timestamp: { type: string, format: date-time }
+        client_event_id: { type: string, minLength: 1, maxLength: 120 }
+      unevaluatedProperties: false
     NutritionLogPatchRequest:
+      description: Use timestamp with an offset. The legacy eaten_at alias is unavailable with NutritionBearer. The event ID cannot change.
+      allOf:
+        - $ref: "#/components/schemas/NutritionFields"
       type: object
-      additionalProperties: false
+      minProperties: 1
       properties:
-        protein_g: { type: number, minimum: 0 }
-        carbs_g: { type: number, minimum: 0 }
-        fat_g: { type: number, minimum: 0 }
-        alcohol_g: { type: number, minimum: 0, nullable: true }
-        fiber_g: { type: number, minimum: 0, nullable: true }
-        estimated_total_calories: { type: number, minimum: 0, nullable: true }
-        source: { type: string, nullable: true }
-        context: { type: string, nullable: true }
-        confidence: { type: string, enum: [low, medium, high] }
-        meal_label: { type: string, nullable: true }
-        notes: { type: string, nullable: true }
         timestamp: { type: string, format: date-time }
         eaten_at: { type: string, format: date-time }
+      unevaluatedProperties: false
     NutritionLogResponse:
+      allOf:
+        - $ref: "#/components/schemas/NutritionFields"
       type: object
-      additionalProperties: true
+      required: [id, revision, eaten_at, local_date, protein_g, carbs_g, fat_g, calories_est, duplicate, warnings]
       properties:
-        id:
-          type: integer
-        eaten_at:
-          type: string
-          format: date-time
-        local_date:
-          type: string
-          format: date
-        protein_g:
-          type: number
-        carbs_g:
-          type: number
-        fat_g:
-          type: number
-        calories_est:
-          type: number
-        source:
-          type: string
-        context:
-          type: string
-          nullable: true
-        confidence:
-          type: string
-          enum: [low, medium, high]
-        duplicate:
-          type: boolean
-        warnings:
-          type: array
-          items:
-            type: string
+        id: { type: integer, minimum: 1 }
+        revision: { type: string, pattern: "^[0-9a-f]{64}$" }
+        eaten_at: { type: string, format: date-time }
+        local_date: { type: string, format: date }
+        calories_est: { type: number }
+        client_event_id: { type: [string, "null"] }
+        duplicate: { type: boolean }
+        warnings: { type: array, items: { type: string } }
     NutritionDailySummary:
       type: object
-      additionalProperties: true
+      required: [date, total_protein_g, total_carbs_g, total_fat_g, total_alcohol_g, total_fiber_g, total_estimated_calories, meals_logged, source_breakdown, confidence_breakdown, data_quality]
       properties:
-        date:
-          type: string
-          format: date
-        protein_g:
-          type: number
-        carbs_g:
-          type: number
-        fat_g:
-          type: number
-        calories_est:
-          type: number
-        meals_logged:
-          type: integer
-        source_breakdown:
-          type: object
-          additionalProperties:
-            type: integer
-        confidence_breakdown:
-          type: object
-          additionalProperties:
-            type: integer
+        date: { type: string, format: date }
+        total_protein_g: { type: number }
+        total_carbs_g: { type: number }
+        total_fat_g: { type: number }
+        total_alcohol_g: { type: number }
+        total_fiber_g: { type: number }
+        total_estimated_calories: { type: number }
+        meals_logged: { type: integer }
+        source_breakdown: { type: object, additionalProperties: { type: integer } }
+        confidence_breakdown: { type: object, additionalProperties: { type: integer } }
         data_quality:
           type: object
-          additionalProperties: true
+          properties:
+            status: { type: string, enum: [observed, missing] }
+            nutrition_data_quality: { type: string, enum: [partial, missing] }
+            is_estimated: { type: boolean }
+            last_logged_at: { type: [string, "null"], format: date-time }
     GoalState:
       type: object
       additionalProperties: true
