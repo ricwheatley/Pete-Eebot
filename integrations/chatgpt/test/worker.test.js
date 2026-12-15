@@ -77,3 +77,20 @@ test("missing, stale or mismatched verification cannot confirm a save", async t 
   }
   assert.equal(spy.mock.callCount(), 10);
 });
+
+test("the worker never follows an upstream redirect with the bearer", async t => {
+  const { call } = await setup();
+  const spy = t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.cache, undefined);
+    assert.equal(init.headers["Cache-Control"], "no-store");
+    return Response.redirect("https://fixture.invalid/elsewhere", 302);
+  });
+  const read = await call("get_nutrition_log", { log_id: 1 });
+  assert.equal(read.outcome, "read_unavailable_http_302");
+  const { draft } = await call("prepare_nutrition_log", sample);
+  const save = await call("log_nutrition_macros", { draft, confirmed: true });
+  assert.equal(save.outcome, "unknown_check_original_id");
+  assert.equal(spy.mock.callCount(), 2);
+});

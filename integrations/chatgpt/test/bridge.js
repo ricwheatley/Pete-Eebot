@@ -6,7 +6,9 @@ import { setup, sample } from "./support.js";
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 globalThis.fetch = async (url, init) => {
   assert.equal(new URL(url).origin, "https://api.myroadmapp.com");
-  assert.equal(init.redirect, "error");
+  assert.equal(init.redirect, "manual");
+  assert.equal(init.credentials, "omit");
+  assert.equal(init.headers["Cache-Control"], "no-store");
   assert.equal(init.headers.Authorization, "Bearer pe_nut_" + "e".repeat(64));
   assert.ok(!init.headers.Cookie);
   const { pathname, search } = new URL(url);

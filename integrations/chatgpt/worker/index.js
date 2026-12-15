@@ -120,17 +120,19 @@ async function ownerHash(req) {
 }
 
 async function request(env, path, method = "GET", body, version) {
-  const headers = { Authorization: "Bearer " + env.PETE_NUTRITION_TOKEN, Accept: "application/json" };
+  const headers = { Authorization: "Bearer " + env.PETE_NUTRITION_TOKEN, Accept: "application/json", "Cache-Control": "no-store" };
   if (body) headers["Content-Type"] = "application/json";
   if (version) headers["If-Match"] = '"' + version + '"';
+  // Workers support manual redirects. Treat every 3xx as unverified and never forward the bearer.
   const response = await fetch(origin + path, {
-    method, headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
+    method, headers, credentials: "omit", redirect: "manual", signal: AbortSignal.timeout(8000),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (response.status !== 200) {
     const errors = { 400: "invalid", 401: "unauthorized", 403: "forbidden", 404: "not_found",
       409: "conflict_read_again", 422: "invalid", 429: "rate_limited" };
     if (errors[response.status]) return { error: errors[response.status] };
+    if (method === "GET") return { error: "read_unavailable_http_" + response.status };
     throw Error("unverified response");
   }
   if (!response.headers.get("content-type")?.startsWith("application/json")) throw Error("unexpected content");

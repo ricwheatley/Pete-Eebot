@@ -1216,6 +1216,78 @@ def console_backup_manage(request: Request, payload: dict[str, Any] | None = Non
     return response
 
 
+@router.get("/console/maintenance/nutrition")
+def console_nutrition_reader(request: Request):
+    from pete_e.infrastructure import nutrition_reader
+
+    def context(_user):
+        try:
+            return nutrition_reader.overview()
+        except Exception:
+            return {"unavailable": True}
+
+    response = _render_console(
+        request, "maintenance", min_role=ROLE_OWNER,
+        template_name="console/nutrition_reader.html", context_loader=context,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/console/maintenance/nutrition/manage")
+def console_manage_nutrition_reader(request: Request, payload: dict[str, Any] | None = None):
+    from uuid import UUID
+
+    from pete_e.infrastructure import nutrition_reader
+
+    command = "nutrition_reader"
+    owner = _require_owner_command_user(request, command)
+    dependencies.require_global_command(AuthenticatedPrincipal.for_user(owner))
+    dependencies.enforce_command_rate_limit(request, command)
+    data = payload or {}
+    action = data.get("action")
+    if not all(type(v) is str for v in data.values()):
+        raise HTTPException(400, "Invalid nutrition pairing request.")
+    if (
+        action == "pair" and set(data) == {"action", "profile_id", "fingerprint", "confirmation"}
+        and re.fullmatch(r"[1-9][0-9]{0,17}", data["profile_id"])
+        and re.fullmatch(r"[0-9a-f]{64}", data["fingerprint"].strip())
+        and data["confirmation"] == "READ"
+    ):
+        summary = {"action": "pair", "profile_id": int(data["profile_id"])}
+    elif (
+        action == "revoke" and set(data) == {"action", "pairing_id", "confirmation"}
+        and data["confirmation"] == "REVOKE"
+    ):
+        try:
+            pairing_id = UUID(data["pairing_id"])
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid pairing ID.") from exc
+        summary = {"action": "revoke"}
+    else:
+        raise HTTPException(400, "Check the profile, fingerprint and confirmation.")
+
+    _audit_command_start(request, command, summary)
+    try:
+        if action == "pair":
+            nutrition_reader.pair(
+                owner_id=owner.id, profile_id=int(data["profile_id"]), digest=data["fingerprint"].strip(),
+            )
+            message = "Read-only nutrition access enabled."
+        else:
+            nutrition_reader.revoke(pairing_id)
+            message = "Browser pairing revoked."
+    except ApplicationError as exc:
+        _audit_command_failure(request, command, exc)
+        raise HTTPException(exc.http_status, exc.message) from exc
+    except Exception as exc:
+        error = HTTPException(503, "Nutrition pairing unavailable.")
+        _audit_command_failure(request, command, error)
+        raise error from exc
+    _audit_command_success(request, command, summary)
+    return JSONResponse({"summary": message}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/console/maintenance/apple")
 def console_apple_push(request: Request):
     from pete_e.infrastructure.apple_push import FEEDS, overview
