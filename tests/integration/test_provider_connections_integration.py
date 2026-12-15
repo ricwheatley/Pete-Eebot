@@ -676,7 +676,7 @@ def test_failed_initial_credential_write_retains_unconnected_reservation_for_ret
 def test_apple_uuid_case_replay_preserves_workout_and_child_ownership(
     runtime, monkeypatch
 ):
-    from pete_e.infrastructure.apple_parser_types import (
+    from pete_e.infrastructure.apple_parser import (
         WorkoutEnergyPoint,
         WorkoutStepsPoint,
         WorkoutHRRecoveryPoint,
@@ -685,7 +685,7 @@ def test_apple_uuid_case_replay_preserves_workout_and_child_ownership(
 
     monkeypatch.setattr(runtime.service, "_validate_credentials", lambda *args: None)
     source = activate(runtime, binding(runtime.a, "dropbox"), {"refresh_token": "a"})
-    key = "abcde123-4567-489a-90bc-123456789abc"
+    key = "a" + str(uuid4())[1:]  # Guarantee at least one hexadecimal letter.
 
     def workout(identifier, hr):
         payload = _parsed_running_workout(
