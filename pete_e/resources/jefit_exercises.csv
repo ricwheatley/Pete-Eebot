@@ -1,0 +1,1274 @@
+id,name,muscle,kind
+d_000000000001,Band Cross-Over,chest,reps
+d_000000000002,Barbell Bench Press,chest,weight_and_reps
+d_000000000003,Barbell Bent-Over Row,back,weight_and_reps
+d_000000000004,Barbell Bench Press (Close Grip),triceps,weight_and_reps
+d_000000000005,Barbell Decline Bench Press,chest,weight_and_reps
+d_000000000006,Barbell Front Raise,shoulders,weight_and_reps
+d_000000000007,Barbell Good Morning,back,weight_and_reps
+d_000000000008,Barbell Incline Bench Press,chest,weight_and_reps
+d_000000000009,Barbell Bent-Over Row (Reverse Grip),back,weight_and_reps
+d_000000000010,Barbell Shoulder Press,shoulders,weight_and_reps
+d_000000000011,Barbell Shrug,back,weight_and_reps
+d_000000000012,Barbell Squat,upper_legs,weight_and_reps
+d_000000000013,Barbell Upright Row,shoulders,weight_and_reps
+d_000000000014,Cable Cross-Over,chest,weight_and_reps
+d_000000000015,Cable Flat Bench Fly,chest,weight_and_reps
+d_000000000016,Cable Front Raise,shoulders,weight_and_reps
+d_000000000017,Cable Incline Fly,chest,weight_and_reps
+d_000000000018,Cable Internal Rotation,shoulders,weight_and_reps
+d_000000000019,Cable Lateral Raise,shoulders,weight_and_reps
+d_000000000020,Cable Rear Lateral Raise,shoulders,weight_and_reps
+d_000000000021,Cable Seated Row,back,weight_and_reps
+d_000000000022,Cable Shrug,back,weight_and_reps
+d_000000000023,Cable Upright Row,shoulders,weight_and_reps
+d_000000000024,Dip,triceps,weight_and_reps
+d_000000000025,Dumbbell Seated Arnold Press,shoulders,weight_and_reps
+d_000000000026,Dumbbell Bench Press,chest,weight_and_reps
+d_000000000028,Dumbbell Cuban Press,shoulders,weight_and_reps
+d_000000000029,Dumbbell One-Arm Front Raise,shoulders,weight_and_reps
+d_000000000030,Dumbbell Incline Bench Press (Hammer Grip),chest,weight_and_reps
+d_000000000031,Dumbbell Incline Bench Press,chest,weight_and_reps
+d_000000000032,Dumbbell Lateral Raise,shoulders,weight_and_reps
+d_000000000033,Dumbbell One-Arm Lateral Raise (Prone),shoulders,weight_and_reps
+d_000000000034,Dumbbell Lateral Raise (Prone),shoulders,weight_and_reps
+d_000000000035,Dumbbell One-Arm Shoulder Press,shoulders,weight_and_reps
+d_000000000036,Dumbbell One-Arm Upright Row,shoulders,weight_and_reps
+d_000000000037,Dumbbell Upright Row,shoulders,weight_and_reps
+d_000000000038,Dumbbell Rear Deltoid Row,shoulders,weight_and_reps
+d_000000000039,Dumbbell Decline Bench Press,chest,weight_and_reps
+d_000000000040,Dumbbell Decline Fly,chest,weight_and_reps
+d_000000000041,Dumbbell Fly,chest,weight_and_reps
+d_000000000042,Dumbbell Shoulder Shrug,back,weight_and_reps
+d_000000000044,Leg Raise,abs,reps
+d_000000000045,Machine Fly,chest,weight_and_reps
+d_000000000046,Machine Shoulder Press,shoulders,weight_and_reps
+d_000000000047,Push-Up,chest,reps
+d_000000000048,Dumbbell Seated Shoulder Press,shoulders,weight_and_reps
+d_000000000049,Smith Machine Deltoid Row,shoulders,weight_and_reps
+d_000000000050,Smith Machine Shrug,back,weight_and_reps
+d_000000000051,Smith Machine Upright Row,shoulders,weight_and_reps
+d_000000000052,T Bar Row,back,weight_and_reps
+d_000000000053,Band Reverse Fly,shoulders,reps
+d_000000000054,Dumbbell Tricep Extension (Supine),triceps,weight_and_reps
+d_000000000055,Barbell Tricep Extension (Supine),triceps,weight_and_reps
+d_000000000056,Machine Ab Crunch,abs,weight_and_reps
+d_000000000057,Air Bike,abs,reps
+d_000000000058,Alternating Heel Touch,abs,reps
+d_000000000059,Hanging Pike,abs,reps
+d_000000000060,Stability Ball Crunch,abs,reps
+d_000000000061,Hanging Leg Raise,abs,reps
+d_000000000062,Stability Ball Pull-In,abs,reps
+d_000000000063,Jackknife Sit-Up,abs,reps
+d_000000000064,Oblique Crunch,abs,reps
+d_000000000065,Decline Reverse Crunch,abs,reps
+d_000000000066,Barbell Ab Rollout,abs,reps
+d_000000000067,Barbell Press Sit-Up,abs,weight_and_reps
+d_000000000068,Bench Leg Pull-In,abs,reps
+d_000000000069,Frog Sit-Up,abs,reps
+d_000000000070,Cross Body Crunch,abs,reps
+d_000000000071,Tuck Crunch,abs,reps
+d_000000000072,Cable Seated Crunch,abs,weight_and_reps
+d_000000000073,Bench Leg Raise (Supine),abs,reps
+d_000000000074,Weight Plate Rotation,abs,weight_and_reps
+d_000000000075,Side Bridge,abs,duration
+d_000000000076,Toe Touches,abs,reps
+d_000000000077,Crunch,abs,reps
+d_000000000078,Decline Crunch,abs,reps
+d_000000000079,Cable Kneeling Crunch (Rope),abs,weight_and_reps
+d_000000000080,Dumbbell Side Bend,abs,weight_and_reps
+d_000000000081,V Bar Pull-Up,back,weight_and_reps
+d_000000000082,Chin-Up with Knee Raise,back,weight_and_reps
+d_000000000083,Pull-Up,back,reps
+d_000000000084,Cable Rear Pulldown (Wide Grip),back,weight_and_reps
+d_000000000085,Rear Pull-Up (Wide Grip),back,weight_and_reps
+d_000000000086,Cable Lat Pulldown (Wide Grip),back,weight_and_reps
+d_000000000087,Cable Front Lat Pulldown (Close Grip),back,weight_and_reps
+d_000000000088,Dumbbell Bent-Over Row,back,weight_and_reps
+d_000000000089,Barbell Incline Bench Pull,back,weight_and_reps
+d_000000000090,Dumbbell One-Arm Row,back,weight_and_reps
+d_000000000091,Smith Machine Bent-Over Row,back,weight_and_reps
+d_000000000092,Back Hyperextension,back,weight_and_reps
+d_000000000093,Barbell Deadlift,back,weight_and_reps
+d_000000000094,Superman,back,duration
+d_000000000095,EZ Bar Curl,biceps,weight_and_reps
+d_000000000096,Cable Dual Overhead Curl,biceps,weight_and_reps
+d_000000000097,Barbell Curl Against an Incline,biceps,weight_and_reps
+d_000000000098,Dumbbell Hammer Curl (Cross Body),biceps,weight_and_reps
+d_000000000099,Barbell Curl (Close Grip),biceps,weight_and_reps
+d_000000000100,Dumbbell Seated Bicep Curl,biceps,weight_and_reps
+d_000000000102,Cable Bicep Curl,biceps,weight_and_reps
+d_000000000103,Dumbbell One-Arm Incline Curl,biceps,weight_and_reps
+d_000000000104,Cable Reverse Curl,biceps,weight_and_reps
+d_000000000105,Barbell Spider Curl,biceps,weight_and_reps
+d_000000000106,Dumbbell Incline Curl,biceps,weight_and_reps
+d_000000000107,Dumbbell Concentration Curl,biceps,weight_and_reps
+d_000000000108,Dumbbell Hammer Curl,forearms,weight_and_reps
+d_000000000110,Barbell Preacher Curl (Overhand),forearms,weight_and_reps
+d_000000000111,Barbell Reverse Curl,forearms,weight_and_reps
+d_000000000112,Barbell Curl,biceps,weight_and_reps
+d_000000000113,Barbell Preacher Curl,biceps,weight_and_reps
+d_000000000114,Dumbbell Alternating Hammer Curl,biceps,weight_and_reps
+d_000000000115,Dumbbell Alternating Incline Curl,biceps,weight_and_reps
+d_000000000116,Dumbbell Alternating Bicep Curl,biceps,weight_and_reps
+d_000000000117,Barbell Wrist Curl (Posterior),forearms,weight_and_reps
+d_000000000118,Dumbbell Wrist Curl (Palms Up),forearms,weight_and_reps
+d_000000000119,Barbell Wrist Curl (Palms Up),forearms,weight_and_reps
+d_000000000120,Wrist Roller,forearms,weight_and_reps
+d_000000000121,Dumbbell Seated Wrist Curl (Palms Down),forearms,weight_and_reps
+d_000000000122,Cable Wrist Curl,forearms,weight_and_reps
+d_000000000123,Dumbbell Wrist Curl (Palms Down),forearms,weight_and_reps
+d_000000000124,Barbell Kneeling Wrist Curl (Palms Down),forearms,weight_and_reps
+d_000000000125,Barbell Kneeling Wrist Curl (Palms Up),forearms,weight_and_reps
+d_000000000126,Barbell Wrist Curl (Palms Down),forearms,weight_and_reps
+d_000000000127,Hack Squat,upper_legs,weight_and_reps
+d_000000000128,Barbell Lunge,upper_legs,weight_and_reps
+d_000000000129,Machine Squat,upper_legs,weight_and_reps
+d_000000000130,Machine Leg Extension,upper_legs,weight_and_reps
+d_000000000131,Dumbbell Squat,upper_legs,weight_and_reps
+d_000000000132,Machine Leg Press,upper_legs,weight_and_reps
+d_000000000133,Barbell Step-Up,upper_legs,weight_and_reps
+d_000000000134,Dumbbell Step-Up,upper_legs,weight_and_reps
+d_000000000135,Smith Machine Squat,upper_legs,weight_and_reps
+d_000000000136,Dumbbell Lunge,upper_legs,weight_and_reps
+d_000000000137,Barbell Front Squat,upper_legs,weight_and_reps
+d_000000000138,Barbell Overhead Squat,upper_legs,weight_and_reps
+d_000000000139,Barbell Seated Calf Raise,lower_legs,weight_and_reps
+d_000000000140,Calf Press On Leg Press,lower_legs,weight_and_reps
+d_000000000141,Calf Raise On A Dumbbell,lower_legs,reps
+d_000000000142,Dumbbell Calf Raise,lower_legs,weight_and_reps
+d_000000000144,Machine Seated Calf Raise,lower_legs,weight_and_reps
+d_000000000145,Machine Calf Raise,lower_legs,weight_and_reps
+d_000000000146,Dumbbell Seated Side Lateral Raise,shoulders,weight_and_reps
+d_000000000147,EZ Bar Incline Tricep Extension,triceps,weight_and_reps
+d_000000000148,Dumbbell Seated Bent-Over One-Arm Tricep Extension,triceps,weight_and_reps
+d_000000000149,Cable Tricep Pushdown (V-Bar),triceps,weight_and_reps
+d_000000000150,Cable Tricep Extension (Kneeling),triceps,weight_and_reps
+d_000000000151,Barbell Tricep Extension,triceps,weight_and_reps
+d_000000000152,EZ Bar Decline Tricep Extension,triceps,weight_and_reps
+d_000000000153,Barbell Tricep Press (Close Grip),triceps,weight_and_reps
+d_000000000154,Dumbbell One-Arm Tricep Kickback,triceps,weight_and_reps
+d_000000000155,Cable Rope Overhead Tricep Extension,triceps,weight_and_reps
+d_000000000156,Weighted Bench Dip,triceps,weight_and_reps
+d_000000000158,Dumbbell Seated Tricep Press,triceps,weight_and_reps
+d_000000000159,Cable Tricep Pushdown (Rope),triceps,weight_and_reps
+d_000000000160,Machine Leg Curl (Prone),upper_legs,weight_and_reps
+d_000000000161,Machine Seated Leg Curl,upper_legs,weight_and_reps
+d_000000000162,Barbell Front Raise Pullover,chest,weight_and_reps
+d_000000000163,Machine Bench Press,chest,weight_and_reps
+d_000000000165,Dumbbell Incline Fly,chest,weight_and_reps
+d_000000000166,Dumbbell Incline Fly With A Twist,chest,weight_and_reps
+d_000000000167,Barbell One-Arm Floor Press,chest,weight_and_reps
+d_000000000168,Barbell Decline Pullover (Wide Grip),back,weight_and_reps
+d_000000000169,Dumbbell One-Arm Bench Press,chest,weight_and_reps
+d_000000000170,Exercise Dome Push-Up,chest,reps
+d_000000000171,Dumbbell One-Arm Fly,chest,weight_and_reps
+d_000000000172,Medicine Ball One-Arm Push-Up,chest,reps
+d_000000000173,Stability Ball Push-Up,chest,reps
+d_000000000174,Smith Machine Bench Press,chest,weight_and_reps
+d_000000000175,Smith Machine Incline Bench Press,chest,weight_and_reps
+d_000000000176,Barbell Bench Press (Wide Grip),chest,weight_and_reps
+d_000000000177,Barbell Decline Bench Press (Wide Grip),chest,weight_and_reps
+d_000000000178,Machine Incline Chest Press,chest,weight_and_reps
+d_000000000179,Machine Decline Chest Press,chest,weight_and_reps
+d_000000000180,Machine Inverted Row (Feet Elevated),back,reps
+d_000000000181,Gironda Sternum Pull-Up,back,weight_and_reps
+d_000000000182,Climber Pull-Up,back,weight_and_reps
+d_000000000184,Cable Pulldown (Underhand),back,weight_and_reps
+d_000000000185,Band Upright Row,shoulders,reps
+d_000000000187,Cable V Bar Pulldown,back,weight_and_reps
+d_000000000188,Stability Ball Weight Plate Pullover,triceps,weight_and_reps
+d_000000000189,Smith Machine Deadlift,back,weight_and_reps
+d_000000000190,Smith Machine Good Morning,back,weight_and_reps
+d_000000000193,Dumbbell Deadlift,back,weight_and_reps
+d_000000000194,Bridge,glutes,duration
+d_000000000195,Quadricep Stretch,upper_legs,reps
+d_000000000198,Flutter Kick,glutes,reps
+d_000000000199,Barbell Romanian Deadlift,upper_legs,weight_and_reps
+d_000000000200,Cable Standing Leg Curl,upper_legs,weight_and_reps
+d_000000000201,Dumbbell Walking Lunge,upper_legs,weight_and_reps
+d_000000000202,Barbell Hack Squat,upper_legs,weight_and_reps
+d_000000000203,Smith Machine Hack Squat,upper_legs,weight_and_reps
+d_000000000204,Barbell Side Split Squat,upper_legs,weight_and_reps
+d_000000000205,Barbell Bulgarian Split Squat,upper_legs,weight_and_reps
+d_000000000206,Cable Hip Abduction,glutes,weight_and_reps
+d_000000000207,Barbell One-Arm Snatch,upper_legs,weight_and_reps
+d_000000000209,Barbell Jefferson Squat,upper_legs,weight_and_reps
+d_000000000210,Dumbbell Iron Cross,upper_legs,weight_and_reps
+d_000000000212,Barbell One-Arm Side Deadlift,upper_legs,weight_and_reps
+d_000000000213,Dumbbell Plie Squat,upper_legs,weight_and_reps
+d_000000000214,Barbell Speed Squat,upper_legs,weight_and_reps
+d_000000000215,Band Squat,upper_legs,reps
+d_000000000216,Machine Hip Abduction,glutes,weight_and_reps
+d_000000000217,Machine Hip Adduction,upper_legs,weight_and_reps
+d_000000000218,Barbell Squat (Wide Stance),upper_legs,weight_and_reps
+d_000000000219,Barbell Zercher Squat,upper_legs,weight_and_reps
+d_000000000221,EZ Bar Tricep Extension,triceps,weight_and_reps
+d_000000000222,Dumbbell Decline Tricep Extension,triceps,weight_and_reps
+d_000000000223,EZ Bar Decline Close Grip Skull Crusher,triceps,weight_and_reps
+d_000000000226,Cable Lying Tricep Extension,triceps,weight_and_reps
+d_000000000227,Cable Incline Tricep Extension,triceps,weight_and_reps
+d_000000000229,Bench Dip,triceps,weight_and_reps
+d_000000000230,Dumbbell Seated One-Arm Tricep Extension,triceps,weight_and_reps
+d_000000000231,EZ Bar Tricep Extension (Close Grip),triceps,weight_and_reps
+d_000000000232,Cable Low Tricep Extension (Supine),triceps,weight_and_reps
+d_000000000233,Cable One-Arm Tricep Extension (Kneeling),triceps,weight_and_reps
+d_000000000235,Dumbbell Cross Tricep Extension (Supine),triceps,weight_and_reps
+d_000000000236,"Dumbbell Tricep Extension (Floor, Supine)",triceps,weight_and_reps
+d_000000000237,Barbell Tricep Press (Supine),triceps,weight_and_reps
+d_000000000238,Dumbbell One-Arm Tricep Extension (Pronated),triceps,weight_and_reps
+d_000000000239,Dumbbell One-Arm Tricep Extension (Supinated),triceps,weight_and_reps
+d_000000000240,Tricep Push-Up,triceps,reps
+d_000000000241,Barbell Reverse Tricep Bench Press,triceps,weight_and_reps
+d_000000000242,Dumbbell Tate Press,triceps,weight_and_reps
+d_000000000243,Towel Tricep Extension,triceps,weight_and_reps
+d_000000000244,Barbell Overhead Tricep Extension,triceps,weight_and_reps
+d_000000000245,Dumbbell One-Arm Tricep Extension,triceps,weight_and_reps
+d_000000000246,Cable One-Arm Tricep Extension,triceps,weight_and_reps
+d_000000000247,Dumbbell Tricep Extension,triceps,weight_and_reps
+d_000000000248,Smith Machine Bench Press (Close Grip),triceps,weight_and_reps
+d_000000000249,Barbell Seated Tricep Extension,triceps,weight_and_reps
+d_000000000250,Cable Shoulder Extension,back,weight_and_reps
+d_000000000251,Stability Ball Weight Plate Side Bend,abs,weight_and_reps
+d_000000000252,Dumbbell Incline Tricep Extension,triceps,weight_and_reps
+d_000000000253,Machine Tricep Extension,triceps,weight_and_reps
+d_000000000254,Barbell Drag Curl,biceps,weight_and_reps
+d_000000000256,Cable Preacher Curl,biceps,weight_and_reps
+d_000000000257,Cable Rope Hammer Curl,biceps,weight_and_reps
+d_000000000259,Barbell Spider Curl (Prone),biceps,weight_and_reps
+d_000000000260,Cable Bicep Curl (Supine Close Grip),biceps,weight_and_reps
+d_000000000261,Cable Bicep Curl (Supine),biceps,weight_and_reps
+d_000000000263,Cable High Curl (Supine),biceps,weight_and_reps
+d_000000000264,Dumbbell Incline Hammer Curl,biceps,weight_and_reps
+d_000000000266,Dumbbell Incline Spider Curl,biceps,weight_and_reps
+d_000000000268,EZ Bar Seated Curl (Close Grip),biceps,weight_and_reps
+d_000000000269,Weight Plate Reverse Curl,biceps,weight_and_reps
+d_000000000270,Dumbbell Preacher Hammer Curl,biceps,weight_and_reps
+d_000000000271,Preacher Curl Machine,biceps,weight_and_reps
+d_000000000272,Dumbbell Bicep Curl (Supine),biceps,weight_and_reps
+d_000000000273,Cable One-Arm Bicep Curl,biceps,weight_and_reps
+d_000000000274,Dumbbell Preacher Curl,biceps,weight_and_reps
+d_000000000275,Barbell Bicep Curl (Wide Grip),biceps,weight_and_reps
+d_000000000276,Dumbbell Zottman Curl,biceps,weight_and_reps
+d_000000000277,Dumbbell One-Arm Preacher Curl,biceps,weight_and_reps
+d_000000000279,Barbell One-Arm Bicep Curl,biceps,weight_and_reps
+d_000000000280,Dumbbell Lateral Lunge with Bicep Curl,upper_legs,weight_and_reps
+d_000000000281,Dumbbell Bicep Curl on Stability Ball,biceps,weight_and_reps
+d_000000000282,Dumbbell Lunge with Bicep Curl Bowling Motion,biceps,weight_and_reps
+d_000000000283,Band Alternating Bicep Curl,biceps,reps_and_duration
+d_000000000284,Deadlift to Bicep Curl,back,weight_and_reps
+d_000000000285,Dumbbell Reverse Bicep Curl,biceps,weight_and_reps
+d_000000000286,Dumbbell Squat to Bicep Curl,biceps,weight_and_reps
+d_000000000288,Dumbbell Bicep Curl on Dome,biceps,weight_and_reps
+d_000000000289,Ankle Circles,lower_legs,reps
+d_000000000290,Dumbbell Bicep Curl With Stork Stance,biceps,weight_and_reps
+d_000000000291,Medicine Ball Bicep Curl on Stability Ball,biceps,weight_and_reps
+d_000000000292,Dumbbell Bicep Curl Step-Up,biceps,weight_and_reps
+d_000000000293,Dumbbell Forward Lunge with Bicep Curl,biceps,weight_and_reps
+d_000000000294,Barbell Ab Rollout (Kneeling),abs,reps
+d_000000000296,Smith Machine Reverse Calf Raise,lower_legs,weight_and_reps
+d_000000000297,Barbell Rocking Standing Calf Raise,lower_legs,weight_and_reps
+d_000000000298,Knee Circles,lower_legs,reps
+d_000000000299,Dumbbell Seated Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000000300,Donkey Calf Raise,lower_legs,weight_and_reps
+d_000000000301,Stability Ball Crunch,abs,reps
+d_000000000302,Bench Crunch,abs,reps
+d_000000000303,Decline Oblique Crunch,abs,reps
+d_000000000306,Bent Knee Hip Raise,abs,reps
+d_000000000307,EZ Bar Close Grip Curl,biceps,weight_and_reps
+d_000000000308,Aerobics,cardio,cardio
+d_000000000309,Boxing,cardio,cardio
+d_000000000310,Elliptical Training,cardio,cardio
+d_000000000311,Field Sports,cardio,cardio
+d_000000000312,Indoor Cycling,cardio,cardio
+d_000000000313,Mountain Biking,cardio,cardio
+d_000000000314,Pilates,cardio,cardio
+d_000000000315,Road Cycling,cardio,cardio
+d_000000000316,Rowing,cardio,cardio
+d_000000000317,Running,cardio,cardio
+d_000000000318,Stationary Bike,cardio,cardio
+d_000000000319,Step Machine,cardio,cardio
+d_000000000320,Swimming,cardio,cardio
+d_000000000321,Treadmill Running,cardio,cardio
+d_000000000322,Walking,cardio,cardio
+d_000000000323,Yoga,cardio,cardio
+d_000000000324,Kettlebell Advanced Windmill,abs,weight_and_reps
+d_000000000325,Barbell Side Bend,abs,weight_and_reps
+d_000000000327,Hip Raise,abs,reps
+d_000000000328,Crunch with Hands Overhead,abs,reps
+d_000000000329,Kettlebell Double Windmill,abs,weight_and_reps
+d_000000000330,Gorilla Chin-Up with Crunch,back,weight_and_reps
+d_000000000331,Janda Sit-Up,abs,reps
+d_000000000332,Kettlebell Figure Eight,abs,weight_and_reps
+d_000000000333,Kettlebell Leg Pass,abs,weight_and_reps
+d_000000000334,Kettlebell Windmill,abs,weight_and_reps
+d_000000000335,Parallel Bar Hip Raise,abs,weight_and_reps
+d_000000000336,Leg Pull-In,abs,reps
+d_000000000337,Back Extension (Prone),back,duration
+d_000000000338,Reverse Crunch,abs,reps
+d_000000000339,Weight Plate Russian Twist,abs,weight_and_reps
+d_000000000340,Scissor Kick,abs,reps
+d_000000000341,Barbell Seated Twist,abs,weight_and_reps
+d_000000000342,Seated Bench Leg Pull-In,abs,reps
+d_000000000343,Seated Leg Tuck,abs,reps
+d_000000000344,Side Jacknife,abs,reps
+d_000000000345,Sit-Up,abs,reps
+d_000000000346,Stability Ball Trunk Rotation,abs,reps
+d_000000000347,Band Sit-Up,abs,weight_and_reps
+d_000000000348,Kettlebell Alternating Row,back,weight_and_reps
+d_000000000349,Kettlebell Renegade Row,back,weight_and_reps
+d_000000000350,Barbell Pullover,back,weight_and_reps
+d_000000000351,Barbell One-Arm Row,back,weight_and_reps
+d_000000000352,Cable Incline Pulldown (Supine),back,weight_and_reps
+d_000000000353,Dual Cable Triceps Extension,triceps,weight_and_reps
+d_000000000354,Assisted Hyperextension,back,reps
+d_000000000355,T Bar Prone Row,back,weight_and_reps
+d_000000000356,Dumbbell Prone Incline Shrug,back,weight_and_reps
+d_000000000357,One-Arm Chin-Up,back,weight_and_reps
+d_000000000358,One-Arm Hang,back,duration
+d_000000000359,Kettlebell One-Arm Row,back,weight_and_reps
+d_000000000360,Rocky Pull-Up,back,weight_and_reps
+d_000000000361,Barbell Seated Good Morning,back,weight_and_reps
+d_000000000362,Kettlebell Row,back,weight_and_reps
+d_000000000363,Stability Ball Weighted Hyperextension,back,weight_and_reps
+d_000000000365,Barbell Concentration Curl (Close Grip),biceps,weight_and_reps
+d_000000000366,Dumbbell Inner Bicep Curl,biceps,weight_and_reps
+d_000000000367,Kettlebell Alternating Floor Press,chest,weight_and_reps
+d_000000000368,Dumbbell Around the World,chest,weight_and_reps
+d_000000000369,Barbell Incline Shoulder Raise,shoulders,weight_and_reps
+d_000000000370,Band Bench Press,chest,reps
+d_000000000372,Kettlebell One-Arm Floor Press,chest,weight_and_reps
+d_000000000373,Kettlebell One-Arm Floor Press,chest,weight_and_reps
+d_000000000374,Kettlebell Push-Up,chest,weight_and_reps
+d_000000000375,Dumbbell Pullover,back,weight_and_reps
+d_000000000377,Dumbbell Pronation (Side-Lying),forearms,weight_and_reps
+d_000000000378,Dumbbell Supination (Side-Lying),forearms,weight_and_reps
+d_000000000379,Kneeling Forearm Stretch,forearms,duration
+d_000000000380,Weight Plate Pinch,forearms,weight_and_reps
+d_000000000381,Dumbbell One-Arm Wrist Curl (Pronated),forearms,weight_and_reps
+d_000000000382,Dumbbell Supinated One-Arm Wrist Curl,forearms,weight_and_reps
+d_000000000384,Glute Stretch,glutes,reps
+d_000000000385,Barbell Glute Bridge,glutes,weight_and_reps
+d_000000000386,Barbell Hip Thrust,glutes,weight_and_reps
+d_000000000387,Glute Kickback (Kneeling),glutes,reps
+d_000000000388,Band Hip Lift,glutes,reps
+d_000000000389,Knee Across the Body,glutes,reps
+d_000000000390,Barbell Kneeling Jump Squat,glutes,weight_and_reps
+d_000000000391,Barbell Kneeling Squat,glutes,weight_and_reps
+d_000000000392,Knee to Chest (Supine),glutes,reps
+d_000000000393,Cable Pull Through,glutes,weight_and_reps
+d_000000000394,Band Calf Raise,lower_legs,reps
+d_000000000395,Kettlebell Alternating Hang Clean,shoulders,weight_and_reps
+d_000000000396,Kettlebell Alternating Shoulder Press,shoulders,weight_and_reps
+d_000000000398,Barbell Rear Delt Row,shoulders,weight_and_reps
+d_000000000399,Barbell Behind the Back Shrug,back,weight_and_reps
+d_000000000401,Barbell Bradford Rocky Press,shoulders,weight_and_reps
+d_000000000402,Cable Rope Deltoid Row,shoulders,weight_and_reps
+d_000000000403,Calf Machine Shoulder Shrug,back,weight_and_reps
+d_000000000404,Barbell Clean and Jerk,shoulders,weight_and_reps
+d_000000000407,Kettlebell Push Press,shoulders,weight_and_reps
+d_000000000408,Kettlebell Snatch,shoulders,weight_and_reps
+d_000000000409,Dumbbell Incline Shoulder Raise,shoulders,weight_and_reps
+d_000000000410,Barbell Frankenstein Squat,shoulders,weight_and_reps
+d_000000000412,Weight Plate Front Raise,shoulders,weight_and_reps
+d_000000000413,Dumbbell Front Raise,shoulders,weight_and_reps
+d_000000000414,Barbell Jerk,shoulders,weight_and_reps
+d_000000000415,Kettlebell Arnold Press,shoulders,weight_and_reps
+d_000000000416,Kettlebell Seated Press,shoulders,weight_and_reps
+d_000000000418,Kettlebell Sumo High Pull,shoulders,weight_and_reps
+d_000000000419,Kettlebell Thruster,shoulders,weight_and_reps
+d_000000000420,Kettlebell Turkish Get-Up Lunge,shoulders,weight_and_reps
+d_000000000421,Kettlebell Turkish Get-Up Squat,shoulders,weight_and_reps
+d_000000000422,Band Lateral Raise,shoulders,reps
+d_000000000423,Cable Rope Row to Neck,shoulders,weight_and_reps
+d_000000000424,Weight Plate Neck Extension (Prone),shoulders,weight_and_reps
+d_000000000425,Weight Plate Neck Flexion (Supine),shoulders,weight_and_reps
+d_000000000426,Dumbbell Lateral Raise (Side-Lying),shoulders,weight_and_reps
+d_000000000428,Dumbbell One-Arm Incline Lateral Raise,shoulders,weight_and_reps
+d_000000000429,Kettlebell One-Arm Clean and Jerk,shoulders,weight_and_reps
+d_000000000430,Kettlebell One-Arm Jerk,shoulders,weight_and_reps
+d_000000000431,Kettlebell One-Arm Military Press,shoulders,weight_and_reps
+d_000000000432,Kettlebell One-Arm Para Press,shoulders,weight_and_reps
+d_000000000433,Kettlebell One-Arm Push Press,shoulders,weight_and_reps
+d_000000000434,Kettlebell One-Arm Snatch,shoulders,weight_and_reps
+d_000000000435,Kettlebell One-Arm Split Jerk,shoulders,weight_and_reps
+d_000000000436,Kettlebell One-Arm Split Snatch,shoulders,weight_and_reps
+d_000000000437,Dumbbell One-Arm Lateral Raise,shoulders,weight_and_reps
+d_000000000438,Barbell Push Press,shoulders,weight_and_reps
+d_000000000439,Barbell Push Press Behind the Neck,shoulders,weight_and_reps
+d_000000000440,Barbell Rack Delivery,shoulders,weight_and_reps
+d_000000000441,Dumbbell Reverse Fly,shoulders,weight_and_reps
+d_000000000442,Dumbbell Reverse Fly with External Rotation,shoulders,weight_and_reps
+d_000000000443,Barbell Round the World Shoulder Stretch,shoulders,duration
+d_000000000444,Dumbbell See Saw Press,shoulders,weight_and_reps
+d_000000000445,Band Shoulder Press,shoulders,reps
+d_000000000446,Smith Machine Incline Shoulder Raise,shoulders,weight_and_reps
+d_000000000447,Smith Machine Shoulder Press,shoulders,weight_and_reps
+d_000000000448,Barbell Snatch Shrug,back,weight_and_reps
+d_000000000449,Barbell Rear Press,shoulders,weight_and_reps
+d_000000000450,Dumbbell Deltoid Raise,shoulders,weight_and_reps
+d_000000000451,Barbell Overhead Front Raise,shoulders,weight_and_reps
+d_000000000452,Cable Deltoid Raise,shoulders,weight_and_reps
+d_000000000453,Barbell Military Press,shoulders,weight_and_reps
+d_000000000454,Dumbbell One-Arm Press (Palms In),shoulders,weight_and_reps
+d_000000000455,Dumbbell Hammer Shoulder Press,shoulders,weight_and_reps
+d_000000000456,Kettlebell Clean,shoulders,weight_and_reps
+d_000000000457,Kettlebell Jerk,shoulders,weight_and_reps
+d_000000000458,Kettlebell Military Press,shoulders,weight_and_reps
+d_000000000459,Machine Dip,triceps,weight_and_reps
+d_000000000460,Barbell JM Press,triceps,weight_and_reps
+d_000000000461,Dumbbell Seated Bent-Over Tricep Extension,triceps,weight_and_reps
+d_000000000462,Dumbbell One-Arm Tricep Kickback,triceps,weight_and_reps
+d_000000000463,Dumbbell Bent-Over Tricep Extension,triceps,weight_and_reps
+d_000000000464,All Fours Quad Stretch,upper_legs,reps
+d_000000000465,90/90 Hamstring Stretch,upper_legs,reps
+d_000000000466,Band Good Morning,upper_legs,reps
+d_000000000467,Barbell Deep Squat,upper_legs,weight_and_reps
+d_000000000468,Barbell Bench Squat,upper_legs,weight_and_reps
+d_000000000469,Barbell Clean,upper_legs,weight_and_reps
+d_000000000470,Barbell Clean Deadlift,back,weight_and_reps
+d_000000000471,Barbell Clean From Blocks,upper_legs,weight_and_reps
+d_000000000472,Barbell Clean Pull,upper_legs,weight_and_reps
+d_000000000473,Dumbbell Reverse Lunge,upper_legs,weight_and_reps
+d_000000000474,Dumbbell Bench Squat,upper_legs,weight_and_reps
+d_000000000476,Jump Squat,upper_legs,reps
+d_000000000478,Kettlebell Front Squat,upper_legs,weight_and_reps
+d_000000000479,Kettlebell Goblet Squat,upper_legs,weight_and_reps
+d_000000000480,Kettlebell Dead Clean,upper_legs,weight_and_reps
+d_000000000481,Kettlebell Hang Clean,upper_legs,weight_and_reps
+d_000000000482,Kettlebell Single-Leg Deadlift,upper_legs,weight_and_reps
+d_000000000483,Kettlebell Pistol Squat,upper_legs,weight_and_reps
+d_000000000484,Mountain Climber,abs,reps
+d_000000000485,Hack Squat (Narrow Stance),upper_legs,weight_and_reps
+d_000000000486,Machine Leg Press (Narrow Stance),upper_legs,weight_and_reps
+d_000000000487,Barbell Squat with Narrow Stance,upper_legs,weight_and_reps
+d_000000000489,Kettlebell One-Arm Swing,upper_legs,weight_and_reps
+d_000000000490,Kettlebell One-Arm Palm Clean,upper_legs,weight_and_reps
+d_000000000491,Kettlebell One-Arm Overhead Squat,upper_legs,weight_and_reps
+d_000000000492,Kettlebell Open Palm Clean,upper_legs,weight_and_reps
+d_000000000493,Bodyweight Squat,upper_legs,reps
+d_000000000494,Smith Machine Stiff-Leg Deadlift,back,weight_and_reps
+d_000000000495,Smith Machine Bulgarian Split Squat,upper_legs,weight_and_reps
+d_000000000496,Barbell Sumo Deadlift,back,weight_and_reps
+d_000000000497,Weight Plate Squat,upper_legs,weight_and_reps
+d_000000000500,Boat Pose,abs,reps_and_duration
+d_000000000501,Bow Pose,abs,duration
+d_000000000502,Bent Knee Side Angle Pose,abs,reps_and_duration
+d_000000000503,Camel Pose,abs,reps_and_duration
+d_000000000504,Child's Pose,abs,duration
+d_000000000505,Crescent Moon Pose,abs,reps_and_duration
+d_000000000506,Cross-Legged Forward Fold,abs,reps_and_duration
+d_000000000507,Seated Twist,abs,duration
+d_000000000508,Crow Pose,abs,duration
+d_000000000509,Downward Facing Dog Single-Leg,abs,duration
+d_000000000510,Downward Facing Dog,abs,reps_and_duration
+d_000000000511,Downward Facing Puppy Dog,abs,reps_and_duration
+d_000000000512,Eagle Pose,abs,reps_and_duration
+d_000000000513,Extended Arm Child Pose,abs,reps_and_duration
+d_000000000514,Fish Pose,abs,reps_and_duration
+d_000000000516,Hare Pose,abs,reps_and_duration
+d_000000000517,Hero Pose,abs,reps_and_duration
+d_000000000518,Locust Pose,abs,reps_and_duration
+d_000000000519,Mighty Pose,abs,reps_and_duration
+d_000000000520,Passive Opening Twist,abs,duration
+d_000000000521,Reclining Big Toe Pose,upper_legs,reps_and_duration
+d_000000000522,Revolved Abdomen Pose,abs,reps
+d_000000000523,Roll Down,abs,reps
+d_000000000524,Sage Twist 1,abs,duration
+d_000000000525,Scorpion,back,reps_and_duration
+d_000000000526,Seated Wide Angle Pose,upper_legs,reps_and_duration
+d_000000000527,Side Angle Pose With Rotation,abs,reps_and_duration
+d_000000000528,Kneeling Side Bend,abs,reps_and_duration
+d_000000000529,Staff Pose,abs,reps_and_duration
+d_000000000530,Standing Half Moon,abs,reps_and_duration
+d_000000000531,Sun Salutation,abs,reps_and_duration
+d_000000000532,Child's Pose (Stability Ball),abs,reps_and_duration
+d_000000000533,Stability Ball Rollover,abs,reps_and_duration
+d_000000000534,Table Pose,abs,reps_and_duration
+d_000000000535,Triangle Pose,abs,reps_and_duration
+d_000000000536,Turtle Pose,abs,reps_and_duration
+d_000000000537,Upward Facing Bow Pose,abs,duration
+d_000000000538,Upward Facing Dog,back,reps_and_duration
+d_000000000539,Warrior 2 Pose,abs,reps_and_duration
+d_000000000540,Warrior 3 Pose,abs,reps_and_duration
+d_000000000541,Warrior Pose,abs,reps_and_duration
+d_000000000542,Wide Leg Stretch,abs,duration
+d_000000000543,Z Pose,abs,duration
+d_000000000544,Stability Ball Back Stretch,back,duration
+d_000000000545,Calf Stretch with Rope,lower_legs,reps_and_duration
+d_000000000546,Posterior Lower Leg Stretch,lower_legs,reps_and_duration
+d_000000000547,Double Leg Stretch,abs,reps_and_duration
+d_000000000548,Cross Leg Erector Spinae,abs,duration
+d_000000000550,Stability Ball Half Moon Stretch,abs,reps_and_duration
+d_000000000551,Stability Ball Hamstring Stretch,abs,duration
+d_000000000553,Stability Ball Hamstring Stretch,abs,duration
+d_000000000554,Stability Ball Hamstring Contract Relax,upper_legs,duration
+d_000000000555,Stability Ball Head Tilt,abs,reps_and_duration
+d_000000000557,Side-Lying Hip Flexor,upper_legs,duration
+d_000000000558,Stability Ball Hip Flexor Stretch,upper_legs,reps_and_duration
+d_000000000559,Stability Ball Lat Stretch,back,duration
+d_000000000560,Kneeling Lat Stretch,back,duration
+d_000000000561,Stability Ball Lat Stretch (Side lying),back,duration
+d_000000000562,Stability Ball Back Stretch (Prone),back,duration
+d_000000000563,Stability Ball Neck Flexion,shoulders,duration
+d_000000000564,Stability Ball Neck Extension,shoulders,duration
+d_000000000565,Stability Ball Hip Rotation,abs,reps_and_duration
+d_000000000566,Posterior Capsule Stretch,shoulders,duration
+d_000000000568,Rolling,abs,reps_and_duration
+d_000000000569,Scalene Stretch,other/misc,reps_and_duration
+d_000000000570,Shell Stretch,abs,reps_and_duration
+d_000000000571,Stability Ball Side Bend,abs,reps_and_duration
+d_000000000572,Stability Ball Side-Lying Neck Stretch,abs,duration
+d_000000000573,Cross-Leg Side Stretch (Supine),abs,reps_and_duration
+d_000000000574,Stability Ball Side Stretch,abs,reps_and_duration
+d_000000000575,Sphinx,back,reps_and_duration
+d_000000000576,Back Stretch,back,reps_and_duration
+d_000000000577,Side Step-Up,upper_legs,reps
+d_000000000578,Rotational Step-Up,upper_legs,reps
+d_000000000579,Forward Step-Up,upper_legs,reps
+d_000000000580,Rolling Stability Ball Back Stretch,back,duration
+d_000000000581,Stability Ball Low Back Stretch,back,duration
+d_000000000582,Stability Ball Single-Leg Hamstring Stretch,upper_legs,duration
+d_000000000583,Stability Ball Quadricep Stretch,upper_legs,duration
+d_000000000585,Stability Ball Standing Hamstring Stretch,upper_legs,duration
+d_000000000586,Tricep Stretch,triceps,reps_and_duration
+d_000000000587,Stability Ball Incline Ab Crunch,abs,reps
+d_000000000588,Leg Slide (Supine),abs,reps
+d_000000000589,Stability Ball Extended Arm Crunch,abs,reps
+d_000000000591,Stability Ball Oblique Curl,abs,reps
+d_000000000592,Stability Ball Side Crunch,abs,reps
+d_000000000593,Stability Ball Dumbbell Sit-Up,abs,reps
+d_000000000594,Stability Ball Medicine Ball Sit-Up,abs,reps
+d_000000000595,Stability Ball Single-Leg Crunch,abs,reps
+d_000000000596,Stability Ball Side Crunch,abs,reps
+d_000000000597,Stability Ball Reverse Crunch,abs,reps
+d_000000000598,Stability Ball Back Extension,back,reps
+d_000000000599,Stability Ball Back Extension with Hands Behind Head,back,reps
+d_000000000600,Stability Ball Back Extension with Rotation,back,reps
+d_000000000601,Stability Ball Back Extension with Knees Off Ground,back,reps
+d_000000000602,Stability Ball Wall Circles,back,reps
+d_000000000603,Dumbbell Kneeling Bicep Curl (Stability Ball),biceps,weight_and_reps
+d_000000000604,Dumbbell Alternating Bicep Curl (Stability Ball),biceps,weight_and_reps
+d_000000000605,Dumbbell One-Arm Bicep Curl on Stability Ball,biceps,weight_and_reps
+d_000000000606,Dumbbell Seated Alternating Bicep Curl (Stability Ball),biceps,weight_and_reps
+d_000000000607,Dumbbell Concentration Curl on Stability Ball,biceps,weight_and_reps
+d_000000000608,Dumbbell One-Arm Single-Leg Bicep Curl on Stability Ball,biceps,weight_and_reps
+d_000000000609,Box Jump with Single-Leg Stabilization,lower_legs,weight_and_reps
+d_000000000610,Alternating Leg Bridge,abs,reps
+d_000000000611,Stability Ball Cross-Leg Bridge,abs,weight_and_reps
+d_000000000612,Stability Ball Single-Leg Bridge,abs,weight_and_reps
+d_000000000613,Stability Ball Bridge,abs,weight_and_reps
+d_000000000614,Stability Ball Hip Thrust,glutes,weight_and_reps
+d_000000000615,Stability Ball Cable Fly,chest,weight_and_reps
+d_000000000616,Dumbbell One-Arm Fly (Stability Ball),chest,weight_and_reps
+d_000000000618,Dumbbell Fly (Stability Ball),chest,weight_and_reps
+d_000000000619,Dumbbell Single-Leg Fly (Stability Ball,chest,weight_and_reps
+d_000000000620,Dumbbell Decline Press (Stability Ball),chest,weight_and_reps
+d_000000000622,Dumbbell Press (Stability Ball),chest,weight_and_reps
+d_000000000623,Dumbbell Cobra (Stability Ball),abs,weight_and_reps
+d_000000000624,Dumbbell Alternating Cobra (Stability Ball),abs,weight_and_reps
+d_000000000625,Cobra,back,duration
+d_000000000626,Alternating Arm Cobra,abs,weight_and_reps
+d_000000000627,Modified Push-Up to Forearms,forearms,weight_and_reps
+d_000000000628,Forearm Plank with Hip Abduction,abs,reps_and_duration
+d_000000000631,Plank,abs,duration
+d_000000000632,Stability Ball Plank with Hip Abduction,abs,reps_and_duration
+d_000000000633,Side Plank,abs,reps_and_duration
+d_000000000634,Dumbbell French Press (Stability Ball),triceps,weight_and_reps
+d_000000000635,Dumbbell One-Arm French Press (Stability Ball),triceps,weight_and_reps
+d_000000000636,Dumbbell Alternating Hammer Curl (Stability Ball),biceps,weight_and_reps
+d_000000000637,Dumbbell Hammer Curl on Stability Ball,biceps,weight_and_reps
+d_000000000638,Stability Ball Hamstring Curl to Bridge,glutes,weight_and_reps
+d_000000000639,Dumbbell Pullover (Stability Ball),back,weight_and_reps
+d_000000000640,Hundreds,abs,reps
+d_000000000641,Double Leg Hundreds,abs,reps
+d_000000000642,Bent Knee Hundreds,abs,reps
+d_000000000643,Stability Ball Jack Knife Push-Up,abs,weight_and_reps
+d_000000000645,Dumbbell One-Arm Lateral Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000646,Dumbbell Alternating Lateral Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000647,Stability Ball Hip Extension,back,weight_and_reps
+d_000000000648,Leg Slide,abs,reps
+d_000000000649,Stability Ball Single-Leg Hip Rotation,abs,weight_and_reps
+d_000000000650,Stability Ball Narrow Push-Up,chest,reps
+d_000000000651,Stability Ball Pike Push-Up,chest,reps
+d_000000000652,Dumbbell Pullover on Stability Ball,back,weight_and_reps
+d_000000000653,Dumbbell Posterior Fly on Stability Ball,shoulders,weight_and_reps
+d_000000000654,Dumbbell One-Arm Posterior Fly on Stability Ball,shoulders,weight_and_reps
+d_000000000655,Dumbbell Alternating Posterior Fly (Stability Ball),shoulders,weight_and_reps
+d_000000000656,Stability Ball Reverse Crunch,abs,weight_and_reps
+d_000000000657,Dumbbell Seated Shoulder Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000658,Dumbbell Prone Shoulder Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000659,Dumbbell Shoulder Press (Stability Ball),shoulders,weight_and_reps
+d_000000000660,Dumbbell Alternating Shoulder Press (Stability Ball),shoulders,weight_and_reps
+d_000000000661,Band Shoulder Press (Stability Ball),shoulders,weight_and_reps
+d_000000000662,Single-Leg Stance,abs,reps_and_duration
+d_000000000663,Stability Ball Stork Stance,abs,reps_and_duration
+d_000000000664,One-Knee to Chest (Supine),abs,reps
+d_000000000665,Knee to Chest to Leg Raise,abs,reps
+d_000000000666,Bird Dog,abs,reps_and_duration
+d_000000000667,Stability Ball Shoulder Flexion,back,reps
+d_000000000668,Stability Ball One-Arm Bridge,abs,reps
+d_000000000669,Stability Ball Ab Curl,abs,reps
+d_000000000670,Ab Draw Leg Slide,abs,reps
+d_000000000671,Single Leg Slide,abs,reps
+d_000000000672,Straight Leg Sit-Up,abs,reps
+d_000000000673,Ab Roll,abs,reps
+d_000000000674,Parallel Bar Hip Flexion,abs,reps
+d_000000000675,Bench Weighted Decline Crunch,abs,weight_and_reps
+d_000000000676,Weighted Decline Rotation,abs,weight_and_reps
+d_000000000677,Weighted Trunk Rotation,abs,weight_and_reps
+d_000000000680,Cable Side Bend,abs,weight_and_reps
+d_000000000681,Seated Rotation,back,reps
+d_000000000683,Stability Ball Cross-Leg Crunch,abs,reps
+d_000000000684,Stability Ball Straight-Leg Crunch,abs,reps
+d_000000000685,Stability Ball Wood Chop,abs,reps
+d_000000000686,V-Up,abs,reps
+d_000000000687,Stability Ball V-Up,abs,reps
+d_000000000688,Stability Ball Roman Twist,abs,reps
+d_000000000689,Weighted Side Bend,abs,weight_and_reps
+d_000000000690,Hanging Knee Raise,abs,reps
+d_000000000691,Hanging Knee Raise Rotation,abs,reps
+d_000000000692,Stability Ball Hundreds,abs,reps
+d_000000000693,Windshield Wipers,abs,reps
+d_000000000694,Dumbbell Single-Leg Cobra,abs,weight_and_reps
+d_000000000696,Cable Grip Lat Pulldown (Narrow Grip),back,weight_and_reps
+d_000000000700,Machine Seated Row,back,weight_and_reps
+d_000000000701,Cable Standing Row,back,weight_and_reps
+d_000000000702,Cable Upper Row,back,weight_and_reps
+d_000000000703,Cable Standing Curl,biceps,weight_and_reps
+d_000000000706,Dumbbell High Curl,biceps,weight_and_reps
+d_000000000707,Dumbbell Preacher Curl (Stability Ball),biceps,weight_and_reps
+d_000000000708,Cable One-Arm High Curl,biceps,weight_and_reps
+d_000000000710,Dumbbell One-Arm Decline Chest Press,chest,weight_and_reps
+d_000000000712,Dumbbell Decline One-Arm Fly,chest,weight_and_reps
+d_000000000713,Dumbbell Decline One-Arm Hammer Press,chest,weight_and_reps
+d_000000000714,Dumbbell Incline One Arm Hammer Press,chest,weight_and_reps
+d_000000000715,Dumbbell Incline One-Arm Fly,chest,weight_and_reps
+d_000000000716,Dumbbell Incline One-Arm Press,chest,weight_and_reps
+d_000000000717,Dumbbell One-Arm Hammer Press,chest,weight_and_reps
+d_000000000718,Dumbbell One-Arm Press (Stability Ball),chest,weight_and_reps
+d_000000000720,Dumbbell One-Arm Hammer Press (Stability Ball),chest,weight_and_reps
+d_000000000721,Dumbbell Incline Press on Stability Ball,chest,weight_and_reps
+d_000000000722,Dumbbell Incline Hammer Press (Stability Ball),chest,weight_and_reps
+d_000000000723,Dumbbell Incline Fly (Stability Ball),chest,weight_and_reps
+d_000000000724,Dumbbell Incline One-Arm Fly on Stability Ball,chest,weight_and_reps
+d_000000000725,Dumbbell Incline One-Arm Hammer Press (Stability Ball),chest,weight_and_reps
+d_000000000726,Dumbbell Incline One-Arm Press (Stability Ball),chest,weight_and_reps
+d_000000000727,Clap Push-Up,chest,reps
+d_000000000728,Cable Incline Press,chest,weight_and_reps
+d_000000000729,Cable One-Arm Incline Press,chest,weight_and_reps
+d_000000000730,Cable Decline Press,chest,weight_and_reps
+d_000000000731,Cable Decline One-Arm Press,chest,weight_and_reps
+d_000000000732,Smith Machine Decline Bench Press,chest,weight_and_reps
+d_000000000733,Reverse Hyper (Flat Bench),glutes,weight_and_reps
+d_000000000734,Alternating Reverse Hyper (Flat Bench),abs,reps
+d_000000000735,Single-Leg Reverse Hyper (Flat Bench),abs,reps
+d_000000000736,Cable Rotation (Stability Ball),abs,weight_and_reps
+d_000000000737,Standing Opposition Reach,abs,reps_and_duration
+d_000000000738,Stability Ball Hand and Foot Exchange,abs,reps
+d_000000000739,Stability Ball Leg Lift,abs,reps
+d_000000000740,Stability Ball Roll Down,abs,reps
+d_000000000741,Stability Ball Walking Lunge,abs,reps
+d_000000000742,Cable Seated Rotation (Stability Ball),abs,weight_and_reps
+d_000000000743,Dumbbell Wood Chop,abs,weight_and_reps
+d_000000000744,Cable Wood Chop,abs,weight_and_reps
+d_000000000745,Cable Reverse Wood Chop,abs,weight_and_reps
+d_000000000746,Hip Adduction,glutes,reps_and_duration
+d_000000000747,Hip Abduction,glutes,reps_and_duration
+d_000000000748,Iron Cross Stretch,glutes,reps_and_duration
+d_000000000749,Barbell Lateral Lunge,glutes,weight_and_reps
+d_000000000750,Prisoner Squat,upper_legs,reps
+d_000000000751,Barbell Squat to Shoulder Press,upper_legs,weight_and_reps
+d_000000000752,Barbell Squat to Upright Row,upper_legs,weight_and_reps
+d_000000000753,Dumbbell Lateral Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000754,Dumbbell Kneeling Lateral Raise (Stability Ball),shoulders,weight_and_reps
+d_000000000755,Barbell Military Press (Seated),shoulders,weight_and_reps
+d_000000000757,Dumbbell One-Arm Pullover (Stability Ball),chest,weight_and_reps
+d_000000000759,Cable Decline Pullover,shoulders,weight_and_reps
+d_000000000760,Cable Pullover (Supine),back,weight_and_reps
+d_000000000761,Dumbbell Rear Row (Stability Ball),back,weight_and_reps
+d_000000000762,Dumbbell One-Arm Row (Stability Ball),back,weight_and_reps
+d_000000000763,Dumbbell Alternating Row (Stability Ball),back,weight_and_reps
+d_000000000764,Dumbbell Shoulder Press (Reverse Grip),shoulders,weight_and_reps
+d_000000000766,Dumbbell Seated One-Arm Shoulder Press,shoulders,weight_and_reps
+d_000000000768,Dumbbell One-Arm Shoulder Press (Stability Ball),shoulders,weight_and_reps
+d_000000000769,Dumbbell Arnold Press (Stability Ball),shoulders,weight_and_reps
+d_000000000771,Weight Plate Shrug,back,weight_and_reps
+d_000000000772,Weight Plate One-Arm Shrug,back,weight_and_reps
+d_000000000773,Dumbbell Shrug (Stability Ball),back,weight_and_reps
+d_000000000775,Cable Reverse Grip Tricep Extension,triceps,weight_and_reps
+d_000000000776,Barbell Reverse Grip Tricep Extension,triceps,weight_and_reps
+d_000000000777,Dumbbell Tricep Kickback,triceps,weight_and_reps
+d_000000000778,Dumbbell Alternating Tricep Kickback,triceps,weight_and_reps
+d_000000000779,Dumbbell Lunge Tricep Extension,triceps,weight_and_reps
+d_000000000780,Stability Ball Tricep Stretch,triceps,reps_and_duration
+d_000000000781,Stability Ball Tricep Extension,triceps,weight_and_reps
+d_000000000782,Stability Ball Dip,triceps,weight_and_reps
+d_000000000783,Dumbbell Tricep Kickback with Stork Stance,triceps,weight_and_reps
+d_000000000784,Smith Machine Split Squat,glutes,weight_and_reps
+d_000000000785,Cable Deadlift,back,weight_and_reps
+d_000000000786,Cable Judo Flip,abs,weight_and_reps
+d_000000000787,Cable Reverse Crunch,abs,weight_and_reps
+d_000000000788,Cable Russian Twist (Stability Ball),abs,weight_and_reps
+d_000000000789,Cable Crunch Kneeling Rotation,abs,weight_and_reps
+d_000000000790,Medicine Ball Rotation,abs,weight_and_reps
+d_000000000791,Bench Oblique Crunch,abs,weight_and_reps
+d_000000000792,Cable One-Arm Side Bend,abs,weight_and_reps
+d_000000000793,Overhead Stretch,abs,reps_and_duration
+d_000000000794,Cable Pallof Press with Rotation,abs,weight_and_reps
+d_000000000796,Seated Overhead Stretch,abs,reps_and_duration
+d_000000000797,Cable Upward Chop,abs,weight_and_reps
+d_000000000798,Lateral Stretch,abs,reps_and_duration
+d_000000000799,Medicine Ball One-Arm Overhead Throw,abs,weight_and_reps
+d_000000000800,Medicine Ball Two-Arm Overhead Throw,abs,weight_and_reps
+d_000000000801,Medicine Ball Decline One-Arm Overhead Throw,abs,weight_and_reps
+d_000000000802,Medicine Ball Decline Two-Arm Overhead Throw,abs,weight_and_reps
+d_000000000803,Weighted Crunch,abs,weight_and_reps
+d_000000000805,Machine Hammer Curl,biceps,weight_and_reps
+d_000000000806,Bicep Stretch,biceps,reps_and_duration
+d_000000000808,Dumbbell Bent-Over Row (Palms in),back,weight_and_reps
+d_000000000809,Cat Stretch,back,reps_and_duration
+d_000000000810,Medicine Ball Catch and Throw,back,weight_and_reps
+d_000000000811,Low Back Chair Stretch,back,reps_and_duration
+d_000000000812,Reverse Lunge Crossover,back,reps_and_duration
+d_000000000813,Hip Stretch,back,reps_and_duration
+d_000000000814,Dynamic Back Stretch,back,reps
+d_000000000815,Stability Ball Hug,back,reps_and_duration
+d_000000000816,Cable Elevated Row,back,weight_and_reps
+d_000000000817,Knees to Chest Hug,back,reps_and_duration
+d_000000000818,Machine Inverted Row,back,reps
+d_000000000819,Leverage Machine High Row,back,weight_and_reps
+d_000000000820,Leverage Machine Iso Row,back,weight_and_reps
+d_000000000821,Barbell Cambered Row (Prone),back,weight_and_reps
+d_000000000822,Standing Trunk Rotation,back,reps_and_duration
+d_000000000823,Chin-Up (Mixed Grip),back,weight_and_reps
+d_000000000824,One-Arm Wall Stretch,back,reps_and_duration
+d_000000000825,Cable One-Arm Lat Pulldown,back,weight_and_reps
+d_000000000826,Medicine Ball Overhead Slam,abs,weight_and_reps
+d_000000000827,Pelvic Tilt to Glute Bridge,back,reps_and_duration
+d_000000000828,Stability Ball Full Body Plank,back,reps_and_duration
+d_000000000829,Barbell Rack Pull,back,weight_and_reps
+d_000000000830,Side-Lying Floor Stretch,back,reps_and_duration
+d_000000000831,Seated Trunk Rotation,back,reps
+d_000000000832,Standing Pelvic Tilt,back,reps
+d_000000000833,Upper Back Stretch,back,reps_and_duration
+d_000000000834,Weighted Pull-Up,back,weight_and_reps
+d_000000000835,Assisted Chest Stretch,chest,reps_and_duration
+d_000000000837,Chest and Shoulder Stretch,chest,reps_and_duration
+d_000000000838,Medicine Ball Chest Push,chest,weight_and_reps
+d_000000000840,Stability Ball Chest Stretch,chest,reps_and_duration
+d_000000000841,Medicine Ball Chest Push to Run,chest,weight_and_reps
+d_000000000842,Medicine Ball Chest Push from Stance,chest,weight_and_reps
+d_000000000843,Stability Ball Balance,chest,reps_and_duration
+d_000000000844,Weighted Drop Push-Up,chest,weight_and_reps
+d_000000000845,Drop Push-Up,chest,reps
+d_000000000846,Dynamic Chest Stretch,chest,reps_and_duration
+d_000000000847,Back Bend,chest,reps_and_duration
+d_000000000848,Incline Push-Up Depth Jump,chest,reps
+d_000000000849,Isometric Chest Press,chest,reps_and_duration
+d_000000000850,Kettlebell Floor Press,chest,weight_and_reps
+d_000000000851,Leverage Chest Press,chest,weight_and_reps
+d_000000000852,Leverage Decline Chest Press,chest,weight_and_reps
+d_000000000853,Leverage Incline Chest Press,chest,weight_and_reps
+d_000000000854,Medicine Ball Chest Pass,chest,weight_and_reps
+d_000000000855,Barbell Neck Press,chest,weight_and_reps
+d_000000000857,Plyo Push-Up,chest,reps
+d_000000000858,Push-Up to Side Plank,chest,reps_and_duration
+d_000000000859,Elevated Push-Up,chest,reps
+d_000000000860,Push-Up (Close Hand),chest,reps
+d_000000000861,Push-Up (Wide Hand),chest,reps
+d_000000000862,Wrist Circles,forearms,reps
+d_000000000863,Weight Plate Hand Squeeze,forearms,weight_and_reps
+d_000000000864,Seated Glute Stretch,glutes,reps_and_duration
+d_000000000865,Single-Leg Glute Bridge,glutes,reps
+d_000000000866,Dumbbell Alternating Deltoid Raise,shoulders,weight_and_reps
+d_000000000867,Arm Circles,shoulders,reps
+d_000000000868,Medicine Ball Overhead Throw,shoulders,weight_and_reps
+d_000000000869,Cable Shoulder Press,shoulders,weight_and_reps
+d_000000000870,Upper Body Chair Stretch,shoulders,reps_and_duration
+d_000000000871,Shoulder Rotation,shoulders,weight_and_reps
+d_000000000872,Dumbbell External Rotation,shoulders,weight_and_reps
+d_000000000873,Cable External Rotation,shoulders,weight_and_reps
+d_000000000874,Cable Rope Face Pull,back,weight_and_reps
+d_000000000875,Handstand Push-Up,shoulders,reps
+d_000000000876,Leverage Shoulder Press,shoulders,weight_and_reps
+d_000000000878,Machine Reverse Fly,shoulders,weight_and_reps
+d_000000000879,Cable Seated Shoulder Press,shoulders,weight_and_reps
+d_000000000880,Shoulder Circles,shoulders,reps
+d_000000000881,Dumbbell Shoulder Raise,shoulders,weight_and_reps
+d_000000000882,Shoulder Stretch,shoulders,reps_and_duration
+d_000000000883,Side Wrist Pull,shoulders,weight_and_reps
+d_000000000884,Dumbbell Shoulder Press,shoulders,weight_and_reps
+d_000000000885,Upward Stretch,shoulders,reps_and_duration
+d_000000000886,Leverage Machine Shrug,back,weight_and_reps
+d_000000000887,Dumbbell Seated One-Arm Supported Tricep Extension,triceps,weight_and_reps
+d_000000000888,Barbell Pin Press,triceps,weight_and_reps
+d_000000000890,Medicine Ball Chest Throw (Supine),triceps,weight_and_reps
+d_000000000891,Tricep Side Stretch,triceps,reps_and_duration
+d_000000000892,Alternating Diagonal Leg Bound,upper_legs,reps
+d_000000000893,Bench Leg and Hip Stretch,upper_legs,weight_and_reps
+d_000000000894,Depth Jump Leap,upper_legs,reps
+d_000000000895,Double-Leg Butt Kick,upper_legs,reps
+d_000000000896,Leg Swing,upper_legs,reps
+d_000000000897,Box Jump Multiple Response,upper_legs,reps
+d_000000000898,Barbell Pin-Off Good Morning,upper_legs,weight_and_reps
+d_000000000899,Band Hamstring Stretch,upper_legs,reps_and_duration
+d_000000000900,Barbell Hang Clean,upper_legs,weight_and_reps
+d_000000000901,Barbell Hang Clean Below the Knees,upper_legs,weight_and_reps
+d_000000000902,Barbell Hang Snatch,upper_legs,weight_and_reps
+d_000000000903,Barbell Hang Snatch Below the Knees,upper_legs,weight_and_reps
+d_000000000904,Barbell Snatch Balance,upper_legs,weight_and_reps
+d_000000000905,Band Quad Stretch,upper_legs,reps_and_duration
+d_000000000906,Barbell Jerk Dip Squat,upper_legs,weight_and_reps
+d_000000000907,Knee Tuck Jump,upper_legs,reps
+d_000000000908,Kneeling Hip Flexor,upper_legs,reps_and_duration
+d_000000000909,Hamstring Stretch,upper_legs,reps_and_duration
+d_000000000910,Kneeling Back Stretch,upper_legs,reps_and_duration
+d_000000000911,Pull-Up (Hammer Grip),back,weight_and_reps
+d_000000000912,Barbell High Snatch,upper_legs,weight_and_reps
+d_000000000914,Side-Lying Quadricep Stretch,upper_legs,reps_and_duration
+d_000000000915,Bench Quad Stretch (Supine),upper_legs,reps_and_duration
+d_000000000916,Half Locust,upper_legs,reps_and_duration
+d_000000000917,Barbell Power Clean from Blocks,upper_legs,weight_and_reps
+d_000000000918,Barbell Power Jerk,upper_legs,weight_and_reps
+d_000000000919,Barbell Power Snatch,upper_legs,weight_and_reps
+d_000000000920,Barbell Power Snatch From Blocks,upper_legs,weight_and_reps
+d_000000000921,Quadricep Stretch,upper_legs,reps_and_duration
+d_000000000922,Kneeling Hip Extension,upper_legs,reps
+d_000000000923,Recumbent Bike,cardio,cardio
+d_000000000924,Rocket Jump,upper_legs,reps
+d_000000000926,Barbell Romanian Deadlift From Deficit,upper_legs,weight_and_reps
+d_000000000927,Jump Rope,cardio,cardio
+d_000000000928,Runner's Stretch,upper_legs,reps_and_duration
+d_000000000930,Seated Floor Hamstring Stretch,upper_legs,reps_and_duration
+d_000000000931,Seated Hamstring Stretch,upper_legs,reps_and_duration
+d_000000000932,Seated Hamstring and Calf Stretch,upper_legs,reps_and_duration
+d_000000000933,Side Hop-Sprint,upper_legs,reps_and_duration
+d_000000000934,Box Side to Side Shuffle,upper_legs,reps_and_duration
+d_000000000935,Single-Leg Butt Kick,upper_legs,reps
+d_000000000936,Box Single-Leg Push-Off,upper_legs,reps
+d_000000000937,Single-Leg Stride Jump,upper_legs,reps
+d_000000000938,Inline Skating,cardio,cardio
+d_000000000939,Barbell Snatch,upper_legs,weight_and_reps
+d_000000000941,Barbell Snatch Deadlift,back,weight_and_reps
+d_000000000942,Barbell Snatch from Blocks,upper_legs,weight_and_reps
+d_000000000943,Barbell Snatch Pull,upper_legs,weight_and_reps
+d_000000000944,Barbell Split Clean,upper_legs,weight_and_reps
+d_000000000945,Barbell Split Jerk,upper_legs,weight_and_reps
+d_000000000946,Split Jump,upper_legs,reps
+d_000000000947,Barbell Squat Jerk,upper_legs,weight_and_reps
+d_000000000948,Bench Quadricep Stretch,upper_legs,reps_and_duration
+d_000000000949,Standing Hamstring and Calf Stretch,upper_legs,reps_and_duration
+d_000000000950,Hip Flexor Stretch,upper_legs,reps_and_duration
+d_000000000951,Long Jump,upper_legs,reps
+d_000000000952,Toe Touch Stretch,upper_legs,reps_and_duration
+d_000000000953,Star Jump,upper_legs,reps
+d_000000000954,Barbell Stiff-Leg Deadlift,back,weight_and_reps
+d_000000000955,Dumbbell Stiff-Leg Deadlift,back,weight_and_reps
+d_000000000956,Straddle Stretch,upper_legs,reps_and_duration
+d_000000000957,Weight Plate Sissy Squat,upper_legs,weight_and_reps
+d_000000000958,Barbell Stiff-Leg Deadlift (Wide Stance),back,weight_and_reps
+d_000000000959,World's Greatest Stretch,upper_legs,reps_and_duration
+d_000000000960,Wall Calf Stretch,lower_legs,reps_and_duration
+d_000000000961,Peroneal Stretch,lower_legs,reps_and_duration
+d_000000000962,Posterior Tibialis Stretch,lower_legs,reps_and_duration
+d_000000000963,Band Seated Calf Stretch,lower_legs,reps_and_duration
+d_000000000964,Bench Calf Stretch,lower_legs,reps_and_duration
+d_000000000965,Soleus and Achilles Stretch,lower_legs,reps_and_duration
+d_000000000966,Bench Jackknife Sit-Up,abs,reps
+d_000000000967,Abdominal Pendulum,abs,reps
+d_000000000968,Alternating Reach and Catch,abs,weight_and_reps
+d_000000000969,Decline Bench Ab Reach,abs,weight_and_reps
+d_000000000970,Decline Bench Alternating Knee Raise,abs,reps
+d_000000000971,Decline Bench Alternating Leg Raise,abs,reps
+d_000000000972,Decline Bench Cable Crunch,abs,weight_and_reps
+d_000000000973,Decline Bench Leg Raise,abs,reps
+d_000000000974,Decline Bench Cable Knee Raise,abs,weight_and_reps
+d_000000000975,Decline Bench Leg Raise with Hip Thrust,abs,reps
+d_000000000976,Decline Bench Weighted Twist,abs,weight_and_reps
+d_000000000977,Stability Ball Hip Roll,abs,reps
+d_000000000978,Decline Bench Knee Raise,abs,reps
+d_000000000979,Stability Ball Plank,abs,duration
+d_000000000980,Bench Hip Thrust,glutes,reps
+d_000000000981,Abdominal Hip Roll,abs,reps
+d_000000000982,Alternating Floor Leg Raise,abs,reps
+d_000000000983,Lying Alternating Knee Raise,abs,reps
+d_000000000984,Cable Lying Crunch,abs,weight_and_reps
+d_000000000985,Cable Knee Raise (Supine),abs,weight_and_reps
+d_000000000988,Leg Raise with Hip Thrust,abs,reps
+d_000000000989,Cable Single-Leg Knee Raise,abs,weight_and_reps
+d_000000000990,Bench Plank,abs,duration
+d_000000000991,Reach and Catch,abs,reps
+d_000000000993,Dumbbell Seated Side Bend,abs,weight_and_reps
+d_000000000994,Cable Crunch,abs,weight_and_reps
+d_000000000995,Cable Oblique Crunch,abs,weight_and_reps
+d_000000000996,Bench Rotational Crunch,abs,weight_and_reps
+d_000000000997,Cable Rotational Crunch (Kneeling),abs,weight_and_reps
+d_000000000998,Dumbbell Rotational Decline Sit-Up,abs,weight_and_reps
+d_000000000999,Decline Bench Rotational Sit-Up,abs,weight_and_reps
+d_000000001000,Rotational Crunch,abs,reps
+d_000000001001,Hanging Knee Raise (Rotational),abs,reps
+d_000000001002,Cable Rotational Crunch (Supine),abs,weight_and_reps
+d_000000001004,Stability Ball Weighted Sit-Up,abs,weight_and_reps
+d_000000001005,Weighted Hanging Knee Raise,abs,weight_and_reps
+d_000000001006,Weighted Side Rotation,abs,weight_and_reps
+d_000000001007,Dumbbell Alternating Preacher Curl (Hammer),biceps,weight_and_reps
+d_000000001008,Dumbbell Alternating Preacher Curl,biceps,weight_and_reps
+d_000000001009,Dumbbell Incline Alternating Hammer Curl,biceps,weight_and_reps
+d_000000001010,Dumbbell Alternating Seated Curl,biceps,weight_and_reps
+d_000000001011,Dumbbell Seated Alternating Hammer Curl,biceps,weight_and_reps
+d_000000001013,Cable Seated Bicep Curl,biceps,weight_and_reps
+d_000000001014,Cable Drag Curl,biceps,weight_and_reps
+d_000000001015,Cable Bicep Curl (Close Grip),biceps,weight_and_reps
+d_000000001018,Dumbbell One-Arm Preacher Hammer Curl,biceps,weight_and_reps
+d_000000001019,Dumbbell Bicep Curl (Supine Wide Grip),biceps,weight_and_reps
+d_000000001020,Dumbbell Incline Hammer Curl (Prone),biceps,weight_and_reps
+d_000000001021,Dumbbell One-Arm Hammer Curl (Prone),biceps,weight_and_reps
+d_000000001022,Dumbbell One-Arm Bicep Curl (Prone),biceps,weight_and_reps
+d_000000001023,Dumbbell One-Arm Seated Curl,biceps,weight_and_reps
+d_000000001024,Dumbbell One-Arm Seated Hammer Curl,biceps,weight_and_reps
+d_000000001025,Dumbbell One-Arm Bicep Curl,biceps,weight_and_reps
+d_000000001026,Dumbbell One-Arm Hammer Curl,biceps,weight_and_reps
+d_000000001027,Cable Pulldown Bicep Curl,biceps,weight_and_reps
+d_000000001028,Cable Seated Curl,biceps,weight_and_reps
+d_000000001029,Dumbbell Seated Hammer Curl,biceps,weight_and_reps
+d_000000001030,Smith Machine Bicep Curl,biceps,weight_and_reps
+d_000000001031,Cable Incline Bicep Curl,biceps,weight_and_reps
+d_000000001032,Cable Squat Curl,biceps,weight_and_reps
+d_000000001033,Dumbbell Rotational Curl,biceps,weight_and_reps
+d_000000001034,Cable One-Arm Rotational Row,back,weight_and_reps
+d_000000001035,EZ Bar Bent-Over Row (Reverse Grip),back,weight_and_reps
+d_000000001037,Barbell Incline Bench Row,back,weight_and_reps
+d_000000001038,Cable Incline Bench Row,back,weight_and_reps
+d_000000001039,Cable Rope Incline Row,back,weight_and_reps
+d_000000001040,Dumbbell Incline Bench Row,back,weight_and_reps
+d_000000001041,Cable One-Arm Seated Row,back,weight_and_reps
+d_000000001042,Dumbbell Rotational Row,back,weight_and_reps
+d_000000001043,Dumbbell Bent-Over Row (Palm in),back,weight_and_reps
+d_000000001044,Barbell Incline Row (Reverse Grip),back,weight_and_reps
+d_000000001045,Dumbbell Incline Row (Reverse Grip),back,weight_and_reps
+d_000000001046,Dumbbell One-Arm Row (Reverse Grip),back,weight_and_reps
+d_000000001047,Machine Landmine Row (Reverse Grip),back,weight_and_reps
+d_000000001048,Smith Machine Bent-Over Row (Reverse Grip),back,weight_and_reps
+d_000000001049,Cable Rope Seated Crossover Row,back,weight_and_reps
+d_000000001050,Cable Rope Seated Row,back,weight_and_reps
+d_000000001051,Smith Machine One-Arm Row,back,weight_and_reps
+d_000000001052,Cable One-Arm Row,back,weight_and_reps
+d_000000001053,Single-Leg Push-Up,chest,reps
+d_000000001054,Barbell Pullover and Press,chest,weight_and_reps
+d_000000001055,Bench Push-Up,chest,reps
+d_000000001056,Cable Straight Arm Crossover,chest,weight_and_reps
+d_000000001057,Cable Mid Chest Crossover,chest,weight_and_reps
+d_000000001058,Cable Upper Chest Crossover,chest,weight_and_reps
+d_000000001059,Cable Lower Chest Raise,chest,weight_and_reps
+d_000000001061,Dumbbell Deep Push-Up,chest,reps
+d_000000001062,Cable Rope Pullover (Supine),chest,weight_and_reps
+d_000000001064,Dumbbell Bench Press (Palms in),chest,weight_and_reps
+d_000000001065,Dumbbell Incline Bench Press (Palms in),chest,weight_and_reps
+d_000000001066,Dumbbell Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001067,Barbell Incline Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001068,Barbell Decline Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001069,Smith Machine Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001070,Smith Machine Incline Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001072,Barbell Reverse Bench Press (Wide Grip),chest,weight_and_reps
+d_000000001073,Dumbbell Reverse Preacher Curl,forearms,weight_and_reps
+d_000000001074,EZ Bar Curl (Reverse Grip),forearms,weight_and_reps
+d_000000001075,EZ Bar Preacher Curl (Reverse Grip),forearms,weight_and_reps
+d_000000001076,Dumbbell One-Arm Wrist Curl,forearms,weight_and_reps
+d_000000001077,Dumbbell Wrist Curl (Neutral Grip),forearms,weight_and_reps
+d_000000001078,Dumbbell One-Arm Wrist Curl Over Bench (Neutral),forearms,weight_and_reps
+d_000000001079,Dumbbell One-Arm Reverse Preacher Curl,forearms,weight_and_reps
+d_000000001080,Dumbbell One-Arm Reverse Bench Wrist Curl,forearms,weight_and_reps
+d_000000001082,Dumbbell Seated One-Arm Wrist Curl,forearms,weight_and_reps
+d_000000001084,Cable Reverse Preacher Curl,forearms,weight_and_reps
+d_000000001085,Dumbbell Reverse Concentration Curl,forearms,weight_and_reps
+d_000000001089,Cable Wrist Curl (Reverse Grip),forearms,weight_and_reps
+d_000000001090,Cable One-Arm Reverse Curl,forearms,weight_and_reps
+d_000000001091,Dumbbell Seated Wrist Curl (Neutral Grip),forearms,weight_and_reps
+d_000000001093,Dumbbell Reverse Wrist Curl,forearms,weight_and_reps
+d_000000001094,Smith Machine Wrist Curl,forearms,weight_and_reps
+d_000000001095,Dumbbell Alternating Reverse Curl,forearms,weight_and_reps
+d_000000001097,Cable Behind the Back Wrist Curl,forearms,weight_and_reps
+d_000000001098,Dumbbell Bicep Curl (Reverse Grip),forearms,weight_and_reps
+d_000000001099,Dumbbell One-Arm Reverse Curl,forearms,weight_and_reps
+d_000000001100,Smith Machine Behind the Back Wrist Curl,forearms,weight_and_reps
+d_000000001101,Hip Extension (Standing),glutes,weight_and_reps
+d_000000001104,Smith Machine Rear Shoulder Press,shoulders,weight_and_reps
+d_000000001106,Cable Reverse Fly,shoulders,weight_and_reps
+d_000000001107,Dumbbell Seated Bent-Over Reverse Fly,shoulders,weight_and_reps
+d_000000001108,Dumbbell Bent-Over Reverse Fly,shoulders,weight_and_reps
+d_000000001109,Barbell Rear Military Press,shoulders,weight_and_reps
+d_000000001110,Barbell Seated Front Raise,shoulders,weight_and_reps
+d_000000001111,Dumbbell Seated Alternating Shoulder Press,shoulders,weight_and_reps
+d_000000001112,Dumbbell One-Arm Front Raise (Seated),shoulders,weight_and_reps
+d_000000001113,Dumbbell Alternating Bent-Over Reverse Fly,shoulders,weight_and_reps
+d_000000001114,Dumbbell One-Arm Hammer Shoulder Press,shoulders,weight_and_reps
+d_000000001115,Weight Plate High Front Raise,shoulders,weight_and_reps
+d_000000001116,Dumbbell One-Arm Bent-Over Reverse Fly,shoulders,weight_and_reps
+d_000000001117,Barbell High Front Raise,shoulders,weight_and_reps
+d_000000001119,Cable Overhead Raise (Supine),shoulders,weight_and_reps
+d_000000001120,Dumbbell Seated Alternating Arnold Press,shoulders,weight_and_reps
+d_000000001121,Dumbbell Alternating Lateral Raise,shoulders,weight_and_reps
+d_000000001122,Dumbbell Arnold Press,shoulders,weight_and_reps
+d_000000001123,Dumbbell Seated One-Arm Arnold Press,shoulders,weight_and_reps
+d_000000001124,Barbell Seated High Front Raise,shoulders,weight_and_reps
+d_000000001125,Dumbbell Alternating Reverse Fly,shoulders,weight_and_reps
+d_000000001126,Dumbbell Alternating Arnold Press,shoulders,weight_and_reps
+d_000000001127,Cable One-Arm Lateral Raise,shoulders,weight_and_reps
+d_000000001128,Barbell Shoulder Pull (Prone),shoulders,weight_and_reps
+d_000000001129,Dumbbell One-Arm Incline Reverse Fly,shoulders,weight_and_reps
+d_000000001130,Dumbbell One-Arm Arnold Press,shoulders,weight_and_reps
+d_000000001132,Dumbbell Reverse Fly (Prone),shoulders,weight_and_reps
+d_000000001133,Cable One-Arm Reverse Fly,shoulders,weight_and_reps
+d_000000001135,Barbell Rear Delt Row to Neck,shoulders,weight_and_reps
+d_000000001136,Dumbbell Seated One-Arm Lateral Raise,shoulders,weight_and_reps
+d_000000001137,Dumbbell Alternating Reverse Fly (Prone),shoulders,weight_and_reps
+d_000000001139,Barbell Alternating Press,shoulders,weight_and_reps
+d_000000001140,Dumbbell Seated Front Raise,shoulders,weight_and_reps
+d_000000001141,Dumbbell One-Arm Reverse Fly,shoulders,weight_and_reps
+d_000000001143,Barbell Seated Press,shoulders,weight_and_reps
+d_000000001144,Dumbbell Seated Alternating Front Raise,shoulders,weight_and_reps
+d_000000001145,Dumbbell Seated Alternating Reverse Fly,shoulders,weight_and_reps
+d_000000001147,Dumbbell Seated Press (Palms In),shoulders,weight_and_reps
+d_000000001149,Seated Dumbbell One-Arm Bent-Over Reverse Fly,shoulders,weight_and_reps
+d_000000001150,Dumbbell Alternating Press,shoulders,weight_and_reps
+d_000000001151,Dumbbell Dublin Press,shoulders,weight_and_reps
+d_000000001152,Dumbbell Alternating Press (Palms In),shoulders,weight_and_reps
+d_000000001153,Barbell Press on Stability Ball,shoulders,weight_and_reps
+d_000000001154,Barbell Alternating Front and Back Press,shoulders,weight_and_reps
+d_000000001155,Dumbbell Seated Dublin Press,shoulders,weight_and_reps
+d_000000001156,Cable Upright Row (Supine),shoulders,weight_and_reps
+d_000000001157,Cable Seated Row to Neck,shoulders,weight_and_reps
+d_000000001158,Cable Shrug (Supine),back,weight_and_reps
+d_000000001159,Cable Seated Shrug,back,weight_and_reps
+d_000000001161,Dumbbell Alternating Tricep Extension,triceps,weight_and_reps
+d_000000001162,Dumbbell Alternating Kickback,triceps,weight_and_reps
+d_000000001163,Barbell Rear Tricep Extension,triceps,weight_and_reps
+d_000000001164,Cable One-Arm Tricep Kickback,triceps,weight_and_reps
+d_000000001166,Dumbbell Press (Close Grip),triceps,weight_and_reps
+d_000000001168,Stability Ball Dumbbell Kickback,triceps,weight_and_reps
+d_000000001170,Cable High Pulley Tricep Extension,triceps,weight_and_reps
+d_000000001171,Cable Rope High Pulley Tricep Extension,triceps,weight_and_reps
+d_000000001173,Cable Rope Incline Tricep Extension,triceps,weight_and_reps
+d_000000001174,Barbell Incline Bench Press (Close Grip),triceps,weight_and_reps
+d_000000001175,Dumbbell Incline Tricep Extension,triceps,weight_and_reps
+d_000000001176,Barbell Supine Reverse Extension,triceps,weight_and_reps
+d_000000001177,Cable Rope Tricep Extension (Supine),triceps,weight_and_reps
+d_000000001178,Dumbbell Tricep Extension (Supine),triceps,weight_and_reps
+d_000000001180,Smith Machine Reverse Bench Press (Close Grip),triceps,weight_and_reps
+d_000000001181,Smith Machine Incline Tricep Extension,triceps,weight_and_reps
+d_000000001182,Cable One-Arm Tricep Kickback (Reverse Grip),triceps,weight_and_reps
+d_000000001183,EZ Bar French Press (Reverse Grip),triceps,weight_and_reps
+d_000000001184,Dumbbell One-Arm Tricep Extension (Reverse Grip),triceps,weight_and_reps
+d_000000001186,EZ Bar Seated Reverse Grip French Press,triceps,weight_and_reps
+d_000000001187,Barbell Skull Crusher (Reverse Grip),triceps,weight_and_reps
+d_000000001188,Cable One-Arm Tricep Pushdown (Reverse Grip),triceps,weight_and_reps
+d_000000001189,Single-Leg Bench Dip,triceps,weight_and_reps
+d_000000001190,Three Bench Dip,triceps,weight_and_reps
+d_000000001191,Dumbbell Rotational Bench Press,triceps,weight_and_reps
+d_000000001192,Cable Tricep Kickback,triceps,weight_and_reps
+d_000000001193,Weighted Three Bench Dip,triceps,weight_and_reps
+d_000000001194,Weighted Tricep Dip,triceps,weight_and_reps
+d_000000001195,Barbell Split Jump,upper_legs,weight_and_reps
+d_000000001197,Dumbbell Stiff-Leg Deadlift on Bench,back,weight_and_reps
+d_000000001198,Dumbbell Hamstring Curl,upper_legs,weight_and_reps
+d_000000001199,Hack Squat (Reverse Position),upper_legs,weight_and_reps
+d_000000001200,Prone Machine Single-Leg Curl,upper_legs,weight_and_reps
+d_000000001201,Barbell Stiff-Leg Deadlift (Bench),back,weight_and_reps
+d_000000001202,Barbell 1/4 Squat,upper_legs,weight_and_reps
+d_000000001203,Dumbbell Wall Squat,upper_legs,weight_and_reps
+d_000000001204,Smith Machine Front Squat,upper_legs,weight_and_reps
+d_000000001205,Stability Ball Wall Squat,upper_legs,weight_and_reps
+d_000000001206,Single-Leg Squat,upper_legs,weight_and_reps
+d_000000001207,Sissy Squat,upper_legs,weight_and_reps
+d_000000001208,Dumbbell Single-Leg Bench Squat,upper_legs,weight_and_reps
+d_000000001209,Bodyweight Wall Squat,upper_legs,reps
+d_000000001210,Dumbbell Jump Squat,upper_legs,weight_and_reps
+d_000000001211,Stability Ball Weighted Wall Squat,upper_legs,weight_and_reps
+d_000000001212,Dumbbell Single-Leg Squat,upper_legs,weight_and_reps
+d_000000001213,Smith Machine Bench Squat,upper_legs,weight_and_reps
+d_000000001215,Bodyweight Lunge,upper_legs,reps
+d_000000001216,Single-Leg Hack Squat,upper_legs,weight_and_reps
+d_000000001217,Smith Machine Zercher Squat,upper_legs,weight_and_reps
+d_000000001218,Barbell Decline Bench Lunge,upper_legs,weight_and_reps
+d_000000001219,Bodyweight Rear Lunge,upper_legs,reps
+d_000000001220,Bodyweight Side Lunge,upper_legs,reps
+d_000000001221,Barbell 1/2 Squat,upper_legs,weight_and_reps
+d_000000001222,Bodyweight Walking Lunge,upper_legs,reps
+d_000000001224,Dumbbell Decline Bench Lunge,upper_legs,weight_and_reps
+d_000000001225,Bodyweight Step-Up,upper_legs,reps
+d_000000001226,Dumbbell Split Jump,upper_legs,weight_and_reps
+d_000000001227,Bodyweight Calf Raise,lower_legs,reps
+d_000000001228,Cable Calf Raise,lower_legs,weight_and_reps
+d_000000001229,Stability Ball Calf Raise,lower_legs,weight_and_reps
+d_000000001230,Barbell Calf Raise,lower_legs,weight_and_reps
+d_000000001232,Hack Calf Raise,lower_legs,weight_and_reps
+d_000000001233,Hack Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000001234,Cable Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000001235,Single-Leg Donkey Calf Raise,lower_legs,reps
+d_000000001236,Single-Leg Calf Raise,lower_legs,reps
+d_000000001237,Machine Seated Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000001239,Seated Smith Machine Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000001241,Dumbbell Seated Calf Raise,lower_legs,weight_and_reps
+d_000000001242,Smith Machine Single-Leg Calf Raise,lower_legs,weight_and_reps
+d_000000001243,Smith Machine Toe Raise,lower_legs,weight_and_reps
+d_000000001244,Cable Rope Lat Pulldown,back,weight_and_reps
+d_000000001245,Cable Rope Pull-Up,back,weight_and_reps
+d_000000001246,Machine Lat Pulldown (Reverse Grip),back,weight_and_reps
+d_000000001247,Chin-Up (Close Grip),back,weight_and_reps
+d_000000001248,Machine Reverse Lat Pulldown (Close Grip),back,weight_and_reps
+d_000000001249,Machine Bicep Curl (Reverse Grip),biceps,weight_and_reps
+d_000000001254,Machine Calf Press,lower_legs,weight_and_reps
+d_000000001255,Machine Single-Leg Press,upper_legs,weight_and_reps
+d_000000001256,Machine Single-Leg Extension,upper_legs,weight_and_reps
+d_000000001257,Machine Single-Leg Curl,upper_legs,weight_and_reps
+d_000000001258,Machine Kneeling Leg Curl,upper_legs,weight_and_reps
+d_000000001259,Machine Back Extension,back,weight_and_reps
+d_000000001260,Machine Deltoid Raise,shoulders,weight_and_reps
+d_000000001261,Machine Assisted Dip,triceps,weight_and_reps
+d_000000001262,Machine Assisted Pull-Up,back,weight_and_reps
+d_000000001263,Machine Assisted Chin-Up,back,weight_and_reps
+d_000000001264,Machine Assisted Pull-Up (Hammer Grip),back,weight_and_reps
+d_000000001265,Machine Unilateral Row,back,weight_and_reps
+d_000000001266,Machine Vertical Row (Close Grip),back,weight_and_reps
+d_000000001267,Machine Vertical Row (Reverse Grip),back,weight_and_reps
+d_000000001268,Machine Lat Pulldown,back,weight_and_reps
+d_000000001270,Machine Inner Chest Press,chest,weight_and_reps
+d_000000001273,Parallel Bar Leg Raise,abs,reps
+d_000000001274,Machine Iso Lateral High Row,back,weight_and_reps
+d_000000001275,Iso Lateral Wide Pulldown,back,weight_and_reps
+d_000000001276,Machine One-Arm Pulldown,back,weight_and_reps
+d_000000001277,Cable Seated Overhead Curl,biceps,weight_and_reps
+d_000000001278,Cable Bent-Over Lateral Pulley,shoulders,weight_and_reps
+d_000000001279,Cable Decline Chest Fly,chest,weight_and_reps
+d_000000001280,Cable Decline One-Arm Chest Fly,chest,weight_and_reps
+d_000000001282,Cable One-Arm Preacher Curl,biceps,weight_and_reps
+d_000000001283,Cable One-Arm Preacher Curl (Reverse),biceps,weight_and_reps
+d_000000001284,Cable Incline Fly (Stability Ball),chest,weight_and_reps
+d_000000001285,Cable Chest Press (Supine Stability Ball),chest,weight_and_reps
+d_000000001286,Cable Incline Press (Stability Ball),chest,weight_and_reps
+d_000000001287,Cable One-Arm Fly (Stability Ball),chest,weight_and_reps
+d_000000001288,Cable One-Arm Press (Stability Ball),chest,weight_and_reps
+d_000000001289,Cable One-Arm Incline Fly (Stability Ball),chest,weight_and_reps
+d_000000001290,Cable One-Arm Incline Press (Stability Ball),chest,weight_and_reps
+d_000000001291,Cable Dual Overhead Curl (Stability Ball),biceps,weight_and_reps
+d_000000001292,Cable Reverse Crossover,back,weight_and_reps
+d_000000001293,Cable Rope Preacher Curl (Hammer),biceps,weight_and_reps
+d_000000001294,Cable Rope One-Arm Preacher Curl (Hammer),biceps,weight_and_reps
+d_000000001295,Cable V-Bar Row,back,weight_and_reps
+d_000000001299,EZ Bar Preacher Curl (Close Grip),biceps,weight_and_reps
+d_000000001301,Smith Machine Front Squat (Arms Extended),upper_legs,weight_and_reps
+d_000000001303,Smith Machine Bench Press (Wide Grip),chest,weight_and_reps
+d_000000001304,Smith Machine Shoulder Press (Close Grip),shoulders,weight_and_reps
+d_000000001305,Smith Machine Shoulder Press (Wide Grip),shoulders,weight_and_reps
+d_000000001306,Smith Machine Decline Bench Press (Close Grip),chest,weight_and_reps
+d_000000001307,Smith Machine Decline Bench Press (Reverse Grip),chest,weight_and_reps
+d_000000001308,Smith Machine Decline Bench Press (Wide Grip),chest,weight_and_reps
+d_000000001309,Machine Leg Press (Wide Stance),upper_legs,weight_and_reps
+d_000000001310,Machine Single-Leg Calf Press,lower_legs,weight_and_reps
+d_000000001311,Machine T Bar Reverse Row,back,weight_and_reps
+d_000000001313,Cable Leg Kickback,glutes,weight_and_reps
+d_000000001314,Dragon Flag,abs,reps
+d_000000001315,Dumbbell Spider Curl,biceps,weight_and_reps
+d_000000001316,EZ Bar French Press,triceps,weight_and_reps
+d_000000001318,Dumbbell One-Arm Arnold Press (Stability Ball),shoulders,weight_and_reps
+d_000000001319,Dumbbell Alternating Arnold Press (Stability Ball),shoulders,weight_and_reps
+d_000000001320,Dumbbell Seated Wrist Curl,forearms,weight_and_reps
+d_000000001322,Dumbbell Seated Front Raise (Hammer),shoulders,weight_and_reps
+d_000000001323,Dumbbell Alternating Front Raise,shoulders,weight_and_reps
+d_000000001325,Dumbbell Reverse Spider Curl,biceps,weight_and_reps
+d_000000001326,Dumbbell One-Arm Reverse Spider Curl,biceps,weight_and_reps
+d_000000001327,Barbell Decline Pullover,back,weight_and_reps
+d_000000001329,Dumbbell One-Arm Rear Row (Prone),back,weight_and_reps
+d_000000001330,Dumbbell Rear Delt Row,back,weight_and_reps
+d_000000001331,Dumbbell One-Arm Press (Reverse Grip),chest,weight_and_reps
+d_000000001334,Cable One-Arm Tricep Pushdown,triceps,weight_and_reps
+d_000000001335,Cable One-Arm Concentration Curl,biceps,weight_and_reps
+d_000000001336,Medicine Ball Throw (Stability Ball),abs,weight_and_reps
+d_000000001338,Dead Bug,abs,reps_and_duration
+d_000000001339,Burpee,cardio,reps
+d_000000001340,Inchworm,abs,reps_and_duration
+d_000000001341,Split Squat,upper_legs,weight_and_reps
+d_000000001342,Straight Arm Plank,abs,duration
+d_000000001343,Kneeling Thoracic Mobility,back,reps
+d_000000001344,Side-Lying Thoracic Rotation,back,reps
+d_000000001345,Dumbbell Farmers Carry,upper_legs,weight_and_reps
+d_000000001346,Dumbbell Bulgarian Split Squat,upper_legs,weight_and_reps
+d_000000001347,Jumping Jacks,cardio,reps_and_duration
+d_000000001348,Barbell Landmine Squat,upper_legs,weight_and_reps
+d_000000001349,Barbell Landmine Kneeling One-Arm Press,shoulders,weight_and_reps
+d_000000001350,Barbell Landmine One-Arm Row,back,weight_and_reps
+d_000000001351,Barbell Landmine Double Arm Row,back,weight_and_reps
+d_000000001352,Glute Bridge March,abs,reps_and_duration
+d_000000001353,Bird Dog Elbow to Knee,abs,reps_and_duration
+d_000000001355,Plank with Alternating Knee Drive,abs,reps_and_duration
+d_000000001356,Walking High Knees,upper_legs,reps_and_duration
+d_000000001357,Walking Quadricep Stretch,upper_legs,reps_and_duration
+d_000000001358,Side Plank Hip Abduction,abs,reps_and_duration
+d_000000001359,Side Plank Crunch,abs,reps_and_duration
+d_000000001360,Single-Leg Wall Squat,upper_legs,reps_and_duration
+d_000000001361,Side-Lying Hip Abduction,upper_legs,reps_and_duration
+d_000000001362,Inchworm Push-Up,abs,reps_and_duration
+d_000000001363,Walking Inchworm Push-Up,abs,reps_and_duration
+d_000000001364,Thoracic Spine Extension (Foam Roller),back,reps
+d_000000001365,Dumbbell Push Press,shoulders,weight_and_reps
+d_000000001366,Dumbbell Squat to Shoulder Press,upper_legs,weight_and_reps
+d_000000001368,Dumbbell Squat Curl to Shoulder Press,upper_legs,weight_and_reps
+d_000000001369,Dumbbell Renegade Row,back,weight_and_reps
+d_000000001370,Push-up to Renegade Row,chest,weight_and_reps
+d_000000001371,High Knee Skip,upper_legs,reps_and_duration
+d_000000001372,Lateral High Knee Skip,upper_legs,reps_and_duration
+d_000000001373,Straight Leg Walk,upper_legs,reps_and_duration
+d_000000001374,Child Pose Side Stretch,back,duration
+d_000000001375,Kneeling Warrior Lunge,upper_legs,duration
+d_000000001376,Warrior High Lunge,upper_legs,reps_and_duration
+d_000000001377,Reverse Lunge with Rotation,upper_legs,duration
+d_000000001378,Dumbbell 3 Way Shoulder Raise,shoulders,weight_and_reps
+d_000000001379,Dumbbell Hammer Curl to Press,shoulders,weight_and_reps
+d_000000001380,Kettlebell Suitcase Carry,upper_legs,weight_and_reps
+d_000000001381,Kettlebell Farmer's Carry,upper_legs,weight_and_reps
+d_000000001382,Dumbbell Wall Squat Hold,upper_legs,duration
+d_000000001383,Diagonal Plate Raise,shoulders,weight_and_reps
+d_000000001384,Weight Plate Wall Sit,upper_legs,duration
+d_000000001385,Kettlebell Swing,upper_legs,weight_and_reps
+d_000000001387,Heel Walking,lower_legs,reps_and_duration
+d_000000001388,Box Jumps,upper_legs,reps
+d_000000001389,Single-Leg Box Jump,upper_legs,reps
+d_000000001393,Plyo Box Step-Ups,upper_legs,reps_and_duration
+d_000000001394,Box Jump Tap Overs,upper_legs,reps
+d_000000001395,Burpee Box Jump Overs,upper_legs,reps
+d_000000001396,Lateral Box Jump Overs,upper_legs,reps_and_duration
+d_000000001397,Seated Box Jumps,upper_legs,reps
+d_000000001398,Trap Bar Deadlift,back,weight_and_reps
+d_000000001399,Trap Bar Squat,upper_legs,weight_and_reps
+d_000000001400,Trap Bar Farmer’s Walk,upper_legs,weight_and_reps
+d_000000001401,Trap Bar Shrugs,back,weight_and_reps
+d_000000001402,Trap Bar Lunges,upper_legs,weight_and_reps
+d_000000001403,Trap Bar Bent-over Rows,back,weight_and_reps
+d_000000001404,Trap Bar Jump Squat,upper_legs,weight_and_reps
+d_000000001405,Trap Bar Overhead Press,shoulders,weight_and_reps
+d_000000001406,Trap Bar Romanian Deadlift,upper_legs,weight_and_reps
+d_000000001408,Depth Jumps,upper_legs,reps_and_duration
+d_000000001409,Kneeling Jump to Box Jump,upper_legs,reps
+d_000000001410,Depth Jump to Tuck Jump,upper_legs,reps
+d_000000001412,Medicine Ball Box Jump,upper_legs,reps
+d_000000001413,Push-Up to Box Jump,upper_legs,reps
+d_000000001414,Depth Box Jumps,upper_legs,reps
+d_000000001415,Staggered Stance Box Jump,upper_legs,reps
+d_000000001416,Broad Jump to Box Jump,upper_legs,reps
+d_000000001417,Weighted Box Jump,upper_legs,reps
+d_000000001419,Front to Back Leg Swings,upper_legs,reps_and_duration
+d_000000001420,Side to Side Leg Swings,upper_legs,reps_and_duration
+d_000000001421,Carioca,upper_legs,reps_and_duration
+d_000000001422,Half Kneeling Psoas Stretch,back,reps_and_duration
+d_000000001423,Cat Cow Stretch,back,reps
+d_000000001424,High Knee Walk External Hip Rotation,upper_legs,reps_and_duration
+d_000000001425,Spiderman Lunge,upper_legs,reps_and_duration
+d_000000001426,Bear Crawl,upper_legs,reps_and_duration
+d_000000001427,Plank with Shoulder Taps,abs,reps_and_duration
+d_000000001429,Forward Lunge with Rotation,upper_legs,reps_and_duration
+d_000000001430,Pendlay Row,back,weight_and_reps
+d_000000001432,Barbell Sumo Squat,upper_legs,weight_and_reps
+d_000000001433,Dumbbell Romanian Deadlift,upper_legs,weight_and_reps
+d_000000001434,Outdoor Hiking,upper_legs,cardio
+d_000000001435,Bodyweight Sumo Squat,upper_legs,reps

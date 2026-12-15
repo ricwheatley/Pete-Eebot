@@ -167,3 +167,17 @@ response including exercise depth. Never commit the file.
    requires a new daily decision. The scheduler discovers the activated grant.
    Stopped grants cannot publish prior snapshots. Re-read the desired history
    under the new grant. There is no automatic source rollback.
+
+## Exercise labels
+
+Some current-routine responses contain only an exercise ID. On read, the
+dashboard fills missing names, primary muscle groups and input formats from
+`pete_e/resources/jefit_exercises.csv`. Existing snapshots benefit without a
+new read. A supplied exercise name takes precedence. Unresolved exercises keep
+their JEFIT reference inside the expanded row.
+
+The bundled lookup uses JEFIT's system library returned by `search_exercises`
+on 15 December 2026. To update it, request the library with a limit above the
+catalogue size, keep only unique `d_` IDs matching `local_id`, and sort by ID.
+Use the trimmed name, first body part and input format. Never include custom
+`u_` exercises, personal usage, popularity, or routine data in this file.

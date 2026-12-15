@@ -236,3 +236,29 @@ def test_routine_message_uses_only_current_prescriptions():
         "  Press · 2 sets",
         "Rest",
     ]
+
+
+def test_saved_plan_labels_resolve_system_ids_without_changing_the_import():
+    from pete_e.infrastructure.jefit_dashboard import label_routine, _library
+
+    assert all(key.startswith("d_") for key in _library())
+    key = "d_000000000453"
+    sparse = dict(name=key, exercise_id=key, muscle="other/misc", targets=["5 reps"])
+    plan = {"days": [{"exercises": [
+        sparse,
+        dict(sparse, name=453),
+        dict(sparse, name="Owner label", muscle="back", kind="duration"),
+        dict(sparse, name="u_000000000453", exercise_id="u_000000000453"),
+        dict(sparse, name="d_999999999999", exercise_id="d_999999999999"),
+    ]}]}
+    rows = label_routine(plan)["days"][0]["exercises"]
+    assert len(rows) == 5
+    assert rows[0] == rows[1]
+    assert rows[0]["name"] == "Barbell Military Press"
+    assert rows[0]["muscle"] == "shoulders"
+    assert rows[0]["kind"] == "weight_and_reps"
+    assert rows[0]["targets"] == ["5 reps"]
+    assert rows[2]["name"] == "Owner label"
+    assert rows[2]["muscle"] == "back" and rows[2]["kind"] == "duration"
+    assert rows[3]["name"] is rows[4]["name"] is None
+    assert sparse["name"] == key

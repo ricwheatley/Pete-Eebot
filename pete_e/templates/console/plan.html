@@ -12,7 +12,7 @@
   <p>{% if plan_view.routine_synced %}Imported {{ plan_view.routine_synced | display_datetime("Unknown") }} {{ plan_view.zone or "" }}{% endif %}{% if plan.updated %}{% if plan_view.routine_synced %} · {% endif %}Routine updated {{ plan.updated | display_datetime("Unknown") }} UTC{% endif %}</p>
   {% endif %}
 </section>
-<section class="panel-grid" aria-label="Training plan">
+<section class="panel-grid routine-grid" aria-label="Training plan">
   {% if plan_view.error %}
   <article class="panel panel-wide" role="alert">{{ ui.empty_state(plan_view.error) }}</article>
   {% elif not plan or not plan.days %}
@@ -21,12 +21,19 @@
   {% for day in plan.days %}
   <article class="panel routine-day">
     <p class="eyebrow">{% if day.week %}Week {{ day.week }} · {% endif %}Day {{ day.index if day.index is not none else loop.index }}</p>
-    <div class="panel-heading"><h2>{{ day.name }}</h2>{{ ui.badge("Rest" if day.rest else day.exercises|length ~ " exercises", "neutral") }}</div>
-    {% if day.observed_dates %}<p>{{ day.observed_dates|length }} matching sessions in 28 days · Latest {{ day.observed_dates|first }}</p>{% endif %}
+    <div class="panel-heading"><h2>{{ day.name }}</h2>{{ ui.badge("Rest" if day.rest else day.exercises|length ~ (" exercise" if day.exercises|length == 1 else " exercises"), "neutral") }}</div>
+    {% if day.observed_dates %}<p>{{ day.observed_dates|length }} matching session{{ "s" if day.observed_dates|length != 1 else "" }} in 28 days · Latest {{ day.observed_dates|first }}</p>{% endif %}
     {% for exercise in day.exercises %}
     <details class="routine-exercise">
-      <summary><strong>{{ loop.index }}. {{ exercise.name }}</strong> <span>{{ exercise.targets|length }} sets</span></summary>
-      <p>{{ [exercise.muscle,exercise.kind|replace("_"," ") if exercise.kind else ""] | select | join(" · ") | title }}</p>
+      <summary>
+        <span class="routine-number">{{ loop.index }}</span>
+        <span>
+          <strong>{{ exercise.name or "Exercise name unavailable" }}</strong>
+          <small>{% if exercise.muscle %}{{ exercise.muscle|replace("_", " ")|capitalize }} · {% endif %}{{ exercise.targets|length }} set{{ "s" if exercise.targets|length != 1 else "" }}</small>
+        </span>
+      </summary>
+      {% if not exercise.name and exercise.exercise_id %}<p>JEFIT reference · {{ exercise.exercise_id }}</p>{% endif %}
+      {% if exercise.kind %}<p>{{ exercise.kind|replace("_", " ")|capitalize }}</p>{% endif %}
       {% if exercise.instructions %}<p>{{ exercise.instructions }}</p>{% endif %}
       <ol>{% for target in exercise.targets %}<li>{{ target or "Target unavailable" }}</li>{% endfor %}</ol>
     </details>

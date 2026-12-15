@@ -95,6 +95,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
     required = {
         "pete_e/resources/phrases_tagged.json",
         "pete_e/resources/pete_crontab.csv",
+        "pete_e/resources/jefit_exercises.csv",
         "pete_e/static/operator_console.css",
         "pete_e/static/operator_console.js",
         "pete_e/templates/auth/login.html",
@@ -356,6 +357,8 @@ module_path = Path(pete_e.__file__).resolve()
 assert Path({str(ROOT)!r}) not in module_path.parents, module_path
 assert (files('pete_e') / 'resources' / 'phrases_tagged.json').is_file()
 assert (files('pete_e') / 'resources' / 'pete_crontab.csv').is_file()
+from pete_e.infrastructure.jefit_dashboard import label_routine
+assert label_routine(dict(days=[dict(exercises=[dict(exercise_id='d_000000000453')])]))['days'][0]['exercises'][0]['name'] == 'Barbell Military Press'
 assert (files('pete_e') / 'templates' / 'console' / 'base.html').is_file()
 assert (files('pete_e') / 'static' / 'operator_console.css').is_file()
 assert (files('pete_e') / 'migrations' / 'manifest.json').is_file()

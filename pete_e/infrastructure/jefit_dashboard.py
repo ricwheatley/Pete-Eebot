@@ -1,6 +1,12 @@
 """Read connection-scoped daily telemetry. No provider calls from HTTP requests."""
 
+import csv
+from functools import lru_cache
+import re
+
 from psycopg.rows import dict_row
+
+from pete_e.package_resources import package_resource
 
 # Never infer successful connectivity from a workout or from a shadow observation.
 _STATUS = """
@@ -66,9 +72,52 @@ WHERE c.provider='jefit'
 """
 
 
+@lru_cache(maxsize=1)
+def _library():
+    """Only JEFIT library entries can be shared across profiles."""
+    path = package_resource("resources", "jefit_exercises.csv")
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return {
+            row["id"]: row
+            for row in csv.DictReader(handle)
+            if re.fullmatch(r"d_[0-9]{12}", row["id"])
+        }
+
+
+def _label_exercise(exercise):
+    key = exercise.get("exercise_id")
+    name = str(exercise.get("name") or "").strip()
+    # Original snapshots may have stored the numeric local ID as the name.
+    if not name or name.isdecimal() or re.fullmatch(r"[du]_[0-9]+", name):
+        name = None
+    item = _library().get(key, {})
+    muscle = exercise.get("muscle")
+    if not muscle or muscle == "other/misc":
+        muscle = item.get("muscle")
+    return {
+        **exercise,
+        "name": name or item.get("name"),
+        "muscle": muscle if muscle != "other/misc" else None,
+        "kind": exercise.get("kind") or item.get("kind"),
+    }
+
+
+def label_routine(plan):
+    """Resolve sparse imports at read time without rewriting prescriptions."""
+    return {
+        **plan,
+        "days": [
+            {**day, "exercises": [_label_exercise(e) for e in day["exercises"]]}
+            for day in plan["days"]
+        ],
+    }
+
+
 def status(pool, profile_id):
     with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(_STATUS + " AND c.profile_id=%s", (profile_id,)).fetchone()
+    if row and row.get("routine"):
+        row["routine"] = label_routine(row["routine"])
     return row or {"state": "not configured"}
 
 
