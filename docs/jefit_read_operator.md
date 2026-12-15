@@ -127,7 +127,13 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    enter the profile slug and confirm with `SYNC JEFIT`. **Run Sync** includes
    the same refresh before the other sources for activated profiles. Both use
    the approved window through yesterday regardless of the Days field, refresh
-   the current routine and attempt one eligible history interval. Check the job
+   the current routine and attempt one eligible history interval. The console
+   queues activated profiles and polls the job page. At one request per minute,
+   allow roughly two minutes plus any initial wait for a free slot. Each wait
+   releases the database connection and rechecks the live job and permissions
+   before the next request. An unresolved request or provider backoff stops
+   the sequence. An unexpected routine response alone does not stop history.
+   Check the job
    for each outcome. A new request can refresh again today. Reusing the command
    ID reuses the session and routine receipts. Shared rate limits, backoff and
    outstanding request checks still apply. A failed JEFIT refresh fails the

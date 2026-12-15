@@ -4,12 +4,18 @@ import json
 import logging
 import os
 import sys
+import time
 from uuid import UUID
+
+
+class ReadBlocked(Exception):
+    """Do not spend another slot or bypass provider backoff."""
 
 
 def refresh(service, target_id, job_id, token):
     from pete_e.cli.jefit_daily import needs_review
     from pete_e.infrastructure.jefit_readiness import require
+    from pete_e.infrastructure.jefit_trial_ledger import TrialLedger
 
     commands = service.commands
     parent = commands.authorize_execution(target_id)
@@ -17,7 +23,7 @@ def refresh(service, target_id, job_id, token):
     profile = parent.profile_id
     with service.pool.connection() as conn:
         row = conn.execute(
-            """SELECT d.grant_id FROM jefit_cutover_decisions d
+            """SELECT d.grant_id, g.connection_id, g.per_minute FROM jefit_cutover_decisions d
                JOIN jefit_continuous c USING(grant_id)
                JOIN jefit_read_grants g ON g.id=d.grant_id
                WHERE d.profile_id=%s AND g.connection_id=%s""",
@@ -26,22 +32,40 @@ def refresh(service, target_id, job_id, token):
     if not row:
         return ["activation required", "skipped", "skipped"]
 
+    grant, connection, limit = row
+
     def read(**options):
-        commands.require_live_claim(target_id, job_id, token)
-        commands.authorize_execution(target_id)
-        return service.daily(profile, row[0], **options)
+        # Sleep without a source lease, an open transaction or a profile lock.
+        # Another worker might consume a slot while we wait. Fail closed if so.
+        for attempt in range(2):
+            commands.require_live_claim(target_id, job_id, token)
+            commands.authorize_execution(target_id)
+            with service.pool.connection() as conn:
+                delay = TrialLedger.request_delay(conn, connection, limit)
+            if delay == 0:
+                return service.daily(profile, grant, **options)
+            if delay is None or not 0 < delay <= 61 or attempt:
+                raise ReadBlocked
+            time.sleep(delay)
 
     manual = UUID(parent.id)
-    sessions = read(manual=manual)
+    try:
+        sessions = read(manual=manual)
+    except ReadBlocked:
+        return ["blocked or rate limited", "skipped", "skipped"]
     if sessions.coverage not in ("partial", "empty"):
         reason = "rate limited" if "limit" in sessions.omissions else "unavailable"
         return [reason, "skipped", "skipped"]
     try:
-        routine = "refreshed" if read(manual=manual, routine=True) else "unavailable"
+        routine = read(manual=manual, routine=True, detailed=True)
+    except ReadBlocked:
+        routine = "blocked or rate limited"
     except Exception:
         routine = "unavailable"
     history = "deferred"
-    if routine == "refreshed":
+    # A rejected plan or a response we cannot parse does not invalidate
+    # the successful session read. An uncertain send or throttle still blocks.
+    if routine in ("refreshed", "unexpected response", "access denied"):
         try:
             older = read(backfill=True)
             if older is None:
@@ -52,6 +76,8 @@ def refresh(service, target_id, job_id, token):
                 )
             else:
                 history = "unavailable"
+        except ReadBlocked:
+            history = "blocked or rate limited"
         except Exception:
             history = "unavailable"
     return [

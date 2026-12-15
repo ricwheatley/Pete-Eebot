@@ -1343,7 +1343,10 @@ def _console_sync(request, payload, command):
     try:
         dependencies.enforce_command_rate_limit(request, command)
         target = dependencies.prepare_profile_command(request, command, summary, payload)
-        result = dependencies.get_job_service().run_callback(
+        jobs = dependencies.get_job_service()
+        queued = (target.actor.get("workout_phase") or "").startswith("jefit:")
+        submit = jobs.enqueue_callback if queued else jobs.run_callback
+        result = submit(
             command_target=target,
             job_id=job_id,
             operation=command,
@@ -1360,6 +1363,18 @@ def _console_sync(request, payload, command):
     except Exception as exc:
         _audit_command_failure(request, command, exc)
         raise
+
+    if queued:
+        response = {
+            "command": command,
+            "status": "queued",
+            "job_id": job_id,
+            "status_url": f"/console/jobs/{job_id}",
+            "status_api_url": f"/console/jobs/{job_id}/status",
+            "summary": "Sync queued. JEFIT requests may take several minutes.",
+        }
+        _audit_command_success(request, command, response)
+        return response
 
     payload_out = {
         "status": "completed",

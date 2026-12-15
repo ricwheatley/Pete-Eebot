@@ -341,6 +341,8 @@ def test_history_covers_multiple_slices_without_rereading_days(daily):
 
 def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
     import json
+    import time
+    from pete_e.infrastructure.jefit_trial_ledger import TrialLedger
     from uuid import UUID, uuid4
     from pete_e.application.jobs import ApplicationJobService
     from pete_e.application.jefit_refresh import JefitRefresh
@@ -351,6 +353,9 @@ def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
     ops.grant(s)
     s.send.return_value = lab.data()
     assert s.read().coverage == "empty"
+    with s.run.pool.connection() as conn:
+        assert 0 < TrialLedger.request_delay(conn, s.source.id, 1) <= 61
+        assert TrialLedger.request_delay(conn, s.source.id, 10) == 0
     first = lab.DAY - timedelta(days=10)
     s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, first)
     plan = {
@@ -398,7 +403,7 @@ def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
             )
             action = JefitRefresh()
             job = str(uuid4())
-            result = jobs.run_callback(
+            jobs.enqueue_callback(
                 command_target=target,
                 job_id=job,
                 operation=operation,
@@ -410,6 +415,16 @@ def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
                 callback=action.standalone,
                 timeout_seconds=15,
             )
+            deadline = time.monotonic() + 15
+            while (
+                jobs.get_job(job).status in ("queued", "running")
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.05)
+            assert jobs.get_job(job).status == "succeeded", jobs.get_job(
+                job
+            ).result_summary
+            result = action.standalone()
             assert result.success, result.source_statuses
             assert result.source_statuses["JEFIT routine"] == "refreshed"
             if operation == "jefit_sync":

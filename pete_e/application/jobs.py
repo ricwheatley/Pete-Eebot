@@ -715,6 +715,7 @@ class ApplicationJobService:
         command_target=None,
         result_summary_builder=None,
         result_output_builder=None,
+        prepare_callback=None,
     ) -> ApplicationJob:
         job, claim = self._create_claim_and_lock(
             command_target=command_target,
@@ -737,6 +738,7 @@ class ApplicationJobService:
             callback,
             result_summary_builder,
             result_output_builder,
+            prepare_callback,
         )
         return job
 

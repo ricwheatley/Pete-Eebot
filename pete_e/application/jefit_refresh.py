@@ -24,7 +24,8 @@ class JefitRefresh:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 check=True,
-                timeout=90,
+                # Three waits of up to 61s plus three bounded 20s requests.
+                timeout=270,
             )
             sessions, routine, history = json.loads(child.stdout)
             if (
@@ -36,14 +37,25 @@ class JefitRefresh:
                     "unavailable",
                     "review required",
                     "rate limited",
+                    "blocked or rate limited",
                 )
-                or routine not in ("refreshed", "unavailable", "skipped")
+                or routine
+                not in (
+                    "refreshed",
+                    "unavailable",
+                    "skipped",
+                    "rate limited",
+                    "blocked or rate limited",
+                    "access denied",
+                    "unexpected response",
+                )
                 or history
                 not in (
                     "one interval read",
                     "review required",
                     "up to date or scheduled",
                     "deferred",
+                    "blocked or rate limited",
                     "skipped",
                     "unavailable",
                 )
@@ -69,6 +81,9 @@ class JefitRefresh:
                 "unavailable",
                 "review required",
                 "rate limited",
+                "blocked or rate limited",
+                "access denied",
+                "unexpected response",
             ):
                 result.success = False
                 if name not in result.failed_sources:

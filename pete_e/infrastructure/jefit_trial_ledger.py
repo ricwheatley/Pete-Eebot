@@ -40,6 +40,34 @@ class TrialLedger:
         with self.pool.connection() as conn:
             return self._receipt(conn, target, outcome)
 
+    @staticmethod
+    def request_delay(conn, connection_id, limit):
+        """Seconds to an open rolling window, or None for a hard block.
+
+        Advisory outside reserve(). The locked reservation always rechecks.
+        """
+        # A 429 can commit before the import transaction fails. Even a
+        # settled slot then needs reconciliation, across all generations.
+        # Trial reads intentionally never have a workout import.
+        blocked, recent, prior_limit, wait = conn.execute(
+            """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()
+                          OR (t.operation='jefit_capture' AND NOT (t.parameters ? 'routine') AND i.target_id IS NULL)),
+                      count(*) FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
+                      min((t.parameters->>'per_minute')::integer)
+                          FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
+               EXTRACT(EPOCH FROM max(r.finished_at) + interval '60 seconds' - statement_timestamp())
+               FROM jefit_trial_attempts a LEFT JOIN jefit_trial_results r USING(target_id, ordinal)
+               JOIN profile_command_targets t ON t.id=a.target_id
+               LEFT JOIN jefit_imports i ON i.target_id=a.target_id
+               WHERE a.connection_id=%s""",
+            (connection_id,),
+        ).fetchone()
+        if blocked:
+            return None
+        if recent >= min(limit, prior_limit or limit):
+            return max(0.0, float(wait)) + 0.1
+        return 0
+
     def reserve(self, target, binding, ordinal):
         # One lifetime connection per account, across all tokens. The source
         # lock also serializes command execution. Never hold this extra
@@ -62,22 +90,7 @@ class TrialLedger:
                 if not allowed or not allowed[0]:
                     return False
             limit = target.parameters["per_minute"]
-            # A 429 can commit before the import transaction fails. Even a
-            # settled slot then needs reconciliation, across all generations.
-            # Trial reads intentionally never have a workout import.
-            blocked, recent, prior_limit = conn.execute(
-                """SELECT bool_or(r.target_id IS NULL OR r.blocked_until > clock_timestamp()
-                              OR (t.operation='jefit_capture' AND NOT (t.parameters ? 'routine') AND i.target_id IS NULL)),
-                          count(*) FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds'),
-                          min((t.parameters->>'per_minute')::integer)
-                              FILTER (WHERE r.finished_at >= statement_timestamp() - interval '60 seconds')
-                   FROM jefit_trial_attempts a LEFT JOIN jefit_trial_results r USING(target_id, ordinal)
-                   JOIN profile_command_targets t ON t.id=a.target_id
-                   LEFT JOIN jefit_imports i ON i.target_id=a.target_id
-                   WHERE a.connection_id=%s""",
-                (binding.id,),
-            ).fetchone()
-            if blocked or recent >= min(limit, prior_limit or limit):
+            if self.request_delay(conn, binding.id, limit) != 0:
                 return False
             conn.execute(
                 """INSERT INTO jefit_trial_attempts(target_id,ordinal,connection_id)

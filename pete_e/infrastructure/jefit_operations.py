@@ -230,7 +230,16 @@ class JefitOperations(JefitReadiness):
                 ).fetchone()
             )
 
-    def daily(self, profile_id, grant_id, *, routine=False, backfill=False, manual=None):
+    def daily(
+        self,
+        profile_id,
+        grant_id,
+        *,
+        routine=False,
+        backfill=False,
+        manual=None,
+        detailed=False,
+    ):
         """Stable identities for daily sessions, routines and each historical slice."""
         require(current_target() is None and isinstance(grant_id, UUID))
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -310,7 +319,16 @@ class JefitOperations(JefitReadiness):
                     routine=True,
                 ),
             )
-            return self._sync_routine(target)
+            outcome = self._sync_routine(target)
+            if detailed:
+                return {
+                    "agreed": "refreshed",
+                    "access": "access denied",
+                    "unexpected": "unexpected response",
+                    "throttled": "rate limited",
+                    "limit": "blocked or rate limited",
+                }.get(outcome, "unavailable")
+            return outcome == "agreed"
         return self.capture(
             principal,
             profile_id=profile_id,
@@ -344,8 +362,9 @@ class JefitOperations(JefitReadiness):
                 require(grant["switched"] and grant["overlap_days"])
                 prior = ledger.prior(target)
                 if prior:
-                    return prior == "agreed"
-                require(ledger.reserve(target, source, 1))
+                    return prior
+                if not ledger.reserve(target, source, 1):
+                    return "limit"
                 _, creds = self._gate(conn, target, source)
                 headers = {"Authorization": "Bearer " + creds.read(source)["pat"]}
                 reply = self._authorized_get(
@@ -358,7 +377,7 @@ class JefitOperations(JefitReadiness):
                         "throttled",
                         delay_seconds(reply.headers.get("Retry-After")),
                     )
-                    return False
+                    return "throttled"
                 outcome = "access" if reply.status_code in (401, 403) else "unexpected"
                 if reply.status_code == 200:
                     try:
@@ -392,7 +411,7 @@ class JefitOperations(JefitReadiness):
                     "INSERT INTO jefit_trial_receipts(target_id,outcome) VALUES (%s,%s)",
                     (target.id, outcome),
                 )
-                return outcome == "agreed"
+                return outcome
 
     def status(self, principal, profile_id, connection_id):
         """Show ledger state even after credential loss. No authority to send."""

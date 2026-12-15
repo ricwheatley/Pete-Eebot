@@ -2175,3 +2175,31 @@ def test_web_routes_are_mounted_once_outside_api_v1_namespace() -> None:
     assert ("POST", "/console/admin/users") in mounted_routes
     assert ("GET", "/login") in mounted_routes
     assert ("GET", f"{api.API_V1_PREFIX}/console/status") not in mounted_routes
+
+
+@pytest.mark.parametrize("command", ["sync", "jefit_sync"])
+def test_activated_jefit_sync_queues_and_returns_job_link(monkeypatch, command):
+    service = _UserService(_user(ROLE_OWNER))
+    csrf = dependencies.generate_csrf_token(service.token)
+    jobs = _JobService()
+    monkeypatch.setattr(dependencies, "get_user_service", lambda: service)
+    monkeypatch.setattr(dependencies, "enforce_command_rate_limit", lambda *a: None)
+    monkeypatch.setattr(dependencies, "audit_command_event", lambda *a, **kw: None)
+    monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
+    target = SimpleNamespace(actor={"workout_phase": "jefit:2012-11-19"})
+    monkeypatch.setattr(dependencies, "prepare_profile_command", lambda *a: target)
+    endpoint = "run-sync" if command == "sync" else "run-jefit-sync"
+    handler = web.console_run_sync if command == "sync" else web.console_run_jefit_sync
+    response = handler(
+        _Request(
+            path=f"/console/operations/{endpoint}", method="POST",
+            headers={dependencies.CSRF_HEADER_NAME: csrf},
+            cookies={dependencies.session_cookie_name(): service.token,
+                     dependencies.csrf_cookie_name(): csrf},
+        ),
+        payload={"confirmation": web.COMMAND_CONFIRMATIONS[command], "profile": "default"},
+    )
+    assert response["status"] == "queued"
+    assert response["status_api_url"] == f"/console/jobs/{response['job_id']}/status"
+    assert jobs.enqueued[0]["command_target"] is target
+    assert callable(jobs.enqueued[0]["prepare_callback"])

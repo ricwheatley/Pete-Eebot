@@ -14,7 +14,7 @@
 <section class="panel command-panel">
   <h2>{{ g.slug }} · {{ g.timezone }}</h2>
   <p>Read permission expires {{ g.expires.strftime('%Y-%m-%d %H:%M') }}.</p>
-  <p>Shared rate limit · {{ g.per_minute }} requests per minute. Recent sessions refresh over {{ g.overlap_days }} days.</p>
+  <p>Shared rate limit · {{ g.per_minute }} request{{ "s" if g.per_minute != 1 else "" }} per minute. Recent sessions refresh over {{ g.overlap_days }} days.</p>
   <p>Last archived workout for this profile · {{ g.retained or "None found" }}</p>
   {% if g.reserved %}<p>Latest request reservation · {{ g.reserved.strftime('%Y-%m-%d %H:%M:%S') }} ({{ g.operation }})</p>{% endif %}
   {% if g.observed %}
