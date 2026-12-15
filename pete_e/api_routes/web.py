@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from hashlib import sha256
 import re
 import sys
 from typing import Any, Callable
@@ -103,6 +104,13 @@ _templates = Environment(
     autoescape=select_autoescape(("html", "xml")),
 )
 _templates.filters["display_datetime"] = _display_datetime
+# Hash the installed assets once per service start. An unchanged file keeps its
+# browser cache entry even when the other asset changes in a release.
+_templates.globals["console_assets"] = {
+    ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
+    for ext, name in (("css", "operator_console.css"), ("js", "operator_console.js"))
+}
+
 
 
 @dataclass(frozen=True)

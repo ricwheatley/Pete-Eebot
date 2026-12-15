@@ -573,6 +573,22 @@ def test_login_form_posts_instead_of_getting_credentials() -> None:
     assert 'action="/auth/login"' in html
 
 
+def test_login_and_console_version_installed_assets_by_content(monkeypatch):
+    from hashlib import sha256
+
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    login = _body(web.login_page(_Request(path="/login")))
+    plan = _body(web.console_plan(
+        _Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token})
+    ))
+    for name in ("operator_console.css", "operator_console.js"):
+        digest = sha256((web.STATIC_DIR / name).read_bytes()).hexdigest()[:16]
+        for page in (login, plan):
+            assert f'"/static/{name}?v={digest}"' in page
+            assert f'"/static/{name}"' not in page
+
+
 def test_console_page_renders_authenticated_layout_with_read_only_nav(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _UserService(_user(ROLE_READ_ONLY))
     _install_console_services(monkeypatch, service)
