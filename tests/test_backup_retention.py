@@ -251,3 +251,31 @@ def test_daily_job_requires_approval(tmp_path, monkeypatch):
     r.save({**r.read_state(), "enabled": True})
     subprocess.run(cmd, check=True)
     assert dump.read_text() == "archive\n"
+
+
+def test_recursive_listing_includes_root_and_canonical_paths(remote):
+    remote.files[remote.root] = remote.base
+    for entry in remote.files.values():
+        entry.path_lower = entry.path_display.lower()
+        if isinstance(entry, r.FileMetadata):
+            entry.path_display = None
+    plan = preview()["plan"]
+    assert len(plan["sets"]) == 8 and plan["reclaim"] == 600
+    assert plan["ignored"] == 0 and not remote.deleted
+
+
+@pytest.mark.parametrize("path", ["/backups", "/backups-other", "/other", None])
+def test_unverified_folder_blocks_review(remote, path):
+    remote.files["unexpected"] = r.FolderMetadata(
+        name="other", id="id:other", path_display=path
+    )
+    with pytest.raises(r.Rejected):
+        preview()
+    assert not remote.deleted and not r.read_state().get("preview")
+
+
+def test_conflicting_canonical_path_blocks_review(remote):
+    next(iter(remote.files.values())).path_lower = "/other/file"
+    with pytest.raises(r.Rejected):
+        preview()
+    assert not remote.deleted

@@ -126,11 +126,33 @@ def inventory(dbx):
             count += 1
             if count > 30000:
                 raise Rejected("Too many entries for safe rotation. No files removed.")
-            path = entry.path_display
-            if not path or not path.lower().startswith(root.lower() + "/"):
-                raise Rejected("Unexpected Dropbox folder. No files removed.")
-            parts = path[len(root) + 1 :].split("/")
-            stamp = parts[0]
+            # A recursive listing can include the requested directory itself.
+            # Only its verified private folder ID can be skipped.
+            display = entry.path_display
+            path = entry.path_lower or (display or "").lower()
+            if display and display.lower() != path:
+                raise Rejected("Dropbox path mismatch. No files removed.")
+            if isinstance(entry, FolderMetadata) and entry.id == base.id and base.id:
+                if not private(entry) or (path and path != root.lower()):
+                    raise Rejected("Dropbox backup folder changed. No files removed.")
+                continue
+            if not path:
+                raise Rejected("Missing Dropbox entry path. No files removed.")
+            prefix = root.lower() + "/"
+            if not path.startswith(prefix):
+                raise Rejected(
+                    "Entry outside the Dropbox backup folder. No files removed."
+                )
+            parts = path[len(prefix) :].split("/")
+            if (
+                any(part in ("", ".", "..") for part in parts)
+                or parts[-1] != entry.name.lower()
+            ):
+                raise Rejected("Invalid Dropbox entry path. No files removed.")
+            # Dropbox's canonical paths lowercase the UTC T/Z. Use the real
+            # filename for strict artifact matching and revision checks.
+            parts[-1] = entry.name
+            stamp = parts[0].upper()
             if isinstance(entry, FileMetadata):
                 size += entry.size
             if stamp.lower() == "latest":
