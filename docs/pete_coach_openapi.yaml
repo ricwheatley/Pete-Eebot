@@ -365,7 +365,7 @@ components:
     NutritionBearer:
       type: http
       scheme: bearer
-      description: Restricted to one configured active profile on versioned nutrition routes. Omit profile. Writes require separate activation.
+      description: Restricted to one configured active profile on versioned nutrition routes. Omit profile. Browser-paired credentials are always read-only. Server-managed writes require separate activation.
     ApiKeyAuth:
       type: apiKey
       in: header

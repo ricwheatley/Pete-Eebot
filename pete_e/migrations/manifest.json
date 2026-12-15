@@ -319,6 +319,12 @@
       "filename": "20261224_apple_push.sql",
       "sha256": "5cff9453d5be163a53b79fb2b551750e482cb1a4df503cf6a00bb916594bfe41",
       "transactional": true
+    },
+    {
+      "revision": "20261225_nutrition_reader",
+      "filename": "20261225_nutrition_reader.sql",
+      "sha256": "f442070e4ee9bf06803d988bedbfb1018ef4e9b4c8b4fa8ea2a85d562b017442",
+      "transactional": true
     }
   ]
 }

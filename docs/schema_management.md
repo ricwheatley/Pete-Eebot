@@ -1,6 +1,12 @@
 # Authoritative database schema management
 
-The current head is `20261224_apple_push` (revision 53). It adds feed token
+The current head is `20261225_nutrition_reader` (revision 54). The new table
+starts empty. Only a signed-in owner can pair a credential fingerprint with
+one active profile for read-only nutrition access. Existing meal data and
+environment-managed credentials are unchanged. The runtime role needs
+SELECT, INSERT and DELETE on `nutrition_reader`.
+
+Revision 53 (`20261224_apple_push`) adds feed token
 hashes, delivery receipts and per-profile sync selection. It does not issue
 tokens or change existing Dropbox ingestion.
 

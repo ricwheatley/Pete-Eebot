@@ -1,12 +1,12 @@
 # Pete Eebot Nutrition for ChatGPT
 
-This is a release candidate. Both connections are off by default. Building these files does not change a Site or Pete.
+Nutrition access starts disabled. Building these files does not change a Site or Pete.
 
 ## What runs where
 
 * ChatGPT on iPhone interprets the photo, estimates portions and lets the user correct the meal. The optional [photo review skill](plugin/skills/pete-food-photo/SKILL.md) provides the conversation flow. The main safety instructions also ship with the MCP server so an unavailable skill need not cause a silent write.
 * An owner-only OpenAI Site runs the [stateless worker](worker/index.js). Sites handles sign-in and plugin discovery. The worker compares the platform-supplied authenticated identity against the configured owner hash on every tool call. Never expose this worker behind a gateway that lets callers choose that header. There is no D1, R2, model API key, photo upload or local service.
-* The existing FastAPI application accepts a dedicated bearer only on four versioned nutrition operations. The configured active profile is authoritative. No browser session, general machine key or profile selector is needed. PostgreSQL remains the source of truth. No new database migration is required on current main.
+* The existing FastAPI application accepts a dedicated bearer only on four versioned nutrition operations. The configured active profile is authoritative. No browser session, general machine key or profile selector is needed. PostgreSQL remains the source of truth. Revision 54 adds an empty table for browser-managed read-only access.
 * The [OpenAPI contract](../../docs/pete_coach_openapi.yaml) describes the API. Browser roles, CSRF and the existing machine credential remain available to existing clients. A request presenting a bearer on a nutrition operation must pass bearer checks even when other credentials are present.
 
 | MCP tool | Inputs and effect |
@@ -35,24 +35,35 @@ Use the repository's locked Python environment, Node 22 or newer and disposable 
 ```sh
 node --test integrations/chatgpt/test/worker.test.js
 python -m pytest -q -m "unit or contract"
-python -m pytest -q --run-postgres tests/integration/test_nutrition_adapter.py
+python -m pytest -q --run-postgres tests/integration/test_nutrition_adapter.py tests/integration/test_nutrition_reader.py
 python integrations/chatgpt/build.py --out /tmp/pete-package --project-id appgprj_offline_only
 ```
 
 The integration test connects the real worker to FastAPI TestClient through a synthetic in-process transport, then checks the disposable database. Its JavaScript fetch implementation cannot access a live API. The placeholder project ID above is for package inspection only. The build script allows only the two skill files and the generated Site manifest and worker. Omitting the project ID builds only the skill ZIP.
 
-## Release steps requiring separate approval
+## Browser setup for read-only access
+
+Deploy the migration through the normal backup and schema checks. Set up the private Site and owner as described below. Store a newly generated, dedicated token as a Site secret. Give the owner only the SHA-256 digest of the entire token through a trusted channel. The Site identity hash serves a different purpose.
+
+1. Keep `PETE_WRITES` disabled. At Pete, leave the nutrition digest and profile environment variables unset and writes false. Even partial server configuration disables the browser pairing.
+2. Sign in as an owner. Open **Maintenance → Manage ChatGPT nutrition access** at `/console/maintenance/nutrition`. Confirm the intended active profile, slug and time zone. Paste the 64-character credential fingerprint, type `READ` and choose **Enable read-only access**.
+3. With `PETE_READS=enabled` on the owner-only Site, check a daily summary for an agreed date. The pairing grants access to that profile’s meal records including notes. Neither a default profile nor null-owned history is included implicitly.
+4. To stop access, type `REVOKE` and choose **Revoke access** on the same page. Future requests are rejected immediately. Revoke before switching credentials, restoring an old backup or changing to server-managed settings. A stale revoke cannot remove a replacement pairing. Deactivation of the profile or granting owner, or loss of owner status, suspends access while that condition persists.
+
+No shell, environment edit or service restart is needed for browser pairing after the migration. This route cannot authorise writes. Server-managed credentials are a separate option. Never record a token or a personal fingerprint in the repository.
+
+## Site setup and optional server-managed access
 
 1. Review changes and existing [deployment controls](../../docs/runtime_deploy_runbook.md). A merge to main can deploy Pete. Initially leave all nutrition settings unset or false. Verify the intended persisted profile ID, owner, time zone and active state independently. Do not infer the target from the default profile.
 2. Create a separate private, owner-only Site with MCP capability and no storage. Build with its actual project ID and deploy the generated `pete-nutrition-site.tar` through Sites. Keep the Lab isolated. Do not enable sharing. Verify Sites supplies a trusted identity on both the signed-in page and MCP calls. Copy the signed-in owner's hash from `/` into the Site's `PETE_OWNER_SHA256`. Check the owner match and confirm a signed-out or different identity is denied.
 3. Use the Site-created ChatGPT plugin. The owner can download `/photo-review.zip` and use **Upload plugin archive** for the companion skill. There is no second MCP registration in this ZIP. If skill retrieval fails, reopen a fresh chat and check tool availability. Decline to save when the required tools or confirmation are missing.
 4. With all API access disabled, test a food photo on iPhone. Correct the portions and verify the draft and timestamp. An attempted read or save must report disabled. Verify the actual account offers suitable write confirmation controls before enabling mutations.
-5. Generate a fresh 256-bit random value in a trusted secret manager. The token is the literal prefix `pe_nut_` followed by its 64 lowercase hex digits. Put only its SHA-256 hex digest over the **whole token** and the verified numeric profile ID in Pete's `PETEEEBOT_NUTRITION_KEY_SHA256` and `PETEEEBOT_NUTRITION_PROFILE_ID`. Keep `PETEEEBOT_NUTRITION_WRITES=false`. Store only the dedicated token as the Site secret `PETE_NUTRITION_TOKEN`. Never put the general machine key in Sites, chat, source or an archive.
+5. For server-managed access only, generate a fresh 256-bit random value in a trusted secret manager. The token is the literal prefix `pe_nut_` followed by its 64 lowercase hex digits. Put only its SHA-256 hex digest over the **whole token** and the verified numeric profile ID in Pete's `PETEEEBOT_NUTRITION_KEY_SHA256` and `PETEEEBOT_NUTRITION_PROFILE_ID`. Keep `PETEEEBOT_NUTRITION_WRITES=false`. Store only the dedicated token as the Site secret `PETE_NUTRITION_TOKEN`. Never put the general machine key in Sites, chat, source or an archive.
 6. Enable `PETE_READS=enabled` at the Site only with permission to access that profile. Verify HTTPS routing, forwarding of Authorization and If-Match, read-back for an agreed date, redaction, rate limits and denied writes. The built-in origin is fixed to `https://api.myroadmapp.com/api/v1/nutrition/`. Redirects are rejected.
 7. Obtain explicit approval for live logging. Enable `PETEEEBOT_NUTRITION_WRITES=true` at Pete, then `PETE_WRITES=enabled` at the Site. Check the first approved meal against Pete's console by ID, local day, fields, warnings and daily totals. Verify a separately approved correction keeps that ID. Use disposable tests for fault injection and duplicate races. Never add a synthetic record to live history.
 
 ## Revoke or roll back
 
-Turn off writes at Pete first, then remove the accepted digest and reload all API instances to revoke reads as well. Verify rejection. Disable both Site switches, overwrite its token with an invalid value, verify, then remove the secret and disconnect the plugin as needed. Do not rely on secret deletion propagating immediately. Rotate the token before reactivation. The backend can be rolled back through the normal release process without dropping data.
+For browser-managed access, revoke on the Maintenance page first. For server-managed access, turn off writes at Pete first, then remove the accepted digest and reload all API instances to revoke reads as well. Verify rejection. Disable both Site switches, overwrite its token with an invalid value, verify, then remove the secret and disconnect the plugin as needed. Do not rely on secret deletion propagating immediately. Rotate the token before reactivation. The backend can be rolled back through the normal release process without dropping data.
 
 The private Lab established that the test account could use photo review, synthetic receipts, corrections and an uploaded skill on iPhone. It did not establish reliable skill loading on every session, production credentials, actual record persistence from iOS or nutritional accuracy. Those checks remain part of release acceptance.

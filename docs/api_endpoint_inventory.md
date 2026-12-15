@@ -65,7 +65,11 @@ explicit IDs both return `404 nutrition_log_not_found` with the message
 `Nutrition log not found.`. Public nutrition responses do not include
 `profile_id`.
 
-All four versioned nutrition operations also accept the optional
+The browser pairing grants only the two versioned nutrition GET operations
+for a single explicitly selected profile. Browser pairing requires an active
+granting owner and active profile. Server configuration takes precedence.
+
+All four versioned nutrition operations also accept the optional server-managed
 [private ChatGPT bearer](../integrations/chatgpt/README.md). It is bound to
 one configured active profile. It rejects profile selection, requires an event
 ID and offset timestamp on creation, and requires a quoted revision in
@@ -77,6 +81,8 @@ The server-rendered operator console is mounted outside `/api/v1`. These routes 
 
 | Method | Path | Classification | Auth | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
+| GET | `/console/maintenance/nutrition` | Read | Owner browser session | `pete_e/api_routes/web.py` | List active profiles and read-only pairing status. |
+| POST | `/console/maintenance/nutrition/manage` | Command | Owner browser session + CSRF | `pete_e/api_routes/web.py` | Pair a nutrition credential fingerprint or revoke an exact pairing. |
 | GET | `/console/nutrition` | Read | Any authenticated browser session with an assigned/default profile | `pete_e/api_routes/web.py` | Renders only the principal-aware default profile's nutrition scope. |
 | POST | `/console/nutrition/logs` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Creates a nutrition row for the principal-aware default profile. |
 | POST | `/console/nutrition/logs/{log_id}` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Updates only an explicitly authorized nutrition log; a known ID grants no access. |

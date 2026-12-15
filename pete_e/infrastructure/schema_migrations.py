@@ -58,6 +58,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261222_jefit_authority",
     "20261223_jefit_continuous",
     "20261224_apple_push",
+    "20261225_nutrition_reader",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -779,6 +780,11 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT to_regclass('public.apple_push_feeds') IS NOT NULL
           AND to_regclass('public.apple_push_receipts') IS NOT NULL
           AND to_regclass('public.apple_push_mode') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261225_nutrition_reader",
+        "Optional profile-scoped nutrition reader",
+        """SELECT to_regclass('public.nutrition_reader') IS NOT NULL""",
     ),
 )
 

@@ -20,6 +20,7 @@ from pete_e.application.exceptions import ApplicationError, BadRequestError, Dat
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal, ROLE_OPERATOR, ROLE_READ_ONLY
 from pete_e.domain.profile import UserProfile
+from pete_e.infrastructure import nutrition_reader
 
 router = fastapi.APIRouter()
 
@@ -57,21 +58,32 @@ def _access(
     adapter = "authorization" in request.headers
     if adapter:
         # Never let a failed bearer request fall back to a cookie or general key.
-        digest = settings.PETEEEBOT_NUTRITION_KEY_SHA256
-        profile_id = settings.PETEEEBOT_NUTRITION_PROFILE_ID
         match = re.fullmatch(r"(?i:Bearer) (pe_nut_[0-9a-f]{64})", request.headers["authorization"])
-        if (
-            not digest or not profile_id or not match or key
-            or len(request.headers.getlist("authorization")) != 1
-            or not hmac.compare_digest(
-                hashlib.sha256(match[1].encode()).hexdigest().encode(), digest.get_secret_value().lower().encode()
-            )
-        ):
+        if not match or key or len(request.headers.getlist("authorization")) != 1:
             raise HTTPException(401, "Invalid nutrition credential")
-        if (
-            not request.url.path.startswith("/api/v1/nutrition/")
-            or profile is not None or (write and not settings.PETEEEBOT_NUTRITION_WRITES)
-        ):
+        if not request.url.path.startswith("/api/v1/nutrition/") or profile is not None:
+            raise HTTPException(403, "Nutrition operation not permitted")
+
+        if nutrition_reader.managed_by_environment():
+            digest = settings.PETEEEBOT_NUTRITION_KEY_SHA256
+            expected = digest.get_secret_value().lower() if digest else ""
+            profile_id = settings.PETEEEBOT_NUTRITION_PROFILE_ID
+            allow_write = settings.PETEEEBOT_NUTRITION_WRITES
+        else:
+            # Browser-managed pairings are always read-only and never cached.
+            allow_write = False
+            if write:
+                raise HTTPException(403, "Nutrition operation not permitted")
+            try:
+                pairing = nutrition_reader.resolve_reader()
+            except Exception as exc:
+                raise DataAccessError("Nutrition pairing unavailable.") from exc
+            profile_id, expected = pairing or (None, "")
+
+        actual = hashlib.sha256(match[1].encode()).hexdigest()
+        if not profile_id or not hmac.compare_digest(actual.encode(), expected.encode()):
+            raise HTTPException(401, "Invalid nutrition credential")
+        if write and not allow_write:
             raise HTTPException(403, "Nutrition operation not permitted")
         scopes = ("nutrition:read", "nutrition:write") if write else ("nutrition:read",)
         principal = AuthenticatedPrincipal.for_machine(

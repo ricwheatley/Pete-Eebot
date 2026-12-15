@@ -1,0 +1,59 @@
+{% extends "console/base.html" %}
+{% block content %}
+<section class="page-header" aria-labelledby="page-title">
+  <a href="/console/maintenance">Maintenance</a>
+  <h1 id="page-title">ChatGPT nutrition access</h1>
+  <p class="page-summary">A paired reader can retrieve individual meals, including notes, and daily totals for one profile. It cannot add, edit or delete meals.</p>
+</section>
+<section class="panel action-section">
+  {% if unavailable %}
+  <p role="alert">Pairing status unavailable. Refresh to try again.</p>
+  {% else %}
+  {% if managed %}
+  <p role="alert">Server settings control nutrition access. Browser pairings are suspended. Revoking a browser pairing does not change server settings.</p>
+  {% endif %}
+  {% if pairing %}
+  <h2>{{ 'Read-only access' if pairing.enabled and not managed else 'Access suspended' }}</h2>
+  <p>{{ pairing.display_name }} · {{ pairing.slug }} · {{ pairing.timezone }}</p>
+  <p>Paired on {{ pairing.granted_at | display_datetime }}. Revoke this pairing before changing profiles or credentials.</p>
+  <form method="post" class="command-form" data-command-form data-endpoint="/console/maintenance/nutrition/manage"
+        data-requires-confirmation="true" data-confirmation="REVOKE" data-refresh-on-success="true">
+    <input type="hidden" name="action" value="revoke">
+    <input type="hidden" name="pairing_id" value="{{ pairing.pairing_id }}">
+    <label>Type REVOKE to confirm
+      <input name="confirmation" autocomplete="off" required data-confirmation-input>
+    </label>
+    <button class="primary-button" type="submit" data-command-submit disabled>Revoke access</button>
+    <p class="command-result" role="status" hidden data-command-result></p>
+  </form>
+  {% elif not managed and profiles %}
+  <h2>Pair a read-only reader</h2>
+  <p>Only pair a private integration you control. Anyone with its credential can read this profile’s nutrition history. Verify the profile and time zone first.</p>
+  <form method="post" class="command-form" data-command-form data-endpoint="/console/maintenance/nutrition/manage"
+        data-requires-confirmation="true" data-confirmation="READ" data-refresh-on-success="true">
+    <input type="hidden" name="action" value="pair">
+    <label>Profile
+      <select name="profile_id" required>
+        <option value="" selected disabled>Choose an active profile</option>
+        {% for p in profiles %}
+        <option value="{{ p.id }}">{{ p.display_name }} · {{ p.slug }} · {{ p.timezone }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Credential fingerprint (SHA-256)
+      <input name="fingerprint" required autocomplete="off" autocapitalize="none" spellcheck="false"
+             pattern="[0-9a-f]{64}" minlength="64" maxlength="64" aria-describedby="fingerprint-help">
+    </label>
+    <p id="fingerprint-help">Paste the 64 lowercase hexadecimal characters supplied for this reader. Never enter a bearer token or an account password.</p>
+    <label>Type READ to confirm
+      <input name="confirmation" autocomplete="off" required data-confirmation-input>
+    </label>
+    <button class="primary-button" type="submit" data-command-submit disabled>Enable read-only access</button>
+    <p class="command-result" role="status" hidden data-command-result></p>
+  </form>
+  {% elif not managed %}
+  <p>No active profiles are available. A persisted profile is required.</p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
