@@ -125,3 +125,105 @@ def test_only_owner_with_csrf_can_pair_explicitly(setup, monkeypatch):
     assert owner.get(PAGE).status_code == 403
     assert owner.post(MANAGE, json=form).status_code == 403
     assert reader.get(SUMMARY).status_code == 401
+
+
+ACCESS = "/api/v1/nutrition/access"
+
+
+def switch_form(runtime, *, enable=True):
+    return revoke_form(runtime) | {
+        "action": "enable_writes" if enable else "disable_writes",
+        "confirmation": "WRITE" if enable else "READ",
+    }
+
+
+@pytest.mark.parametrize("runtime", ["20261225_nutrition_reader"], indirect=True)
+def test_upgrade_preserves_existing_pairing_without_granting_writes(setup, runtime):
+    from pete_e.infrastructure.schema_migrations import upgrade_database
+
+    assert setup.owner.post(MANAGE, json=setup.form).status_code == 200
+    previous = revoke_form(runtime)
+    upgrade_database(runtime.dsn)
+    assert revoke_form(runtime) == previous
+    assert setup.reader.get(ACCESS).json() == {
+        "management": "console", "writes_enabled": False, "revision": None,
+    }
+    assert setup.reader.get(SUMMARY).status_code == 200
+    assert setup.reader.post(BASE, json=MEAL).status_code == 403
+
+
+def test_permission_changes_are_explicit_reversible_and_bound_to_one_pairing(setup, runtime):
+    owner, reader = setup.owner, setup.reader
+    assert owner.get(ACCESS).status_code == 401
+    assert owner.post(MANAGE, json=setup.form).status_code == 200
+    form = switch_form(runtime)
+    page = owner.get(PAGE).text
+    assert "Enable logging and corrections" in page and "Return to read-only" not in page
+    assert owner.post(MANAGE, json=form | {"confirmation": "READ"}).status_code == 400
+    assert owner.post(MANAGE, json=form | {"profile_id": str(runtime.a)}).status_code == 400
+    assert owner.post(MANAGE, json=form, headers={dependencies.CSRF_HEADER_NAME: "bad"}).status_code == 403
+    assert reader.post(MANAGE, json=form).status_code == 401
+    assert reader.get(ACCESS).json()["writes_enabled"] is False
+    assert owner.post(MANAGE, json=form).status_code == 200
+    page = owner.get(PAGE).text
+    assert "Return to read-only" in page and "Enable logging and corrections" not in page
+    access = reader.get(ACCESS)
+    assert access.headers["cache-control"] == "no-store"
+    assert access.json()["writes_enabled"] is True
+    revision = {"X-Nutrition-Revision": access.json()["revision"]}
+    assert reader.post(BASE, json=MEAL).status_code == 409
+    assert reader.post(BASE, json=MEAL, headers=revision).status_code == 200
+    assert reader.post(BASE + "?profile=a", json=MEAL, headers=revision).status_code == 403
+    other = setup.meals.log_macros_for_profile(runtime.a, MEAL, timezone_name="Europe/London")
+    assert reader.patch(BASE + "/" + str(other["id"]), json={"fat_g": 30},
+                        headers=revision | {"If-Match": '"' + other["revision"] + '"'}).status_code == 404
+    assert owner.post(MANAGE, json=switch_form(runtime, enable=False)).status_code == 200
+    assert reader.get(ACCESS).json()["writes_enabled"] is False
+    assert reader.get(SUMMARY).json()["meals_logged"] == 1
+    assert reader.post(BASE, json=MEAL, headers=revision).status_code == 403
+    assert owner.post(MANAGE, json=form).status_code == 409
+    assert owner.post(MANAGE, json=switch_form(runtime)).status_code == 200
+    assert reader.post(BASE, json=MEAL, headers=revision).status_code == 409
+    assert owner.post(MANAGE, json=revoke_form(runtime)).status_code == 200
+    assert reader.get(ACCESS).status_code == 401
+    assert owner.post(MANAGE, json=setup.form).status_code == 200
+    assert reader.get(ACCESS).json()["writes_enabled"] is False
+
+
+def test_only_granting_owner_can_elevate_an_active_pairing(setup, runtime, monkeypatch):
+    from uuid import UUID
+
+    from pete_e.application.exceptions import ConflictError
+    from pete_e.infrastructure import nutrition_reader
+
+    assert setup.owner.post(MANAGE, json=setup.form).status_code == 200
+    form = switch_form(runtime)
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            """INSERT INTO auth_users(id, username, username_normalized, password_hash)
+               VALUES (2, 'other-owner', 'other-owner', 'synthetic')"""
+        )
+        conn.execute("INSERT INTO auth_user_roles(user_id, role_name) VALUES (2, 'owner')")
+    with pytest.raises(ConflictError):
+        nutrition_reader.set_write_access(pairing_id=UUID(form["pairing_id"]), owner_id=2, enable=True)
+    with runtime.pool.connection() as conn:
+        conn.execute("UPDATE user_profiles SET is_active=false WHERE id=%s", (runtime.b,))
+    assert setup.owner.post(MANAGE, json=form).status_code == 409
+    with runtime.pool.connection() as conn:
+        conn.execute("UPDATE user_profiles SET is_active=true WHERE id=%s", (runtime.b,))
+    monkeypatch.setattr(dependencies.settings, "PETEEEBOT_NUTRITION_PROFILE_ID", runtime.b)
+    assert setup.owner.post(MANAGE, json=form).status_code == 409
+    monkeypatch.setattr(dependencies.settings, "PETEEEBOT_NUTRITION_PROFILE_ID", None)
+    session(monkeypatch, ROLE_OPERATOR)
+    assert setup.owner.post(MANAGE, json=form).status_code == 403
+
+
+def test_console_permission_through_worker_and_database(setup, runtime):
+    from tests.integration.test_nutrition_adapter import run_worker
+
+    assert setup.owner.post(MANAGE, json=setup.form).status_code == 200
+    assert setup.owner.post(MANAGE, json=switch_form(runtime)).status_code == 200
+    run_worker(setup.reader, runtime, "--console")
+    assert setup.owner.post(MANAGE, json=switch_form(runtime, enable=False)).status_code == 200
+    assert setup.reader.get(ACCESS).json()["writes_enabled"] is False
+    assert setup.reader.get(SUMMARY).json()["total_estimated_calories"] == 667

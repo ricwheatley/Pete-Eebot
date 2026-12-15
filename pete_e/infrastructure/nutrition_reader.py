@@ -1,4 +1,4 @@
-"""One revocable browser-managed nutrition reader. No token or write permission is stored."""
+"""One revocable profile pairing with explicit, separately authorised writes."""
 
 from uuid import UUID, uuid4
 
@@ -32,21 +32,27 @@ _FROM = """
 """
 
 
-def resolve_reader() -> tuple[int, str] | None:
+def resolve_reader() -> tuple[int, str, str, bool] | None:
     if managed_by_environment():
         return None
     with postgres_dal.get_pool().connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(f"SELECT n.profile_id, n.key_sha256 {_FROM} WHERE {_ENABLED}")
+            cur.execute(
+                f"""SELECT n.profile_id, n.key_sha256, n.pairing_id, n.writes_enabled_at
+                    {_FROM} WHERE {_ENABLED}"""
+            )
             row = cur.fetchone()
-    return (row["profile_id"], row["key_sha256"]) if row else None
+    if not row:
+        return None
+    return row["profile_id"], row["key_sha256"], str(row["pairing_id"]), row["writes_enabled_at"] is not None
 
 
 def overview() -> dict:
     with postgres_dal.get_pool().connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                f"""SELECT n.pairing_id, n.granted_at, p.display_name, p.slug, p.timezone,
+                f"""SELECT n.pairing_id, n.granted_at, n.granted_by, n.writes_enabled_at,
+                           p.display_name, p.slug, p.timezone,
                            ({_ENABLED}) AS enabled {_FROM}"""
             )
             pairing = cur.fetchone()
@@ -83,3 +89,33 @@ def revoke(pairing_id: UUID) -> None:
             cur.execute("DELETE FROM nutrition_reader WHERE pairing_id = %s RETURNING profile_id", (pairing_id,))
             if not cur.fetchone():
                 raise ConflictError("The pairing changed. Refresh before revoking access.")
+
+
+def set_write_access(*, pairing_id: UUID, owner_id: int, enable: bool) -> None:
+    """Rotate the revision on every transition to reject stale forms and preflights."""
+    if enable and managed_by_environment():
+        raise ConflictError("Nutrition credentials are managed on the server.")
+    with postgres_dal.get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE nutrition_reader n
+                SET pairing_id = %(next)s,
+                    writes_enabled_at = CASE WHEN %(enable)s THEN now() ELSE NULL END
+                WHERE n.pairing_id = %(current)s
+                  AND (n.writes_enabled_at IS NULL) = %(enable)s
+                  AND EXISTS (
+                      SELECT 1 FROM auth_users u JOIN auth_user_roles r ON r.user_id = u.id
+                      WHERE u.id = %(owner)s AND u.is_active AND r.role_name = 'owner'
+                  )
+                  AND (NOT %(enable)s OR (
+                      n.granted_by = %(owner)s AND EXISTS (
+                          SELECT 1 FROM user_profiles p WHERE p.id = n.profile_id AND p.is_active
+                      )
+                  ))
+                RETURNING n.profile_id
+                """,
+                {"next": uuid4(), "current": pairing_id, "enable": enable, "owner": owner_id},
+            )
+            if not cur.fetchone():
+                raise ConflictError("Refresh the page and check the pairing, owner and active profile.")

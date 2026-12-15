@@ -6,11 +6,12 @@ Nutrition access starts disabled. Building these files does not change a Site or
 
 * ChatGPT on iPhone interprets the photo, estimates portions and lets the user correct the meal. The optional [photo review skill](plugin/skills/pete-food-photo/SKILL.md) provides the conversation flow. The main safety instructions also ship with the MCP server so an unavailable skill need not cause a silent write.
 * An owner-only OpenAI Site runs the [stateless worker](worker/index.js). Sites handles sign-in and plugin discovery. The worker compares the platform-supplied authenticated identity against the configured owner hash on every tool call. Never expose this worker behind a gateway that lets callers choose that header. There is no D1, R2, model API key, photo upload or local service.
-* The existing FastAPI application accepts a dedicated bearer only on four versioned nutrition operations. The configured active profile is authoritative. No browser session, general machine key or profile selector is needed. PostgreSQL remains the source of truth. Revision 54 adds an empty table for browser-managed read-only access.
+* The existing FastAPI application accepts a dedicated bearer only on five versioned nutrition operations. The configured active profile is authoritative. No browser session, general machine key or profile selector is needed. PostgreSQL remains the source of truth. Revision 55 keeps existing pairings read-only and adds an explicit opt-in for logging and correction.
 * The [OpenAPI contract](../../docs/pete_coach_openapi.yaml) describes the API. Browser roles, CSRF and the existing machine credential remain available to existing clients. A request presenting a bearer on a nutrition operation must pass bearer checks even when other credentials are present.
 
 | MCP tool | Inputs and effect |
 | --- | --- |
+| `get_nutrition_access` | No arguments. Check whether the Site and API both permit saving without reading any meals. |
 | `prepare_nutrition_log` | Required protein, carbs and fat plus optional meal fields. Returns a draft, UTC time and random event ID if omitted, and calculated kcal. No Pete call. |
 | `log_nutrition_macros` | Exact draft and explicit confirmation. POST followed by GET by event ID. Reports created or duplicate only after read-back. |
 | `get_nutrition_log` | Exactly one positive log ID or client event ID. GET returns the current canonical entry, warnings and revision. |
@@ -50,7 +51,15 @@ Deploy the migration through the normal backup and schema checks. Set up the pri
 3. With `PETE_READS=enabled` on the owner-only Site, check a daily summary for an agreed date. The pairing grants access to that profile’s meal records including notes. Neither a default profile nor null-owned history is included implicitly.
 4. To stop access, type `REVOKE` and choose **Revoke access** on the same page. Future requests are rejected immediately. Revoke before switching credentials, restoring an old backup or changing to server-managed settings. A stale revoke cannot remove a replacement pairing. Deactivation of the profile or granting owner, or loss of owner status, suspends access while that condition persists.
 
-No shell, environment edit or service restart is needed for browser pairing after the migration. This route cannot authorise writes. Server-managed credentials are a separate option. Never record a token or a personal fingerprint in the repository.
+No shell, environment edit or service restart is needed for browser pairing after the migration. Server-managed credentials are a separate option. Never record a token or a personal fingerprint in the repository.
+
+## Enable logging and corrections for a browser pairing
+
+1. Use the Site setting `PETE_WRITES=console` for browser-managed access. This delegates the decision to Pete. Check `get_nutrition_access` before enabling writes. It should return `writes_enabled: false`. Leave the server nutrition environment settings unset or false.
+2. In **Maintenance → Manage ChatGPT nutrition access**, check the profile and time zone. The owner who originally paired the credential can type `WRITE` and choose **Enable logging and corrections**. Anyone with the credential can then add or edit meals for that profile. The integration cannot delete meals.
+3. The Site checks the current write permission before transmitting a confirmed draft or edit. Pete checks it again for that request. The permission revision protects against a stale authorisation. A correction also requires the current meal revision. If access cannot be verified, keep the draft in chat.
+4. In ChatGPT, review the meal and ask for any corrections before confirming. Keep approval prompts enabled. Verify the first real meal against the console by receipt ID, date, values and daily total. Correct it only if needed, with separate confirmation.
+5. Any owner can type `READ` and choose **Return to read-only** or use `REVOKE` to disconnect. Changes apply to subsequent requests. A request already authorised may finish. Each transition rotates the permission revision so an old form or preflight cannot re-enable access or authorise a later write. Re-pairing starts read-only.
 
 ## Site setup and optional server-managed access
 
@@ -60,7 +69,7 @@ No shell, environment edit or service restart is needed for browser pairing afte
 4. With all API access disabled, test a food photo on iPhone. Correct the portions and verify the draft and timestamp. An attempted read or save must report disabled. Verify the actual account offers suitable write confirmation controls before enabling mutations.
 5. For server-managed access only, generate a fresh 256-bit random value in a trusted secret manager. The token is the literal prefix `pe_nut_` followed by its 64 lowercase hex digits. Put only its SHA-256 hex digest over the **whole token** and the verified numeric profile ID in Pete's `PETEEEBOT_NUTRITION_KEY_SHA256` and `PETEEEBOT_NUTRITION_PROFILE_ID`. Keep `PETEEEBOT_NUTRITION_WRITES=false`. Store only the dedicated token as the Site secret `PETE_NUTRITION_TOKEN`. Never put the general machine key in Sites, chat, source or an archive.
 6. Enable `PETE_READS=enabled` at the Site only with permission to access that profile. Verify HTTPS routing, forwarding of Authorization and If-Match, read-back for an agreed date, redaction, rate limits and denied writes. The built-in origin is fixed to `https://api.myroadmapp.com/api/v1/nutrition/`. Redirects are rejected.
-7. Obtain explicit approval for live logging. Enable `PETEEEBOT_NUTRITION_WRITES=true` at Pete, then `PETE_WRITES=enabled` at the Site. Check the first approved meal against Pete's console by ID, local day, fields, warnings and daily totals. Verify a separately approved correction keeps that ID. Use disposable tests for fault injection and duplicate races. Never add a synthetic record to live history.
+7. For server-managed credentials only, obtain explicit approval for live logging. Enable `PETEEEBOT_NUTRITION_WRITES=true` at Pete, then `PETE_WRITES=enabled` at the Site. Check the first approved meal against Pete's console by ID, local day, fields, warnings and daily totals. Verify a separately approved correction keeps that ID. Use disposable tests for fault injection and duplicate races. Never add a synthetic record to live history.
 
 ## Revoke or roll back
 

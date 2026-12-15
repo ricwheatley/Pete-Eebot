@@ -1,6 +1,14 @@
 # Authoritative database schema management
 
-The current head is `20261225_nutrition_reader` (revision 54). The new table
+The current head is `20261226_nutrition_write_access` (revision 55). It adds
+a nullable `writes_enabled_at` timestamp with no default. All existing
+pairings retain their profile and credential and remain read-only. New
+pairings always start read-only. The application role also needs UPDATE on
+the pairing ID and timestamp to change permissions. The normal backup and
+transactional upgrade apply. Disable writes before restoring an older backup
+and check the restored permissions before reactivating the Site.
+
+Revision 54 (`20261225_nutrition_reader`) adds a table that
 starts empty. Only a signed-in owner can pair a credential fingerprint with
 one active profile for read-only nutrition access. Existing meal data and
 environment-managed credentials are unchanged. The runtime role needs

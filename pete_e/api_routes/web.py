@@ -1256,16 +1256,19 @@ def console_manage_nutrition_reader(request: Request, payload: dict[str, Any] | 
     ):
         summary = {"action": "pair", "profile_id": int(data["profile_id"])}
     elif (
-        action == "revoke" and set(data) == {"action", "pairing_id", "confirmation"}
-        and data["confirmation"] == "REVOKE"
+        action in {"revoke", "enable_writes", "disable_writes"}
+        and set(data) == {"action", "pairing_id", "confirmation"}
+        and data["confirmation"] == {
+            "revoke": "REVOKE", "enable_writes": "WRITE", "disable_writes": "READ",
+        }[action]
     ):
         try:
             pairing_id = UUID(data["pairing_id"])
         except ValueError as exc:
             raise HTTPException(400, "Invalid pairing ID.") from exc
-        summary = {"action": "revoke"}
+        summary = {"action": action}
     else:
-        raise HTTPException(400, "Check the profile, fingerprint and confirmation.")
+        raise HTTPException(400, "Check the pairing and confirmation.")
 
     _audit_command_start(request, command, summary)
     try:
@@ -1274,9 +1277,13 @@ def console_manage_nutrition_reader(request: Request, payload: dict[str, Any] | 
                 owner_id=owner.id, profile_id=int(data["profile_id"]), digest=data["fingerprint"].strip(),
             )
             message = "Read-only nutrition access enabled."
-        else:
+        elif action == "revoke":
             nutrition_reader.revoke(pairing_id)
             message = "Browser pairing revoked."
+        else:
+            enable = action == "enable_writes"
+            nutrition_reader.set_write_access(pairing_id=pairing_id, owner_id=owner.id, enable=enable)
+            message = "Meal logging and corrections enabled." if enable else "Read-only access restored."
     except ApplicationError as exc:
         _audit_command_failure(request, command, exc)
         raise HTTPException(exc.http_status, exc.message) from exc

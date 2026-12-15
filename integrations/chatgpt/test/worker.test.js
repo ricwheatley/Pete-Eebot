@@ -8,7 +8,7 @@ test("discovery, tool annotations and notification safety", async t => {
   assert.deepEqual((await rpc("server/discover")).result.supportedVersions, ["2026-07-28"]);
   assert.equal((await rpc("initialize", { protocolVersion: "2025-06-18" })).result.protocolVersion, "2025-06-18");
   const { tools } = (await rpc("tools/list")).result;
-  assert.equal(tools.length, 5);
+  assert.equal(tools.length, 6);
   assert.deepEqual(tools.filter(x => !x.annotations.readOnlyHint).map(x => x.name),
     ["log_nutrition_macros", "update_nutrition_log"]);
   const params = { name: "log_nutrition_macros", arguments: {
@@ -93,4 +93,35 @@ test("the worker never follows an upstream redirect with the bearer", async t =>
   const save = await call("log_nutrition_macros", { draft, confirmed: true });
   assert.equal(save.outcome, "unknown_check_original_id");
   assert.equal(spy.mock.callCount(), 2);
+});
+
+test("console mode checks access before sending any meal and fails closed", async t => {
+  const { call, env } = await setup();
+  env.PETE_WRITES = "console";
+  const { draft } = await call("prepare_nutrition_log", sample);
+  const revision = crypto.randomUUID();
+  let access = { management: "console", writes_enabled: false, revision: null };
+  const spy = t.mock.method(globalThis, "fetch", async () => {
+    if (!access) throw Error("offline");
+    return Response.json(access);
+  });
+  assert.deepEqual(await call("get_nutrition_access"), { outcome: "access", writes_enabled: false });
+  const save = confirmed => call("log_nutrition_macros", { draft, confirmed });
+  assert.equal((await save(false)).outcome, "invalid_arguments");
+  assert.equal(spy.mock.callCount(), 1);
+  assert.equal((await save(true)).outcome, "writes_disabled");
+  assert.equal((await call("update_nutrition_log", {
+    log_id: 1, revision: "a".repeat(64), changes: { protein_g: 50 }, confirmed: true,
+  })).outcome, "writes_disabled");
+  access = { management: "server", writes_enabled: true, revision };
+  assert.equal((await save(true)).outcome, "writes_disabled");
+  access = { management: "console", writes_enabled: true, revision: "bogus" };
+  assert.equal((await save(true)).outcome, "writes_disabled");
+  access = null;
+  assert.equal((await save(true)).outcome, "access_unverified");
+  for (const { arguments: [url, init] } of spy.mock.calls) {
+    assert.equal(new URL(url).pathname, "/api/v1/nutrition/access");
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+  }
 });

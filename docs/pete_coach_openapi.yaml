@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pete-Eebot Coach API
-  version: 1.1.0
+  version: 1.2.0
   description: Coaching endpoints including the private nutrition adapter. Browser sessions also use the existing role and CSRF checks.
 servers:
   - url: https://api.myroadmapp.com/api/v1
@@ -96,6 +96,28 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /nutrition/access:
+    get:
+      security:
+        - NutritionBearer: []
+      operationId: get_nutrition_access
+      summary: Check the scoped credential without returning meal or profile data
+      responses:
+        "200":
+          description: Current write permission. Enabled console pairings include a revision to use on the write.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [management, writes_enabled, revision]
+                properties:
+                  management: { type: string, enum: [console, server] }
+                  writes_enabled: { type: boolean }
+                  revision: { type: [string, "null"], format: uuid }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Profile or operation forbidden. }
+        "429": { description: Rate limited. }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /nutrition/log-macros:
     get:
       security:
@@ -131,6 +153,10 @@ paths:
       summary: Log approximate meal macros
       description: Stores ChatGPT-estimated meal macros for the authorized profile. Do not send images, profile IDs, or raw third-party entities.
       parameters:
+        - name: X-Nutrition-Revision
+          in: header
+          description: Required for console-paired writes. Use the current revision from GET /nutrition/access.
+          schema: { type: string, format: uuid }
         - name: profile
           in: query
           required: false
@@ -146,7 +172,7 @@ paths:
       responses:
         "403": { description: Profile or operation forbidden. }
         "429": { description: Rate limited. }
-        "409": { description: Conflicting event ID or fingerprint. }
+        "409": { description: Conflicting event ID, fingerprint or permission revision. }
         "200":
           description: Canonical stored nutrition event. A matching replay returns duplicate true.
           content:
@@ -169,6 +195,10 @@ paths:
       operationId: update_nutrition_log
       summary: Partially update a nutrition log entry
       parameters:
+        - name: X-Nutrition-Revision
+          in: header
+          description: Required for console-paired writes. Use the current revision from GET /nutrition/access.
+          schema: { type: string, format: uuid }
         - name: If-Match
           in: header
           description: Required with NutritionBearer. Send the revision enclosed in double quotes.
@@ -194,7 +224,7 @@ paths:
       responses:
         "403": { description: Profile or operation forbidden. }
         "429": { description: Rate limited. }
-        "409": { description: Stale revision or edit collides with another event. }
+        "409": { description: Stale permission or meal revision, or collision with another event. }
         "200":
           description: Updated nutrition event.
           content:
@@ -365,7 +395,7 @@ components:
     NutritionBearer:
       type: http
       scheme: bearer
-      description: Restricted to one configured active profile on versioned nutrition routes. Omit profile. Browser-paired credentials are always read-only. Server-managed writes require separate activation.
+      description: Restricted to one configured active profile on versioned nutrition routes. Omit profile. Credentials start read-only. Browser-paired writes require explicit owner activation and the current permission revision.
     ApiKeyAuth:
       type: apiKey
       in: header

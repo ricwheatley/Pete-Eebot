@@ -59,6 +59,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261223_jefit_continuous",
     "20261224_apple_push",
     "20261225_nutrition_reader",
+    "20261226_nutrition_write_access",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -785,6 +786,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         "20261225_nutrition_reader",
         "Optional profile-scoped nutrition reader",
         """SELECT to_regclass('public.nutrition_reader') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261226_nutrition_write_access",
+        "Explicit write permission for nutrition pairings",
+        """SELECT EXISTS (SELECT FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'nutrition_reader'
+              AND column_name = 'writes_enabled_at' AND is_nullable = 'YES'
+              AND column_default IS NULL)""",
     ),
 )
 

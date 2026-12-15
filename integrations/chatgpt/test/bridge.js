@@ -13,12 +13,14 @@ globalThis.fetch = async (url, init) => {
   assert.ok(!init.headers.Cookie);
   const { pathname, search } = new URL(url);
   console.log(JSON.stringify({ path: pathname + search, method: init.method, body: init.body,
-    revision: init.headers["If-Match"] }));
+    accessRevision: init.headers["X-Nutrition-Revision"], revision: init.headers["If-Match"] }));
   const { status, data } = JSON.parse((await replies.next()).value);
   return Response.json(data, { status });
 };
 
-const { call } = await setup();
+const { call, env } = await setup();
+if (process.argv.includes("--console")) env.PETE_WRITES = "console";
+assert.deepEqual(await call("get_nutrition_access", {}), { outcome: "access", writes_enabled: true });
 const { draft, calories_est } = await call("prepare_nutrition_log", sample);
 assert.equal(calories_est, 582);
 const create = () => call("log_nutrition_macros", { draft, confirmed: true });
