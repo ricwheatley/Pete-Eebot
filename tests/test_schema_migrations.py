@@ -23,12 +23,12 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
 
     assert migrations[0].revision == INITIAL_REVISION
     assert migrations[-1].revision == head_revision()
-    assert len(migrations) == 51
+    assert len(migrations) == 52
     assert [migration.filename for migration in migrations] == sorted(
         migration.filename for migration in migrations
     )
     assert all(migration.transactional for migration in migrations)
-    assert migrations[-1].revision == "20261222_jefit_authority"
+    assert migrations[-1].revision == "20261223_jefit_continuous"
     assert migrations[-1].revision in LEGACY_RESET_MISSING_REVISIONS
 
 

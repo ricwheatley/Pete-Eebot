@@ -117,7 +117,7 @@ def run(action, api, principal):
             first = date.fromisoformat(
                 input("First JEFIT date in the source timezone: ")
             )
-            confirm("ACTIVATE JEFIT SESSIONS AND ROUTINE")
+            confirm("ENABLE ONGOING JEFIT SESSIONS ROUTINE AND HISTORY")
             api.activate_daily(principal, profile, connection, grant, first)
         else:
             from pete_e.infrastructure.jefit_connection import _unique_fields
@@ -148,12 +148,18 @@ def run(action, api, principal):
         print("Disconnected. Revoke the PAT and proof separately.")
         return
     zone = input("Source IANA zone: ")
-    first = date.fromisoformat(input("First authorized day (YYYY-MM-DD): "))
-    last = date.fromisoformat(input("Last authorized day inclusive (YYYY-MM-DD): "))
+    first = last = None
+    if action != "authorize-daily":
+        first = date.fromisoformat(input("First authorized day (YYYY-MM-DD): "))
+        last = date.fromisoformat(input("Last authorized day inclusive (YYYY-MM-DD): "))
     rate = int(input("Shared rolling minute limit: "))
     if action in {"authorize-reads", "authorize-daily"}:
         version = UUID(input("Staged version: "))
-        cap = int(input("Total requests for this grant: "))
+        cap = (
+            None
+            if action == "authorize-daily"
+            else int(input("Total requests for this grant: "))
+        )
         fresh = int(input("Maximum observation age in seconds: "))
         overlap = None
         if action == "authorize-daily":

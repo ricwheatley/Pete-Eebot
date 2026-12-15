@@ -1162,7 +1162,7 @@ def console_jefit_activate(request: Request, payload: dict[str, Any] | None = No
     data = payload or {}
     if (set(data) != {"grant", "first", "confirmation"}
             or not all(isinstance(v, str) for v in data.values())
-            or data["confirmation"] != "ACTIVATE JEFIT"):
+            or data["confirmation"] != "ENABLE JEFIT"):
         raise HTTPException(status_code=400, detail="Confirm the JEFIT activation and date.")
     try:
         grant = str(UUID(data["grant"]))

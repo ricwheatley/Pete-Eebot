@@ -95,11 +95,8 @@ def test_daily_consent_is_distinct(monkeypatch):
             "1",
             str(CAPTURE),
             "Europe/London",
-            "2027-01-01",
-            "2027-03-30",
             "2",
             str(CAPTURE),
-            "89",
             "129600",
             "14",
             "SAVED ACTIVITY AND INDIVIDUAL POUNDS",
@@ -110,7 +107,9 @@ def test_daily_consent_is_distinct(monkeypatch):
     )
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     jefit_operations.run("authorize-daily", api, Mock())
-    assert api.authorize_reads.call_args.args[1].overlap_days == 14
+    decision = api.authorize_reads.call_args.args[1]
+    assert decision.overlap_days == 14
+    assert decision.first is decision.last is decision.cap is None
     api.capture.assert_not_called()
 
 
@@ -140,7 +139,7 @@ def test_standalone_timer(monkeypatch, capsys):
     )
     api.daily.return_value = result
     jefit_daily.main()
-    api.daily.assert_called_once_with(1, CAPTURE)
+    api.daily.assert_called_once_with(1, CAPTURE, backfill=False)
     assert "retained" in capsys.readouterr().out
     result.omissions.append("missing_session")
     with pytest.raises(SystemExit, match="private review"):

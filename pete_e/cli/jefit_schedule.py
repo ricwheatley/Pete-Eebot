@@ -6,8 +6,8 @@ import subprocess
 import sys
 
 
-def due_grants(pool, routine, *, now=None):
-    """Cron runs hourly. The profile clock selects the single morning slot."""
+def due_grants(pool, routine, *, now=None, backfill=False):
+    """Daily sessions and routine run once. History uses hourly slots after the morning read."""
     with pool.connection() as conn:
         return conn.execute(
             """
@@ -27,16 +27,30 @@ def due_grants(pool, routine, *, now=None):
                              ORDER BY sequence DESC LIMIT 1)
               AND NOT EXISTS (SELECT FROM workout_source_rollbacks WHERE profile_id=p.id)
               AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)
-              AND to_char(coalesce(%s::timestamptz,now()) AT TIME ZONE p.timezone,'HH24:MI')=%s
+              AND (NOT %s OR EXISTS (SELECT FROM jefit_continuous WHERE grant_id=g.id))
+              AND to_char(coalesce(%s::timestamptz,now()) AT TIME ZONE p.timezone,'HH24:MI') ~ %s
             ORDER BY g.profile_id
             """,
-            (now, "05:05" if routine else "05:00"),
+            (
+                backfill,
+                now,
+                "^(0[5-9]|1[0-9]|2[0-3]):10$"
+                if backfill
+                else "05:05"
+                if routine
+                else "05:00",
+            ),
         ).fetchall()
 
 
-def dispatch(pool, routine):
+def dispatch(pool, routine, backfill=False):
     failures = 0
-    for profile, grant in due_grants(pool, routine):
+    grants = (
+        due_grants(pool, False, backfill=True)
+        if backfill
+        else due_grants(pool, routine)
+    )
+    for profile, grant in grants:
         args = [
             sys.executable,
             "-m",
@@ -44,7 +58,9 @@ def dispatch(pool, routine):
             str(profile),
             str(grant),
         ]
-        if routine:
+        if backfill:
+            args.append("--backfill")
+        elif routine:
             args.append("--routine")
         result = subprocess.run(args, stdin=subprocess.DEVNULL, check=False)
         failures += int(result.returncode != 0)
@@ -59,11 +75,11 @@ def main():
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     logging.disable(logging.CRITICAL)
-    if os.geteuid() == 0 or sys.argv[1:] not in ([], ["--routine"]):
-        sys.exit("Run as the service user with optional --routine.")
+    if os.geteuid() == 0 or sys.argv[1:] not in ([], ["--routine"], ["--backfill"]):
+        sys.exit("Run as the service user with optional --routine or --backfill.")
     from pete_e.infrastructure.postgres_dal import get_pool
 
-    dispatch(get_pool(), bool(sys.argv[1:]))
+    dispatch(get_pool(), sys.argv[1:] == ["--routine"], sys.argv[1:] == ["--backfill"])
 
 
 if __name__ == "__main__":

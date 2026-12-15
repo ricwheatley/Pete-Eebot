@@ -30,11 +30,15 @@ def jefit():
             ORDER BY sequence DESC LIMIT 1) AS current_version,
           EXISTS (SELECT FROM auth_users u JOIN auth_user_roles a ON a.user_id=u.id
             WHERE u.id::text=g.approved_by AND u.is_active AND a.role_name='owner') AS owner_active,
-          (now() AT TIME ZONE p.timezone)::date-1 BETWEEN l.first_day AND l.last_day AS in_window,
+          EXISTS (SELECT FROM jefit_continuous WHERE grant_id=g.id) AS ongoing,
+          (SELECT min(start_date) FROM jefit_daily_reads WHERE grant_id=g.id
+              AND coverage IN ('empty','partial')) AS oldest,
+          (SELECT coverage FROM jefit_daily_reads WHERE grant_id=g.id
+              AND end_date<run_date-1 ORDER BY revision DESC LIMIT 1) AS backfill,
           (SELECT max(reserved_at) AT TIME ZONE p.timezone FROM jefit_trial_attempts
             WHERE connection_id=c.id) AS attempted,
           (SELECT max(observed_at) AT TIME ZONE p.timezone FROM jefit_daily_reads
-            WHERE grant_id=g.id AND coverage IN ('empty','partial')) AS synced,
+            WHERE grant_id=g.id AND end_date=run_date-1 AND coverage IN ('empty','partial')) AS synced,
           r.synced_at AT TIME ZONE p.timezone AS routine,
           (SELECT max(date) FROM archived_strength_sets WHERE profile_id=p.id) AS archived
         FROM user_profiles p LEFT JOIN provider_connections c ON c.profile_id=p.id AND c.provider='jefit'
@@ -42,7 +46,6 @@ def jefit():
           ORDER BY approved_at DESC LIMIT 1) g ON true
         LEFT JOIN jefit_daily_policies dp ON dp.grant_id=g.id
         LEFT JOIN jefit_cutover_decisions d ON d.grant_id=g.id
-        LEFT JOIN jefit_read_limits l ON l.grant_id=g.id
         LEFT JOIN workout_source_fences f ON f.profile_id=p.id
         LEFT JOIN workout_source_rollbacks rb ON rb.profile_id=p.id
         LEFT JOIN jefit_read_stops s ON s.grant_id=g.id
@@ -68,7 +71,6 @@ def jefit():
                     ("current_version", "Credential version changed"),
                     ("owner_active", "Approving owner unavailable"),
                     ("daily", "Grant does not allow daily reads"),
-                    ("in_window", "Yesterday outside approved dates"),
                     ("activated", "Daily activation missing"),
                     ("boundary", "History boundary missing"),
                 ):
@@ -81,6 +83,12 @@ def jefit():
         lines = [row["slug"]]
         if row["activated"] and row["daily"]:
             lines.append("Daily activation recorded")
+            if row["ongoing"]:
+                lines.append("Continuous reads enabled")
+                lines.append(
+                    f"Earliest successful read starts · {row['oldest'] or 'unavailable'}"
+                )
+                lines.append(f"Last historical read · {row['backfill'] or 'none'}")
         lines.extend(issues)
         for key, label in (
             ("boundary", "First JEFIT day"),

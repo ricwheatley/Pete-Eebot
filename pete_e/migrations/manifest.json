@@ -307,6 +307,12 @@
       "filename": "20261222_jefit_authority.sql",
       "sha256": "ad27b79cd1fc5d8fc32d439dfdf816d1fa85d131946fb71493268497cd83461c",
       "transactional": true
+    },
+    {
+      "revision": "20261223_jefit_continuous",
+      "filename": "20261223_jefit_continuous.sql",
+      "sha256": "7d0e396967633574e0d596344137d36662291d60cd6a68072a9c3ef6beb031ae",
+      "transactional": true
     }
   ]
 }

@@ -98,7 +98,8 @@ def test_jefit_schedule_isolates_dispatch_and_reports_failures(monkeypatch):
 
     text = build_crontab_from_csv()
     jobs = [line for line in text.splitlines() if "-m pete_e.cli.jefit_schedule" in line]
-    assert len(jobs) == 2
+    assert len(jobs) == 3
+    assert jobs[2].startswith("10 * * * * ") and "--backfill" in jobs[2]
     assert jobs[0].startswith("0 * * * * ") and "--routine" not in jobs[0]
     assert jobs[1].startswith("5 * * * * ") and "--routine" in jobs[1]
     grants = [(1, uuid4()), (2, uuid4())]

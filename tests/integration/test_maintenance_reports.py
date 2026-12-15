@@ -65,11 +65,11 @@ def test_jefit_setup_validates_owner_and_keeps_shadow_separate(daily, monkeypatc
     pool, user = s.run.pool, s.owner.user
     assert not jefit_setup.previews(pool, replace(user, id=user.id + 9999))
     (row,) = jefit_setup.previews(pool, user)
-    assert not row["active"] and not row["blocked"] and row["remaining"] == 4
+    assert not row["active"] and not row["blocked"] and not row["ongoing"]
     assert not row["reserved"]
     s.read()
     (row,) = jefit_setup.previews(pool, user)
-    assert row["remaining"] == 3 and row["reserved"] and row["observed"]
+    assert row["reserved"] and row["observed"]
     assert row["local_date"] == s.today and row["operation"] == "sessions"
     first = support.lab.DAY
 
@@ -77,7 +77,7 @@ def test_jefit_setup_validates_owner_and_keeps_shadow_separate(daily, monkeypatc
         jefit_setup.activate(pool, user, str(s.grant), day.isoformat(), s.api)
 
     with pytest.raises(ValueError):
-        activate(first - timedelta(days=1))
+        activate(s.today + timedelta(days=1))
     from pete_e.application.user_service import UserService
     from pete_e.infrastructure.user_repository import PostgresUserRepository
     from pete_e.cli.jefit_activate import activate_session
@@ -92,5 +92,5 @@ def test_jefit_setup_validates_owner_and_keeps_shadow_separate(daily, monkeypatc
     with pytest.raises(ValueError):
         activate(s.today)
     (row,) = jefit_setup.previews(pool, user)
-    assert row["active"] and row["boundary"].date() == first
+    assert row["active"] and row["ongoing"] and row["boundary"].date() == first
     assert s.send.call_count == 1

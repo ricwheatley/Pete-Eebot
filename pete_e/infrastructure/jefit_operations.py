@@ -21,6 +21,7 @@ from pete_e.infrastructure import jefit_https
 from pete_e.infrastructure.jefit_readiness import (
     JefitReadiness,
     daily_window,
+    history_days,
     TokenProof,
     VerifiedCredentials,
     require,
@@ -65,9 +66,9 @@ class ReadDecision:
     connection_id: UUID
     version: UUID
     zone: str
-    first: date
-    last: date
-    cap: int
+    first: date | None
+    last: date | None
+    cap: int | None
     per_minute: int
     fresh_seconds: int
     expires_at: datetime
@@ -82,20 +83,21 @@ class JefitOperations(JefitReadiness):
     def authorize_reads(self, principal, decision: ReadDecision):
         require(current_target() is None)
         d = decision
-        lower, _ = bounds(d.first, d.last, d.zone)
-        require(
-            lower >= 0
-            and (
+        require(all(type(n) is int and n > 0 for n in (d.per_minute, d.fresh_seconds)))
+        if d.overlap_days is not None:
+            require(type(d.overlap_days) is int and 1 <= d.overlap_days <= 366)
+        if d.first is None and d.last is None and d.cap is None:
+            require(d.overlap_days is not None)
+            max_days = 366
+        else:
+            lower, _ = bounds(d.first, d.last, d.zone)
+            require(lower >= 0 and type(d.cap) is int and d.cap > 0)
+            require(
                 d.last < date_in_zone(d.zone)
                 if d.overlap_days is None
-                else type(d.overlap_days) is int
-                and 1 <= d.overlap_days <= 366
-                and d.last >= date_in_zone(d.zone) - timedelta(days=1)
+                else d.last >= date_in_zone(d.zone) - timedelta(days=1)
             )
-            and all(
-                type(n) is int and n > 0 for n in (d.cap, d.per_minute, d.fresh_seconds)
-            )
-        )
+            max_days = (d.last - d.first).days + 1
         source = self.registry.select(
             "jefit", profile_id=d.profile_id, connection_id=d.connection_id
         )
@@ -134,7 +136,7 @@ class JefitOperations(JefitReadiness):
                     owner,
                     d.expires_at,
                     d.per_minute,
-                    (d.last - d.first).days + 1,
+                    max_days,
                     d.fresh_seconds,
                 ),
             )
@@ -160,13 +162,14 @@ class JefitOperations(JefitReadiness):
             "jefit", profile_id=profile_id, connection_id=connection_id
         )
         lower, _ = bounds(first, first, source.timezone_name)
+        require(lower >= 0)
         boundary = datetime.fromtimestamp(lower, timezone.utc)
         with self.registry.lease(source) as conn, conn.cursor(
             row_factory=dict_row
         ) as cur:
             owner = self._owner(conn, principal)
             grant = cur.execute(
-                """SELECT g.*,l.first_day,l.last_day FROM jefit_read_grants g
+                """SELECT g.* FROM jefit_read_grants g
               JOIN jefit_daily_policies dp ON dp.grant_id=g.id
               JOIN jefit_read_limits l ON l.grant_id=g.id
               JOIN user_profiles p ON p.id=g.profile_id
@@ -181,11 +184,7 @@ class JefitOperations(JefitReadiness):
             ).read(source)
             fence = load_switch(cur, profile_id)
             if not fence:
-                require(
-                    grant["first_day"]
-                    <= first
-                    <= min(grant["last_day"], date_in_zone(source.timezone_name))
-                )
+                require(first <= date_in_zone(source.timezone_name))
                 cur.execute(
                     "INSERT INTO workout_source_fences VALUES (%s,%s,%s)",
                     (profile_id, boundary, source.timezone_name),
@@ -200,6 +199,11 @@ class JefitOperations(JefitReadiness):
                 """INSERT INTO jefit_cutover_decisions(grant_id,profile_id,approved_by)
                         VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
                 (grant_id, profile_id, owner),
+            )
+
+            cur.execute(
+                "INSERT INTO jefit_continuous(grant_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (grant_id,),
             )
 
     def import_routine(self, principal, profile_id, connection_id, grant_id, body):
@@ -226,12 +230,13 @@ class JefitOperations(JefitReadiness):
                 ).fetchone()
             )
 
-    def daily(self, profile_id, grant_id, *, routine=False):
-        """One retained target per grant and source date. No user session."""
+    def daily(self, profile_id, grant_id, *, routine=False, backfill=False):
+        """Stable identities for daily sessions, routines and each historical slice."""
         require(current_target() is None and isinstance(grant_id, UUID))
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             grant = cur.execute(
-                """SELECT g.connection_id,g.per_minute,l.first_day,l.last_day,p.overlap_days,c.timezone_name
+                """SELECT g.connection_id,g.per_minute,l.first_day,l.last_day,p.overlap_days,c.timezone_name,
+                   g.max_days, EXISTS (SELECT FROM jefit_continuous WHERE grant_id=g.id) AS ongoing
                    FROM jefit_read_grants g JOIN jefit_daily_policies p ON p.grant_id=g.id
                    JOIN jefit_read_limits l ON l.grant_id=g.id
                    JOIN provider_connections c ON c.id=g.connection_id AND c.connected
@@ -243,7 +248,46 @@ class JefitOperations(JefitReadiness):
             require(grant)
             zone = grant["timezone_name"]
             today = date_in_zone(zone)
-            start, end = daily_window(grant, today, load_switch(cur, profile_id))
+            fence = load_switch(cur, profile_id)
+            start, end = daily_window(grant, today, fence)
+            if backfill:
+                require(not routine)
+                if not grant["ongoing"] or start <= fence.first_day:
+                    return None
+                # One older slice per hour, only after a successful current read.
+                # Fill internal gaps as well as initial history. Never replay the
+                # daily request or use a new ID to bypass an uncertain outcome.
+                if not cur.execute(
+                    """SELECT 1 FROM jefit_daily_reads WHERE grant_id=%s
+                    AND run_date=%s AND end_date=%s AND coverage IN ('partial','empty')""",
+                    (grant_id, today, end),
+                ).fetchone():
+                    return None
+                covered = cur.execute(
+                    """SELECT start_date,end_date FROM jefit_daily_reads
+                    WHERE grant_id=%s AND coverage IN ('partial','empty')
+                    ORDER BY end_date DESC""",
+                    (grant_id,),
+                ).fetchall()
+                end = start - timedelta(days=1)
+                earliest = fence.first_day
+                for period in covered:
+                    if period["end_date"] < end:
+                        earliest = max(earliest, period["end_date"] + timedelta(days=1))
+                        break
+                    end = min(end, period["start_date"] - timedelta(days=1))
+                if end < earliest:
+                    return None
+                start = max(earliest, end - timedelta(days=history_days(grant) - 1))
+                key = uuid5(grant_id, f"history:{end}:{today}")
+                if cur.execute(
+                    """SELECT 1 FROM profile_command_targets
+                    WHERE operation='jefit_capture' AND parameters->>'grant'=%s
+                    AND local_date=%s AND (parameters->>'end')::date<local_date-1
+                    AND (id=%s OR created_at>=date_trunc('hour',now())) LIMIT 1""",
+                    (str(grant_id), today, key),
+                ).fetchone():
+                    return None
         principal = AuthenticatedPrincipal.for_machine(
             "jefit-daily", auth_scheme="system", scopes=(GLOBAL_COMMAND_SCOPE,)
         )
@@ -269,7 +313,7 @@ class JefitOperations(JefitReadiness):
             connection_id=grant["connection_id"],
             zone=zone,
             grant_id=grant_id,
-            request_id=uuid5(grant_id, today.isoformat()),
+            request_id=key if backfill else uuid5(grant_id, today.isoformat()),
             start=start,
             end=end,
             per_minute=grant["per_minute"],

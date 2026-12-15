@@ -267,7 +267,7 @@ def test_activation_is_explicit_owner_only_and_uses_private_input(monkeypatch):
     from unittest.mock import Mock
 
     grant = str(uuid4())
-    payload = dict(grant=grant, first="2026-12-14", confirmation="ACTIVATE JEFIT")
+    payload = dict(grant=grant, first="2026-12-14", confirmation="ENABLE JEFIT")
     run = Mock()
     monkeypatch.setattr(subprocess, "run", run)
     _, operator = session(monkeypatch, ROLE_OPERATOR)
@@ -310,7 +310,7 @@ def test_activation_preview_fails_closed(monkeypatch):
     monkeypatch.setattr(postgres_dal, "get_pool", lambda: None)
     monkeypatch.setattr(jefit_setup, "previews", lambda *args: [])
     page = _body(web.console_jefit_setup(owner))
-    assert "No eligible daily grant" in page and "ACTIVATE JEFIT" not in page
+    assert "No eligible daily grant" in page and "ENABLE JEFIT" not in page
 
     def unavailable(*args):
         raise RuntimeError("private-value")

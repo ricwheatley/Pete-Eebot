@@ -1,7 +1,7 @@
 # JEFIT training operations
 
-Use schema revision `20261222_jefit_authority` or later. The installation has
-two independent read-only jobs. Health sync, HTTP handlers and message workers
+Use schema revision `20261223_jefit_continuous` or later. The installation has
+three isolated read-only jobs. Health sync, HTTP handlers and message workers
 use local facts only. No scheduled worker should run the retired source,
 including its catalogue imports or plan publication. Remove retired provider
 settings from the application environment and any local dotenv file. Leave
@@ -90,18 +90,17 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
 
 1. Authenticate with the owner action `stage` and the protected version above.
    Run `authorize-daily` for the same profile, timezone and connection. Specify
-   an inclusive window of at most 366 days, freshness allowance, rolling minute
-   limit, grant expiry and total request cap. Budget two reads per day. A
-   36-hour freshness allowance tolerates a delayed morning run. Set the first
-   overlap large enough to include the entire desired initial backfill. Use
+   a freshness allowance, rolling minute limit, grant expiry and overlap for
+   recent edits. A 36-hour freshness allowance tolerates a delayed morning run.
+   Daily grants require activation. They have no cumulative request allowance
+   or calendar end date. Credential proof and permission still expire. Use
    only an account on which saved work and individual pounds are confirmed.
 2. In the console, sign in as the owner who approved the daily grant.
-   Open **Maintenance → Review JEFIT activation**. Compare the approved window,
+   Open **Maintenance → Review JEFIT activation**. Compare the
    rolling overlap, most recent session import and last archived workout against
    the saved history. The console excludes dates that would hide an archived
-   profile workout. No date is preselected. If the first required workout predates
-   the rolling window, resolve coverage before confirming. Enter the first
-   authoritative local date and type `ACTIVATE JEFIT`. The isolated child checks
+   profile workout. No date is preselected. Enter the first
+   authoritative local date and type `ENABLE JEFIT`. The isolated child checks
    the session, grant and credential proof again. Activation makes no network
    request to JEFIT. Reload the page after an uncertain response to verify the
    date before doing anything else.
@@ -111,12 +110,17 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    This inserts the immutable boundary and decision atomically. Repeating
    the same decision is safe. No shadow captures are promoted. A day already
    read in shadow cannot be reused. Start on a new source date.
-3. Deployment installs two entries from `pete_e/resources/pete_crontab.csv`.
-   If the host uses `PETEEEBOT_CRON_SOURCE`, include both entries in that
+3. Deployment installs three entries from `pete_e/resources/pete_crontab.csv`.
+   If the host uses `PETEEEBOT_CRON_SOURCE`, include all three entries in that
    override. Verify the installed schedule with `crontab -l`. Remove any
    separate timers targeting these same reads. The dispatcher checks the
    profile clock hourly and starts one isolated process per activated grant
-   at 05:00 for sessions and 05:05 for the routine, before weekday reporting.
+   at 05:00 for sessions, 05:05 for the routine and hourly at ten past from 05:10 through 23:10 for older history.
+   After a successful current read the history job reads at most one missing
+   interval per hour, newest first, up to 60 days or the grant’s per-read size,
+   whichever is smaller. It stops at the confirmed boundary and skips covered
+   intervals. History does not advance daily freshness. Check the Maintenance
+   report for the earliest successful read and last history outcome.
    Staged accounts, shadow grants, stopped grants and rollbacks cannot run.
    Review Status after activation. For an immediate first read outside the
    scheduled window, run the same two child commands as the service user.
@@ -128,7 +132,7 @@ python -m pete_e.cli.jefit_daily PROFILE_ID DAILY_GRANT_UUID --routine
 ```
 
 The first reads closed days. The second reads `GET /api/v2/user/current-routine`.
-Both use the same account quota, stop policy, deadline and backoff. Replaying a
+All reads use the same account rate limit, stop policy, deadline and backoff. Replaying a
 successful job on the same source date does not spend another request. An
 owner may also use `import-routine` with a private, unmodified current-routine
 response including exercise depth. Never commit the file.

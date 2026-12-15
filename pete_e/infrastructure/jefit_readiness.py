@@ -26,13 +26,23 @@ from pete_e.infrastructure.jefit_trial_ledger import TrialLedger, delay_seconds
 from pete_e.infrastructure.workout_switch import load_switch
 
 
+def history_days(grant):
+    # Separate from the edit overlap. Keep each archived response bounded.
+    return min(60, grant["max_days"])
+
+
 def daily_window(grant, today, fence):
     end = today - timedelta(days=1)
-    start = max(grant["first_day"], today - timedelta(days=grant["overlap_days"]))
+    start = today - timedelta(days=min(grant["overlap_days"], grant["max_days"]))
+    if grant["ongoing"]:
+        require(fence)
+    else:
+        require(grant["first_day"] and end <= grant["last_day"])
+        start = max(start, grant["first_day"])
     if fence:
         require(not fence.rolled_back)
         start = max(start, fence.first_day)
-    require(start <= end <= grant["last_day"])
+    require(start <= end)
     return start, end
 
 
@@ -200,7 +210,8 @@ class JefitReadiness:
             self.commands.authorize_jefit(cur, target, source)
             fence = load_switch(cur, source.profile_id)
             grant = cur.execute(
-                """SELECT g.*, l.first_day, l.last_day, policy.overlap_days, d.approved_at AS switched FROM jefit_read_grants g
+                """SELECT g.*, l.first_day, l.last_day, policy.overlap_days, d.approved_at AS switched,
+               EXISTS (SELECT FROM jefit_continuous WHERE grant_id=g.id) AS ongoing FROM jefit_read_grants g
                JOIN jefit_read_limits l ON l.grant_id=g.id
                JOIN auth_users u ON u.id::text=g.approved_by AND u.is_active
                JOIN auth_user_roles r ON r.user_id=u.id AND r.role_name='owner'
@@ -215,28 +226,29 @@ class JefitReadiness:
                 (target.parameters["grant"], source.id, source.timezone_name),
             ).fetchone()
         require(grant and target.parameters["per_minute"] == grant["per_minute"])
-        require(
-            grant["first_day"]
-            <= date.fromisoformat(target.parameters["start"])
-            <= date.fromisoformat(target.parameters["end"])
-            <= grant["last_day"]
-        )
+        start = date.fromisoformat(target.parameters["start"])
+        end = date.fromisoformat(target.parameters["end"])
+        if not grant["ongoing"]:
+            require(
+                grant["first_day"]
+                and grant["first_day"] <= start <= end <= grant["last_day"]
+            )
         if grant["overlap_days"] is not None:
+            expected = daily_window(grant, target.local_date, fence)
+            prefix = "routine:" if target.parameters.get("routine") else ""
+            if not prefix and end < expected[0]:
+                require(
+                    grant["ongoing"] and 0 <= (end - start).days < history_days(grant)
+                )
+                prefix = f"history:{end}:"
+            else:
+                require(expected == (start, end))
             require(
                 target.actor.get("machine_client_id") == "jefit-daily"
                 and target.actor.get("auth_scheme") == "system"
                 and UUID(str(target.id))
-                == uuid5(
-                    grant["id"],
-                    ("routine:" if target.parameters.get("routine") else "")
-                    + target.local_date.isoformat(),
-                )
+                == uuid5(grant["id"], prefix + target.local_date.isoformat())
                 and (report or target.local_date == date_in_zone(source.timezone_name))
-                and daily_window(grant, target.local_date, fence)
-                == (
-                    date.fromisoformat(target.parameters["start"]),
-                    date.fromisoformat(target.parameters["end"]),
-                )
             )
         if fence:
             require(
@@ -343,6 +355,8 @@ class JefitReadiness:
             row = cur.execute(
                 """SELECT i.* FROM jefit_imports i JOIN profile_command_targets t ON t.id=i.target_id
                 WHERE i.connection_id=%s AND t.operation='jefit_capture'
+                AND (i.end_date=t.local_date-1 OR NOT EXISTS
+                     (SELECT FROM jefit_continuous WHERE grant_id::text=t.parameters->>'grant'))
                 ORDER BY i.revision DESC LIMIT 1""",
                 (source.id,),
             ).fetchone()
@@ -466,9 +480,9 @@ class JefitReadiness:
                         conn.cursor(row_factory=dict_row)
                         .execute(
                             """SELECT * FROM jefit_daily_reads WHERE grant_id=%s
-                        AND start_date<=%s AND end_date>=%s AND revision<=%s
+                        AND start_date<=%s AND end_date>=%s
                         ORDER BY revision DESC""",
-                            (grant["id"], window.cutoff, window.start, row["revision"]),
+                            (grant["id"], window.cutoff, window.start),
                         )
                         .fetchall()
                     )

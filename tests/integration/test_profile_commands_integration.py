@@ -113,7 +113,7 @@ def test_upgrade_retains_history_and_creates_no_authority(disposable_database_fa
             == before
         )
     assert (
-        inspect_database(dsn).current_revision == "20261222_jefit_authority"
+        inspect_database(dsn).current_revision == "20261223_jefit_continuous"
     )
 
 

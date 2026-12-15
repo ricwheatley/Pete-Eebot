@@ -25,7 +25,7 @@ Not supported today:
 
 - Installed CLI command: `pete` (from `pyproject.toml` -> `pete_e.cli.messenger:app`).
 - Daily JEFIT dispatch runs through `python3 -m pete_e.cli.jefit_schedule` and
-  its `--routine` variant. See [grant activation and verification](jefit_read_operator.md).
+  its `--routine` and `--backfill` variants. See [grant activation and verification](jefit_read_operator.md).
   The migration and restart do not issue account grants.
 - Main automation commands in active cron CSV:
   - `pete sync --days 3 --retries 3`

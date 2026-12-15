@@ -56,6 +56,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261220_j06d_daily",
     "20261221_repeat_summary",
     "20261222_jefit_authority",
+    "20261223_jefit_continuous",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -763,6 +764,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT to_regclass('public.jefit_daily_reads') IS NOT NULL
            AND to_regclass('public.jefit_routines') IS NOT NULL
            AND to_regclass('public.archived_strength_sets') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261223_jefit_continuous",
+        "Owner-approved continuous JEFIT reads",
+        """SELECT to_regclass('public.jefit_continuous') IS NOT NULL
+           AND EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.check_jefit_limits()')
+             AND strpos(prosrc, 'jefit_continuous')>0)""",
     ),
 )
 

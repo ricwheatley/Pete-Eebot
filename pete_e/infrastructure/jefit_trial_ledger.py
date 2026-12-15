@@ -51,7 +51,7 @@ class TrialLedger:
             )
             if target.operation == "jefit_capture":
                 allowed = conn.execute(
-                    """SELECT l.request_cap > (
+                    """SELECT EXISTS (SELECT FROM jefit_continuous WHERE grant_id=l.grant_id) OR l.request_cap > (
                     SELECT count(*) FROM jefit_trial_attempts a
                     JOIN profile_command_targets t ON t.id=a.target_id
                     WHERE a.connection_id=%s AND t.operation='jefit_capture'

@@ -210,16 +210,118 @@ def test_schedule_requires_activation_and_follows_source_clock(daily):
     s = daily
     ops.grant(s)
 
-    def due(hour=4, minute=0, routine=False, month=10):
+    def due(hour=4, minute=0, routine=False, month=10, backfill=False):
         instant = datetime(2026, month, 2, hour, minute, tzinfo=timezone.utc)
-        return due_grants(s.run.pool, routine, now=instant)
+        return due_grants(s.run.pool, routine, now=instant, backfill=backfill)
 
     assert due() == []
     s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, lab.DAY)
     assert due() == [(s.run.a, s.grant)]
     assert due(routine=True) == []
     assert due(minute=5, routine=True) == [(s.run.a, s.grant)]
+    assert due(minute=10, backfill=True) == [(s.run.a, s.grant)]
+    assert due(hour=16, minute=10, backfill=True) == [(s.run.a, s.grant)]
+    assert due(hour=3, minute=10, backfill=True) == []
     assert due(hour=5) == []
     assert due(hour=5, month=12) == [(s.run.a, s.grant)]
     s.api.stop(s.owner, s.run.a, s.source.id)
     assert due() == []
+
+
+def test_continuous_activation_outlives_shadow_cap_and_dates(daily):
+    s = daily
+    s.decision = replace(s.decision, cap=1, last=lab.DAY)
+    ops.grant(s)
+    s.read()
+    first = lab.DAY - timedelta(days=14)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, first)
+    s.today += timedelta(days=1)
+    s.send.return_value = lab.data()
+    assert s.read().coverage == "empty"
+    dal = PostgresDal(s.run.pool)
+    status = dal.jefit_status(s.run.a)
+    s.send.return_value = lab.data(lab.workout())
+    assert s.api.daily(s.run.a, s.grant, backfill=True).coverage == "partial"
+    assert s.api.daily(s.run.a, s.grant, backfill=True) is None
+    after = dal.jefit_status(s.run.a)
+    assert after["synced"] == status["synced"] and after["through"] == status["through"]
+    profile = SimpleNamespace(id=s.run.a, timezone=lab.ZONE, is_active=True)
+    reader = profile_workouts.ProfileWorkoutReader(dal, profile, first, s.today)
+    assert reader.strength()["observed_sessions"] == 1
+    assert s.send.call_count == 3
+
+
+def test_new_daily_grants_need_activation_and_stop_at_boundary(daily):
+    s = daily
+    s.decision = replace(s.decision, first=None, last=None, cap=None)
+    ops.grant(s)
+    with pytest.raises(ConnectionUnavailable):
+        s.read()
+    first = lab.DAY - timedelta(days=10)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, first)
+    assert s.read().coverage == "partial"
+    s.send.return_value = lab.data()
+    assert s.api.daily(s.run.a, s.grant, backfill=True).coverage == "empty"
+    with s.run.pool.connection() as conn:
+        assert (
+            conn.execute(
+                "SELECT min(start_date) FROM jefit_daily_reads WHERE grant_id=%s",
+                (s.grant,),
+            ).fetchone()[0]
+            == first
+        )
+    s.today += timedelta(days=1)
+    s.read()
+    assert s.api.daily(s.run.a, s.grant, backfill=True) is None
+    assert s.send.call_count == 3
+
+
+@pytest.mark.parametrize("runtime", ["20261222_jefit_authority"], indirect=True)
+def test_upgrade_preserves_prior_grant_until_owner_confirmation(daily):
+    from pete_e.infrastructure.schema_migrations import upgrade_database
+
+    s = daily
+    s.decision = replace(s.decision, cap=1, last=lab.DAY)
+    ops.grant(s)
+    upgrade_database(s.run.dsn)
+    assert not upgrade_database(s.run.dsn).pending_revisions
+    with s.run.pool.connection() as conn:
+        assert conn.execute("SELECT count(*) FROM jefit_continuous").fetchone()[0] == 0
+    s.today += timedelta(days=1)
+    with pytest.raises(ConnectionUnavailable):
+        s.read()
+    s.api.activate_daily(
+        s.owner, s.run.a, s.source.id, s.grant, lab.DAY - timedelta(days=20)
+    )
+    s.send.return_value = lab.data()
+    assert s.read().coverage == "empty"
+    s.today += timedelta(days=1)
+    assert s.read().coverage == "empty"
+    assert s.send.call_count == 2
+
+
+def test_history_covers_multiple_slices_without_rereading_days(daily):
+    s = daily
+    s.decision = replace(s.decision, first=None, last=None, cap=None)
+    ops.grant(s)
+    first = s.today - timedelta(days=130)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, first)
+    s.send.return_value = lab.data()
+    for _ in range(3):
+        assert s.api.daily(s.run.a, s.grant, backfill=True) is None
+        s.read()
+        assert s.api.daily(s.run.a, s.grant, backfill=True).coverage == "empty"
+        assert s.api.daily(s.run.a, s.grant, backfill=True) is None
+        s.today += timedelta(days=1)
+    s.read()
+    assert s.api.daily(s.run.a, s.grant, backfill=True) is None
+    with s.run.pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT start_date,end_date FROM jefit_daily_reads
+            WHERE grant_id=%s AND end_date<run_date-1 ORDER BY start_date""",
+            (s.grant,),
+        ).fetchall()
+        assert rows[0][0] == first
+        assert [(end - start).days + 1 for start, end in rows] == [3, 60, 60]
+        assert all(a[1] + timedelta(days=1) == b[0] for a, b in zip(rows, rows[1:]))
+    assert s.send.call_count == 7

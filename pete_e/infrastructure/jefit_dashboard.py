@@ -50,9 +50,9 @@ LEFT JOIN LATERAL (
  AND t.parameters->>'grant'=g.id::text ORDER BY b.recorded_at DESC LIMIT 1
 ) recent ON true
 LEFT JOIN jefit_routines r ON r.grant_id=g.id AND g.expires_at>now() AND c.connected
-LEFT JOIN LATERAL (SELECT * FROM jefit_daily_reads WHERE grant_id=g.id ORDER BY revision DESC LIMIT 1) i ON true
+LEFT JOIN LATERAL (SELECT * FROM jefit_daily_reads WHERE grant_id=g.id AND end_date=run_date-1 ORDER BY revision DESC LIMIT 1) i ON true
 LEFT JOIN LATERAL (SELECT observed_at AS synced,end_date AS through FROM jefit_daily_reads
- WHERE grant_id=g.id AND coverage IN ('partial','empty') ORDER BY revision DESC LIMIT 1) ok ON true
+ WHERE grant_id=g.id AND end_date=run_date-1 AND coverage IN ('partial','empty') ORDER BY revision DESC LIMIT 1) ok ON true
 LEFT JOIN LATERAL (
  SELECT max((facts->>'date')::bigint) AS workout, max((facts->>'edit_time')::bigint) AS updated
  FROM jefit_sessions s JOIN jefit_daily_reads j USING(target_id)

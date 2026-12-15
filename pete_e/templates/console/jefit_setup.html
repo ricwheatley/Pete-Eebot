@@ -13,8 +13,8 @@
 {% for g in grants or [] %}
 <section class="panel command-panel">
   <h2>{{ g.slug }} · {{ g.timezone }}</h2>
-  <p>Approved dates {{ g.first_day }} to {{ g.last_day }}. Expires {{ g.expires.strftime('%Y-%m-%d %H:%M') }}.</p>
-  <p>{{ g.remaining }} requests left · {{ g.overlap_days }} days per session read.</p>
+  <p>Read permission expires {{ g.expires.strftime('%Y-%m-%d %H:%M') }}.</p>
+  <p>Shared rate limit · {{ g.per_minute }} requests per minute. Recent sessions refresh over {{ g.overlap_days }} days.</p>
   <p>Last archived workout for this profile · {{ g.retained or "None found" }}</p>
   {% if g.reserved %}<p>Latest request reservation · {{ g.reserved.strftime('%Y-%m-%d %H:%M:%S') }} ({{ g.operation }})</p>{% endif %}
   {% if g.observed %}
@@ -24,27 +24,34 @@
   <p>Sessions run at 05:00 and the routine at 05:05. Sessions cover completed days only. Imports made before activation stay separate.</p>
   {% if g.active and g.boundary %}
     <h3>Active from {{ g.boundary.date() }}</h3>
+    {% if g.ongoing %}<p>Continuous reads enabled. Check historical coverage in the Maintenance report.</p>{% else %}<p>The original grant limits still apply until you confirm ongoing reads. Your saved date cannot change.</p>{% endif %}
     <p><a href="/console/status">Check sync status</a> · <a href="/console/plan">View plan</a></p>
-  {% elif g.blocked or g.earliest > g.latest or g.boundary or g.active %}
+  {% endif %}
+  {% if not g.ongoing %}
+  {% if g.blocked or g.earliest > g.latest or (g.boundary and not g.active) or (g.active and not g.boundary) %}
     <h3>Activation unavailable</h3>
     {% if g.unresolved %}<p>Requests without a recorded result · {{ g.unresolved }}. Review the ledger before retrying.</p>{% endif %}
     {% if g.backoff %}<p>A provider retry delay is in effect. Check again later.</p>{% endif %}
-    {% if g.remaining <= 0 %}<p>This grant has no requests left.</p>{% endif %}
     {% if g.boundary or g.active %}<p>An existing history decision needs review.</p>{% endif %}
-    {% if g.earliest > g.latest or g.today > g.last_day %}<p>Review the approved dates and archived history before switching.</p>{% endif %}
+    {% if g.earliest > g.latest %}<p>Review the available dates and archived history before switching.</p>{% endif %}
   {% else %}
+    {% if not g.active %}
     <h3>Choose the first JEFIT day</h3>
     <p>The date is permanent. Earlier archived workouts remain in totals. From this date only JEFIT sessions count. Review your saved workouts first.</p>
-    <p>Choose {{ g.earliest }} to {{ g.latest }}. The current rolling window starts {{ g.window }} and advances daily. Earlier days may require a separate backfill.</p>
+    <p>Choose your earliest saved JEFIT workout date{% if g.retained %}, after {{ g.retained }}{% endif %}. The current window starts {{ g.window }}. From 05:10 through 23:10, an hourly read fills up to {{ g.history_days }} older days at a time until it reaches your chosen date.</p>
+    {% endif %}
+    <p>By confirming you authorize ongoing daily reads without a total request cap or fixed end date while your permission remains valid.</p>
     {% if g.local_date == g.today %}<p>Today’s session read was already used. The next eligible session read is tomorrow.</p>{% endif %}
     <form class="command-form" data-command-form data-endpoint="/console/maintenance/jefit/activate"
-          data-requires-confirmation="true" data-confirmation="ACTIVATE JEFIT" data-refresh-on-success="true">
+          data-requires-confirmation="true" data-confirmation="ENABLE JEFIT" data-refresh-on-success="true">
       <input type="hidden" name="grant" value="{{ g.grant_id }}">
-      <label>First JEFIT day<input type="date" name="first" min="{{ g.earliest }}" max="{{ g.latest }}" required></label>
-      <label>Type ACTIVATE JEFIT to confirm<input type="text" name="confirmation" autocomplete="off" data-confirmation-input required></label>
+      {% if g.active %}<input type="hidden" name="first" value="{{ g.boundary.date() }}">
+      {% else %}<label>First JEFIT day<input type="date" name="first" min="{{ g.earliest }}" max="{{ g.latest }}" required></label>{% endif %}
+      <label>Type ENABLE JEFIT to confirm<input type="text" name="confirmation" autocomplete="off" data-confirmation-input required></label>
       <button class="primary-button" type="submit" data-command-submit disabled>Activate sessions and routine</button>
       <p class="command-result" role="status" hidden data-command-result></p>
     </form>
+  {% endif %}
   {% endif %}
 </section>
 {% endfor %}
