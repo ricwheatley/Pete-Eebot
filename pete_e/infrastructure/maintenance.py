@@ -144,7 +144,7 @@ class Package:
 PACKAGES = {
     "backup": Package(
         "Backup and storage",
-        "Check free space, the latest local dump and recent backup failures.",
+        "Check free space, the latest local dump, Dropbox upload status and recent failures.",
         backup_report.report,
     ),
     "jefit": Package(

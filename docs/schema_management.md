@@ -326,10 +326,12 @@ There is no automatic schema downgrade. Rollback means one of:
 - stop writes, restore the pre-upgrade dump, verify its ledger, then deploy the
   matching previous binary.
 
-The tracked deployment runs a read-only preflight, creates a database backup by
-default, upgrades, and verifies with the runtime role before restart.
-`SCHEMA_BACKUP_BEFORE_UPGRADE=0` is an explicit emergency bypass and must be
-recorded as accepted rollout risk.
+The tracked deployment always runs a read-only preflight and requires a fresh
+local PostgreSQL backup before upgrade. The former emergency bypass is ignored.
+The dump must be nonempty and pass `pg_restore --list`. This checks the archive
+catalog only. Continue testing restores separately. Only a failure of the
+Dropbox uploader can be treated as a warning during backup. The runtime role
+must still verify the schema before restart.
 
 ## Development reset
 

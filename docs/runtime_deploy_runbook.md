@@ -256,7 +256,7 @@ Current deploy chain in repo:
    - rejects a stale `uv.lock`, then exact-syncs its frozen runtime subset into the shared venv with `--no-dev --no-editable` and forces `pete-e` to reinstall from the selected commit
    - checks the installed dependency graph with `uv pip check`
    - runs a read-only schema preflight
-   - creates a PostgreSQL backup unless explicitly disabled
+   - requires a new local PostgreSQL dump and checks its archive catalog
    - applies pending migrations with the migrator role
    - verifies head and essential schema through the runtime role
    - refreshes cron via `pete_e.infrastructure.cron_manager`
@@ -725,7 +725,15 @@ query helper and return bounded, credential-free summaries. The owner POST
 `/console/maintenance/run` accepts only an installed package key with session
 and CSRF checks. There is no code upload or shell command input.
 
-If backup fails, the tracked deploy script sends a short SHA, exit code,
+Use **Backup and storage** to see the last Dropbox upload state and timestamp.
+A failed encrypted upload during deployment triggers a Telegram warning before
+migration. The new local backup is retained and deployment proceeds without
+a confirmed off-site copy. Restore Dropbox capacity and confirm a subsequent
+upload completes. Earlier failed uploads are not retried automatically.
+Scheduled backups continue to return a failure on upload errors. No automatic
+backup pruning runs, so monitor disk usage and Dropbox quota.
+
+If local backup or encryption fails, the tracked deploy script sends a short SHA, exit code,
 error category and storage information through the existing Telegram sender.
 Migration and restart stop there. The updated page requires a successful
 installation and restart. Raw backup output stays in the local deployment log.

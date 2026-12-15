@@ -161,29 +161,29 @@ DEPLOY_STAGE="schema preflight"
 log "Running read-only schema upgrade preflight..."
 "${PYTHON_BIN}" -m pete_e.cli.schema preflight
 
-if [[ "${SCHEMA_BACKUP_BEFORE_UPGRADE:-1}" == "1" ]]; then
-    BACKUP_SCRIPT="${APP_ROOT}/scripts/backup_db.sh"
-    [[ -x "${BACKUP_SCRIPT}" ]] || fail "Database backup script is unavailable or not executable."
-    log "Backing up PostgreSQL before schema upgrade..."
-    # pipefail preserves a failing backup. Stream its original output to
-    # the local deploy log while collecting only a fixed error category.
-    if BACKUP_RESULT="$(
-        PROJECT_ROOT="${PROJECT_ROOT}" APP_ROOT="${APP_ROOT}" ENV_FILE="${ENV_FILE}" \
-            "${BACKUP_SCRIPT}" 2>&1 | "${PYTHON_BIN}" -I "${REPORT_TOOL}" --backup
-    )"; then
-        BACKUP_STATE="Backup completed"
-    else
-        rc=$?
-        log "ERROR: Deploy failed during backup (exit ${rc})."
-        notify_telegram "Deploy failed on $(hostname) · ${GITHUB_COMMIT_SHA:0:8} · backup · exit ${rc}
+DEPLOY_STAGE="local backup"
+BACKUP_SCRIPT="${APP_ROOT}/scripts/backup_db.sh"
+log "Backing up PostgreSQL before schema upgrade..."
+# pipefail preserves a failing backup. Stream its original output to
+# the local deploy log while collecting only a fixed error category.
+if BACKUP_RESULT="$(
+    PROJECT_ROOT="${PROJECT_ROOT}" APP_ROOT="${APP_ROOT}" ENV_FILE="${ENV_FILE}" \
+        "${BACKUP_SCRIPT}" --deploy 2>&1 | "${PYTHON_BIN}" -I "${REPORT_TOOL}" --backup
+)"; then
+    BACKUP_STATE="Local backup completed · ${BACKUP_RESULT}"
+    if [[ "${BACKUP_RESULT}" == WARNING* ]]; then
+        notify_telegram "Deploy warning on $(hostname) · ${GITHUB_COMMIT_SHA:0:8}
+${BACKUP_STATE}
+Continuing with local backup only."
+    fi
+else
+    rc=$?
+    log "ERROR: Deploy failed during backup (exit ${rc})."
+    notify_telegram "Deploy failed on $(hostname) · ${GITHUB_COMMIT_SHA:0:8} · backup · exit ${rc}
 ${BACKUP_RESULT:-Backup diagnostics unavailable}
 No migration or restart attempted.
 $(deployment_report)"
-        exit "${rc}"
-    fi
-else
-    BACKUP_STATE="Backup disabled by host configuration"
-    log "WARNING: Pre-migration backup explicitly disabled with SCHEMA_BACKUP_BEFORE_UPGRADE=0."
+    exit "${rc}"
 fi
 
 DEPLOY_STAGE="schema upgrade"

@@ -39,7 +39,6 @@ ENV_OVERRIDE_NAMES=(
     CLOUD_STAGING_DIR
     LOG_DIR
     LOG_FILE
-    RETENTION_WEEKS
     TOKENS_FILE
     WITHINGS_TOKEN_FILE
     BACKUP_CLOUD_UPLOAD
@@ -80,7 +79,6 @@ SECRETS_BACKUP_DIR="${SECRETS_BACKUP_DIR:-${BACKUP_ROOT}/secrets}"
 CLOUD_STAGING_DIR="${CLOUD_STAGING_DIR:-${BACKUP_ROOT}/cloud-staging}"
 LOG_DIR="${LOG_DIR:-${PROJECT_ROOT}/logs}"
 LOG_FILE="${LOG_FILE:-${LOG_DIR}/backup_db.log}"
-RETENTION_WEEKS="${RETENTION_WEEKS:-8}"
 
 TOKENS_FILE="${TOKENS_FILE:-${WITHINGS_TOKEN_FILE:-${HOME}/.config/pete_eebot/.withings_tokens.json}}"
 
@@ -128,8 +126,15 @@ if [[ -z "${DATABASE_URL}" && ( -z "${POSTGRES_USER}" || -z "${POSTGRES_PASSWORD
     exit 1
 fi
 
+# Serialize weekly and deployment backups, including updates to latest links.
+exec 8>"${BACKUP_ROOT}/.backup.lock"
+flock -n 8 || { log "ERROR: Another backup is running."; exit 1; }
 TIMESTAMP="$(date -u +"%Y%m%dT%H%M%SZ")"
 DB_BACKUP_FILE="${DB_BACKUP_DIR}/pete_eebot_${TIMESTAMP}.dump"
+if [[ -e "${DB_BACKUP_FILE}" || -L "${DB_BACKUP_FILE}" ]]; then
+    log "ERROR: Backup timestamp collision."
+    exit 1
+fi
 SECRET_BACKUP_FILES=()
 
 if [[ -n "${DATABASE_URL}" ]]; then
@@ -148,8 +153,20 @@ else
     unset PGPASSWORD
 fi
 
+if [[ ! -s "${DB_BACKUP_FILE}" ]]; then
+    log "ERROR: Empty PostgreSQL archive."
+    exit 1
+fi
+pg_restore --list "${DB_BACKUP_FILE}" >/dev/null
 chmod 600 "${DB_BACKUP_FILE}"
-ln -sf "$(basename "${DB_BACKUP_FILE}")" "${DB_BACKUP_DIR}/latest.dump"
+update_latest() {
+    if [[ -e "$2" && ! -L "$2" ]]; then
+        log "ERROR: Refusing to replace a regular backup with a symlink."
+        exit 1
+    fi
+    ln -sfn "$(basename "$1")" "$2"
+}
+update_latest "${DB_BACKUP_FILE}" "${DB_BACKUP_DIR}/latest.dump"
 log "Database backup created at ${DB_BACKUP_FILE}."
 
 copy_secret() {
@@ -165,34 +182,13 @@ copy_secret() {
     local dest_file="${target_dir}/$(basename "${source_file}").${TIMESTAMP}"
     cp "${source_file}" "${dest_file}"
     chmod 600 "${dest_file}"
-    ln -sf "$(basename "${dest_file}")" "${target_dir}/$(basename "${source_file}").latest"
+    update_latest "${dest_file}" "${target_dir}/$(basename "${source_file}").latest"
     SECRET_BACKUP_FILES+=("${dest_file}")
     log "${label} copied to ${dest_file}."
 }
 
 copy_secret "${ENV_FILE}" "${SECRETS_BACKUP_DIR}" ".env"
 copy_secret "${TOKENS_FILE}" "${SECRETS_BACKUP_DIR}" ".withings_tokens.json"
-
-prune_old_files() {
-    local dir=$1
-    local pattern=$2
-
-    if [[ ! -d "${dir}" ]]; then
-        return 0
-    fi
-
-    if [[ ${RETENTION_WEEKS} -le 0 ]]; then
-        return 0
-    fi
-
-    local retention_days=$(( RETENTION_WEEKS * 7 ))
-
-    while IFS= read -r file; do
-        [[ -z "${file}" ]] && continue
-        log "Pruning old backup ${file}."
-        rm -f "${file}"
-    done < <(find "${dir}" -type f -name "${pattern}" -mtime +"${retention_days}")
-}
 
 encrypt_for_cloud() {
     local source_file=$1
@@ -223,7 +219,14 @@ encrypt_for_cloud() {
     log "Encrypted ${source_file} for cloud upload at ${output_file}."
 }
 
+# Persist only a fixed state for the owner console. Never store provider output here.
+record_upload() {
+    printf '%s\n' "$1" >"${BACKUP_ROOT}/.dropbox-status.tmp"
+    mv -f "${BACKUP_ROOT}/.dropbox-status.tmp" "${BACKUP_ROOT}/.dropbox-status"
+}
+
 if [[ "${BACKUP_CLOUD_UPLOAD}" == "1" ]]; then
+    record_upload pending
     if ! command -v openssl >/dev/null 2>&1; then
         log "ERROR: openssl is required for encrypted cloud backups."
         exit 1
@@ -247,16 +250,24 @@ if [[ "${BACKUP_CLOUD_UPLOAD}" == "1" ]]; then
     done
 
     log "Uploading encrypted backup artifacts to Dropbox at ${DROPBOX_BACKUP_DIR}."
-    "${PYTHON_BIN}" "${APP_ROOT}/scripts/upload_backup_to_dropbox.py" \
+    if "${PYTHON_BIN}" "${APP_ROOT}/scripts/upload_backup_to_dropbox.py" \
         --target-dir "${DROPBOX_BACKUP_DIR}/${TIMESTAMP}" \
         --latest-dir "${DROPBOX_BACKUP_DIR}/latest" \
-        "${CLOUD_UPLOAD_FILES[@]}"
-    log "Dropbox backup upload completed."
+        "${CLOUD_UPLOAD_FILES[@]}"; then
+        record_upload completed
+        log "Dropbox backup upload completed."
+    else
+        rc=$?
+        record_upload failed
+        log "WARNING: Dropbox backup upload failed. Local backup retained."
+        # Only the uploader can degrade a deploy. Standalone backups still signal failure.
+        if [[ "${1:-}" != "--deploy" ]]; then
+            exit "${rc}"
+        fi
+        exit 0
+    fi
+else
+    record_upload disabled
+    log "Dropbox backup upload disabled."
 fi
-
-prune_old_files "${DB_BACKUP_DIR}" 'pete_eebot_*.dump'
-prune_old_files "${SECRETS_BACKUP_DIR}" '.env.*'
-prune_old_files "${SECRETS_BACKUP_DIR}" '.withings_tokens.json.*'
-prune_old_files "${CLOUD_STAGING_DIR}" '*.enc'
-
 log "Backup routine completed successfully."

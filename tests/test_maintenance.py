@@ -1,5 +1,6 @@
 """Owner-only reports and the deploy hook, with no outbound requests."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -105,8 +106,10 @@ def test_no_raw_diagnostic_errors(monkeypatch, tmp_path):
     assert "private-value" not in str(err.value)
 
 
-@pytest.mark.parametrize("failure", [True, False])
-def test_deploy_telegram_and_backup_barrier(tmp_path, failure):
+@pytest.mark.parametrize(
+    "case", ["dump", "empty", "invalid", "encryption", "quota", "ok", "disabled"]
+)
+def test_deploy_telegram_and_backup_barrier(tmp_path, case, monkeypatch):
     # Execute the tracked shell script with a local fake host. No git updates,
     # network, service manager, crontab, database or Telegram calls.
     app = tmp_path / "current"
@@ -143,18 +146,44 @@ esac""",
         """case "$1" in
 -I) if [[ "${3:-}" == --ready ]]; then exit 0; fi; exec "$REAL_PYTHON" "$@";;
 -m) echo "$*" >> "$TRACE";;
+*/upload_backup_to_dropbox.py)
+    echo upload >> "$TRACE"
+    if [[ "$CASE" == quota ]]; then echo 'private-value insufficient_space' >&2; exit 1; fi;;
 *) echo "$2" >> "$MESSAGES";;
 esac""",
     )
+    shutil.copy("scripts/backup_db.sh", app / "scripts/backup_db.sh")
     executable(
-        app / "scripts/backup_db.sh",
-        'echo "private-value No space left on device" >&2; exit 7'
-        if failure
-        else "echo ok",
+        bin_dir / "pg_dump",
+        """
+if [[ "$CASE" == dump ]]; then echo "private-value No space left on device" >&2; exit 7; fi
+if [[ "$CASE" == empty ]]; then touch "$3"; else echo archive > "$3"; fi
+""",
     )
+    executable(bin_dir / "pg_restore", '[[ "$1" == --list && "$CASE" != invalid ]]')
+    executable(
+        bin_dir / "openssl",
+        """
+[[ "$CASE" != encryption ]] || exit 1
+while [[ "$1" != -out ]]; do shift; done
+echo encrypted > "$2"
+""",
+    )
+    root = tmp_path / "backups"
+    monkeypatch.setenv("BACKUP_ROOT", str(root))
+    old = root / "postgres/pete_eebot_20200101T000000Z.dump"
+    old.parent.mkdir(parents=True)
+    old.write_text("preserved")
+    os.utime(old, (1, 1))
+    (app / ".env").write_text("DATABASE_URL=local-test\nRETENTION_WEEKS=1\n")
     (app / "scripts/send_telegram_message.py").touch()
     trace, messages = tmp_path / "trace", tmp_path / "messages"
     env = dict(
+        CASE=case,
+        HOME=str(tmp_path),
+        SCHEMA_BACKUP_BEFORE_UPGRADE="0",
+        BACKUP_CLOUD_UPLOAD="0" if case == "disabled" else "1",
+        BACKUP_ENCRYPTION_PASSPHRASE="test-only",
         PATH=f"{bin_dir}:/usr/bin:/bin",
         APP_ROOT=str(app),
         PROJECT_ROOT=str(tmp_path),
@@ -180,15 +209,39 @@ esac""",
         text=True,
         timeout=10,
     )
-    assert result.returncode == (7 if failure else 0), result.stderr
+    assert old.read_text() == "preserved"
     message = messages.read_text()
     assert "private-value" not in message
-    if failure:
-        assert "space exhausted" in message
-        assert "upgrade" not in trace.read_text() and "restart" not in trace.read_text()
+    actions = trace.read_text()
+    if case in {"dump", "empty", "invalid", "encryption"}:
+        assert result.returncode != 0
+        assert "No migration or restart" in message
+        assert all(step not in actions for step in ("upgrade", "restart", "upload"))
+        if case == "dump":
+            assert result.returncode == 7 and "space exhausted" in message
+        return
+    assert result.returncode == 0, result.stderr
+    assert (root / "postgres/latest.dump").read_text().strip() == "archive"
+    assert "readiness passed" in message and "Local backup completed" in message
+    assert "upgrade" in actions and "restart" in actions
+    assert ("upload" in actions) == (case != "disabled")
+    status = backup_report.upload_status()
+    if case == "quota":
+        assert "Dropbox storage full" in message and "Deploy warning" in message
+        assert "upload failed" in status
+        assert "private-value" not in status
+        standalone = subprocess.run(
+            [str(app / "scripts/backup_db.sh")],
+            env={**env, "BACKUP_ROOT": str(tmp_path / "standalone")},
+            capture_output=True,
+            timeout=10,
+        )
+        assert standalone.returncode == 1
+        assert b"Dropbox backup upload failed" in standalone.stdout
     else:
-        assert "readiness passed" in message
-        assert "upgrade" in trace.read_text() and "restart" in trace.read_text()
+        label = "disabled" if case == "disabled" else "completed"
+        assert label in status and f"Dropbox upload {label}" in message
+        assert "Deploy warning" not in message
 
 
 @pytest.mark.parametrize(

@@ -519,7 +519,10 @@ backups/secrets/.env.latest
 backups/secrets/.withings_tokens.json.latest
 ```
 
-It also prunes old local backups based on `RETENTION_WEEKS`.
+Backups are retained without automatic pruning. Monitor local and Dropbox space.
+Each deployment requires a new nonempty local dump with a readable archive
+catalog. A failed Dropbox upload warns via Telegram and Maintenance and allows
+deployment to continue. Standalone backups still return an error on upload failure.
 
 Optional encrypted Dropbox upload:
 
@@ -655,7 +658,7 @@ Profile delivery requires explicit authorized recipient bindings. The global cha
 | Variable | Purpose |
 | --- | --- |
 | `BACKUP_ROOT`, `DB_BACKUP_DIR`, `SECRETS_BACKUP_DIR`, `CLOUD_STAGING_DIR` | Backup locations. |
-| `BACKUP_CLOUD_UPLOAD`, `BACKUP_ENCRYPTION_KEY_FILE`, `BACKUP_ENCRYPTION_PASSPHRASE`, `RETENTION_WEEKS` | Backup upload, encryption, and retention controls. |
+| `BACKUP_CLOUD_UPLOAD`, `BACKUP_ENCRYPTION_KEY_FILE`, `BACKUP_ENCRYPTION_PASSPHRASE` | Backup upload and encryption controls. |
 | `DUCKDNS_DOMAIN`, `DUCKDNS_TOKEN` | Optional DuckDNS updater settings. |
 
 ### Planning feature flags

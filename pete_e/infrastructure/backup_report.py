@@ -12,6 +12,9 @@ import sys
 
 # Never return arbitrary log lines, paths, command arguments or exception text.
 _ERRORS = (
+    ("empty postgresql archive", "empty PostgreSQL archive"),
+    ("pg_restore:", "archive validation failed"),
+    ("another backup is running", "another backup is running"),
     ("no space left", "disk or inode space exhausted"),
     ("disk quota exceeded", "disk quota exceeded"),
     ("read-only file system", "read-only filesystem"),
@@ -105,8 +108,26 @@ def last_failure():
     return "No backup failure found in recent deploy log"
 
 
+def upload_status():
+    labels = {
+        b"completed": "completed",
+        b"failed": "WARNING · upload failed, local backup retained",
+        b"pending": "started, completion unconfirmed",
+        b"disabled": "disabled",
+    }
+    try:
+        with (backup_root() / ".dropbox-status").open("rb") as stream:
+            when = datetime.fromtimestamp(
+                os.fstat(stream.fileno()).st_mtime, timezone.utc
+            )
+            label = labels[stream.read(32).strip()]
+        return f"Dropbox backup · {label} · {when:%Y-%m-%d %H:%M} UTC"
+    except (OSError, KeyError, ValueError, OverflowError):
+        return "Dropbox backup status unavailable"
+
+
 def report():
-    return storage() + "\n" + last_failure()
+    return "\n".join((storage(), upload_status(), last_failure()))
 
 
 def ready():
@@ -142,6 +163,15 @@ if __name__ == "__main__":
             sys.stderr.buffer.write(chunk)
             sys.stderr.buffer.flush()
             tail = (tail + chunk.decode(errors="replace"))[-65536:]
-        print(classify(tail))
+        if tail.rstrip().endswith(
+            "WARNING: Dropbox backup upload failed. Local backup retained."
+        ):
+            print("WARNING · Dropbox upload failed · " + classify(tail))
+        elif "Dropbox backup upload completed." in tail:
+            print("Dropbox upload completed")
+        elif "Dropbox backup upload disabled." in tail:
+            print("Dropbox upload disabled")
+        else:
+            print(classify(tail))
     else:
         print(report())
