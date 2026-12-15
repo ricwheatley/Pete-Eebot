@@ -671,3 +671,64 @@ def test_failed_initial_credential_write_retains_unconnected_reservation_for_ret
         principal=PRINCIPAL, binding=a, credentials=tokens(a.account_id)
     )
     assert runtime.service.client("withings").binding.id == a.id
+
+
+def test_apple_uuid_case_replay_preserves_workout_and_child_ownership(
+    runtime, monkeypatch
+):
+    from pete_e.infrastructure.apple_parser_types import (
+        WorkoutEnergyPoint,
+        WorkoutStepsPoint,
+        WorkoutHRRecoveryPoint,
+    )
+    from tests.integration.test_postgres_integration import _parsed_running_workout
+
+    monkeypatch.setattr(runtime.service, "_validate_credentials", lambda *args: None)
+    source = activate(runtime, binding(runtime.a, "dropbox"), {"refresh_token": "a"})
+    key = "abcde123-4567-489a-90bc-123456789abc"
+
+    def workout(identifier, hr):
+        payload = _parsed_running_workout(
+            identifier, start_time=START, distance_km=5, avg_hr=hr
+        )
+
+        payload["workout_steps"] = [WorkoutStepsPoint(identifier, 0, 10)]
+        payload["workout_energy"] = [WorkoutEnergyPoint(identifier, 0, 5)]
+        payload["workout_hr_recovery"] = [
+            WorkoutHRRecoveryPoint(identifier, 0, 90, 100, 110)
+        ]
+        return payload
+
+    with runtime.pool.connection() as conn:
+        writer = AppleHealthWriter(conn, profile_id=runtime.a, connection_id=source.id)
+        for identifier, hr in [(key.upper(), 130), (key, 135), (key.upper(), 140)]:
+            writer.upsert_all(workout(identifier, hr))
+            assert conn.execute(
+                'SELECT w.profile_id, h.hr_avg FROM "Workout" w '
+                'JOIN "WorkoutHeartRate" h USING(workout_id) '
+                'JOIN "WorkoutStepCount" USING(workout_id) '
+                'JOIN "WorkoutActiveEnergy" USING(workout_id) '
+                'JOIN "WorkoutHeartRateRecovery" USING(workout_id) '
+                "WHERE w.workout_id=%s",
+                (key,),
+            ).fetchall() == [(runtime.a, hr)]
+
+    for owner in (None, runtime.b):
+        existing = str(uuid4())
+        with runtime.pool.connection() as conn:
+            AppleHealthWriter(conn, profile_id=owner).upsert_all(workout(existing, 120))
+        with pytest.raises(ValueError, match="reserved to another or legacy owner"):
+            with runtime.pool.connection() as conn:
+                AppleHealthWriter(
+                    conn, profile_id=runtime.a, connection_id=source.id
+                ).upsert_all(workout(existing.upper(), 180))
+        with runtime.pool.connection() as conn:
+            assert conn.execute(
+                'SELECT w.profile_id, h.hr_avg FROM "Workout" w '
+                'JOIN "WorkoutHeartRate" h USING(workout_id) '
+                'JOIN "WorkoutStepCount" USING(workout_id) '
+                'JOIN "WorkoutActiveEnergy" USING(workout_id) '
+                'JOIN "WorkoutHeartRateRecovery" USING(workout_id) '
+                "WHERE w.workout_id=%s",
+                (existing,),
+            ).fetchall() == [(owner, 120)]

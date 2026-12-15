@@ -3,6 +3,7 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
+from uuid import UUID
 
 import psycopg
 from psycopg import sql
@@ -256,9 +257,11 @@ class AppleHealthWriter:
             conflict_predicate=health_predicate,
         )
 
+        # Health Auto Export may use uppercase UUIDs. PostgreSQL renders
+        # UUIDs in lowercase. Compare the same identity for headers and samples.
         workout_header_data = [
             {
-                "workout_id": w.workout_id,
+                "workout_id": str(UUID(str(w.workout_id))),
                 "profile_id": self.profile_id,
                 "type_id": self._workout_type_cache[w.type_name],
                 "device_id": self._device_cache[w.device_name],
@@ -300,13 +303,21 @@ class AppleHealthWriter:
                     (workout_ids_in_batch, self.profile_id),
                 )
                 allowed_workout_ids = {str(row[0]) for row in cur.fetchall()}
-                if self.connection_id is not None and allowed_workout_ids != {str(value) for value in workout_ids_in_batch}:
+                if self.connection_id is not None and allowed_workout_ids != set(workout_ids_in_batch):
                     raise ValueError("Apple workout UUID is reserved to another or legacy owner")
 
-        self._execute_many_upsert("WorkoutHeartRate", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr"] if p.workout_id in allowed_workout_ids])
-        self._execute_many_upsert("WorkoutStepCount", ["workout_id", "offset_sec"], ["steps"], [asdict(p) for p in parsed_data["workout_steps"] if p.workout_id in allowed_workout_ids])
-        self._execute_many_upsert("WorkoutActiveEnergy", ["workout_id", "offset_sec"], ["energy_kcal"], [asdict(p) for p in parsed_data["workout_energy"] if p.workout_id in allowed_workout_ids])
-        self._execute_many_upsert("WorkoutHeartRateRecovery", ["workout_id", "offset_sec"], ["hr_min", "hr_avg", "hr_max"], [asdict(p) for p in parsed_data["workout_hr_recovery"] if p.workout_id in allowed_workout_ids])
+        for table, field, columns in (
+            ("WorkoutHeartRate", "workout_hr", ["hr_min", "hr_avg", "hr_max"]),
+            ("WorkoutStepCount", "workout_steps", ["steps"]),
+            ("WorkoutActiveEnergy", "workout_energy", ["energy_kcal"]),
+            ("WorkoutHeartRateRecovery", "workout_hr_recovery", ["hr_min", "hr_avg", "hr_max"]),
+        ):
+            samples = []
+            for point in parsed_data[field]:
+                key = str(UUID(str(point.workout_id)))
+                if key in allowed_workout_ids:
+                    samples.append({**asdict(point), "workout_id": key})
+            self._execute_many_upsert(table, ["workout_id", "offset_sec"], columns, samples)
 
         # After inserting granular data, calculate and update totals where they were NULL.
         if not allowed_workout_ids:
