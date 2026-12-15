@@ -115,7 +115,8 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    override. Verify the installed schedule with `crontab -l`. Remove any
    separate timers targeting these same reads. The dispatcher checks the
    profile clock hourly and starts one isolated process per activated grant
-   at 05:00 for sessions, 05:05 for the routine and hourly at ten past from 05:10 through 23:10 for older history.
+   at 01:00 for sessions, 01:05 for the routine and hourly at ten past from 01:10 through 23:10 for older history.
+   When UK clocks go forward, sessions and the routine run at 02:00 and 02:05. When clocks go back, only the first 01:00 hour is used.
    After a successful current read the history job reads at most one missing
    interval per hour, newest first, up to 60 days or the grant’s per-read size,
    whichever is smaller. It stops at the confirmed boundary and skips covered

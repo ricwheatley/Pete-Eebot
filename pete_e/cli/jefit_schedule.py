@@ -4,14 +4,28 @@ import logging
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+
+def _due(instant, zone, routine, backfill):
+    local = instant.astimezone(ZoneInfo(zone))
+    if local.fold:  # Ignore the repeated hour when clocks go back.
+        return False
+    if backfill:
+        return local.hour >= 1 and local.minute == 10
+    # Round-trip the first 01:00 through UTC. A skipped UK hour becomes 02:00.
+    target = local.replace(hour=1, minute=5 if routine else 0, fold=0)
+    return local == target.astimezone(timezone.utc).astimezone(local.tzinfo)
 
 
 def due_grants(pool, routine, *, now=None, backfill=False):
     """Daily sessions and routine run once. History uses hourly slots after the morning read."""
+    instant = now or datetime.now(timezone.utc)
     with pool.connection() as conn:
-        return conn.execute(
+        rows = conn.execute(
             """
-            SELECT g.profile_id, g.id
+            SELECT g.profile_id, g.id, p.timezone
             FROM jefit_read_grants g
             JOIN jefit_daily_policies policy ON policy.grant_id=g.id
             JOIN jefit_cutover_decisions d ON d.grant_id=g.id AND d.profile_id=g.profile_id
@@ -28,19 +42,15 @@ def due_grants(pool, routine, *, now=None, backfill=False):
               AND NOT EXISTS (SELECT FROM workout_source_rollbacks WHERE profile_id=p.id)
               AND NOT EXISTS (SELECT FROM jefit_read_stops WHERE grant_id=g.id)
               AND (NOT %s OR EXISTS (SELECT FROM jefit_continuous WHERE grant_id=g.id))
-              AND to_char(coalesce(%s::timestamptz,now()) AT TIME ZONE p.timezone,'HH24:MI') ~ %s
             ORDER BY g.profile_id
             """,
-            (
-                backfill,
-                now,
-                "^(0[5-9]|1[0-9]|2[0-3]):10$"
-                if backfill
-                else "05:05"
-                if routine
-                else "05:00",
-            ),
+            (backfill,),
         ).fetchall()
+    return [
+        (profile, grant)
+        for profile, grant, zone in rows
+        if _due(instant, zone, routine, backfill)
+    ]
 
 
 def dispatch(pool, routine, backfill=False):

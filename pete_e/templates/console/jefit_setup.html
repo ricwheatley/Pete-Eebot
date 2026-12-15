@@ -21,7 +21,8 @@
   <p>Last session import for this grant · {{ g.observed.strftime('%Y-%m-%d %H:%M:%S') }}<br>
      {{ g.start_date }} to {{ g.end_date }} · {{ g.session_count }} sessions · {{ g.coverage }}</p>
   {% else %}<p>No session import recorded for this grant.</p>{% endif %}
-  <p>Sessions run at 05:00 and the routine at 05:05. Sessions cover completed days only. Imports made before activation stay separate.</p>
+  <p>Sessions run at 01:00 and the routine at 01:05. Sessions cover completed days only. Imports made before activation stay separate.</p>
+  <p>When UK clocks go forward, sessions and the routine run at 02:00 and 02:05. When clocks go back, only the first 01:00 hour is used.</p>
   {% if g.active and g.boundary %}
     <h3>Active from {{ g.boundary.date() }}</h3>
     {% if g.ongoing %}<p>Continuous reads enabled. Check historical coverage in the Maintenance report.</p>{% else %}<p>The original grant limits still apply until you confirm ongoing reads. Your saved date cannot change.</p>{% endif %}
@@ -38,7 +39,7 @@
     {% if not g.active %}
     <h3>Choose the first JEFIT day</h3>
     <p>The date is permanent. Earlier archived workouts remain in totals. From this date only JEFIT sessions count. Review your saved workouts first.</p>
-    <p>Choose your earliest saved JEFIT workout date{% if g.retained %}, after {{ g.retained }}{% endif %}. The current window starts {{ g.window }}. From 05:10 through 23:10, an hourly read fills up to {{ g.history_days }} older days at a time until it reaches your chosen date.</p>
+    <p>Choose your earliest saved JEFIT workout date{% if g.retained %}, after {{ g.retained }}{% endif %}. The current window starts {{ g.window }}. From 01:10 through 23:10, an hourly read fills up to {{ g.history_days }} older days at a time until it reaches your chosen date.</p>
     {% endif %}
     <p>By confirming you authorize ongoing daily reads without a total request cap or fixed end date while your permission remains valid.</p>
     {% if g.local_date == g.today %}<p>Today’s session read was already used. The next eligible session read is tomorrow.</p>{% endif %}

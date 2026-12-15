@@ -210,8 +210,8 @@ def test_schedule_requires_activation_and_follows_source_clock(daily):
     s = daily
     ops.grant(s)
 
-    def due(hour=4, minute=0, routine=False, month=10, backfill=False):
-        instant = datetime(2026, month, 2, hour, minute, tzinfo=timezone.utc)
+    def due(hour=0, minute=0, routine=False, month=10, backfill=False, day=2):
+        instant = datetime(2026, month, day, hour, minute, tzinfo=timezone.utc)
         return due_grants(s.run.pool, routine, now=instant, backfill=backfill)
 
     assert due() == []
@@ -221,9 +221,17 @@ def test_schedule_requires_activation_and_follows_source_clock(daily):
     assert due(minute=5, routine=True) == [(s.run.a, s.grant)]
     assert due(minute=10, backfill=True) == [(s.run.a, s.grant)]
     assert due(hour=16, minute=10, backfill=True) == [(s.run.a, s.grant)]
-    assert due(hour=3, minute=10, backfill=True) == []
-    assert due(hour=5) == []
-    assert due(hour=5, month=12) == [(s.run.a, s.grant)]
+    assert due(hour=22, minute=10, backfill=True) == [(s.run.a, s.grant)]
+    assert due(hour=23, minute=10, backfill=True) == []
+    assert due(hour=4) == []
+    assert due(hour=5, month=12) == []
+    assert due(hour=1, month=12) == [(s.run.a, s.grant)]
+    for minute, routine, history in [(0, False, False), (5, True, False), (10, False, True)]:
+        # London skips 01:00 in March and repeats it in October.
+        assert due(0, minute, routine, 3, history, 29) == []
+        assert due(1, minute, routine, 3, history, 29) == [(s.run.a, s.grant)]
+        assert due(0, minute, routine, 10, history, 25) == [(s.run.a, s.grant)]
+        assert due(1, minute, routine, 10, history, 25) == []
     s.api.stop(s.owner, s.run.a, s.source.id)
     assert due() == []
 
