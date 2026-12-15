@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from psycopg import sql
+from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
@@ -27,6 +28,9 @@ from pete_e.infrastructure.plan_persistence import (
     write_full_plan_for_profile,
 )
 from pete_e.domain import schedule_rules
+from pete_e.domain.nutrition import (
+    NutritionConflictError, build_nutrition_log_record, nutrition_revision,
+)
 from pete_e.domain.exercise_performance import ExercisePerformance
 from pete_e.domain.repositories import PlanRepository
 
@@ -1625,6 +1629,19 @@ class PostgresDal(PlanRepository):
         with self._get_cursor() as cur:
             cur.execute(sql_text, params)
             row = cur.fetchone()
+            if not row:
+                # A concurrent insert can win ON CONFLICT after our statement snapshot.
+                # Re-read under READ COMMITTED without attempting a second insert.
+                cur.execute(
+                    """
+                    SELECT nl.*, true AS duplicate FROM nutrition_log nl
+                    WHERE nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+                      AND (nl.client_event_id = %(client_event_id)s
+                           OR nl.dedupe_fingerprint = %(dedupe_fingerprint)s)
+                    LIMIT 1
+                    """, params,
+                )
+                row = cur.fetchone()
 
         if not row:
             raise RuntimeError("Nutrition log insert did not return a row.")
@@ -1634,6 +1651,24 @@ class PostgresDal(PlanRepository):
 
 
 
+    def get_nutrition_log_for_profile(
+        self, profile_id: int | None, *, log_id: int | None, client_event_id: str | None,
+    ) -> Dict[str, Any] | None:
+        self._check_command_profile(profile_id)
+        if (log_id is None) == (client_event_id is None):
+            raise ValueError("Exactly one nutrition locator is required.")
+        with self._get_cursor() as cur:
+            cur.execute(
+                """
+                SELECT * FROM nutrition_log
+                WHERE profile_id IS NOT DISTINCT FROM %s::bigint
+                  AND (id = %s::bigint OR client_event_id = %s::text)
+                """,
+                (profile_id, log_id, client_event_id),
+            )
+            row = cur.fetchone()
+        return dict(row) if row else None
+
     def update_nutrition_log(self, log_id: int, patch: Dict[str, Any]) -> Dict[str, Any]:
         return self.update_nutrition_log_for_profile(None, log_id, patch)
 
@@ -1642,6 +1677,8 @@ class PostgresDal(PlanRepository):
         profile_id: int | None,
         log_id: int,
         patch: Dict[str, Any],
+        *,
+        expected_revision: str | None = None,
     ) -> Dict[str, Any]:
         """Lock and update only an exact owner match, including null-only maintenance."""
 
@@ -1672,36 +1709,37 @@ class PostgresDal(PlanRepository):
                     raise KeyError(log_id)
                 existing = dict(existing_row)
 
-                values = dict(existing)
-                values.update(patch)
-                calories = values.get("estimated_total_calories")
-                if calories is None:
-                    calories = (
-                        (values["protein_g"] * 4)
-                        + (values["carbs_g"] * 4)
-                        + (values["fat_g"] * 9)
-                    )
-                    if values.get("alcohol_g") is not None:
-                        calories += values["alcohol_g"] * 7
-                values["calories_est"] = calories
+                if expected_revision is not None and nutrition_revision(existing) != expected_revision:
+                    raise NutritionConflictError("Nutrition log has changed. Review it again.")
+                values = {**existing, **patch}
+                # Validate the complete entry under the row lock. The service calculated
+                # local_date using the profile zone if the timestamp changed.
+                merged = build_nutrition_log_record(
+                    {**values, "timestamp": values["eaten_at"]}, timezone_name="UTC",
+                )
+                values["calories_est"] = merged.calories_est
+                values["dedupe_fingerprint"] = merged.dedupe_fingerprint
 
                 set_fields = [
                     "protein_g", "carbs_g", "fat_g", "alcohol_g", "fiber_g",
                     "estimated_total_calories", "calories_est", "source", "context",
-                    "confidence", "meal_label", "notes", "eaten_at", "local_date",
+                    "confidence", "meal_label", "notes", "eaten_at", "local_date", "dedupe_fingerprint",
                 ]
                 set_sql = ", ".join(f"{field} = %({field})s" for field in set_fields)
                 values["id"] = log_id
                 values["profile_id"] = profile_id
-                cur.execute(
-                    f"""
-                    UPDATE nutrition_log
-                    SET {set_sql}, updated_at = now()
-                    WHERE {ownership_sql}
-                    RETURNING *
-                    """,
-                    values,
-                )
+                try:
+                    cur.execute(
+                        f"""
+                        UPDATE nutrition_log
+                        SET {set_sql}, updated_at = clock_timestamp()
+                        WHERE {ownership_sql}
+                        RETURNING *
+                        """,
+                        values,
+                    )
+                except UniqueViolation as exc:
+                    raise NutritionConflictError("Another nutrition log matches this edit.") from exc
                 updated_row = cur.fetchone()
                 if not updated_row:
                     raise KeyError(log_id)

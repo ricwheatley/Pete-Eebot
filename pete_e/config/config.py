@@ -157,6 +157,9 @@ class Settings(BaseSettings):
 
     # --- API KEYS (from environment) ---
     PETEEEBOT_API_KEY: SecretStr | None = None
+    PETEEEBOT_NUTRITION_KEY_SHA256: SecretStr | None = None
+    PETEEEBOT_NUTRITION_PROFILE_ID: int | None = Field(default=None, gt=0)
+    PETEEEBOT_NUTRITION_WRITES: bool = False
     PETEEEBOT_SESSION_COOKIE_NAME: str = "peteeebot_session"
     PETEEEBOT_CSRF_COOKIE_NAME: str = "peteeebot_csrf"
     PETEEEBOT_SESSION_COOKIE_DOMAIN: str | None = None

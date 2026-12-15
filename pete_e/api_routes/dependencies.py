@@ -767,6 +767,9 @@ def _authenticated_rate_limit_subject(request: Request) -> str:
         return f"user:{user.id}"
     scheme = str(getattr(state, "auth_scheme", "") or "")
     if scheme == "api_key":
+        principal = getattr(state, "auth_principal", None)
+        if getattr(principal, "machine_client_id", None) == "chatgpt-nutrition":
+            return "chatgpt-nutrition"
         return "machine-api-key"
     if scheme == "github_webhook_hmac":
         repository_id = getattr(settings, "PETEEEBOT_GITHUB_REPOSITORY_ID", None)

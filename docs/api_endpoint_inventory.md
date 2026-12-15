@@ -22,7 +22,8 @@ Classification definitions:
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
 | GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |
 | GET | `/sse` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Server-sent heartbeat stream. |
-| GET | `/nutrition/daily-summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Aggregate from the authorized profile ownership scope; the persisted default also includes null-owned legacy history. |
+| GET | `/nutrition/log-macros` | Read | Machine key, browser session or restricted bearer | `pete_e/api_routes/nutrition.py` | Read by exactly one of `log_id` or `client_event_id`. Returns a revision for corrections. |
+| GET | `/nutrition/daily-summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Aggregate only the resolved owner’s rows. |
 | POST | `/nutrition/log-macros?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a log owned by the authorized persisted profile, or null-owned in settings-only mode. |
 | PATCH | `/nutrition/log-macros/{log_id}?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Ownership-filtered explicit-ID update. Missing and unauthorized IDs share `404 nutrition_log_not_found`. |
 | GET | `/plan_for_day?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/plan.py` | Planned workout rows from the authorized profile/effective plan. |
@@ -58,13 +59,17 @@ to the sole active legacy plan. Missing and unauthorized plan IDs both return
 
 Nutrition ownership follows the same profile-selection policy. The persisted
 `nutrition_log.profile_id` is authoritative, and a request body, source label,
-context string, or known `log_id` cannot establish or change ownership. The
-active persisted default profile may read, aggregate, and update its owned rows
-plus null-owned legacy rows; a settings-only identity uses only that null-owned
-lane. Non-default profiles use only their owned rows. Missing and wrong-profile
+context string, or known `log_id` cannot establish or change ownership. Persisted profiles use only their own rows.
+Settings-only access uses only null-owned rows. Missing and wrong-profile
 explicit IDs both return `404 nutrition_log_not_found` with the message
 `Nutrition log not found.`. Public nutrition responses do not include
 `profile_id`.
+
+All four versioned nutrition operations also accept the optional
+[private ChatGPT bearer](../integrations/chatgpt/README.md). It is bound to
+one configured active profile. It rejects profile selection, requires an event
+ID and offset timestamp on creation, and requires a quoted revision in
+`If-Match` on edits. Writes are disabled by default.
 
 ## Browser Console Command Routes
 

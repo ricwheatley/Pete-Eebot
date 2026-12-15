@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pete-eebot-photo-review",
+  "version": "1.0.0",
+  "description": "Review a food photo in ChatGPT, correct the estimate and optionally log it through the private Pete Eebot Nutrition tools."
+}

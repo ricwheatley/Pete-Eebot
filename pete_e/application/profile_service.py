@@ -62,6 +62,17 @@ class ProfileService:
 
         return profile_from_settings(settings)
 
+    def resolve_nutrition_profile(
+        self, profile_id: int, *, principal: AuthenticatedPrincipal,
+    ) -> UserProfile:
+        """Resolve only the configured active owner, without default or settings fallback."""
+        if not principal.has_scope("nutrition:read") or self.repository is None:
+            raise ForbiddenError()
+        profile = self.repository.get_profile_by_id(profile_id)
+        if not profile or profile.id != profile_id or not profile.is_active:
+            raise ForbiddenError()
+        return profile
+
     def resolve_profile(
         self,
         profile_slug: str | None = None,
