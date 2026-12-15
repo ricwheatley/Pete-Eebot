@@ -260,3 +260,61 @@ def test_local_readiness(monkeypatch, body, expected):
     assert backup_report.ready() is expected
     connection.assert_called_with("127.0.0.1", 8000, timeout=2)
     assert client.close.call_count == (1 if expected else 10)
+
+
+def test_activation_is_explicit_owner_only_and_uses_private_input(monkeypatch):
+    from uuid import uuid4
+    from unittest.mock import Mock
+
+    grant = str(uuid4())
+    payload = dict(grant=grant, first="2026-12-14", confirmation="ACTIVATE JEFIT")
+    run = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+    _, operator = session(monkeypatch, ROLE_OPERATOR)
+    for action in [
+        lambda: web.console_jefit_setup(operator),
+        lambda: web.console_jefit_activate(operator, payload),
+    ]:
+        with pytest.raises(HTTPException) as denied:
+            action()
+        assert denied.value.status_code == 403
+    _, owner = session(monkeypatch)
+    for bad in [
+        dict(payload, confirmation=""),
+        dict(payload, first="tomorrow"),
+        dict(payload, grant="x"),
+        dict(payload, command="x"),
+    ]:
+        with pytest.raises(HTTPException) as denied:
+            web.console_jefit_activate(owner, bad)
+        assert denied.value.status_code == 400
+    run.assert_not_called()
+    assert "activated" in web.console_jefit_activate(owner, payload)["summary"]
+    assert run.call_args.args[0] == [sys.executable, "-m", "pete_e.cli.jefit_activate"]
+    assert grant.encode() in run.call_args.kwargs["input"]
+    run.side_effect = subprocess.TimeoutExpired("child", 30)
+    with pytest.raises(HTTPException) as denied:
+        web.console_jefit_activate(owner, payload)
+    assert denied.value.status_code == 409
+    owner.headers.clear()
+    with pytest.raises(HTTPException) as denied:
+        web.console_jefit_activate(owner, payload)
+    assert denied.value.status_code == 403
+    assert run.call_count == 2
+
+
+def test_activation_preview_fails_closed(monkeypatch):
+    from pete_e.infrastructure import jefit_setup, postgres_dal
+
+    _, owner = session(monkeypatch)
+    monkeypatch.setattr(postgres_dal, "get_pool", lambda: None)
+    monkeypatch.setattr(jefit_setup, "previews", lambda *args: [])
+    page = _body(web.console_jefit_setup(owner))
+    assert "No eligible daily grant" in page and "ACTIVATE JEFIT" not in page
+
+    def unavailable(*args):
+        raise RuntimeError("private-value")
+
+    monkeypatch.setattr(jefit_setup, "previews", unavailable)
+    page = _body(web.console_jefit_setup(owner))
+    assert "ledger is unavailable" in page and "private-value" not in page

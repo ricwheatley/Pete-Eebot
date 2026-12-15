@@ -52,3 +52,45 @@ def test_maintenance_uses_live_grants_and_persists_owner_reports(daily, monkeypa
     assert "Daily activation recorded" in record.stdout_summary
     assert str(s.grant) not in record.stdout_summary
     assert str(s.source.id) not in record.stdout_summary
+
+
+def test_jefit_setup_validates_owner_and_keeps_shadow_separate(daily, monkeypatch):
+    from dataclasses import replace
+    from datetime import timedelta
+    from pete_e.infrastructure import jefit_setup
+
+    s = daily
+    monkeypatch.setattr(jefit_setup, "date_in_zone", lambda zone: s.today)
+    support.ops.grant(s)
+    pool, user = s.run.pool, s.owner.user
+    assert not jefit_setup.previews(pool, replace(user, id=user.id + 9999))
+    (row,) = jefit_setup.previews(pool, user)
+    assert not row["active"] and not row["blocked"] and row["remaining"] == 4
+    assert not row["reserved"]
+    s.read()
+    (row,) = jefit_setup.previews(pool, user)
+    assert row["remaining"] == 3 and row["reserved"] and row["observed"]
+    assert row["local_date"] == s.today and row["operation"] == "sessions"
+    first = support.lab.DAY
+
+    def activate(day):
+        jefit_setup.activate(pool, user, str(s.grant), day.isoformat(), s.api)
+
+    with pytest.raises(ValueError):
+        activate(first - timedelta(days=1))
+    from pete_e.application.user_service import UserService
+    from pete_e.infrastructure.user_repository import PostgresUserRepository
+    from pete_e.cli.jefit_activate import activate_session
+
+    users = UserService(PostgresUserRepository(pool))
+    session = users.create_session(user)
+    activate_session(pool, session.token, str(s.grant), first.isoformat())
+    users.revoke_session_token(session.token)
+    with pytest.raises(SystemExit):
+        activate_session(pool, session.token, str(s.grant), first.isoformat())
+    activate(first)
+    with pytest.raises(ValueError):
+        activate(s.today)
+    (row,) = jefit_setup.previews(pool, user)
+    assert row["active"] and row["boundary"].date() == first
+    assert s.send.call_count == 1

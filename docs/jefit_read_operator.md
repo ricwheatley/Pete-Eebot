@@ -95,7 +95,18 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    36-hour freshness allowance tolerates a delayed morning run. Set the first
    overlap large enough to include the entire desired initial backfill. Use
    only an account on which saved work and individual pounds are confirmed.
-2. Run `python -m pete_e.cli.jefit_operations activate-daily` as the approving
+2. In the console, sign in as the owner who approved the daily grant.
+   Open **Maintenance → Review JEFIT activation**. Compare the approved window,
+   rolling overlap, most recent session import and last archived workout against
+   the saved history. The console excludes dates that would hide an archived
+   profile workout. No date is preselected. If the first required workout predates
+   the rolling window, resolve coverage before confirming. Enter the first
+   authoritative local date and type `ACTIVATE JEFIT`. The isolated child checks
+   the session, grant and credential proof again. Activation makes no network
+   request to JEFIT. Reload the page after an uncertain response to verify the
+   date before doing anything else.
+
+   Alternatively, run `python -m pete_e.cli.jefit_operations activate-daily` as the approving
    owner. Enter the profile, connection, grant and first local JEFIT date.
    This inserts the immutable boundary and decision atomically. Repeating
    the same decision is safe. No shadow captures are promoted. A day already

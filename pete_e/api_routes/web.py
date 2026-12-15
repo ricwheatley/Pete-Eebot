@@ -1132,6 +1132,62 @@ def console_maintenance(request: Request):
     )
 
 
+@router.get("/console/maintenance/jefit")
+def console_jefit_setup(request: Request):
+    from pete_e.infrastructure.jefit_setup import previews
+    from pete_e.infrastructure.postgres_dal import get_pool
+
+    def context(user):
+        try:
+            return {"grants": previews(get_pool(), user)}
+        except Exception:
+            return {"grants": None}
+
+    return _render_console(
+        request, "maintenance", min_role=ROLE_OWNER,
+        template_name="console/jefit_setup.html", context_loader=context,
+    )
+
+
+@router.post("/console/maintenance/jefit/activate")
+def console_jefit_activate(request: Request, payload: dict[str, Any] | None = None):
+    import json
+    import subprocess
+    from uuid import UUID
+
+    command = "jefit_activate"
+    owner = _require_owner_command_user(request, command)
+    dependencies.require_global_command(AuthenticatedPrincipal.for_user(owner))
+    dependencies.enforce_command_rate_limit(request, command)
+    data = payload or {}
+    if (set(data) != {"grant", "first", "confirmation"}
+            or not all(isinstance(v, str) for v in data.values())
+            or data["confirmation"] != "ACTIVATE JEFIT"):
+        raise HTTPException(status_code=400, detail="Confirm the JEFIT activation and date.")
+    try:
+        grant = str(UUID(data["grant"]))
+        first = date.fromisoformat(data["first"]).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid activation details.") from None
+    summary = {"first_day": first}
+    _audit_command_start(request, command, summary)
+    # Only the isolated process may check the protected credential and proof.
+    # Revalidate the browser session there. Never put it in argv or job history.
+    token = dependencies.session_token_from_request(request)
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pete_e.cli.jefit_activate"],
+            input=json.dumps([token, grant, first]).encode(),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        error = HTTPException(status_code=409, detail="Activation unconfirmed. Reload and check the grant, dates and credential proof.")
+        _audit_command_failure(request, command, error)
+        raise error from None
+    _audit_command_success(request, command, summary)
+    return {"summary": f"JEFIT activated from {first}. Check Status after the scheduled reads."}
+
+
 @router.post("/console/maintenance/run")
 def console_run_maintenance(request: Request, payload: dict[str, Any] | None = None):
     from pete_e.infrastructure.maintenance import PACKAGES, execute

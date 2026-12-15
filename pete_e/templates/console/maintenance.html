@@ -16,6 +16,7 @@
       <button type="submit" class="primary-button" data-command-submit aria-label="Run {{ package.title }}">Run report</button>
       <p class="command-result" role="status" hidden data-command-result></p>
     </form>
+    {% if key == "jefit" %}<a href="/console/maintenance/jefit">Review JEFIT activation</a>{% endif %}
   </article>
   {% endfor %}
 </section>
