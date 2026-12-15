@@ -133,6 +133,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20261223_jefit_continuous.sql",
         "pete_e/migrations/20261224_apple_push.sql",
         "pete_e/migrations/20261225_nutrition_reader.sql",
+        "pete_e/migrations/20261226_nutrition_write_access.sql",
         "pete_e/templates/console/nutrition_reader.html",
         "pete_e/cli/jefit_daily.py",
         "pete_e/cli/jefit_schedule.py",
@@ -371,7 +372,7 @@ assert 'pete profile-jobs scheduled daily' in build_crontab_from_csv()
 assert build_crontab_from_csv().count('-m pete_e.cli.jefit_schedule') == 3
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
-assert head_revision() == "20261225_nutrition_reader"
+assert head_revision() == "20261226_nutrition_write_access"
 
 schema = app.openapi()
 assert schema['info']['title'] == 'Pete-Eebot API'

@@ -325,6 +325,12 @@
       "filename": "20261225_nutrition_reader.sql",
       "sha256": "f442070e4ee9bf06803d988bedbfb1018ef4e9b4c8b4fa8ea2a85d562b017442",
       "transactional": true
+    },
+    {
+      "revision": "20261226_nutrition_write_access",
+      "filename": "20261226_nutrition_write_access.sql",
+      "sha256": "82f9fe8cbc010c012c1abbcbf110b1f4ba1ea320086ddb558e2650b846196b20",
+      "transactional": true
     }
   ]
 }

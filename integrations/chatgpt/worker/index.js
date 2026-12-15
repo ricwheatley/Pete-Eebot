@@ -45,6 +45,7 @@ const instructions = [
   "Never send an image, URL, credential or unrelated personal details. Review all fields and uncertainty.",
   "For a new meal prepare a draft first, revise it as requested and ask for explicit confirmation before saving.",
   "Keep the same event ID and timestamp on retries. Read before editing and confirm each correction.",
+  "Only pass confirmed true after the user approves the specific values. If writes are disabled, keep the draft in chat.",
   "Report only verified results. If uncertain, look up the original ID. Never retry automatically.",
 ].join(" ");
 
@@ -60,6 +61,8 @@ function tool(name, description, inputSchema, output, outcomes, write = false) {
 }
 
 const tools = [
+  tool("get_nutrition_access", "Check whether this connection can save and correct meals. Reads no meal history.",
+    object({}), { writes_enabled: { type: "boolean" } }, ["access"]),
   tool("prepare_nutrition_log", "Review a new estimate without saving. Omit timestamp for now. Reuse the returned ID when revising.",
     object({ ...fields, timestamp, client_event_id: eventId }, macros),
     { draft, calories_est: number(5000) }, ["draft"]),
@@ -119,8 +122,9 @@ async function ownerHash(req) {
   return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
 }
 
-async function request(env, path, method = "GET", body, version) {
+async function request(env, path, method = "GET", body, version, accessRevision) {
   const headers = { Authorization: "Bearer " + env.PETE_NUTRITION_TOKEN, Accept: "application/json", "Cache-Control": "no-store" };
+  if (accessRevision) headers["X-Nutrition-Revision"] = accessRevision;
   if (body) headers["Content-Type"] = "application/json";
   if (version) headers["If-Match"] = '"' + version + '"';
   // Workers support manual redirects. Treat every 3xx as unverified and never forward the bearer.
@@ -153,7 +157,7 @@ async function lookup(env, locator) {
   return result("found", { receipt: data });
 }
 
-async function run(req, env, name, args) {
+async function run(req, env, name, args = {}) {
   const spec = tools.find(t => t.name === name);
   if (!spec || !valid(spec.inputSchema, args)) return fail("invalid_arguments");
   const owner = await ownerHash(req);
@@ -173,7 +177,27 @@ async function run(req, env, name, args) {
   }
   if (env.PETE_READS !== "enabled" || !/^pe_nut_[0-9a-f]{64}$/.test(env.PETE_NUTRITION_TOKEN)) return fail("disabled");
   const write = !spec.annotations.readOnlyHint;
-  if (write && env.PETE_WRITES !== "enabled") return fail("writes_disabled");
+  const consoleManaged = env.PETE_WRITES === "console";
+  if (write && !consoleManaged && env.PETE_WRITES !== "enabled") return fail("writes_disabled");
+  let accessRevision;
+  if (name === "get_nutrition_access" || (write && consoleManaged)) {
+    // Fail before submitting any meal if Pete cannot confirm this pairing still allows edits.
+    try {
+      const { data, error } = await request(env, "access");
+      if (error) return fail(error);
+      if (typeof data?.writes_enabled !== "boolean" || !["server", "console"].includes(data.management))
+        return fail("access_unverified");
+      const canWrite = data.writes_enabled && (consoleManaged
+        ? data.management === "console" && typeof data.revision === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.revision)
+        : data.management === "server" && env.PETE_WRITES === "enabled");
+      if (name === "get_nutrition_access") return result("access", { writes_enabled: canWrite });
+      if (!canWrite) return fail("writes_disabled");
+      accessRevision = data.revision;
+    } catch {
+      return fail("access_unverified");
+    }
+  }
   const create = name === "log_nutrition_macros";
   const locator = create ? { client_event_id: args.draft.client_event_id } : { log_id: args.log_id };
   try {
@@ -187,8 +211,8 @@ async function run(req, env, name, args) {
       return valid(summary, data) && data.date === args.date ? result("summary", { summary: data }) : fail("unverified_summary");
     }
     const { data, error } = create
-      ? await request(env, "log-macros", "POST", args.draft)
-      : await request(env, "log-macros/" + args.log_id, "PATCH", args.changes, args.revision);
+      ? await request(env, "log-macros", "POST", args.draft, undefined, accessRevision)
+      : await request(env, "log-macros/" + args.log_id, "PATCH", args.changes, args.revision, accessRevision);
     if (error) return fail(error, locator);
     if (!valid(receipt, data) || !matches(data, create ? args.draft : args.changes) ||
         (!create && (data.id !== args.log_id || data.revision === args.revision || data.duplicate))) {
@@ -206,7 +230,7 @@ async function run(req, env, name, args) {
 }
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const serverInfo = { name: "pete-eebot-nutrition", version: "1.0.0" };
+const serverInfo = { name: "pete-eebot-nutrition", version: "1.1.0" };
 const capabilities = { tools: {} };
 
 export default {

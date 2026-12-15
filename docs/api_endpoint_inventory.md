@@ -22,6 +22,7 @@ Classification definitions:
 | GET | `/user_notes?days=N` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Recent user notes. |
 | GET | `/plan_context?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Authorized profile plan context with profile-over-legacy fallback. |
 | GET | `/sse` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/metrics.py` | Server-sent heartbeat stream. |
+| GET | `/nutrition/access` | Read | Nutrition bearer on versioned path only | `pete_e/api_routes/nutrition.py` | Check current write permission and management mode without meal data. |
 | GET | `/nutrition/log-macros` | Read | Machine key, browser session or restricted bearer | `pete_e/api_routes/nutrition.py` | Read by exactly one of `log_id` or `client_event_id`. Returns a revision for corrections. |
 | GET | `/nutrition/daily-summary?date=YYYY-MM-DD&profile=slug` | Read | Machine `X-API-Key` or browser session | `pete_e/api_routes/nutrition.py` | Aggregate only the resolved owner’s rows. |
 | POST | `/nutrition/log-macros?profile=slug` | Command | Machine `X-API-Key` or `operator`/`owner` browser session | `pete_e/api_routes/nutrition.py` | Creates a log owned by the authorized persisted profile, or null-owned in settings-only mode. |
@@ -65,11 +66,14 @@ explicit IDs both return `404 nutrition_log_not_found` with the message
 `Nutrition log not found.`. Public nutrition responses do not include
 `profile_id`.
 
-The browser pairing grants only the two versioned nutrition GET operations
-for a single explicitly selected profile. Browser pairing requires an active
-granting owner and active profile. Server configuration takes precedence.
+A browser pairing starts with read access for one explicitly selected profile.
+The granting owner and profile must remain active. The same owner can opt in
+to logging and corrections. The Site reads the current permission revision from
+`GET /api/v1/nutrition/access` and includes it in `X-Nutrition-Revision` on
+browser-paired writes. A change of permission invalidates prior revisions.
+Server configuration takes precedence.
 
-All four versioned nutrition operations also accept the optional server-managed
+All five versioned nutrition operations also accept the optional server-managed
 [private ChatGPT bearer](../integrations/chatgpt/README.md). It is bound to
 one configured active profile. It rejects profile selection, requires an event
 ID and offset timestamp on creation, and requires a quoted revision in
@@ -81,8 +85,8 @@ The server-rendered operator console is mounted outside `/api/v1`. These routes 
 
 | Method | Path | Classification | Auth | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/console/maintenance/nutrition` | Read | Owner browser session | `pete_e/api_routes/web.py` | List active profiles and read-only pairing status. |
-| POST | `/console/maintenance/nutrition/manage` | Command | Owner browser session + CSRF | `pete_e/api_routes/web.py` | Pair a nutrition credential fingerprint or revoke an exact pairing. |
+| GET | `/console/maintenance/nutrition` | Read | Owner browser session | `pete_e/api_routes/web.py` | List active profiles and current pairing permissions. |
+| POST | `/console/maintenance/nutrition/manage` | Command | Owner browser session + CSRF | `pete_e/api_routes/web.py` | Pair read-only, enable writes, return to read-only or revoke the current pairing. |
 | GET | `/console/nutrition` | Read | Any authenticated browser session with an assigned/default profile | `pete_e/api_routes/web.py` | Renders only the principal-aware default profile's nutrition scope. |
 | POST | `/console/nutrition/logs` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Creates a nutrition row for the principal-aware default profile. |
 | POST | `/console/nutrition/logs/{log_id}` | Command | `operator`/`owner` browser session + CSRF | `pete_e/api_routes/web.py` | Updates only an explicitly authorized nutrition log; a known ID grants no access. |

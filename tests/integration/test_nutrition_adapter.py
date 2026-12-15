@@ -115,10 +115,14 @@ def test_read_rate_limit(client):
 
 
 def test_sites_worker_to_postgres(client, runtime):
+    run_worker(client, runtime)
+
+
+def run_worker(client, runtime, *options):
     """Bridge the real worker's synthetic requests directly to the in-process ASGI client."""
     script = Path(__file__).resolve().parents[2] / "integrations/chatgpt/test/bridge.js"
     with subprocess.Popen(
-        ["node", str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ["node", str(script), *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as worker:
         try:
             for line in worker.stdout:
@@ -126,6 +130,8 @@ def test_sites_worker_to_postgres(client, runtime):
                 path = request["path"]
                 assert path.startswith("/api/v1/nutrition/")
                 headers = {"Content-Type": "application/json"}
+                if "accessRevision" in request:
+                    headers["X-Nutrition-Revision"] = request["accessRevision"]
                 if "revision" in request:
                     headers["If-Match"] = request["revision"]
                 response = client.request(

@@ -3,7 +3,7 @@
 <section class="page-header" aria-labelledby="page-title">
   <a href="/console/maintenance">Maintenance</a>
   <h1 id="page-title">ChatGPT nutrition access</h1>
-  <p class="page-summary">A paired reader can retrieve individual meals, including notes, and daily totals for one profile. It cannot add, edit or delete meals.</p>
+  <p class="page-summary">Pairing starts with read-only access to meals, notes and daily totals for one profile. You can allow logging and corrections separately. Deletion is never allowed.</p>
 </section>
 <section class="panel action-section">
   {% if unavailable %}
@@ -13,9 +13,32 @@
   <p role="alert">Server settings control nutrition access. Browser pairings are suspended. Revoking a browser pairing does not change server settings.</p>
   {% endif %}
   {% if pairing %}
-  <h2>{{ 'Read-only access' if pairing.enabled and not managed else 'Access suspended' }}</h2>
+  {% set writable = pairing.writes_enabled_at is not none %}
+  {% set active = pairing.enabled and not managed %}
+  <h2>{{ ('Logging and corrections enabled' if writable else 'Read-only access') if active else 'Access suspended' }}</h2>
   <p>{{ pairing.display_name }} · {{ pairing.slug }} · {{ pairing.timezone }}</p>
   <p>Paired on {{ pairing.granted_at | display_datetime }}. Revoke this pairing before changing profiles or credentials.</p>
+  {% if writable or (active and user.id == pairing.granted_by) %}
+  {% set confirm = 'READ' if writable else 'WRITE' %}
+  {% if writable %}
+  <p>Return to read-only access to stop new saves and corrections while keeping meal lookup and daily totals.</p>
+  {% else %}
+  <p>Enabling writes lets the paired credential add meals and edit existing meals for this profile. Review each estimate in ChatGPT and explicitly approve each save or correction.</p>
+  {% endif %}
+  <form method="post" class="command-form" data-command-form data-endpoint="/console/maintenance/nutrition/manage"
+        data-requires-confirmation="true" data-confirmation="{{ confirm }}" data-refresh-on-success="true">
+    <input type="hidden" name="action" value="{{ 'disable_writes' if writable else 'enable_writes' }}">
+    <input type="hidden" name="pairing_id" value="{{ pairing.pairing_id }}">
+    <label>Type {{ confirm }} to confirm
+      <input name="confirmation" autocomplete="off" required data-confirmation-input>
+    </label>
+    <button class="primary-button" type="submit" data-command-submit disabled>{{ 'Return to read-only' if writable else 'Enable logging and corrections' }}</button>
+    <p class="command-result" role="status" hidden data-command-result></p>
+  </form>
+  {% elif active %}
+  <p>Only the owner who paired this profile can enable logging and corrections.</p>
+  {% endif %}
+  <h3>Disconnect ChatGPT</h3>
   <form method="post" class="command-form" data-command-form data-endpoint="/console/maintenance/nutrition/manage"
         data-requires-confirmation="true" data-confirmation="REVOKE" data-refresh-on-success="true">
     <input type="hidden" name="action" value="revoke">

@@ -54,7 +54,7 @@ def _validate_adapter_payload(data: dict[str, Any], *, create: bool) -> None:
 
 def _access(
     request: Request, key: str | None, profile: str | None, operation: str, *, write: bool = False,
-) -> tuple[UserProfile, bool]:
+) -> tuple[UserProfile, dict[str, Any] | None]:
     adapter = "authorization" in request.headers
     if adapter:
         # Never let a failed bearer request fall back to a cookie or general key.
@@ -64,27 +64,33 @@ def _access(
         if not request.url.path.startswith("/api/v1/nutrition/") or profile is not None:
             raise HTTPException(403, "Nutrition operation not permitted")
 
-        if nutrition_reader.managed_by_environment():
+        managed = nutrition_reader.managed_by_environment()
+        revision = None
+        if managed:
             digest = settings.PETEEEBOT_NUTRITION_KEY_SHA256
             expected = digest.get_secret_value().lower() if digest else ""
             profile_id = settings.PETEEEBOT_NUTRITION_PROFILE_ID
             allow_write = settings.PETEEEBOT_NUTRITION_WRITES
         else:
-            # Browser-managed pairings are always read-only and never cached.
-            allow_write = False
-            if write:
-                raise HTTPException(403, "Nutrition operation not permitted")
+            # Never cache a browser pairing or its permission level.
             try:
                 pairing = nutrition_reader.resolve_reader()
             except Exception as exc:
                 raise DataAccessError("Nutrition pairing unavailable.") from exc
-            profile_id, expected = pairing or (None, "")
+            profile_id, expected, revision, allow_write = pairing or (None, "", None, False)
 
         actual = hashlib.sha256(match[1].encode()).hexdigest()
         if not profile_id or not hmac.compare_digest(actual.encode(), expected.encode()):
             raise HTTPException(401, "Invalid nutrition credential")
         if write and not allow_write:
             raise HTTPException(403, "Nutrition operation not permitted")
+        if write and not managed and request.headers.getlist("x-nutrition-revision") != [revision]:
+            raise HTTPException(409, "Nutrition access changed. Check permissions again.")
+        access = {
+            "management": "server" if managed else "console",
+            "writes_enabled": allow_write,
+            "revision": revision if allow_write else None,
+        }
         scopes = ("nutrition:read", "nutrition:write") if write else ("nutrition:read",)
         principal = AuthenticatedPrincipal.for_machine(
             "chatgpt-nutrition", auth_scheme="api_key", scopes=scopes,
@@ -99,12 +105,21 @@ def _access(
     try:
         service = get_profile_service()
         if adapter:
-            return service.resolve_nutrition_profile(profile_id, principal=principal), True
-        return service.resolve_profile(profile, principal=principal), False
+            return service.resolve_nutrition_profile(profile_id, principal=principal), access
+        return service.resolve_profile(profile, principal=principal), None
     except ApplicationError:
         raise
     except Exception as exc:
         raise DataAccessError("Failed to resolve nutrition profile.") from exc
+
+
+@router.get("/nutrition/access")
+def nutrition_access(request: Request, profile: str | None = None, x_api_key: str = Header(None)):
+    """Check the scoped credential without returning profile or nutrition data."""
+    if "authorization" not in request.headers:
+        raise HTTPException(401, "Nutrition credential required")
+    _, access = _access(request, x_api_key, profile, "nutrition_access")
+    return access
 
 
 @router.post("/nutrition/log-macros")
