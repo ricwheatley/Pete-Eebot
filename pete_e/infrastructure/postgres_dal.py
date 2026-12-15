@@ -2419,6 +2419,13 @@ class PostgresDal(PlanRepository):
         self._require_profile_id(profile_id)
         return archived_sets(self.pool,profile_id,start,end,zone)
 
+    def apple_direct_status(self, profile_id):
+        from pete_e.infrastructure.apple_push import direct_status
+
+        self._require_profile_id(profile_id)
+        self._check_command_profile(profile_id)
+        return direct_status(self.pool, profile_id)
+
     def jefit_status(self, profile_id):
         from pete_e.infrastructure.jefit_dashboard import status
         self._require_profile_id(profile_id)

@@ -1,6 +1,10 @@
 # Authoritative database schema management
 
-The current head is `20261223_jefit_continuous` (revision 52). It adds an
+The current head is `20261224_apple_push` (revision 53). It adds feed token
+hashes, delivery receipts and per-profile sync selection. It does not issue
+tokens or change existing Dropbox ingestion.
+
+The previous head was `20261223_jefit_continuous` (revision 52). It adds an
 append-only activation record for ongoing daily reads. Existing manual limits,
 shadow grants and cutover decisions remain intact. No account is enrolled by
 the migration. The original account rate, stop and credential checks remain.

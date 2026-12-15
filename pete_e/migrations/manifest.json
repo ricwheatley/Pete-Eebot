@@ -313,6 +313,12 @@
       "filename": "20261223_jefit_continuous.sql",
       "sha256": "7d0e396967633574e0d596344137d36662291d60cd6a68072a9c3ef6beb031ae",
       "transactional": true
+    },
+    {
+      "revision": "20261224_apple_push",
+      "filename": "20261224_apple_push.sql",
+      "sha256": "5cff9453d5be163a53b79fb2b551750e482cb1a4df503cf6a00bb916594bfe41",
+      "transactional": true
     }
   ]
 }

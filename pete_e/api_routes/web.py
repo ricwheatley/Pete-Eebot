@@ -1132,6 +1132,59 @@ def console_maintenance(request: Request):
     )
 
 
+@router.get("/console/maintenance/apple")
+def console_apple_push(request: Request):
+    from pete_e.infrastructure.apple_push import FEEDS, overview
+    from pete_e.infrastructure.postgres_dal import get_pool
+
+    def context(_user):
+        try:
+            with get_pool().connection() as conn:
+                rows = overview(conn)
+        except Exception:
+            rows = None
+        return {"feeds": rows, "labels": FEEDS}
+
+    return _render_console(
+        request, "maintenance", min_role=ROLE_OWNER,
+        template_name="console/apple_push.html", context_loader=context,
+    )
+
+
+@router.post("/console/maintenance/apple/manage")
+def console_apple_manage(request: Request, payload: dict[str, Any] | None = None):
+    from pete_e.infrastructure.apple_push import FEEDS, Rejected, manage
+    from pete_e.infrastructure.postgres_dal import get_pool
+
+    command = "apple_push_manage"
+    user = _require_owner_command_user(request, command)
+    dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
+    dependencies.enforce_command_rate_limit(request, command)
+    data = payload or {}
+    if (set(data) != {"profile_id", "feed", "action", "confirmation"}
+        or not all(type(v) is str for v in data.values())
+        or not re.fullmatch(r"[1-9][0-9]{0,17}", data["profile_id"])):
+        raise HTTPException(400, "Invalid Apple Health settings.")
+    profile, feed, action = int(data["profile_id"]), data["feed"], data["action"]
+    if (action not in {"issue","revoke","direct","dropbox"}
+        or (feed not in FEEDS if action in {"issue","revoke"} else feed != "")
+        or data["confirmation"] != action.upper()):
+        raise HTTPException(400, "Confirm the selected Apple Health action.")
+    summary = {"profile_id": profile, "feed": feed, "action": action}
+    _audit_command_start(request, command, summary)
+    try:
+        token = manage(get_pool(),profile,action,feed)
+    except Exception as exc:
+        error = HTTPException(exc.status,str(exc)) if isinstance(exc,Rejected) else HTTPException(503,"Apple Health settings unavailable.")
+        _audit_command_failure(request,command,error)
+        raise error from None
+    _audit_command_success(request,command,summary)
+    body = {"summary": "Saved. Reload to check delivery."}
+    if token:
+        body = {"summary": "Copy this Authorization value now. It is shown once.", "upload_value": "Bearer " + token}
+    return JSONResponse(body,headers={"Cache-Control":"no-store"})
+
+
 @router.get("/console/maintenance/jefit")
 def console_jefit_setup(request: Request):
     from pete_e.infrastructure.jefit_setup import previews

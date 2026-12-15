@@ -214,6 +214,11 @@ function commandFailureMessage(body) {
 async function submitCommand(form) {
   const button = form.querySelector("[data-command-submit]");
   const csrfToken = readCookie("peteeebot_csrf");
+  const upload = form.querySelector("[data-upload-value]");
+  if (upload) {
+    upload.hidden = true;
+    upload.querySelector("input").value = "";
+  }
   const endpoint = form.dataset.endpoint;
   if (!endpoint) {
     return;
@@ -252,6 +257,23 @@ async function submitCommand(form) {
     if (!response.ok) {
       setCommandResult(form, commandFailureMessage(body), "danger");
       return;
+    }
+    if (upload && body.upload_value) {
+      const input = upload.querySelector("input");
+      const copy = upload.querySelector("button");
+      upload.hidden = false;
+      input.value = body.upload_value;
+      copy.textContent = "Copy header value";
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(input.value);
+          copy.textContent = "Copied";
+        } catch {
+          input.select();
+          copy.textContent = "Select and copy the full value";
+        }
+      };
+      form.querySelector("[data-confirmation-input]").value = "";
     }
     setCommandResult(form, commandResultMessage(body), body.success === false ? "danger" : "ok");
     if (body.status_api_url && ["queued", "running"].includes(body.status)) {
@@ -463,3 +485,11 @@ if (planLink) {
     planLink.textContent = label;
   });
 }
+
+
+window.addEventListener("pagehide", () => {
+  document.querySelectorAll("[data-upload-value]").forEach((panel) => {
+    panel.querySelector("input").value = "";
+    panel.hidden = true;
+  });
+});

@@ -739,3 +739,44 @@ Migration and restart stop there. The updated page requires a successful
 installation and restart. Raw backup output stays in the local deployment log.
 An unconfirmed readiness result means the local probe did not verify the API.
 Even a successful probe does not verify external access or provider sync.
+
+## Direct Apple Health delivery
+
+Open [Apple Health uploads](/console/maintenance/apple) as an owner. Choose
+the intended profile. Issue a separate token for Health Metrics and Workouts.
+Each issuance immediately replaces the old token. Paste the entire value
+(including Bearer) into the matching automation’s Authorization header.
+Never include the token in a URL, screenshot, support message or log.
+
+Both automations send uncompressed JSON v2 via HTTPS POST to
+`/api/v1/health/ingest` with `Content-Type: application/json`. Select Previous
+7 Days and hourly runs. For Health Metrics use daily summaries. For Workouts
+include workout metrics grouped by minute and leave routes off. Start with
+batching off. Run each once manually, then refresh the page and check
+accepted times, counts, skipped rows and latest recorded days. Enable both
+automations. Only after both show current, type `DIRECT` under Switch daily
+sync to direct uploads and submit. Disable the old phone Dropbox exports
+after that. Keep historical files. The switch affects scheduled imports for
+that profile. It does not change manual Dropbox import or database backups.
+To roll back, resume the old exports and choose Resume scheduled Dropbox
+imports. Revoke the two tokens separately to stop direct delivery.
+
+The endpoint accepts the Health Auto Export data.metrics or data.workouts
+array for the token. A successful reply reports the feed, duplicate flag,
+record count and skipped rows. The receipt and upserts commit together.
+Identical payloads are acknowledged without applying them again. New payloads
+update matching metrics and workout samples. Omitted records are never
+deleted. Apple workout samples remain separate from JEFIT strength history.
+Daily summaries and derived scores refresh on the existing sync schedule.
+
+* 401 indicates an invalid or replaced token. 415 requires uncompressed JSON.
+  For 422 check the matching automation and JSON version. A partial import
+  needs review before switching. A 503 indicates a write or service failure.
+* The application caps each upload at 8 MiB. The example proxy defaults to
+  1 MiB. For 413 use smaller batches or raise the size limit only for this
+  exact path, retaining the same TLS, forwarding and rate controls.
+* The 15-minute monitor uses the existing Telegram alert channel. Each issue
+  is suppressed for 12 hours per feed. A day without delivery or metrics
+  older than two local days warrants investigation. An empty workout array
+  is a successful delivery. A missing delivery can also mean the phone did
+  not send an empty workout export. No workout date alone triggers an alert.

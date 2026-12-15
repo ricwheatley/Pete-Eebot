@@ -28,6 +28,7 @@ from pete_e.config import settings as _settings
 from pete_e.cli.status import DEFAULT_TIMEOUT_SECONDS, render_results
 from pete_e.domain.auth import ROLE_OPERATOR
 from pete_e.api_routes.web import STATIC_DIR
+from pete_e.api_routes.apple_push import router as apple_push_router
 
 settings = _settings  # Backward-compatible module export for tests/consumers.
 API_V1_PREFIX = "/api/v1"
@@ -101,6 +102,7 @@ def include_web_routers(api_app: FastAPI) -> None:
 
 include_api_routers(app)
 include_web_routers(app)
+app.include_router(apple_push_router)
 mount_static_assets(app)
 
 

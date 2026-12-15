@@ -1,0 +1,78 @@
+{% extends "console/base.html" %}
+{% macro control(row,action,title,feed='') %}
+<form class="command-form" data-command-form data-endpoint="/console/maintenance/apple/manage"
+      data-requires-confirmation="true" data-confirmation="{{ action|upper }}"
+      data-refresh-on-success="{{ 'false' if action == 'issue' else 'true' }}">
+  <input type="hidden" name="profile_id" value="{{ row.id }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="feed" value="{{ feed }}">
+  <label>Type {{ action|upper }} to confirm
+    <input name="confirmation" autocomplete="off" required data-confirmation-input>
+  </label>
+  <button class="primary-button" type="submit" data-command-submit disabled>{{ title }}</button>
+  <p class="command-result" role="status" hidden data-command-result></p>
+  {% if action=='issue' %}
+  <div hidden data-upload-value>
+    <label>Authorization header value<input type="text" readonly autocomplete="off" spellcheck="false"></label>
+    <button type="button" class="secondary-button">Copy header value</button>
+  </div>
+  {% endif %}
+</form>
+{% endmacro %}
+{% block content %}
+<section class="page-header">
+  <a href="/console/maintenance">Maintenance</a>
+  <h1>Apple Health uploads</h1>
+  <p>Use one token per automation. In Health Auto Export choose REST API, JSON v2 and Previous 7 Days. Add the <strong>Authorization</strong> header and paste the entire value, including Bearer. Keep it private.</p>
+  <p>POST <code>/api/v1/health/ingest</code> on this HTTPS host. Use Content-Type application/json.</p>
+  <a href="/console/maintenance/apple">Refresh delivery status</a>
+</section>
+{% if feeds is none %}
+<p role="alert">Delivery status unavailable. Check database access.</p>
+{% elif not feeds %}
+<p>No active profiles.</p>
+{% else %}
+{% for profile, rows in feeds|groupby('id') %}
+<section class="panel action-section">
+  <h2>{{ rows[0].slug }} · {{ rows[0].timezone }}</h2>
+  <p>Daily sync uses {{ 'direct uploads' if rows[0].direct else 'Dropbox' }}. Direct deliveries are saved immediately. Times below are UTC.</p>
+  <div class="command-grid">
+  {% for f in rows %}
+    <article class="panel command-panel">
+      <h3>{{ labels[f.feed] }} · {{ f.state }}</h3>
+      <dl>
+        {% for label, stamp in [('Last attempt', f.attempted_at), ('Last accepted', f.accepted_at)] %}
+        <dt>{{ label }}</dt><dd>{{ stamp.strftime('%d %b %Y %H:%M') if stamp else 'None' }}</dd>
+        {% endfor %}
+        <dt>Latest recorded day</dt><dd>{{ f.latest_day or 'None' }}</dd>
+        <dt>Last accepted export</dt><dd>{% if f.records is not none %}{{ f.records }} records · {{ f.skipped }} skipped{% else %}None{% endif %}</dd>
+      </dl>
+      {% if f.error %}<p role="alert">{{ f.error }}</p>{% endif %}
+      {% if f.feed=='workouts' %}<p>An empty workout export counts as a delivery.</p>{% endif %}
+      <details class="routine-exercise">
+        <summary>{{ 'Replace' if f.enabled else 'Create' }} {{ labels[f.feed] }} token</summary>
+        <p>Issuing a new token invalidates the previous one immediately. Copy it before leaving this page.</p>
+        {{ control(f,'issue','Issue token',f.feed) }}
+      </details>
+      {% if f.enabled %}<details class="routine-exercise"><summary>Revoke token</summary>
+        {{ control(f,'revoke','Revoke token',f.feed) }}
+      </details>{% endif %}
+    </article>
+  {% endfor %}
+  </div>
+  {% if rows[0].direct %}
+    <details class="routine-exercise"><summary>Resume scheduled Dropbox imports</summary>
+      {{ control(rows[0],'dropbox','Resume Dropbox') }}
+    </details>
+  {% elif rows|selectattr('state','equalto','current')|list|length == 2 %}
+    <details class="routine-exercise"><summary>Switch daily sync to direct uploads</summary>
+      <p>Stops scheduled Apple imports from Dropbox. Manual import and database backups stay available.</p>
+      {{ control(rows[0],'direct','Use direct uploads') }}
+    </details>
+  {% else %}
+    <p>Verify both feeds before switching daily sync away from Dropbox.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

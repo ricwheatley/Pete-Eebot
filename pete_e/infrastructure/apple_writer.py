@@ -15,10 +15,11 @@ from pete_e.infrastructure import log_utils
 class AppleHealthWriter:
     """Persists parsed Apple Health data into Postgres using efficient bulk upserts."""
 
-    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None, connection_id=None):
+    def __init__(self, conn: psycopg.Connection, *, profile_id: int | None = None, connection_id=None, strict_owner: bool = False):
         self.conn = conn
         self.profile_id = profile_id
         self.connection_id = connection_id
+        self.strict_owner = strict_owner
         if connection_id is not None:
             row = conn.execute("SELECT profile_id FROM provider_connections WHERE id=%s AND provider='dropbox' AND connected", (connection_id,)).fetchone()
             if not row or row[0] != profile_id:
@@ -54,7 +55,7 @@ class AppleHealthWriter:
         if key in cache:
             return cache[key]
 
-        log_utils.info(f"Creating new entry in \"{table}\" for '{key}'")
+        log_utils.info(f"Resolving reference in {table}")
         cols = [key_col] + list(kwargs.keys())
         vals = [key] + list(kwargs.values())
         
@@ -303,7 +304,7 @@ class AppleHealthWriter:
                     (workout_ids_in_batch, self.profile_id),
                 )
                 allowed_workout_ids = {str(row[0]) for row in cur.fetchall()}
-                if self.connection_id is not None and allowed_workout_ids != set(workout_ids_in_batch):
+                if (self.strict_owner or self.connection_id is not None) and allowed_workout_ids != set(workout_ids_in_batch):
                     raise ValueError("Apple workout UUID is reserved to another or legacy owner")
 
         for table, field, columns in (

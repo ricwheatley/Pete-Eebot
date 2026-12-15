@@ -368,6 +368,15 @@ class DailySyncService:
 
     def _ingest_apple(self, *, profile: UserProfile) -> AppleHealthIngestResult:
         try:
+            check = getattr(type(self._repository), "apple_direct_status", None)
+            if check and profile.id:
+                feeds = check(self._repository, profile.id)
+                if feeds is not None:
+                    # Retained data still feeds the summary refresh on late deliveries.
+                    return AppleHealthIngestResult(
+                        success=True,
+                        statuses={"Apple Health": "direct" if all(v == "current" for v in feeds.values()) else "degraded", **feeds},
+                    )
             if getattr(self._apple, "binding", None) is not None:
                 return self._apple.ingest()
             return self._apple.ingest(resolved_profile=profile)

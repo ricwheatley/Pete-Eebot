@@ -1,6 +1,6 @@
 # Pete-Eebot
 
-Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from Dropbox, Withings measurements, and JEFIT workout data into PostgreSQL, then generates readiness summaries, training plans, coaching messages, and Telegram updates.
+Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from direct HTTPS uploads or Dropbox, Withings measurements, and JEFIT workout data into PostgreSQL, then generates readiness summaries, training plans, coaching messages, and Telegram updates.
 
 The active runtime model is a native Python virtual environment with PostgreSQL running separately. Docker is used for PostgreSQL infrastructure only; the application itself is not currently packaged or deployed as a container image.
 
@@ -158,6 +158,10 @@ Dropbox:
 python -m scripts.check_auth
 pete status
 ```
+
+For direct phone delivery, use **Maintenance → Apple Health uploads**.
+Follow the [setup and rollback instructions](docs/runtime_deploy_runbook.md#direct-apple-health-delivery).
+Keep scheduled Dropbox ingestion until both direct feeds are verified.
 
 ### 7. Connect JEFIT
 

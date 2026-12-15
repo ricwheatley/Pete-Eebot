@@ -57,6 +57,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261221_repeat_summary",
     "20261222_jefit_authority",
     "20261223_jefit_continuous",
+    "20261224_apple_push",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -771,6 +772,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT to_regclass('public.jefit_continuous') IS NOT NULL
            AND EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.check_jefit_limits()')
              AND strpos(prosrc, 'jefit_continuous')>0)""",
+    ),
+    SchemaProbe(
+        "20261224_apple_push",
+        "Apple Health direct feeds and receipts",
+        """SELECT to_regclass('public.apple_push_feeds') IS NOT NULL
+          AND to_regclass('public.apple_push_receipts') IS NOT NULL
+          AND to_regclass('public.apple_push_mode') IS NOT NULL""",
     ),
 )
 
