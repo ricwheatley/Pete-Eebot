@@ -43,6 +43,7 @@ TEMPLATE_DIR = package_resource("templates")
 STATIC_DIR = package_resource_directory("static")
 COMMAND_CONFIRMATIONS = {
     "sync": "RUN SYNC",
+    "jefit_sync": "SYNC JEFIT",
     "withings_sync": "RUN WITHINGS SYNC",
     "apple_ingest": "RUN APPLE INGEST",
     "plan": "GENERATE PLAN",
@@ -335,13 +336,20 @@ def _command_cards() -> list[dict[str, object]]:
         {
             "key": "sync",
             "title": "Run Sync",
-            "body": "Refresh source data now.",
+            "body": "Refresh Withings, Apple Health and activated JEFIT. JEFIT uses its own completed-day window and runs once per job.",
             "endpoint": "/console/operations/run-sync",
             "confirmation": COMMAND_CONFIRMATIONS["sync"],
             "fields": [
                 {"name": "days", "label": "Days", "type": "number", "value": 3, "min": 1, "max": 30},
                 {"name": "retries", "label": "Retries", "type": "number", "value": 1, "min": 0, "max": 5},
             ],
+        },
+        {
+            "key": "jefit_sync",
+            "title": "Sync JEFIT Now",
+            "body": "Refresh sessions through yesterday and the current routine. Read one older interval if due. Activate JEFIT in Maintenance first.",
+            "endpoint": "/console/operations/run-jefit-sync",
+            "confirmation": COMMAND_CONFIRMATIONS["jefit_sync"],
         },
         {
             "key": "withings_sync",
@@ -1299,12 +1307,34 @@ def console_operations(request: Request):
 
 @router.post("/console/operations/run-sync")
 def console_run_sync(request: Request, payload: dict[str, Any] | None = None):
-    command = "sync"
+    return _console_sync(request, payload, "sync")
+
+
+@router.post("/console/operations/run-jefit-sync")
+def console_run_jefit_sync(request: Request, payload: dict[str, Any] | None = None):
+    return _console_sync(request, payload, "jefit_sync")
+
+
+def _console_sync(request, payload, command):
+    from pete_e.application.jefit_refresh import JefitRefresh
+
+    refresh = JefitRefresh()
+    standalone = command == "jefit_sync"
     _require_operator_command_user(request, command)
     _require_command_confirmation(request, command, payload)
     days = _payload_int(payload, "days", 3, min_value=1, max_value=30)
     retries = _payload_int(payload, "retries", 1, min_value=0, max_value=5)
-    summary = {"days": days, "retries": retries}
+    summary = {} if standalone else {"days": days, "retries": retries}
+
+    def describe(result):
+        if standalone:
+            return " · ".join(f"{k} — {v}" for k, v in result.source_statuses.items())
+        return result.summary_line(days=days)
+
+    def combined():
+        kwargs = {"jefit_refresh": refresh} if refresh.statuses else {}
+        return run_sync_with_retries(days=days, retries=retries, **kwargs)
+
     job_id = dependencies.prepare_job_context(request, command)
     correlation_id = get_or_create_correlation_id(request)
     requester = getattr(getattr(request, "state", None), "auth_user", None)
@@ -1317,14 +1347,15 @@ def console_run_sync(request: Request, payload: dict[str, Any] | None = None):
             command_target=target,
             job_id=job_id,
             operation=command,
-            callback=lambda: run_sync_with_retries(days=days, retries=retries),
+            prepare_callback=refresh.prepare,
+            callback=refresh.standalone if standalone else combined,
             requester=requester,
             request_id=correlation_id,
             correlation_id=correlation_id,
             request_summary=summary,
             timeout_seconds=dependencies.DEFAULT_SYNC_TIMEOUT_SECONDS,
             auth_scheme=getattr(getattr(request, "state", None), "auth_scheme", None),
-            result_summary_builder=lambda sync_result: sync_result.summary_line(days=days),
+            result_summary_builder=describe,
         )
     except Exception as exc:
         _audit_command_failure(request, command, exc)
@@ -1334,7 +1365,7 @@ def console_run_sync(request: Request, payload: dict[str, Any] | None = None):
         "status": "completed",
         "command": command,
         "success": result.success,
-        "summary": result.summary_line(days=days),
+        "summary": describe(result),
         "job_id": job_id,
         "status_url": f"/console/jobs/{job_id}",
         "attempts": result.attempts,

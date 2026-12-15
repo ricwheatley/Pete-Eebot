@@ -652,6 +652,7 @@ class ApplicationJobService:
         command_target=None,
         result_summary_builder=None,
         result_output_builder=None,
+        prepare_callback=None,
     ):
         job, claim = self._create_claim_and_lock(
             command_target=command_target,
@@ -674,6 +675,7 @@ class ApplicationJobService:
             callback,
             result_summary_builder,
             result_output_builder,
+            prepare_callback,
         )
         if timeout_seconds is None or timeout_seconds <= 0:
             return future.result()
@@ -745,6 +747,7 @@ class ApplicationJobService:
         callback,
         result_summary_builder=None,
         result_output_builder=None,
+        prepare_callback=None,
     ) -> Any:
         started = time.perf_counter()
         heartbeat_stop, _heartbeat_lost, heartbeat_thread = self._start_heartbeat(claim, operation)
@@ -761,6 +764,14 @@ class ApplicationJobService:
         result: Any = None
         callback_error: Exception | None = None
         try:
+            if prepare_callback is not None:
+                # A provider child takes its own profile barrier. Never wait
+                # for it while holding that same transaction lock.
+                with self._execution(claim):
+                    target = current_target()
+                    if target is None:
+                        raise ValueError("A profile command is required")
+                prepare_callback(target, claim)
             with self._execution(claim):
                 result = callback()
             status = JOB_STATUS_FAILED if result is False or getattr(result, "success", True) is False else JOB_STATUS_SUCCEEDED

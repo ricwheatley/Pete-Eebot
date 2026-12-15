@@ -6,6 +6,21 @@ import sys
 from uuid import UUID
 
 
+def needs_review(result):
+    return bool(
+        set(result.omissions)
+        - {
+            "data_only_unverified",
+            "cache_unverified",
+            "hidden_logs_possible",
+            "coverage_unverified",
+            "completion_unverified",
+            "units_unverified",
+            "revision_uncertain",
+        }
+    )
+
+
 def main():
     import resource
 
@@ -38,15 +53,7 @@ def main():
     if result.coverage == "unavailable":
         sys.exit("Daily read unavailable. Inspect the ledger privately.")
     print("Daily observation retained", result.revision, result.coverage)
-    if set(result.omissions) - {
-        "data_only_unverified",
-        "cache_unverified",
-        "hidden_logs_possible",
-        "coverage_unverified",
-        "completion_unverified",
-        "units_unverified",
-        "revision_uncertain",
-    }:
+    if needs_review(result):
         sys.exit(
             "Observation needs private review. Check for missing or disputed work."
         )

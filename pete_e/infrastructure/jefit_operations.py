@@ -230,7 +230,7 @@ class JefitOperations(JefitReadiness):
                 ).fetchone()
             )
 
-    def daily(self, profile_id, grant_id, *, routine=False, backfill=False):
+    def daily(self, profile_id, grant_id, *, routine=False, backfill=False, manual=None):
         """Stable identities for daily sessions, routines and each historical slice."""
         require(current_target() is None and isinstance(grant_id, UUID))
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -250,6 +250,8 @@ class JefitOperations(JefitReadiness):
             today = date_in_zone(zone)
             fence = load_switch(cur, profile_id)
             start, end = daily_window(grant, today, fence)
+            if manual is not None:
+                require(grant["ongoing"] and isinstance(manual, UUID) and not backfill)
             if backfill:
                 require(not routine)
                 if not grant["ongoing"] or start <= fence.first_day:
@@ -291,13 +293,15 @@ class JefitOperations(JefitReadiness):
         principal = AuthenticatedPrincipal.for_machine(
             "jefit-daily", auth_scheme="system", scopes=(GLOBAL_COMMAND_SCOPE,)
         )
+        suffix = today.isoformat() if manual is None else f"manual:{manual}:{today}"
         if routine:
             target = self.commands.prepare(
                 principal=principal,
                 profile_id=profile_id,
                 expected_zone=zone,
-                target_id=uuid5(grant_id, "routine:" + today.isoformat()),
+                target_id=uuid5(grant_id, "routine:" + suffix),
                 operation="jefit_capture",
+                parent_sync_id=manual,
                 parameters=dict(
                     start=start.isoformat(),
                     end=end.isoformat(),
@@ -313,7 +317,8 @@ class JefitOperations(JefitReadiness):
             connection_id=grant["connection_id"],
             zone=zone,
             grant_id=grant_id,
-            request_id=key if backfill else uuid5(grant_id, today.isoformat()),
+            request_id=key if backfill else uuid5(grant_id, suffix),
+            manual=manual,
             start=start,
             end=end,
             per_minute=grant["per_minute"],

@@ -208,6 +208,7 @@ class CommandTargetRepository:
         profile_slug=None,
         now=None,
         expected_zone=None,
+        parent_sync_id=None,
     ):
         if profile_id is not None and (
             isinstance(profile_id, bool)
@@ -216,6 +217,10 @@ class CommandTargetRepository:
         ):
             raise ValueError("A positive persisted profile ID is required")
         actor = self.actor(principal)
+        if parent_sync_id is not None:
+            if operation != "jefit_capture" or actor.get("machine_client_id") != "jefit-daily":
+                raise ValueError("Invalid manual sync parent")
+            actor["parent_sync_id"] = str(UUID(str(parent_sync_id)))
         if parameters.get("reply_recipient"):
             actor.update(auth_scheme="telegram", principal_kind="telegram_user")
         target_id = UUID(str(target_id)) if target_id else uuid4()
@@ -232,6 +237,7 @@ class CommandTargetRepository:
                 if (
                     existing["actor_key"] != principal.actor_id
                     or existing["actor"]["auth_scheme"] != actor["auth_scheme"]
+                    or existing["actor"].get("parent_sync_id") != actor.get("parent_sync_id")
                     or existing["operation"] != operation
                     or existing["parameters"] != parameters
                     or (profile_id is not None and profile_id != existing["profile_id"])

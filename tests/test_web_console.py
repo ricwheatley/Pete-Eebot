@@ -1157,6 +1157,8 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert "Backup and restore" in html
     assert "Cron repair" in html
     assert 'data-endpoint="/console/operations/run-sync"' in html
+    assert 'data-endpoint="/console/operations/run-jefit-sync"' in html
+    assert 'data-confirmation="SYNC JEFIT"' in html
     assert 'data-endpoint="/console/operations/run-withings-sync"' in html
     assert 'data-endpoint="/console/operations/ingest-apple"' in html
     assert 'data-endpoint="/console/operations/replace-wger-week"' not in html

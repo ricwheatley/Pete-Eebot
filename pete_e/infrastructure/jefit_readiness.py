@@ -243,6 +243,21 @@ class JefitReadiness:
                 prefix = f"history:{end}:"
             else:
                 require(expected == (start, end))
+            if "parent_sync_id" in target.actor:
+                manual = UUID(target.actor["parent_sync_id"])
+                require(grant["ongoing"] and prefix in ("", "routine:"))
+                parent = self.commands.get(str(manual))
+                require(
+                    parent.operation in ("sync", "jefit_sync")
+                    and parent.local_date == target.local_date
+                    and parent.profile_id == target.profile_id
+                    and parent.connections.get("jefit") == str(source.id)
+                    and parent.actor.get("workout_phase", "").startswith("jefit:")
+                )
+                if not report:
+                    with conn.cursor(row_factory=dict_row) as cur:
+                        self.commands.authorize_jefit(cur, parent, source)
+                prefix += f"manual:{manual}:"
             require(
                 target.actor.get("machine_client_id") == "jefit-daily"
                 and target.actor.get("auth_scheme") == "system"
@@ -276,6 +291,7 @@ class JefitReadiness:
         zone,
         grant_id,
         request_id,
+        manual=None,
         start,
         end,
         per_minute,
@@ -296,6 +312,7 @@ class JefitReadiness:
             expected_zone=zone,
             target_id=request_id,
             operation="jefit_capture",
+            parent_sync_id=manual,
             parameters=dict(
                 start=start.isoformat(),
                 end=end.isoformat(),

@@ -15,6 +15,7 @@ from pete_e.infrastructure.command_target_repository import CommandTargetReposit
 PROFILE_OPERATIONS = frozenset(
     {
         "sync",
+        "jefit_sync",
         "withings_sync",
         "apple_ingest",
         "plan",

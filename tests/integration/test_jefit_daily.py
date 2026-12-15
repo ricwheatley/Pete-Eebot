@@ -226,7 +226,11 @@ def test_schedule_requires_activation_and_follows_source_clock(daily):
     assert due(hour=4) == []
     assert due(hour=5, month=12) == []
     assert due(hour=1, month=12) == [(s.run.a, s.grant)]
-    for minute, routine, history in [(0, False, False), (5, True, False), (10, False, True)]:
+    for minute, routine, history in [
+        (0, False, False),
+        (5, True, False),
+        (10, False, True),
+    ]:
         # London skips 01:00 in March and repeats it in October.
         assert due(0, minute, routine, 3, history, 29) == []
         assert due(1, minute, routine, 3, history, 29) == [(s.run.a, s.grant)]
@@ -333,3 +337,92 @@ def test_history_covers_multiple_slices_without_rereading_days(daily):
         assert [(end - start).days + 1 for start, end in rows] == [3, 60, 60]
         assert all(a[1] + timedelta(days=1) == b[0] for a, b in zip(rows, rows[1:]))
     assert s.send.call_count == 7
+
+
+def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
+    import json
+    from uuid import UUID, uuid4
+    from pete_e.application.jobs import ApplicationJobService
+    from pete_e.application.jefit_refresh import JefitRefresh
+    from pete_e.cli.jefit_manual import refresh
+    from pete_e.infrastructure.job_repository import PostgresApplicationJobRepository
+
+    s = daily
+    ops.grant(s)
+    s.send.return_value = lab.data()
+    assert s.read().coverage == "empty"
+    first = lab.DAY - timedelta(days=10)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, first)
+    plan = {
+        "data": {
+            "name": "A",
+            "id": "u_1",
+            "days": [
+                {
+                    "id": "u_2",
+                    "user_id": int(s.source.account_id),
+                    "name": "Rest",
+                    "rest_day": True,
+                    "day_exercises": [],
+                }
+            ],
+        }
+    }
+    routine = SimpleNamespace(
+        status_code=200, content=json.dumps(plan).encode(), headers={}
+    )
+    s.send.side_effect = [
+        lab.data(lab.workout()),
+        routine,
+        lab.data(),
+        lab.data(lab.workout()),
+        routine,
+    ]
+
+    def child(args, *, input, **kwargs):
+        assert args[-1] == "pete_e.cli.jefit_manual"
+        outcome = refresh(s.api, *json.loads(input))
+        return SimpleNamespace(stdout=json.dumps(outcome).encode())
+
+    monkeypatch.setattr("pete_e.application.jefit_refresh.subprocess.run", child)
+    jobs = ApplicationJobService(
+        PostgresApplicationJobRepository(s.run.pool), start_recovery=False
+    )
+    try:
+        for operation in ("jefit_sync", "sync"):
+            target = s.api.commands.prepare(
+                principal=s.owner,
+                profile_id=s.run.a,
+                operation=operation,
+                parameters={},
+            )
+            action = JefitRefresh()
+            job = str(uuid4())
+            result = jobs.run_callback(
+                command_target=target,
+                job_id=job,
+                operation=operation,
+                requester=s.owner.user,
+                request_id=job,
+                correlation_id=job,
+                request_summary={},
+                prepare_callback=action.prepare,
+                callback=action.standalone,
+                timeout_seconds=15,
+            )
+            assert result.success, result.source_statuses
+            assert result.source_statuses["JEFIT routine"] == "refreshed"
+            if operation == "jefit_sync":
+                assert result.source_statuses["JEFIT history"] == "one interval read"
+            assert (
+                s.api.daily(s.run.a, s.grant, manual=UUID(target.id)).coverage
+                == "partial"
+            )
+    finally:
+        jobs.close(wait=True)
+    assert s.send.call_count == 6
+    profile = SimpleNamespace(id=s.run.a, timezone=lab.ZONE, is_active=True)
+    reader = profile_workouts.ProfileWorkoutReader(
+        PostgresDal(s.run.pool), profile, first, s.today
+    )
+    assert reader.strength()["observed_sessions"] == 1

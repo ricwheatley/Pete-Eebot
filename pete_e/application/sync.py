@@ -250,6 +250,7 @@ def run_sync_with_retries(
     days: int,
     retries: int = DEFAULT_RETRIES,
     delay: int = DEFAULT_RETRY_DELAY_SECS,
+    *, jefit_refresh=None,
 ) -> SyncResult:
     """Run the full multi-source sync via the Orchestrator with retries."""
 
@@ -271,6 +272,8 @@ def run_sync_with_retries(
             label="Sync",
             summary_name="daily",
         )
+        if jefit_refresh is not None:
+            jefit_refresh.merge(result)
         log_utils.log_checkpoint(
             checkpoint="daily_sync",
             outcome="completed" if result.success else "failed",

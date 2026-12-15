@@ -23,6 +23,7 @@ def command_phase(cur, profile_id, zone, operation, parameters):
         "daily",
         "sync",
         "sunday_review",
+        "jefit_sync",
         "withings_sync",
         "withings-sync",
         "apple_ingest",

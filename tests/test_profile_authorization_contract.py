@@ -1139,7 +1139,7 @@ def test_global_reports_deny_assignment_scoped_operator(contract_context, path):
     "/run_pete_plan_async?weeks=4&start_date=2026-09-07",
     "/api/v1/run_pete_plan_async?weeks=4&start_date=2026-09-07",
     "/sync", "/console/operations/generate-plan", "/console/operations/lets-begin",
-    "/console/operations/run-sync", "/console/operations/run-withings-sync",
+    "/console/operations/run-sync", "/console/operations/run-jefit-sync", "/console/operations/run-withings-sync",
     "/console/operations/ingest-apple",
     "/console/operations/run-sunday-review", "/console/operations/preview-message",
     "/console/operations/resend-message", "/console/operations/morning-report-preview",
@@ -1154,7 +1154,7 @@ def test_unassigned_commands_deny_operator_before_creating_work(contract_context
     monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
     client = contract_context.alice_client
     from pete_e.api_routes.web import COMMAND_CONFIRMATIONS
-    operation = {"generate-plan":"plan", "lets-begin":"lets_begin", "run-sync":"sync", "run-withings-sync":"withings_sync", "ingest-apple":"apple_ingest", "run-sunday-review":"sunday_review", "resend-message":"message_resend", "morning-report-send":"morning_report_send"}.get(path.rsplit("/",1)[-1])
+    operation = {"generate-plan":"plan", "lets-begin":"lets_begin", "run-sync":"sync", "run-jefit-sync":"jefit_sync", "run-withings-sync":"withings_sync", "ingest-apple":"apple_ingest", "run-sunday-review":"sunday_review", "resend-message":"message_resend", "morning-report-send":"morning_report_send"}.get(path.rsplit("/",1)[-1])
     payload = {"confirmation": COMMAND_CONFIRMATIONS.get(operation, ""), "start_date":"2026-09-07", "start_date_confirmation":"2026-09-07", "week_start":"2026-09-07", "message_type":"summary", "profile":"unassigned"}
     response = client.post(path, headers=_csrf_headers(client), json=payload)
     assert response.status_code == 404

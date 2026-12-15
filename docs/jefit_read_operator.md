@@ -1,8 +1,8 @@
 # JEFIT training operations
 
 Use schema revision `20261223_jefit_continuous` or later. The installation has
-three isolated read-only jobs. Health sync, HTTP handlers and message workers
-use local facts only. No scheduled worker should run the retired source,
+three scheduled read-only jobs. The Operations console can also dispatch an
+isolated read. Scheduled health sync and message workers use local facts only. No scheduled worker should run the retired source,
 including its catalogue imports or plan publication. Remove retired provider
 settings from the application environment and any local dotenv file. Leave
 historical tables, backups and source identity records intact.
@@ -108,8 +108,8 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    Alternatively, run `python -m pete_e.cli.jefit_operations activate-daily` as the approving
    owner. Enter the profile, connection, grant and first local JEFIT date.
    This inserts the immutable boundary and decision atomically. Repeating
-   the same decision is safe. No shadow captures are promoted. A day already
-   read in shadow cannot be reused. Start on a new source date.
+   the same decision is safe. No shadow captures are promoted. A scheduled
+   slot used in shadow remains spent. A manual job can make a fresh read.
 3. Deployment installs three entries from `pete_e/resources/pete_crontab.csv`.
    If the host uses `PETEEEBOT_CRON_SOURCE`, include all three entries in that
    override. Verify the installed schedule with `crontab -l`. Remove any
@@ -123,8 +123,17 @@ throttle deadline has passed. See [recovery](durable_operation_recovery.md#j06b-
    intervals. History does not advance daily freshness. Check the Maintenance
    report for the earliest successful read and last history outcome.
    Staged accounts, shadow grants, stopped grants and rollbacks cannot run.
-   Review Status after activation. For an immediate first read outside the
-   scheduled window, run the same two child commands as the service user.
+   Review Status after activation. In **Operations**, choose **Sync JEFIT Now**,
+   enter the profile slug and confirm with `SYNC JEFIT`. **Run Sync** includes
+   the same refresh before the other sources for activated profiles. Both use
+   the approved window through yesterday regardless of the Days field, refresh
+   the current routine and attempt one eligible history interval. Check the job
+   for each outcome. A new request can refresh again today. Reusing the command
+   ID reuses the session and routine receipts. Shared rate limits, backoff and
+   outstanding request checks still apply. A failed JEFIT refresh fails the
+   combined job without retrying JEFIT or preventing other sources from running.
+
+   To run the scheduled slots from the server, use the service user.
    Use the actual profile and grant UUID.
 
 ```bash

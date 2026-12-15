@@ -26,7 +26,7 @@
   {% if g.active and g.boundary %}
     <h3>Active from {{ g.boundary.date() }}</h3>
     {% if g.ongoing %}<p>Continuous reads enabled. Check historical coverage in the Maintenance report.</p>{% else %}<p>The original grant limits still apply until you confirm ongoing reads. Your saved date cannot change.</p>{% endif %}
-    <p><a href="/console/status">Check sync status</a> · <a href="/console/plan">View plan</a></p>
+    <p><a href="/console/operations">Open Operations</a> · <a href="/console/status">Check sync status</a> · <a href="/console/plan">View plan</a></p>
   {% endif %}
   {% if not g.ongoing %}
   {% if g.blocked or g.earliest > g.latest or (g.boundary and not g.active) or (g.active and not g.boundary) %}
@@ -42,7 +42,7 @@
     <p>Choose your earliest saved JEFIT workout date{% if g.retained %}, after {{ g.retained }}{% endif %}. The current window starts {{ g.window }}. From 01:10 through 23:10, an hourly read fills up to {{ g.history_days }} older days at a time until it reaches your chosen date.</p>
     {% endif %}
     <p>By confirming you authorize ongoing daily reads without a total request cap or fixed end date while your permission remains valid.</p>
-    {% if g.local_date == g.today %}<p>Today’s session read was already used. The next eligible session read is tomorrow.</p>{% endif %}
+    {% if g.local_date == g.today %}<p>The scheduled read was already used today. After activation, use Sync JEFIT Now in Operations to refresh again.</p>{% endif %}
     <form class="command-form" data-command-form data-endpoint="/console/maintenance/jefit/activate"
           data-requires-confirmation="true" data-confirmation="ENABLE JEFIT" data-refresh-on-success="true">
       <input type="hidden" name="grant" value="{{ g.grant_id }}">
