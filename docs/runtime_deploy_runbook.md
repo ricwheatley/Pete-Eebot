@@ -260,8 +260,8 @@ Current deploy chain in repo:
    - applies pending migrations with the migrator role
    - verifies head and essential schema through the runtime role
    - refreshes cron via `pete_e.infrastructure.cron_manager`
-   - notifies Telegram
-    - restarts `peteeebot.service`
+   - restarts `peteeebot.service` and probes local readiness
+   - sends the commit, backup outcome and readiness result to Telegram
 7. The independent worker survives the restart, records success/failure, and
    deletes its fenced operation lock atomically with the terminal transition.
 
@@ -710,3 +710,24 @@ Response:
 - If failures are timeouts, check whether the operation eventually completed in logs before retrying.
 - If repeated failures are from plan or message resend commands, do not retry more than once from the console; escalate to shell access so process output and environment can be inspected.
 
+
+## Remote maintenance from a phone
+
+Sign in as an owner and open [Maintenance](/console/maintenance). Choose **Run report**
+for backup storage, JEFIT activation or Apple Health coverage. Reopen a result
+from Maintenance or Jobs if the connection drops. Apple coverage counts the last
+50 complete local days. The JEFIT report checks stored activation evidence and
+does not contact the provider, issue a grant or change the history boundary.
+
+Ship new reports through the normal tested main deployment. Register each fixed
+callable in `PACKAGES` in `pete_e/infrastructure/maintenance.py`. Use the read-only
+query helper and return bounded, credential-free summaries. The owner POST
+`/console/maintenance/run` accepts only an installed package key with session
+and CSRF checks. There is no code upload or shell command input.
+
+If backup fails, the tracked deploy script sends a short SHA, exit code,
+error category and storage information through the existing Telegram sender.
+Migration and restart stop there. The updated page requires a successful
+installation and restart. Raw backup output stays in the local deployment log.
+An unconfirmed readiness result means the local probe did not verify the API.
+Even a successful probe does not verify external access or provider sync.

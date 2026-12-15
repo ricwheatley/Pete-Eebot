@@ -1,0 +1,34 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block content %}
+<section class="page-header" aria-labelledby="page-title">
+  <p class="eyebrow">{{ page.eyebrow }}</p>
+  <h1 id="page-title">{{ page.title }}</h1>
+  <p class="page-summary">{{ page.summary }}</p>
+</section>
+<section class="command-grid" aria-label="Installed reports">
+  {% for key, package in packages.items() %}
+  <article class="panel command-panel">
+    <h2>{{ package.title }}</h2>
+    <p>{{ package.description }}</p>
+    <form class="command-form" data-command-form data-endpoint="/console/maintenance/run">
+      <input type="hidden" name="package" value="{{ key }}">
+      <button type="submit" class="primary-button" data-command-submit aria-label="Run {{ package.title }}">Run report</button>
+      <p class="command-result" role="status" hidden data-command-result></p>
+    </form>
+  </article>
+  {% endfor %}
+</section>
+<section class="panel action-section">
+  <div class="panel-heading"><h2>Recent reports</h2><a href="/console/maintenance">Refresh</a></div>
+  {% for job in reports %}
+  <details class="routine-exercise">
+    <summary>{{ job.request_summary.title }} · {{ job.created_at | display_datetime("Pending") }} · {{ job.status }}</summary>
+    {% if job.stdout_summary %}<pre class="log-output">{{ job.stdout_summary }}</pre>{% endif %}
+    <a href="/console/jobs/{{ job.id }}">View job</a>
+  </details>
+  {% else %}
+  {{ ui.empty_state("No reports in the last 100 jobs.") }}
+  {% endfor %}
+</section>
+{% endblock %}

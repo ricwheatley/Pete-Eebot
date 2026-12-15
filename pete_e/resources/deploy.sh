@@ -62,12 +62,20 @@ restart_service() {
     fi
 }
 
+DEPLOY_STAGE="checkout"
+REPORT_TOOL="${APP_ROOT}/pete_e/infrastructure/backup_report.py"
+
+# Use only the reviewed classifier's output, never raw command or log text.
+deployment_report() {
+    "${PYTHON_BIN}" -I "${REPORT_TOOL}" 2>/dev/null || printf 'Storage report unavailable'
+}
+
 on_error() {
     local exit_code=$?
     local line_no=${BASH_LINENO[0]:-unknown}
 
     log "ERROR: Deploy failed at line ${line_no} with exit code ${exit_code}."
-    notify_telegram "Deploy failed on $(hostname): line ${line_no}, exit ${exit_code}."
+    notify_telegram "Deploy failed on $(hostname) · ${GITHUB_COMMIT_SHA:0:8} · ${DEPLOY_STAGE} · line ${line_no}, exit ${exit_code}."
     exit "${exit_code}"
 }
 
@@ -136,6 +144,7 @@ log "Activating virtual environment..."
 # shellcheck source=/dev/null
 source "${VENV_ROOT}/bin/activate"
 
+DEPLOY_STAGE="package install"
 log "Installing the frozen runtime graph and non-editable application from ${APP_ROOT}..."
 "${UV_BIN}" lock --project "${APP_ROOT}" --check
 UV_PROJECT_ENVIRONMENT="${VENV_ROOT}" "${UV_BIN}" sync \
@@ -148,6 +157,7 @@ UV_PROJECT_ENVIRONMENT="${VENV_ROOT}" "${UV_BIN}" sync \
 log "Checking installed dependency consistency..."
 "${UV_BIN}" pip check --python "${PYTHON_BIN}"
 
+DEPLOY_STAGE="schema preflight"
 log "Running read-only schema upgrade preflight..."
 "${PYTHON_BIN}" -m pete_e.cli.schema preflight
 
@@ -155,26 +165,54 @@ if [[ "${SCHEMA_BACKUP_BEFORE_UPGRADE:-1}" == "1" ]]; then
     BACKUP_SCRIPT="${APP_ROOT}/scripts/backup_db.sh"
     [[ -x "${BACKUP_SCRIPT}" ]] || fail "Database backup script is unavailable or not executable."
     log "Backing up PostgreSQL before schema upgrade..."
-    PROJECT_ROOT="${PROJECT_ROOT}" APP_ROOT="${APP_ROOT}" ENV_FILE="${ENV_FILE}" \
-        "${BACKUP_SCRIPT}"
+    # pipefail preserves a failing backup. Stream its original output to
+    # the local deploy log while collecting only a fixed error category.
+    if BACKUP_RESULT="$(
+        PROJECT_ROOT="${PROJECT_ROOT}" APP_ROOT="${APP_ROOT}" ENV_FILE="${ENV_FILE}" \
+            "${BACKUP_SCRIPT}" 2>&1 | "${PYTHON_BIN}" -I "${REPORT_TOOL}" --backup
+    )"; then
+        BACKUP_STATE="Backup completed"
+    else
+        rc=$?
+        log "ERROR: Deploy failed during backup (exit ${rc})."
+        notify_telegram "Deploy failed on $(hostname) · ${GITHUB_COMMIT_SHA:0:8} · backup · exit ${rc}
+${BACKUP_RESULT:-Backup diagnostics unavailable}
+No migration or restart attempted.
+$(deployment_report)"
+        exit "${rc}"
+    fi
 else
+    BACKUP_STATE="Backup disabled by host configuration"
     log "WARNING: Pre-migration backup explicitly disabled with SCHEMA_BACKUP_BEFORE_UPGRADE=0."
 fi
 
+DEPLOY_STAGE="schema upgrade"
 log "Applying authoritative database migrations..."
 "${PYTHON_BIN}" -m pete_e.cli.schema upgrade
 
+DEPLOY_STAGE="schema verification"
 log "Verifying the application role can read the required schema revision..."
 "${PYTHON_BIN}" -m pete_e.cli.schema verify
 
+DEPLOY_STAGE="cron installation"
 log "Writing and activating cron jobs..."
 "${PYTHON_BIN}" -m pete_e.infrastructure.cron_manager --write --activate --summary
 
-log "Sending Telegram notification before service restart..."
-notify_telegram "Deploy installed on $(hostname): ${COMMIT_INFO}. Restarting ${SERVICE_NAME} now."
-
+DEPLOY_STAGE="service restart"
 log "Restarting ${SERVICE_NAME}..."
 restart_service
+
+DEPLOY_STAGE="readiness"
+if "${PYTHON_BIN}" -I "${REPORT_TOOL}" --ready; then
+    READINESS="Restart complete · local readiness passed"
+else
+    READINESS="Restart returned · local readiness unconfirmed"
+fi
+notify_telegram "Deploy installed on $(hostname) · ${GITHUB_COMMIT_SHA:0:8}
+${COMMIT_INFO}
+${BACKUP_STATE} · schema verified · cron installed
+${READINESS}
+$(deployment_report)"
 
 DEPLOY_END_AT="$(date -Is)"
 log "Deploy completed successfully at ${DEPLOY_END_AT} (pid=${DEPLOY_PID}, delivery=${WEBHOOK_DELIVERY_ID:-unknown}, sha=${GITHUB_COMMIT_SHA:-unknown})"

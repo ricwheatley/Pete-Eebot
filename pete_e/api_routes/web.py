@@ -123,6 +123,7 @@ NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("jobs", "Jobs", "/console/jobs", ROLE_OPERATOR),
     NavItem("history", "History", "/console/history", ROLE_OWNER),
     NavItem("operations", "Operations", "/console/operations", ROLE_OPERATOR),
+    NavItem("maintenance", "Maintenance", "/console/maintenance", ROLE_OWNER),
     NavItem("security", "Security", "/console/security", ROLE_OPERATOR),
     NavItem("admin", "Admin", "/console/admin", ROLE_OWNER),
 )
@@ -214,6 +215,11 @@ PAGE_CONTENT: dict[str, dict[str, object]] = {
         "panels": [
             {"title": "Recent Commands", "body": "No command history has been recorded."},
         ],
+    },
+    "maintenance": {
+        "title": "Maintenance",
+        "eyebrow": "Owner tools",
+        "summary": "Run a read-only check. You can leave this page and reopen the report in Jobs.",
     },
     "operations": {
         "title": "Operations",
@@ -1106,6 +1112,71 @@ def console_command_history_api(request: Request):
     )
 
 
+@router.get("/console/maintenance")
+def console_maintenance(request: Request):
+    from pete_e.infrastructure.maintenance import PACKAGES
+
+    def context(_user):
+        jobs = dependencies.get_job_service().list_recent_jobs(limit=100)
+        return {
+            "packages": PACKAGES,
+            "reports": [job for job in jobs if job.operation == "maintenance"][:10],
+        }
+
+    return _render_console(
+        request,
+        "maintenance",
+        min_role=ROLE_OWNER,
+        template_name="console/maintenance.html",
+        context_loader=context,
+    )
+
+
+@router.post("/console/maintenance/run")
+def console_run_maintenance(request: Request, payload: dict[str, Any] | None = None):
+    from pete_e.infrastructure.maintenance import PACKAGES, execute
+
+    command = "maintenance"
+    user = _require_operator_command_user(request, command)
+    if not user.is_owner:
+        raise HTTPException(status_code=403, detail="Owner access required")
+    key = (payload or {}).get("package")
+    if not isinstance(key, str) or key not in PACKAGES or set(payload or {}) != {"package"}:
+        raise HTTPException(status_code=400, detail="Choose an installed report.")
+    package = PACKAGES[key]
+    summary = {"package": key, "title": package.title}
+    job_id = dependencies.prepare_job_context(request, command)
+    correlation_id = get_or_create_correlation_id(request)
+    _audit_command_start(request, command, summary)
+    try:
+        dependencies.enforce_command_rate_limit(request, command)
+        dependencies.get_job_service().enqueue_callback(
+            job_id=job_id,
+            operation=command,
+            requester=user,
+            request_id=correlation_id,
+            correlation_id=correlation_id,
+            request_summary=summary,
+            auth_scheme=getattr(request.state, "auth_scheme", None),
+            callback=lambda: execute(package),
+            result_summary_builder=lambda _: package.title,
+            result_output_builder=str,
+            timeout_seconds=30,
+        )
+    except Exception as exc:
+        _audit_command_failure(request, command, exc)
+        raise
+    response = {
+        "status": "queued",
+        "command": command,
+        "job_id": job_id,
+        "status_url": f"/console/jobs/{job_id}",
+        "status_api_url": f"/console/jobs/{job_id}/status",
+    }
+    _audit_command_success(request, command, {**response, **summary})
+    return response
+
+
 @router.get("/console/operations")
 def console_operations(request: Request):
     return _render_console(
@@ -1812,6 +1883,8 @@ def _auth_user_payload(user: AuthUser) -> dict[str, Any]:
 
 def _authorized_job(job_id, user):
     job = _require_job(job_id)
+    if job.operation == "maintenance" and not user.is_owner:
+        raise HTTPException(status_code=404, detail="Job not found")
     principal = AuthenticatedPrincipal.for_user(user)
     if getattr(job, "command_target_id", None):
         from pete_e.infrastructure.command_target_repository import CommandTargetRepository

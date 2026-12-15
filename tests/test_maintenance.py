@@ -1,0 +1,209 @@
+"""Owner-only reports and the deploy hook, with no outbound requests."""
+
+import shutil
+import subprocess
+import sys
+
+import pytest
+from fastapi import HTTPException
+
+from pete_e.api_routes import dependencies, web
+from pete_e.domain.auth import ROLE_OWNER, ROLE_OPERATOR
+from pete_e.infrastructure import backup_report, maintenance
+from tests.test_web_console import (
+    _JobService,
+    _Request,
+    _UserService,
+    _body,
+    _install_console_services,
+    _user,
+)
+
+pytestmark = pytest.mark.contract
+
+
+def session(monkeypatch, role=ROLE_OWNER):
+    service = _UserService(_user(role))
+    _install_console_services(monkeypatch, service)
+    jobs = _JobService()
+    monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
+    monkeypatch.setattr(
+        dependencies, "audit_command_event", lambda *args, **kwargs: None
+    )
+    csrf = dependencies.generate_csrf_token(service.token)
+    request = _Request(
+        path="/console/maintenance/run",
+        method="POST",
+        headers={dependencies.CSRF_HEADER_NAME: csrf},
+        cookies={
+            dependencies.session_cookie_name(): service.token,
+            dependencies.csrf_cookie_name(): csrf,
+        },
+    )
+    return jobs, request
+
+
+def test_reports_are_installed_and_queued(monkeypatch):
+    jobs, request = session(monkeypatch)
+    page = _body(web.console_maintenance(request))
+    for key, task in maintenance.PACKAGES.items():
+        assert task.title in page
+        response = web.console_run_maintenance(request, {"package": key})
+        assert response["status"] == "queued"
+        assert jobs.enqueued[-1]["request_summary"]["package"] == key
+    assert jobs.enqueued[0]["callback"]().startswith("System free")
+    request.headers.clear()
+    with pytest.raises(HTTPException) as error:
+        web.console_run_maintenance(request, {"package": "backup"})
+    assert error.value.status_code == 403
+
+
+def test_only_owner_can_run_and_view_reports(monkeypatch):
+    jobs, request = session(monkeypatch, ROLE_OPERATOR)
+    with pytest.raises(HTTPException):
+        web.console_maintenance(request)
+    with pytest.raises(Exception) as error:
+        web.console_run_maintenance(request, {"package": "backup"})
+    assert (
+        getattr(error.value, "status_code", getattr(error.value, "http_status", None))
+        == 403
+    )
+    assert not jobs.enqueued
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"package": "unknown"},
+        {"package": ["backup"]},
+        {"package": "backup", "path": "/tmp/file"},
+        {"package": "apple", "command": "custom"},
+    ],
+)
+def test_report_rejects_unregistered_work(monkeypatch, payload):
+    jobs, request = session(monkeypatch)
+    with pytest.raises(HTTPException) as error:
+        web.console_run_maintenance(request, payload)
+    assert error.value.status_code == 400 and not jobs.enqueued
+
+
+def test_no_raw_diagnostic_errors(monkeypatch, tmp_path):
+    log = tmp_path / "deploy.log"
+    log.write_text(
+        "Backing up PostgreSQL before schema upgrade...\nprivate-value Permission denied\nERROR: Deploy failed at line 158"
+    )
+    monkeypatch.setenv("LOGFILE", str(log))
+    report = backup_report.report()
+    assert "permission denied" in report and "private-value" not in report
+
+    def fail():
+        raise ValueError("private-value")
+
+    with pytest.raises(RuntimeError, match="Report unavailable") as err:
+        maintenance.execute(maintenance.Package("Failure", "", fail))
+    assert "private-value" not in str(err.value)
+
+
+@pytest.mark.parametrize("failure", [True, False])
+def test_deploy_telegram_and_backup_barrier(tmp_path, failure):
+    # Execute the tracked shell script with a local fake host. No git updates,
+    # network, service manager, crontab, database or Telegram calls.
+    app = tmp_path / "current"
+    bin_dir = tmp_path / "venv/bin"
+    for directory in (
+        app / ".git",
+        app / "scripts",
+        app / "pete_e/infrastructure",
+        bin_dir,
+    ):
+        directory.mkdir(parents=True)
+    for name in ("uv.lock", "pyproject.toml", ".env"):
+        (app / name).touch()
+    (bin_dir / "activate").touch()
+    shutil.copy(backup_report.__file__, app / "pete_e/infrastructure/backup_report.py")
+
+    def executable(path, body):
+        path.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+        path.chmod(0o700)
+
+    executable(
+        bin_dir / "git",
+        """case "$1" in
+remote) echo "$PETEEEBOT_DEPLOY_GIT_REMOTE_URL";;
+rev-parse) echo "$GITHUB_COMMIT_SHA";;
+log) echo checked;;
+*) exit 2;;
+esac""",
+    )
+    executable(bin_dir / "uv", 'echo "uv 0.13.4"')
+    executable(bin_dir / "sudo", 'echo restart >> "$TRACE"')
+    executable(
+        bin_dir / "python3",
+        """case "$1" in
+-I) if [[ "${3:-}" == --ready ]]; then exit 0; fi; exec "$REAL_PYTHON" "$@";;
+-m) echo "$*" >> "$TRACE";;
+*) echo "$2" >> "$MESSAGES";;
+esac""",
+    )
+    executable(
+        app / "scripts/backup_db.sh",
+        'echo "private-value No space left on device" >&2; exit 7'
+        if failure
+        else "echo ok",
+    )
+    (app / "scripts/send_telegram_message.py").touch()
+    trace, messages = tmp_path / "trace", tmp_path / "messages"
+    env = dict(
+        PATH=f"{bin_dir}:/usr/bin:/bin",
+        APP_ROOT=str(app),
+        PROJECT_ROOT=str(tmp_path),
+        ENV_FILE=str(app / ".env"),
+        VENV_ROOT=str(tmp_path / "venv"),
+        UV_BIN=str(bin_dir / "uv"),
+        LOGFILE=str(tmp_path / "deploy.log"),
+        LOCKFILE=str(tmp_path / "lock"),
+        SKIP_GIT_UPDATE="1",
+        PETEEEBOT_DEPLOY_GIT_REMOTE_URL="test-repository",
+        GITHUB_EVENT_NAME="push",
+        GITHUB_REF="refs/heads/main",
+        GITHUB_COMMIT_SHA="a" * 40,
+        REAL_PYTHON=sys.executable,
+        TRACE=str(trace),
+        MESSAGES=str(messages),
+        DEPLOY_LOG_ATTACHED="1",
+    )
+    result = subprocess.run(
+        ["bash", "pete_e/resources/deploy.sh"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == (7 if failure else 0), result.stderr
+    message = messages.read_text()
+    assert "private-value" not in message
+    if failure:
+        assert "space exhausted" in message
+        assert "upgrade" not in trace.read_text() and "restart" not in trace.read_text()
+    else:
+        assert "readiness passed" in message
+        assert "upgrade" in trace.read_text() and "restart" in trace.read_text()
+
+
+@pytest.mark.parametrize(
+    "body,expected", [(b'{"ok":true}', True), (b'{"ok":false}', False), (b"bad", False)]
+)
+def test_local_readiness(monkeypatch, body, expected):
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
+    response = client.getresponse.return_value
+    response.status = 200
+    response.read.return_value = body
+    connection = MagicMock(return_value=client)
+    monkeypatch.setattr("http.client.HTTPConnection", connection)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    assert backup_report.ready() is expected
+    connection.assert_called_with("127.0.0.1", 8000, timeout=2)
+    assert client.close.call_count == (1 if expected else 10)
