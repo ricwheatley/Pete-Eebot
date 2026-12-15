@@ -523,7 +523,9 @@ backups/secrets/.env.latest
 backups/secrets/.withings_tokens.json.latest
 ```
 
-Backups are retained without automatic pruning. Monitor local and Dropbox space.
+Local backups are always retained. Monitor local disk space. Owners can preview
+and approve Dropbox rotation in [Maintenance → Dropbox retention](docs/runtime_deploy_runbook.md#dropbox-rotation).
+Automatic Dropbox cleanup is off until approved.
 Each deployment requires a new nonempty local dump with a readable archive
 catalog. A failed Dropbox upload warns via Telegram and Maintenance and allows
 deployment to continue. Standalone backups still return an error on upload failure.
@@ -532,7 +534,7 @@ Optional encrypted Dropbox upload:
 
 ```bash
 BACKUP_CLOUD_UPLOAD=1
-DROPBOX_BACKUP_DIR=/Pete-Eebot Backups
+DROPBOX_BACKUP_DIR="/Pete-Eebot Backups"
 BACKUP_ENCRYPTION_KEY_FILE=/opt/myapp/shared/.backup_key
 ```
 

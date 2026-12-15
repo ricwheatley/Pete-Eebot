@@ -730,8 +730,9 @@ A failed encrypted upload during deployment triggers a Telegram warning before
 migration. The new local backup is retained and deployment proceeds without
 a confirmed off-site copy. Restore Dropbox capacity and confirm a subsequent
 upload completes. Earlier failed uploads are not retried automatically.
-Scheduled backups continue to return a failure on upload errors. No automatic
-backup pruning runs, so monitor disk usage and Dropbox quota.
+Scheduled backups continue to return a failure on upload errors. Monitor local
+disk usage and Dropbox quota. Only reviewed Dropbox backups and subsequent
+verified uploads are eligible for [automatic rotation](#dropbox-rotation).
 
 If local backup or encryption fails, the tracked deploy script sends a short SHA, exit code,
 error category and storage information through the existing Telegram sender.
@@ -780,3 +781,38 @@ Daily summaries and derived scores refresh on the existing sync schedule.
   older than two local days warrants investigation. An empty workout array
   is a successful delivery. A missing delivery can also mean the phone did
   not send an empty workout export. No workout date alone triggers an alert.
+
+### Dropbox rotation
+
+1. Sign in as owner and open Maintenance → Dropbox retention. Check the backup
+   and storage status. The service and backup scripts must share the same
+   private BACKUP_ROOT, Dropbox app, backup directory and encryption key.
+   Grant files.metadata.read and files.content.write, plus files.content.read
+   to verify backups when the local encrypted file is missing. Optional
+   account_info.read enables quota reporting and a daily Telegram warning at
+   85% or more on upload. Keep a separate secure copy of the encryption key.
+2. Select **Preview Dropbox cleanup**. Inspect the exact files, estimated
+   savings and retained sets. The defaults protect the newest complete set,
+   five recent deployment or unclassified legacy sets and the newest available
+   set per UTC calendar day, Monday-based week and month over 7 days, 4 weeks
+   and 3 months including the current periods. These can overlap. Missing
+   periods have no substitutes. Unrelated files, incomplete sets, empty folders
+   and latest are left alone. The preview does not change an active policy.
+3. Only after reviewing, enter **PRUNE AND ENABLE** and approve within 30
+   minutes. Pete rechecks the inventory and verifies the newest retained
+   encrypted set against Dropbox hashes, decrypts it and checks the PostgreSQL
+   catalog. This works even when Dropbox is full. It does not replace a
+   regular restore drill. File deletions require matching revisions. A partial
+   failure may leave incomplete sets. Review again after any failure.
+4. Enter **BACK UP NOW** and run a backup. Check the job, upload status and
+   activity. If Dropbox remains full, inspect unrecognised files and other
+   account usage separately. A failed upload never triggers pruning. Use a
+   complete timestamped set for disaster recovery because an interruption
+   during latest refresh can leave mixed copies.
+5. Approval enables Monday–Saturday backups at 02:30 server time alongside
+   Sunday and deployment backups. Rotation follows successful verified uploads.
+   **PAUSE PRUNING** stops rotation and the extra daily runs. Renew approval
+   to change settings or enrol additional files. Private local state in
+   BACKUP_ROOT/.retention.json tracks reviewed fingerprints and recent activity.
+   Losing that file disables rotation until reviewed again. Local backups and
+   encrypted staging continue to accumulate independently.

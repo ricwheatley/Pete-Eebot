@@ -110,6 +110,7 @@ def last_failure():
 
 def upload_status():
     labels = {
+        b"retention_failed": "verified, WARNING · retention incomplete",
         b"completed": "completed",
         b"failed": "WARNING · upload failed, local backup retained",
         b"pending": "started, completion unconfirmed",
@@ -167,6 +168,8 @@ if __name__ == "__main__":
             "WARNING: Dropbox backup upload failed. Local backup retained."
         ):
             print("WARNING · Dropbox upload failed · " + classify(tail))
+        elif "Verified Dropbox backup, retention incomplete." in tail:
+            print("Dropbox upload verified · WARNING · retention incomplete")
         elif "Dropbox backup upload completed." in tail:
             print("Dropbox upload completed")
         elif "Dropbox backup upload disabled." in tail:

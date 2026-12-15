@@ -1148,6 +1148,74 @@ def console_maintenance(request: Request):
     )
 
 
+@router.get("/console/maintenance/backups")
+def console_backups(request: Request):
+    import time
+    from pete_e.infrastructure import backup_retention as retention, backup_report
+
+    def context(user):
+        state = retention.read_state()
+        pending = state.get("preview")
+        if pending and (pending["owner"] != user.id or pending["expires"] < time.time()):
+            pending = None
+        jobs = dependencies.get_job_service().list_recent_jobs(limit=100)
+        return {
+            "retention": state, "pending": pending, "limits": retention.LIMITS,
+            "confirm": retention.CONFIRM, "storage": backup_report.storage(),
+            "upload": backup_report.upload_status(),
+            "runs": [j for j in jobs if j.operation == "maintenance"
+                     and (j.request_summary or {}).get("package") == "retention"][:5],
+        }
+
+    response = _render_console(
+        request, "maintenance", min_role=ROLE_OWNER,
+        template_name="console/backups.html", context_loader=context,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/console/maintenance/backups/manage")
+def console_backup_manage(request: Request, payload: dict[str, Any] | None = None):
+    from pete_e.infrastructure import backup_retention as retention
+
+    command = "backup_retention"
+    user = _require_owner_command_user(request, command)
+    dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
+    dependencies.enforce_command_rate_limit(request, command)
+    try:
+        action, data = retention.validate(payload or {})
+    except retention.Rejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    job_id = dependencies.prepare_job_context(request, "maintenance")
+    correlation = get_or_create_correlation_id(request)
+    summary = {"package": "retention", "title": f"Dropbox backups · {action}"}
+    _audit_command_start(request, command, summary)
+    try:
+        dependencies.get_job_service().enqueue_callback(
+            job_id=job_id,
+            operation="maintenance",
+            requester=user,
+            request_id=correlation,
+            correlation_id=correlation,
+            request_summary=summary,
+            auth_scheme=getattr(request.state, "auth_scheme", None),
+            callback=lambda: retention.execute(action, user.id, data),
+            result_summary_builder=str,
+            timeout_seconds=1200,
+        )
+    except Exception as exc:
+        _audit_command_failure(request, command, exc)
+        raise
+    response = {
+        "status": "queued", "command": command, "job_id": job_id,
+        "status_url": f"/console/jobs/{job_id}",
+        "status_api_url": f"/console/jobs/{job_id}/status",
+    }
+    _audit_command_success(request, command, {**response, **summary})
+    return response
+
+
 @router.get("/console/maintenance/apple")
 def console_apple_push(request: Request):
     from pete_e.infrastructure.apple_push import FEEDS, overview

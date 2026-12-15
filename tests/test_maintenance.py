@@ -318,3 +318,34 @@ def test_activation_preview_fails_closed(monkeypatch):
     monkeypatch.setattr(jefit_setup, "previews", unavailable)
     page = _body(web.console_jefit_setup(owner))
     assert "ledger is unavailable" in page and "private-value" not in page
+
+
+def test_retention_controls(monkeypatch, tmp_path):
+    from pete_e.infrastructure import backup_retention as r
+    from tests.test_backup_retention import Remote
+
+    monkeypatch.setenv("BACKUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(r, "client", Remote)
+    jobs, request = session(monkeypatch)
+    assert "PRUNE AND ENABLE" not in _body(web.console_backups(request))
+    payload = {"action": "preview", **r.DEFAULT}
+    web.console_backup_manage(request, payload)
+    jobs.enqueued[-1]["callback"]()
+    page = _body(web.console_backups(request))
+    assert "PRUNE AND ENABLE" in page and "postgres_20200101T010000Z.enc" in page
+    for bad in (
+        {**payload, "days": 0},
+        {"action": "approve"},
+        {"action": "backup", "confirmation": "yes"},
+    ):
+        with pytest.raises(HTTPException):
+            web.console_backup_manage(request, bad)
+    request.headers.clear()
+    with pytest.raises(HTTPException):
+        web.console_backup_manage(request, payload)
+    jobs, request = session(monkeypatch, ROLE_OPERATOR)
+    with pytest.raises(HTTPException):
+        web.console_backups(request)
+    with pytest.raises(Exception):
+        web.console_backup_manage(request, payload)
+    assert not jobs.enqueued

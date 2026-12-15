@@ -86,6 +86,12 @@ BACKUP_CLOUD_UPLOAD="${BACKUP_CLOUD_UPLOAD:-0}"
 DROPBOX_BACKUP_DIR="${DROPBOX_BACKUP_DIR:-/Pete-Eebot Backups}"
 DROPBOX_BACKUP_DIR="${DROPBOX_BACKUP_DIR%/}"
 
+export BACKUP_ROOT CLOUD_STAGING_DIR DROPBOX_BACKUP_DIR APP_ROOT
+export PETE_BACKUP_KIND=scheduled
+if [[ "${1:-}" == "--deploy" ]]; then
+    export PETE_BACKUP_KIND=deployment
+fi
+
 mkdir -p "${DB_BACKUP_DIR}" "${SECRETS_BACKUP_DIR}" "${LOG_DIR}"
 chmod 700 "${BACKUP_ROOT}" "${DB_BACKUP_DIR}" "${SECRETS_BACKUP_DIR}"
 touch "${LOG_FILE}"
@@ -104,6 +110,15 @@ on_error() {
 }
 
 trap 'on_error $? $LINENO' ERR
+
+notify_failure() {
+    local rc=$?
+    if [[ "${rc}" -ne 0 && "${PETE_BACKUP_KIND}" != deployment && -x "${PYTHON_BIN}" ]]; then
+        "${PYTHON_BIN}" "${APP_ROOT}/scripts/send_telegram_message.py" \
+            "Pete backup failed. Check Maintenance → Backup and storage." >/dev/null 2>&1 || true
+    fi
+}
+trap notify_failure EXIT
 
 log "Starting backup routine using BACKUP_ROOT=${BACKUP_ROOT}."
 
@@ -129,6 +144,13 @@ fi
 # Serialize weekly and deployment backups, including updates to latest links.
 exec 8>"${BACKUP_ROOT}/.backup.lock"
 flock -n 8 || { log "ERROR: Another backup is running."; exit 1; }
+# Keep the existing weekly backup even before the owner enables daily rotation.
+if [[ "${1:-}" == "--daily" ]]; then
+    "${PYTHON_BIN}" -c 'from pete_e.infrastructure.backup_retention import read_state; print(int(read_state()["enabled"]))' | grep -qx 1 || {
+        if [[ "${PIPESTATUS[0]}" != 0 ]]; then exit 1; fi
+        exit 0
+    }
+fi
 TIMESTAMP="$(date -u +"%Y%m%dT%H%M%SZ")"
 DB_BACKUP_FILE="${DB_BACKUP_DIR}/pete_eebot_${TIMESTAMP}.dump"
 if [[ -e "${DB_BACKUP_FILE}" || -L "${DB_BACKUP_FILE}" ]]; then
@@ -258,6 +280,12 @@ if [[ "${BACKUP_CLOUD_UPLOAD}" == "1" ]]; then
         log "Dropbox backup upload completed."
     else
         rc=$?
+        if [[ "${rc}" == 23 ]]; then
+            record_upload retention_failed
+            log "WARNING: Verified Dropbox backup, retention incomplete."
+            if [[ "${1:-}" != "--deploy" ]]; then exit 23; fi
+            exit 0
+        fi
         record_upload failed
         log "WARNING: Dropbox backup upload failed. Local backup retained."
         # Only the uploader can degrade a deploy. Standalone backups still signal failure.

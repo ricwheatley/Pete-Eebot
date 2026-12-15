@@ -1,0 +1,85 @@
+{% extends "console/base.html" %}
+{% macro control(action, label) %}
+<form class="command-form" data-command-form data-endpoint="/console/maintenance/backups/manage"
+      data-refresh-on-success="true" data-requires-confirmation="true" data-confirmation="{{ confirm[action] }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if action == "approve" %}<input type="hidden" name="token" value="{{ pending.token }}">{% endif %}
+  <label>Type {{ confirm[action] }} to confirm
+    <input name="confirmation" autocomplete="off" required data-confirmation-input>
+  </label>
+  <button type="submit" class="primary-button" disabled data-command-submit>{{ label }}</button>
+  <p class="command-result" role="status" data-command-result hidden></p>
+</form>
+{% endmacro %}
+{% macro usage(q) %}
+{% if q %}<p>Dropbox account · {{ q.used|filesizeformat(true) }} of {{ q.total|filesizeformat(true) }} used ({{ (100*q.used/q.total)|round(1) }}%)</p>
+{% else %}<p>Dropbox account quota unavailable.</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<section class="page-header">
+  <a href="/console/maintenance">Maintenance</a>
+  <h1>Dropbox retention</h1>
+  <p>{{ storage }}</p><p>{{ upload }}</p>
+  <p><strong>Automatic pruning {{ "enabled" if retention.enabled else "off" }}</strong> · Local backups are always retained.</p>
+  {% if retention.verified %}<p>Last verified upload · {{ retention.verified }}</p>{% endif %}
+  {% if retention.usage and not pending %}{{ usage(retention.usage) }}{% endif %}
+  {% if runs %}<p role="status"><a href="/console/jobs/{{ runs[0].id }}">{{ runs[0].request_summary.title }}</a> · {{ runs[0].status }}<br>{{ runs[0].result_summary or "" }}</p>{% endif %}
+</section>
+{% if pending %}
+{% set plan = pending.plan %}
+<section class="panel">
+  <h2>Review proposed cleanup</h2>
+  {{ usage(plan.quota) }}
+  <p>{{ plan.size|filesizeformat(true) }} in the backup folder · {{ plan.sets|length }} complete sets · {{ plan.ignored }} unrecognised or incomplete entries protected.</p>
+  <p>Keep {{ plan.policy.deployments }} recent deployment or legacy backups and one per calendar period for {{ plan.policy.days }} days, {{ plan.policy.weeks }} weeks and {{ plan.policy.months }} months. Periods use UTC and may overlap.</p>
+  <p><strong>Remove {{ plan.remove|length }} sets · {{ plan.reclaim|filesizeformat(true) }} reclaimable</strong></p>
+  {% for stamp in plan.remove %}
+  <details class="retention-set">
+    <summary>{{ stamp }} · {{ plan.sets[stamp]|sum(attribute="size")|filesizeformat(true) }}</summary>
+    {% for file in plan.sets[stamp] %}<p class="retention-file">{{ stamp }}/{{ file.name }} · {{ file.size|filesizeformat(true) }}</p>{% endfor %}
+  </details>
+  {% endfor %}
+  <details class="retention-set"><summary>Keep {{ plan.keep|length }} sets plus latest</summary>
+    {% for stamp, reason in plan.keep.items() %}<p>{{ stamp }} · {{ reason }}</p>{% endfor %}
+  </details>
+  {% if plan.keep %}
+  <p>Approval deletes the listed files from Dropbox after verifying a retained set. It also enables daily backups and future automatic rotation of these reviewed sets and new verified uploads. The latest copy and unrelated files are excluded.</p>
+  <p>Review expires after 30 minutes. A new preview replaces this one.</p>
+  {{ control("approve","Approve cleanup and enable rotation") }}
+  {% else %}<p>No complete backup available to protect. Cleanup is blocked.</p>{% endif %}
+</section>
+{% endif %}
+<section class="command-grid action-section">
+  <article class="panel command-panel">
+    <h2>Preview retention</h2>
+    <p>Previewing does not delete files or change the active settings. The newest complete backup is always kept.</p>
+    <form class="command-form" data-command-form data-endpoint="/console/maintenance/backups/manage" data-refresh-on-success="true">
+      <input type="hidden" name="action" value="preview">
+      <div class="field-grid">
+      {% for key, maximum in limits.items() %}
+      <label>{{ key|capitalize }}<input type="number" name="{{ key }}" min="1" max="{{ maximum }}" value="{{ retention.policy[key] }}" required></label>
+      {% endfor %}
+      </div>
+      <button type="submit" class="primary-button" data-command-submit>Preview Dropbox cleanup</button>
+      <p class="command-result" role="status" data-command-result hidden></p>
+    </form>
+  </article>
+  <article class="panel command-panel">
+    <h2>Back up now</h2>
+    <p>After clearing space, run a fresh backup to verify the upload. An enabled policy applies to successful uploads.</p>
+    {{ control("backup","Run backup") }}
+  </article>
+  {% if retention.enabled %}
+  <article class="panel command-panel">
+    <h2>Pause rotation</h2>
+    <p>Keep weekly and deployment backups. Stop automatic deletion and extra daily runs.</p>
+    {{ control("pause","Pause pruning") }}
+  </article>
+  {% endif %}
+</section>
+<section class="panel action-section">
+  <h2>Retention activity</h2>
+  {% for item in retention.events %}<p>{{ item }}</p>{% else %}<p>No rotation recorded.</p>{% endfor %}
+  {% for job in runs %}<p><a href="/console/jobs/{{ job.id }}">{{ job.request_summary.title }} · {{ job.created_at|display_datetime }}</a> · {{ job.status }}</p>{% endfor %}
+</section>
+{% endblock %}

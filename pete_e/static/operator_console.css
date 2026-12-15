@@ -873,3 +873,8 @@ h2 {
 .routine-exercise p, .routine-exercise ol { font-size: .9rem; }
 .routine-exercise ol { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
 .routine-exercise li { padding: .18rem 0; }
+
+.retention-file { overflow-wrap: anywhere; }
+.retention-set { border-top: 1px solid var(--border); }
+.retention-set summary { cursor: pointer; font-size: .9rem; padding: .8rem 0; }
+.retention-set p { font-size: .9rem; }

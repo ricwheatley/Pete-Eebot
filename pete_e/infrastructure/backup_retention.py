@@ -1,0 +1,509 @@
+"""Owner-approved rotation of Pete's timestamped Dropbox files only."""
+
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+from dropbox import Dropbox
+from dropbox.files import FileMetadata, FolderMetadata
+
+from pete_e.infrastructure.backup_report import backup_root
+
+DEFAULT = {"deployments": 5, "days": 7, "weeks": 4, "months": 3}
+LIMITS = {"deployments": 50, "days": 90, "weeks": 52, "months": 24}
+STAMP = "%Y%m%dT%H%M%SZ"
+NAME = re.compile(r"(postgres|env|withings_tokens|secret)_([0-9]{8}T[0-9]{6}Z)\.enc")
+CONFIRM = {
+    "approve": "PRUNE AND ENABLE",
+    "pause": "PAUSE PRUNING",
+    "backup": "BACK UP NOW",
+}
+
+
+class Rejected(Exception):
+    """Only fixed, non-sensitive messages may be passed to the console."""
+
+
+def client():
+    return Dropbox(
+        app_key=os.environ["DROPBOX_APP_KEY"],
+        app_secret=os.environ["DROPBOX_APP_SECRET"],
+        oauth2_refresh_token=os.environ["DROPBOX_REFRESH_TOKEN"],
+        timeout=float(os.getenv("DROPBOX_BACKUP_TIMEOUT", "60")),
+        max_retries_on_rate_limit=1,
+    )
+
+
+def folder():
+    root = os.getenv("DROPBOX_BACKUP_DIR", "/Pete-Eebot Backups").rstrip("/")
+    if not root.startswith("/") or any(
+        p in ("", ".", "..") for p in root.split("/")[1:]
+    ):
+        raise Rejected("Invalid Dropbox backup directory.")
+    return root
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def read_state():
+    try:
+        return json.loads((backup_root() / ".retention.json").read_text())
+    except FileNotFoundError:
+        return {"policy": DEFAULT.copy(), "enabled": False, "managed": {}, "events": []}
+
+
+def save(state):
+    with tempfile.NamedTemporaryFile(mode="w", dir=backup_root(), delete=False) as out:
+        json.dump(state, out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, backup_root() / ".retention.json")
+
+
+@contextmanager
+def locked():
+    with (backup_root() / ".backup.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Rejected(
+                "A backup or review is already running. Try again shortly."
+            ) from None
+        yield
+
+
+def content_hash(path):
+    """Dropbox hashes the sequence of SHA-256 digests of 4 MiB blocks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(4 * 1024 * 1024):
+            digest.update(hashlib.sha256(block).digest())
+    return digest.hexdigest()
+
+
+def fingerprint(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def private(entry):
+    return not any(
+        getattr(entry, key, None)
+        for key in (
+            "sharing_info",
+            "shared_folder_id",
+            "parent_shared_folder_id",
+            "symlink_info",
+            "has_explicit_shared_members",
+        )
+    )
+
+
+def inventory(dbx):
+    root = folder()
+    base = dbx.files_get_metadata(root)
+    if not isinstance(base, FolderMetadata) or not private(base):
+        raise Rejected("A private Dropbox backup folder is required.")
+    groups = defaultdict(list)
+    ignored = set()
+    size = 0
+    count = 0
+    page = dbx.files_list_folder(root, recursive=True, include_mounted_folders=False)
+    while True:
+        for entry in page.entries:
+            count += 1
+            if count > 30000:
+                raise Rejected("Too many entries for safe rotation. No files removed.")
+            path = entry.path_display
+            if not path or not path.lower().startswith(root.lower() + "/"):
+                raise Rejected("Unexpected Dropbox folder. No files removed.")
+            parts = path[len(root) + 1 :].split("/")
+            stamp = parts[0]
+            if isinstance(entry, FileMetadata):
+                size += entry.size
+            if stamp.lower() == "latest":
+                continue
+            if isinstance(entry, FolderMetadata) and len(parts) == 1 and private(entry):
+                continue
+            match = NAME.fullmatch(parts[-1])
+            if (
+                len(parts) != 2
+                or not match
+                or match[2] != stamp
+                or not isinstance(entry, FileMetadata)
+                or not private(entry)
+                or not entry.rev
+                or not entry.content_hash
+                or not entry.size
+            ):
+                ignored.add(stamp)
+                continue
+            try:
+                instant = datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc)
+            except ValueError:
+                ignored.add(stamp)
+                continue
+            if instant > now():
+                ignored.add(stamp)
+                continue
+            groups[stamp].append(
+                dict(
+                    name=parts[-1],
+                    rev=entry.rev,
+                    size=entry.size,
+                    hash=entry.content_hash,
+                    id=entry.id,
+                )
+            )
+        if not page.has_more:
+            break
+        page = dbx.files_list_folder_continue(page.cursor)
+    sets = {}
+    for stamp, files in groups.items():
+        kinds = {NAME.fullmatch(f["name"])[1] for f in files}
+        if (
+            stamp in ignored
+            or not {"postgres", "env"} <= kinds
+            or len(kinds) != len(files)
+        ):
+            ignored.add(stamp)
+            continue
+        sets[stamp] = sorted(files, key=lambda f: f["name"])
+    return base.id, sets, size, len(ignored)
+
+
+def select(sets, policy, deployments, today):
+    """Choose the newest complete set in each UTC calendar bucket."""
+    keep = {}
+    seen = set()
+    remaining = policy["deployments"]
+    for stamp in sorted(sets, reverse=True):
+        date = datetime.strptime(stamp, STAMP).date()
+        delta = (today - date).days
+        buckets = {
+            "days": delta,
+            "weeks": (delta + 6 - today.weekday()) // 7,
+            "months": (today.year - date.year) * 12 + today.month - date.month,
+        }
+        reasons = []
+        if not keep:
+            reasons.append("newest")
+        if remaining and stamp in deployments:
+            remaining -= 1
+            reasons.append("deployment or legacy")
+        for key, age in buckets.items():
+            if 0 <= age < policy[key] and (key, age) not in seen:
+                seen.add((key, age))
+                reasons.append(
+                    {"days": "daily", "weeks": "weekly", "months": "monthly"}[key]
+                )
+        if reasons:
+            keep[stamp] = ", ".join(reasons)
+    return keep
+
+
+def quota(dbx):
+    try:
+        usage = dbx.users_get_space_usage()
+        alloc = usage.allocation
+        total = (
+            alloc.get_individual().allocated
+            if alloc.is_individual()
+            else alloc.get_team().allocated
+        )
+        return {"used": usage.used, "total": total} if total else None
+    except Exception:
+        return None  # Some Dropbox apps lack account_info.read.
+
+
+def review(dbx, state, policy, *, incoming=None):
+    root, sets, size, ignored = inventory(dbx)
+    if incoming:
+        sets = {
+            k: v
+            for k, v in sets.items()
+            if k == incoming or state["managed"].get(k) == fingerprint(v)
+        }
+    deployments = {k for k in sets if state.get("kinds", {}).get(k) != "scheduled"}
+    keep = select(sets, policy, deployments, now().date())
+    candidates = sorted(sets.keys() - keep.keys())
+    return dict(
+        root=root,
+        sets=sets,
+        keep=keep,
+        remove=candidates,
+        policy=policy,
+        size=size,
+        ignored=ignored,
+        quota=quota(dbx),
+        reclaim=sum(f["size"] for stamp in candidates for f in sets[stamp]),
+    )
+
+
+def check_remote(dbx, stamp, item):
+    path = f'{folder()}/{stamp}/{item["name"]}'
+    current = dbx.files_get_metadata(path)
+    if (
+        not isinstance(current, FileMetadata)
+        or current.id != item["id"]
+        or current.rev != item["rev"]
+        or current.content_hash != item["hash"]
+        or not private(current)
+    ):
+        raise Rejected("Dropbox changed. Preview again before continuing.")
+    return path
+
+
+def verify_anchor(dbx, plan):
+    """Verify a retained complete remote set even when quota prevents a new upload."""
+    if not plan["keep"]:
+        raise Rejected("No complete timestamped backup to protect. Cleanup blocked.")
+    stamp = max(plan["keep"])
+    staging = Path(os.getenv("CLOUD_STAGING_DIR") or backup_root() / "cloud-staging")
+    key = os.getenv("BACKUP_ENCRYPTION_KEY_FILE")
+    password = "file:" + key if key else "env:BACKUP_ENCRYPTION_PASSPHRASE"
+    with tempfile.TemporaryDirectory(dir=backup_root()) as temp:
+        for item in plan["sets"][stamp]:
+            remote = check_remote(dbx, stamp, item)
+            source = staging / item["name"]
+            if source.is_symlink() or (
+                source.exists() and content_hash(source) != item["hash"]
+            ):
+                raise Rejected("Local and Dropbox backup checksums differ.")
+            if not source.is_file():
+                source = Path(temp) / item["name"]
+                dbx.files_download_to_file(str(source), remote, rev=item["rev"])
+                if content_hash(source) != item["hash"]:
+                    raise Rejected("Retained backup checksum failed.")
+            with tempfile.TemporaryFile(dir=temp) as clear:
+                subprocess.run(
+                    [
+                        "openssl",
+                        "enc",
+                        "-d",
+                        "-aes-256-cbc",
+                        "-pbkdf2",
+                        "-in",
+                        str(source),
+                        "-pass",
+                        password,
+                    ],
+                    stdout=clear,
+                    stderr=subprocess.DEVNULL,
+                    check=True,
+                    timeout=120,
+                )
+                if clear.tell() == 0:
+                    raise Rejected("Empty retained backup.")
+                if item["name"].startswith("postgres_"):
+                    clear.seek(0)
+                    subprocess.run(
+                        ["pg_restore", "--list"],
+                        stdin=clear,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=True,
+                        timeout=120,
+                    )
+    return stamp
+
+
+def prune(dbx, plan, state):
+    removed = 0
+    for stamp in plan["remove"]:
+        files = plan["sets"][stamp]
+        if stamp in plan["keep"] or state["managed"].get(stamp) != fingerprint(files):
+            continue
+        for item in files:
+            path = check_remote(dbx, stamp, item)
+            dbx.files_delete_v2(path, parent_rev=item["rev"])
+            removed += 1
+        state["managed"].pop(stamp)
+        state.get("kinds", {}).pop(stamp, None)
+    return removed
+
+
+def event(state, message):
+    state["events"] = [
+        now().strftime("%Y-%m-%d %H:%M UTC · ") + message,
+        *state["events"],
+    ][:12]
+    save(state)
+    return message
+
+
+def run(action, user, data):
+    if action == "backup":
+        result = subprocess.run(
+            [
+                str(
+                    Path(os.environ.get("APP_ROOT") or "/opt/myapp/current")
+                    / "scripts/backup_db.sh"
+                )
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=1200,
+        )
+        if result.returncode:
+            raise Rejected("Backup failed. Check Backup and storage.")
+        return "Backup completed. Check Dropbox upload status."
+    with locked():
+        state = read_state()
+        if action == "pause":
+            state.update(enabled=False, preview=None)
+            return event(state, "Automatic pruning paused.")
+        dbx = client()
+        if action == "preview":
+            plan = review(dbx, state, data)
+            state["preview"] = dict(
+                plan=plan,
+                owner=user,
+                token=secrets.token_hex(20),
+                expires=time.time() + 1800,
+            )
+            save(state)
+            return (
+                f'Preview ready. {len(plan["remove"])} sets proposed. Nothing deleted.'
+            )
+        pending = state.get("preview")
+        if (
+            action != "approve"
+            or not pending
+            or pending["owner"] != user
+            or pending["expires"] < time.time()
+            or pending["token"] != data
+        ):
+            raise Rejected("Preview expired or replaced. Run a new preview.")
+        state["preview"] = None
+        save(state)
+        old = pending["plan"]
+        plan = review(dbx, state, old["policy"])
+        if any(old[k] != plan[k] for k in ("root", "sets", "keep", "remove")):
+            raise Rejected(
+                "Dropbox inventory or retention dates changed. Preview again."
+            )
+        anchor = verify_anchor(dbx, plan)
+        state.update(
+            enabled=False, managed={k: fingerprint(v) for k, v in plan["sets"].items()}
+        )
+        save(state)
+        count = prune(dbx, plan, state)
+        state.update(
+            enabled=True,
+            root=plan["root"],
+            policy=plan["policy"],
+            approved_by=user,
+            usage=quota(dbx),
+        )
+        return event(
+            state,
+            f"Verified {anchor}. Removed {count} Dropbox files. Automatic pruning enabled.",
+        )
+
+
+def execute(action, user, data):
+    try:
+        return run(action, user, data)
+    except Rejected:
+        raise
+    except Exception as exc:
+        if "missing_scope" in str(exc):
+            raise Rejected(
+                "Dropbox permission missing. Check file metadata, read and write scopes."
+            ) from None
+        raise Rejected(
+            "Backup operation stopped. Check Dropbox permissions, backup key and storage. Preview again before retrying."
+        ) from None
+
+
+def notify(message):
+    script = (
+        Path(os.environ.get("APP_ROOT") or "/opt/myapp/current")
+        / "scripts/send_telegram_message.py"
+    )
+    try:
+        subprocess.run(
+            [sys.executable, str(script), message],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        print("WARNING: Backup notification unavailable.", file=sys.stderr)
+
+
+def after_upload(dbx, stamp, uploaded, kind):
+    """Called under backup_db.sh's exclusive lock after verifying both uploads."""
+    state = read_state()
+    usage = quota(dbx)
+    if (
+        usage
+        and usage["used"] >= 0.85 * usage["total"]
+        and state.get("alert_day") != now().date().isoformat()
+    ):
+        notify(
+            "Pete backup warning · Dropbox storage at or above 85%. Review Maintenance → Dropbox retention."
+        )
+        state["alert_day"] = now().date().isoformat()
+    state["usage"] = usage
+    state.setdefault("kinds", {})[stamp] = kind
+    state["verified"] = stamp
+    save(state)
+    if not state["enabled"]:
+        return
+    plan = review(dbx, state, state["policy"], incoming=stamp)
+    files = plan["sets"].get(stamp, [])
+    if (
+        plan["root"] != state["root"]
+        or not files
+        or max(plan["keep"]) != stamp
+        or {item["name"]: item["rev"] for item in files} != uploaded
+    ):
+        raise Rejected("New backup or folder identity changed.")
+    verify_anchor(dbx, plan)
+    state["managed"][stamp] = fingerprint(files)
+    save(state)
+    count = prune(dbx, plan, state)
+    if count:
+        state["usage"] = quota(dbx)
+    event(state, f"Verified {stamp}. Removed {count} expired Dropbox files.")
+
+
+def validate(data):
+    action = data.get("action")
+    if action == "preview" and set(data) == {"action", *LIMITS}:
+        policy = {}
+        for key, limit in LIMITS.items():
+            value = str(data[key])
+            if not re.fullmatch(r"[0-9]{1,2}", value) or not 1 <= int(value) <= limit:
+                raise Rejected(f"Choose 1 to {limit} for {key}.")
+            policy[key] = int(value)
+        return action, policy
+    if (
+        isinstance(action, str)
+        and action in CONFIRM
+        and data.get("confirmation") == CONFIRM[action]
+    ):
+        if (
+            action == "approve"
+            and set(data) == {"action", "confirmation", "token"}
+            and isinstance(data["token"], str)
+        ):
+            return action, data["token"]
+        if action != "approve" and set(data) == {"action", "confirmation"}:
+            return action, None
+    raise Rejected("Check action and confirmation.")
