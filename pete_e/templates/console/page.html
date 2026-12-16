@@ -1,6 +1,14 @@
 {% extends "console/base.html" %}
 {% import "console/components.html" as ui %}
 {% block content %}
+{% if loading_today %}
+<section class="panel" data-today-loading>
+  <h1>Hi, {{ user_display_name.split()|first }}!</h1>
+  <p role="status">Loading your training, nutrition and recovery…</p>
+  <button type="button" class="primary-button" hidden>Try again</button>
+  <noscript><a href="/console?view=full">Open today’s dashboard</a></noscript>
+</section>
+{% else %}
 <section class="hero">
   {% include "console/landscape.html" %}
   <div>
@@ -68,4 +76,5 @@
   </article>
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

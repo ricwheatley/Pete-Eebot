@@ -7,11 +7,12 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Pete-Eebot">
+    <link rel="manifest" href="{{ console_assets.manifest }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ console_assets.touch }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ console_assets.large }}">
     <link rel="icon" type="image/png" sizes="16x16" href="{{ console_assets.small }}">
     <title>Sign in - Pete-Eebot</title>
-    <script src="{{ console_assets.theme }}"></script>
+    <script src="{{ console_assets.theme }}" defer></script>
     <link rel="stylesheet" href="{{ console_assets.css }}">
     <script src="{{ console_assets.js }}" defer></script>
   </head>
@@ -37,9 +38,12 @@
           <span>MFA code or recovery code</span>
           <input name="mfa_code" autocomplete="one-time-code">
         </label>
-        <p class="form-error" data-form-error hidden></p>
+        <p class="form-error" data-form-error role="status" hidden></p>
         <button class="primary-button" type="submit">Sign in</button>
       </form>
+      <p data-login-recovery hidden>Signed in, but the page is taking longer than expected.
+        <a href="/console">Open Today</a>
+      </p>
     </main>
   </body>
 </html>

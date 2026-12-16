@@ -582,9 +582,14 @@ def test_login_and_console_version_installed_assets_by_content(monkeypatch):
     plan = _body(web.console_plan(
         _Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token})
     ))
+    manifest = json.loads((web.STATIC_DIR / "pete.webmanifest").read_text())
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/console"
+    assert manifest["scope"] == "/"
     for page in (login, plan):
+        assert 'rel="manifest"' in page
         assert 'rel="apple-touch-icon" sizes="180x180"' in page
-    for name in ("operator_console.css", "operator_console.js", "theme.js",
+    for name in ("pete.webmanifest", "operator_console.css", "operator_console.js", "theme.js",
                  "apple-touch-icon.png", "favicon-16.png", "favicon-32.png"):
         digest = sha256((web.STATIC_DIR / name).read_bytes()).hexdigest()[:16]
         for page in (login, plan):
@@ -2232,6 +2237,10 @@ def test_today_uses_personal_data_and_has_no_view_switch_for_read_only(monkeypat
     _install_console_services(monkeypatch, service)
     monkeypatch.setattr(web, "_operator_today", lambda: date(2026, 5, 11))
     request = _Request(path="/console", cookies={dependencies.session_cookie_name(): service.token})
+    launch = web.console_index(request)
+    assert "data-today-loading" in _body(launch)
+    assert "no-store" in launch.headers["cache-control"]
+    request.query_params["view"] = "full"
     html = _body(web.console_index(request))
     assert "Hi, Pete!" in html
     assert "Upper" in html and "89.2" in html and "1870" in html
@@ -2314,3 +2323,26 @@ def test_trends_distinguishes_missing_data_from_failed_reads(monkeypatch):
     monkeypatch.setattr(_MetricsService, "health_history_for_profile", fail)
     html = _body(web.console_trends(request))
     assert "Couldn’t load your trend history" in html and "internal details" not in html
+
+
+@pytest.mark.parametrize("params", [{}, {"view": "full"}])
+def test_home_screen_and_dashboard_data_both_require_session(monkeypatch, params):
+    _install_console_services(monkeypatch, _UserService(_user(ROLE_READ_ONLY)))
+    monkeypatch.setattr(web, "_console_read_model", lambda: pytest.fail("unexpected data read"))
+    response = web.console_index(_Request(path="/console", query_params=params))
+    assert response.status_code == 303
+    assert _location(response) == "/login?next=/console"
+
+
+def test_home_screen_launch_does_not_wait_for_health_reads(monkeypatch):
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    monkeypatch.setattr(web, "_console_read_model", lambda: pytest.fail("blocking dashboard read"))
+    response = web.console_index(_Request(
+        path="/console", cookies={dependencies.session_cookie_name(): service.token}
+    ))
+    assert response.status_code == 200
+    html = _body(response)
+    assert 'data-today-loading' in html
+    assert 'href="/console/account"' in html
+    assert 'href="/console?view=full"' in html

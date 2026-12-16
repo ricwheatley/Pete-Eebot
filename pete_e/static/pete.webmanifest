@@ -1,0 +1,11 @@
+{
+  "name": "Pete-Eebot",
+  "short_name": "Pete",
+  "id": "/console",
+  "start_url": "/console",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101420",
+  "theme_color": "#101420",
+  "icons": [{"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}]
+}

@@ -26,7 +26,7 @@ prune pete_e/templates
 include pete_e/resources/phrases_tagged.json
 include pete_e/resources/pete_crontab.csv
 include pete_e/resources/jefit_exercises.csv
-recursive-include pete_e/static *.css *.js *.png
+recursive-include pete_e/static *.css *.js *.png *.webmanifest
 recursive-include pete_e/templates *.html
 recursive-include pete_e/migrations *.sql
 include pete_e/migrations/manifest.json
