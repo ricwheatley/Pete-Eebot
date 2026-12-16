@@ -326,6 +326,7 @@ def test_retention_controls(monkeypatch, tmp_path):
 
     monkeypatch.setenv("BACKUP_ROOT", str(tmp_path))
     monkeypatch.setattr(r, "client", Remote)
+    monkeypatch.setattr(r, "destination", lambda: {"folder": "id:base"})
     jobs, request = session(monkeypatch)
     assert "PRUNE AND ENABLE" not in _body(web.console_backups(request))
     payload = {"action": "preview", **r.DEFAULT}

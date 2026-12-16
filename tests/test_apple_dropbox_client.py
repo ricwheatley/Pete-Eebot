@@ -5,7 +5,7 @@ from typing import Any, Iterable, List, Optional
 from types import SimpleNamespace
 from dropbox.exceptions import DropboxException
 from dropbox.files import FileMetadata
-from pydantic import SecretStr
+from pete_e.domain.provider_connection import ConnectionUnavailable
 import pytest
 
 from pete_e.infrastructure import apple_dropbox_client
@@ -57,7 +57,9 @@ class FakeDropbox:
         self.continue_calls += 1
         if self._serving_initial:
             if self._initial_index >= len(self._initial_results):
-                raise AssertionError("No continuation results remaining for initial listing")
+                raise AssertionError(
+                    "No continuation results remaining for initial listing"
+                )
             result = self._initial_results[self._initial_index]
             self._initial_index += 1
             if not result.has_more:
@@ -74,6 +76,7 @@ class FakeDropbox:
         self._incremental_index += 1
         return result
         """Perform files list folder continue."""
+
     """Represent FakeDropbox."""
 
 
@@ -100,12 +103,15 @@ def test_constructor_unwraps_credentials_only_for_dropbox_sdk(
         "app_secret": _s02_sentinel("dropbox", "app", "secret"),
         "oauth2_refresh_token": _s02_sentinel("dropbox", "refresh"),
     }
-    fake_settings = SimpleNamespace(
-        DROPBOX_APP_KEY=SecretStr(sentinels["app_key"]),
-        DROPBOX_APP_SECRET=SecretStr(sentinels["app_secret"]),
-        DROPBOX_REFRESH_TOKEN=SecretStr(sentinels["oauth2_refresh_token"]),
-        DROPBOX_HEALTH_METRICS_DIR="health",
-        DROPBOX_WORKOUTS_DIR="workouts",
+    access = SimpleNamespace(
+        binding=SimpleNamespace(
+            account_id="dbid:" + "A" * 35,
+            namespace_id="123",
+            health_folder="/health",
+            workouts_folder="/workouts",
+            health_folder_id="id:health",
+            workouts_folder_id="id:workouts",
+        )
     )
     captured: dict[str, Any] = {}
 
@@ -116,13 +122,29 @@ def test_constructor_unwraps_credentials_only_for_dropbox_sdk(
         def users_get_current_account(self) -> SimpleNamespace:
             return SimpleNamespace(
                 name=SimpleNamespace(display_name="S02 Test Account"),
-                email="s02@example.invalid",
+                account_id="dbid:" + "A" * 35,
+                root_info=SimpleNamespace(root_namespace_id="123"),
             )
 
-    monkeypatch.setattr(apple_dropbox_client, "settings", fake_settings)
+        def with_path_root(self, root):
+            return self
+
+        def files_get_metadata(self, path):
+            from dropbox.files import FolderMetadata
+
+            return FolderMetadata(name=path[1:], id="id:" + path[1:])
+
     monkeypatch.setattr(apple_dropbox_client.dropbox, "Dropbox", CapturingDropbox)
 
-    client = AppleDropboxClient(request_timeout=12.5)
+    client = AppleDropboxClient(
+        request_timeout=12.5,
+        connection_access=access,
+        credentials=dict(
+            app_key=sentinels["app_key"],
+            app_secret=sentinels["app_secret"],
+            refresh_token=sentinels["oauth2_refresh_token"],
+        ),
+    )
 
     assert captured == {**sentinels, "timeout": 12.5}
     assert client.health_metrics_path == "/health"
@@ -130,44 +152,9 @@ def test_constructor_unwraps_credentials_only_for_dropbox_sdk(
     assert all(sentinel not in caplog.text for sentinel in sentinels.values())
 
 
-@pytest.mark.parametrize(
-    "empty_field",
-    ("DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN"),
-)
-def test_constructor_rejects_empty_secret_credentials_before_sdk_call(
-    monkeypatch: pytest.MonkeyPatch,
-    empty_field: str,
-) -> None:
-    credential_values = {
-        "DROPBOX_APP_KEY": SecretStr(_s02_sentinel("dropbox", "app", "key")),
-        "DROPBOX_APP_SECRET": SecretStr(
-            _s02_sentinel("dropbox", "app", "secret")
-        ),
-        "DROPBOX_REFRESH_TOKEN": SecretStr(_s02_sentinel("dropbox", "refresh")),
-    }
-    credential_values[empty_field] = SecretStr("")
-    fake_settings = SimpleNamespace(
-        **credential_values,
-        DROPBOX_HEALTH_METRICS_DIR="health",
-        DROPBOX_WORKOUTS_DIR="workouts",
-    )
-    sdk_calls = 0
-
-    def unexpected_dropbox(**kwargs: Any) -> None:
-        del kwargs
-        nonlocal sdk_calls
-        sdk_calls += 1
-
-    monkeypatch.setattr(apple_dropbox_client, "settings", fake_settings)
-    monkeypatch.setattr(apple_dropbox_client.dropbox, "Dropbox", unexpected_dropbox)
-
-    with pytest.raises(
-        ValueError,
-        match="^Dropbox app key, secret, and refresh token must be set in config\\.$",
-    ):
+def test_constructor_rejects_global_fallback():
+    with pytest.raises(ConnectionUnavailable):
         AppleDropboxClient()
-
-    assert sdk_calls == 0
 
 
 def test_find_new_export_files_uses_incremental_listing() -> None:
@@ -184,7 +171,9 @@ def test_find_new_export_files_uses_incremental_listing() -> None:
     ]
     incremental_listing = [
         SimpleNamespace(
-            entries=[_make_file(f"{folder}/HealthAutoExport-20240103.json", second_mod)],
+            entries=[
+                _make_file(f"{folder}/HealthAutoExport-20240103.json", second_mod)
+            ],
             cursor="cursor-incremental",
             has_more=False,
         )
@@ -201,7 +190,9 @@ def test_find_new_export_files_uses_incremental_listing() -> None:
     assert client._folder_cursors[folder] == "cursor-initial"
     assert client._folder_latest_sync[folder] == first_mod
 
-    second_run = client.find_new_export_files(folder, client._folder_latest_sync[folder])
+    second_run = client.find_new_export_files(
+        folder, client._folder_latest_sync[folder]
+    )
 
     assert second_run == [(second_mod, f"{folder}/HealthAutoExport-20240103.json")]
     assert fake_dbx.list_calls == 1  # no additional full scans

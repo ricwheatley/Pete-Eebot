@@ -3,6 +3,7 @@
 from pathlib import Path
 from datetime import timezone
 from uuid import NAMESPACE_URL, uuid5
+from pete_e.infrastructure.dropbox_identity import account_identity, folder_id
 
 from pete_e.config import get_env, settings
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
@@ -171,6 +172,9 @@ class ProviderConnectionService:
         import dropbox
 
         try:
+            if not all(isinstance(credentials.get(k), str) and credentials[k].strip()
+                       for k in ("app_key", "app_secret", "refresh_token")):
+                raise ValueError("Incomplete Dropbox credentials")
             with dropbox.Dropbox(
                 app_key=credentials["app_key"],
                 app_secret=credentials["app_secret"],
@@ -178,7 +182,7 @@ class ProviderConnectionService:
                 timeout=30,
             ) as client:
                 account = client.users_get_current_account()
-                return str(account.account_id), str(account.root_info.root_namespace_id)
+                return account_identity(account)
         except Exception:
             raise ConnectionUnavailable("Dropbox identity discovery failed") from None
 
@@ -204,7 +208,7 @@ class ProviderConnectionService:
                     for f in folders
                 ):
                     raise ValueError("Shared folders are unsupported")
-                return tuple(f.id for f in folders)
+                return tuple(folder_id(f) for f in folders)
         except Exception:
             raise ConnectionUnavailable(
                 "Dropbox folders unavailable or shared"

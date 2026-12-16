@@ -689,7 +689,7 @@ Primary diagnosis without shell:
 Response:
 
 - Withings: complete the Withings browser auth flow documented in `docs/operator_guide.md`, then verify with `/console/status`.
-- Dropbox: refresh the Dropbox app credentials/refresh token in the environment, then restart through normal deploy/service operations.
+- Dropbox recovery uses [verified replacement by connection or backup destination](dropbox_qualification.md#recovery). Restore the reviewed identities first. Keep scheduled jobs stopped until verification succeeds.
 - JEFIT reads require a valid grant, proof and settled ledger. See [training operations](jefit_read_operator.md).
 - Do not repeatedly run sync while auth remains expired; it will only extend the failure streak.
 
@@ -725,7 +725,7 @@ query helper and return bounded, credential-free summaries. The owner POST
 `/console/maintenance/run` accepts only an installed package key with session
 and CSRF checks. There is no code upload or shell command input.
 
-Use **Backup and storage** to see the last Dropbox upload state and timestamp.
+Use **Backup and storage** to see the historical job result and timestamp. Verify current identity independently with `python -m scripts.dropbox_destination check` under the service environment.
 A failed encrypted upload during deployment triggers a Telegram warning before
 migration. The new local backup is retained and deployment proceeds without
 a confirmed off-site copy. Restore Dropbox capacity and confirm a subsequent
@@ -787,10 +787,10 @@ Daily summaries and derived scores refresh on the existing sync schedule.
 1. Sign in as owner and open Maintenance → Dropbox retention. Check the backup
    and storage status. The service and backup scripts must share the same
    private BACKUP_ROOT, Dropbox app, backup directory and encryption key.
-   Grant files.metadata.read and files.content.write, plus files.content.read
-   to verify backups when the local encrypted file is missing. Optional
-   account_info.read enables quota reporting and a daily Telegram warning at
-   85% or more on upload. Keep a separate secure copy of the encryption key.
+   Complete [owner enrollment and reconciliation](dropbox_qualification.md#rollout)
+   before enabling uploads or previewing. All four scopes including
+   account_info.read are required. The quota warning threshold is 85%.
+   Keep a separate secure copy of the encryption key.
 2. Select **Preview Dropbox cleanup**. Inspect the exact files, estimated
    savings and retained sets. The defaults protect the newest complete set,
    five recent deployment or unclassified legacy sets and the newest available

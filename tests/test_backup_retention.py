@@ -15,14 +15,25 @@ pytestmark = pytest.mark.contract
 
 class Remote:
     def __init__(self):
+        self.identity = {"folder": "id:base"}
         self.root = r.folder()
         self.files = {}
         self.deleted = []
+        self.users_get_space_usage = lambda: SimpleNamespace(
+            used=1,
+            allocation=SimpleNamespace(
+                is_individual=lambda: True,
+                get_individual=lambda: SimpleNamespace(allocated=100),
+            ),
+        )
         self.base = r.FolderMetadata(
             name="backups", id="id:base", path_display=self.root
         )
         for n in range(1, 9):
             self.add(f"2020010{n}T010000Z")
+
+    def verify(self):
+        assert self.base.id == self.identity["folder"]
 
     def add(self, stamp):
         for kind in ("env", "postgres"):
@@ -61,6 +72,7 @@ def remote(tmp_path, monkeypatch):
     monkeypatch.setenv("DROPBOX_BACKUP_DIR", "/backups")
     dbx = Remote()
     monkeypatch.setattr(r, "client", lambda: dbx)
+    monkeypatch.setattr(r, "destination", lambda: dbx.identity)
     return dbx
 
 
@@ -197,7 +209,11 @@ def test_upload_checks_before_latest(remote, monkeypatch, tmp_path):
         )
 
     remote.files_upload = upload
-    remote.files_create_folder_v2 = lambda path: None
+    remote.files_create_folder_v2 = lambda path: SimpleNamespace(
+        metadata=r.FolderMetadata(
+            name=path.split("/")[-1], id="id:sub", path_lower=path.lower()
+        )
+    )
     args = SimpleNamespace(
         target_dir="/backups/" + stamp, latest_dir="/backups/latest", files=paths
     )
@@ -248,6 +264,11 @@ def test_daily_job_requires_approval(tmp_path, monkeypatch):
     subprocess.run(cmd, check=True)
     dump = tmp_path / "backups/postgres/latest.dump"
     assert not dump.exists()
+    from pete_e.infrastructure import backup_destination as d
+
+    identity = {"path": d.folder().lower()}
+    d.atomic(d.manifest(), identity)
+    monkeypatch.setenv("DROPBOX_BACKUP_PIN", d.fingerprint(identity))
     r.save({**r.read_state(), "enabled": True})
     subprocess.run(cmd, check=True)
     assert dump.read_text() == "archive\n"

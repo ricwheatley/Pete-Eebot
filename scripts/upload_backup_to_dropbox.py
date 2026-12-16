@@ -59,18 +59,20 @@ def latest_filename(filename: str) -> str:
 
 
 def ensure_dropbox_folder(dbx: dropbox.Dropbox, folder_path: str) -> None:
-    folder = "/" + folder_path.strip("/")
-    if folder == "/":
-        return
-
-    current = ""
-    for part in folder.strip("/").split("/"):
-        current = f"{current}/{part}"
-        try:
-            dbx.files_create_folder_v2(current)
-        except ApiError as exc:
-            if not exc.error.is_path() or not exc.error.get_path().is_conflict():
-                raise
+    # The enrolled root must already exist. Never create its ancestors.
+    try:
+        result = dbx.files_create_folder_v2(folder_path)
+        child = result.metadata
+    except ApiError as exc:
+        if not exc.error.is_path() or not exc.error.get_path().is_conflict():
+            raise
+        child = dbx.files_get_metadata(folder_path)
+    if (
+        not isinstance(child, dropbox.files.FolderMetadata)
+        or not retention.private(child)
+        or child.path_lower != folder_path.lower()
+    ):
+        raise retention.Rejected("Unsafe backup subfolder.")
 
 
 def upload_file(
@@ -122,15 +124,6 @@ def main(argv: list[str] | None = None) -> int:
 
     load_env_if_available()
 
-    required = ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN"]
-    missing = [name for name in required if not os.environ.get(name)]
-    if missing:
-        print(
-            f"ERROR: Missing Dropbox environment values: {', '.join(missing)}",
-            file=sys.stderr,
-        )
-        return 1
-
     try:
         inherited = os.path.samestat(
             os.fstat(8), (retention.backup_root() / ".backup.lock").stat()
@@ -138,6 +131,9 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         inherited = False
     if inherited:
+        import fcntl
+
+        fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return upload(args)
     with retention.locked():
         return upload(args)
@@ -168,7 +164,9 @@ def upload(args):
             remote = dropbox_join(directory, name)
             metadata = upload_file(dbx, path, remote, latest=latest)
             if (
-                metadata.size != path.stat().st_size
+                not metadata.rev
+                or not retention.private(metadata)
+                or metadata.size != path.stat().st_size
                 or metadata.content_hash != retention.content_hash(path)
                 or metadata.path_lower != remote.lower()
             ):
@@ -195,7 +193,7 @@ if __name__ == "__main__":
         reason = (
             "insufficient_space"
             if "insufficient_space" in str(error)
-            else "upload or verification error"
+            else str(retention.failure(error))
         )
         print(f"Dropbox backup failed: {reason}", file=sys.stderr)
         sys.exit(1)

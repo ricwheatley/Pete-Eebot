@@ -122,7 +122,7 @@ def upload_status():
                 os.fstat(stream.fileno()).st_mtime, timezone.utc
             )
             label = labels[stream.read(32).strip()]
-        return f"Dropbox backup · {label} · {when:%Y-%m-%d %H:%M} UTC"
+        return f"Dropbox backup · historical job only (destination unverified) · {label} · {when:%Y-%m-%d %H:%M} UTC"
     except (OSError, KeyError, ValueError, OverflowError):
         return "Dropbox backup status unavailable"
 

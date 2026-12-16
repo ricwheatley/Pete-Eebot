@@ -128,10 +128,11 @@ class Settings(BaseSettings):
     # --- DROPBOX (from environment) ---
     DROPBOX_HEALTH_METRICS_DIR: str
     DROPBOX_WORKOUTS_DIR: str
-    DROPBOX_APP_KEY: SecretStr
-    DROPBOX_APP_SECRET: SecretStr
-    DROPBOX_REFRESH_TOKEN: SecretStr
+    DROPBOX_APP_KEY: SecretStr = SecretStr("")
+    DROPBOX_APP_SECRET: SecretStr = SecretStr("")
+    DROPBOX_REFRESH_TOKEN: SecretStr = SecretStr("")
     DROPBOX_BACKUP_DIR: str = "/Pete-Eebot Backups"
+    DROPBOX_BACKUP_PIN: str = ""
     DROPBOX_BACKUP_TIMEOUT: float = 60.0
 
     # --- DUCKDNS ---

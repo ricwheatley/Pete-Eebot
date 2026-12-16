@@ -732,3 +732,62 @@ def test_apple_uuid_case_replay_preserves_workout_and_child_ownership(
                 "WHERE w.workout_id=%s",
                 (existing,),
             ).fetchall() == [(owner, 120)]
+
+
+def test_same_email_dropbox_lifecycle(runtime, monkeypatch):
+    from pete_e.config import settings
+    from pete_e.infrastructure.apple_health_ingestor import AppleHealthDropboxIngestor
+    from tests.dropbox_accounts import accounts, credentials
+    from tests.test_apple_checkpointing import _valid_export
+
+    service = runtime.service
+    a, b = accounts(monkeypatch)
+    assert a.account.email == b.account.email and a.account.name == b.account.name
+    sources, clients, ingestors = [], [], []
+    for index, (token, remote, profile) in enumerate((("a", a, runtime.a), ("b", b, runtime.b))):
+        remote.export = _valid_export(point_date="2026-09-01 08:00:00 +0100", value=101+index)
+        for field, value in credentials(token).items():
+            monkeypatch.setattr(settings, "DROPBOX_" + field.upper(), value)
+        source = service.bind_configured(
+            principal=PRINCIPAL, provider="dropbox", profile_id=profile,
+            timezone_name="Europe/London", account_id=remote.account.account_id,
+            start_after=START, legacy_default=not index,
+        )
+        sources.append(source)
+        client = service.client("dropbox", connection_id=source.id)
+        clients.append(client)
+        ingestors.append(AppleHealthDropboxIngestor(dal=PostgresDal(runtime.pool),client=client))
+    first, second = sources
+    assert first.id != second.id and first.namespace_id != second.namespace_id
+    changed = datetime(2026,9,2,tzinfo=timezone.utc)
+    assert ingestors[0].ingest().success
+    assert ingestors[0].get_last_import_timestamp() == changed
+    assert ingestors[1].get_last_import_timestamp() == START
+    assert ingestors[1].ingest().success
+    with runtime.pool.connection() as conn:
+        assert conn.execute('SELECT profile_id,value FROM "DailyMetric" ORDER BY profile_id').fetchall() == [(runtime.a,101),(runtime.b,102)]
+    def rotate(token):
+        service.rotate(principal=PRINCIPAL,binding=first,credentials=credentials(token))
+
+    with pytest.raises(ConnectionUnavailable):
+        rotate("b")
+    assert runtime.credentials.read(first) == credentials("a")
+    a.account.email = "changed@example.invalid"
+    rotate("renewed")
+    assert str(first.id) in clients[0].ping()
+    assert clients[0]._credentials == credentials("renewed")
+    assert runtime.credentials.read(second) == credentials("b")
+    assert ingestors[0].get_last_import_timestamp() == changed
+    # A restored wrong token even with a matching envelope must not work.
+    runtime.credentials.write(first,credentials("b"))
+    with pytest.raises(ConnectionUnavailable):
+        clients[0].ping()
+    with pytest.raises(ConnectionUnavailable):
+        service.client("dropbox",connection_id=first.id)
+    runtime.repository.disconnect(first)
+    with pytest.raises(ConnectionUnavailable):
+        rotate("b")
+    assert not runtime.repository.select("dropbox",connection_id=first.id).connected
+    rotate("renewed")
+    assert runtime.repository.select("dropbox",connection_id=first.id).identity() == first.identity()
+    assert ingestors[0].get_last_import_timestamp() == changed

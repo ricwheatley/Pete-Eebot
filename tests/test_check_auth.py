@@ -66,7 +66,7 @@ def test_withings_status_flags_missing_app_settings(tmp_path):
     """Perform test withings status flags missing app settings."""
 
 
-def test_dropbox_status_ok_when_all_present():
+def test_dropbox_status_unverified_when_all_present():
     env = {
         "DROPBOX_APP_KEY": "key",
         "DROPBOX_APP_SECRET": "secret",
@@ -75,7 +75,8 @@ def test_dropbox_status_ok_when_all_present():
 
     status = determine_dropbox_status(env)
 
-    assert status.state == "ok"
+    assert status.state == "warning"
+    assert "unverified" in status.message
     assert "App key, secret, and refresh token" in status.message
     """Perform test dropbox status ok when all present."""
 
@@ -85,7 +86,7 @@ def test_dropbox_status_prompts_for_refresh_token_only():
 
     status = determine_dropbox_status(env)
 
-    assert status.state == "action_required"
+    assert status.state == "warning"
     assert "DROPBOX_REFRESH_TOKEN" in status.message
     """Perform test dropbox status prompts for refresh token only."""
 
@@ -95,7 +96,7 @@ def test_dropbox_status_prompts_for_multiple_missing():
 
     status = determine_dropbox_status(env)
 
-    assert status.state == "action_required"
+    assert status.state == "warning"
     assert "DROPBOX_APP_KEY" in status.message
     assert "DROPBOX_APP_SECRET" in status.message
     """Perform test dropbox status prompts for multiple missing."""
