@@ -29,7 +29,7 @@ def source(provider="withings", **kwargs):
     extra = {}
     if provider == "dropbox":
         extra = dict(
-            namespace_id="root-a",
+            namespace_id="123",
             health_folder="/health",
             workouts_folder="/workouts",
             health_folder_id="id:health",
@@ -42,7 +42,7 @@ def source(provider="withings", **kwargs):
         uuid4(),
         1,
         provider,
-        "123",
+        "dbid:" + "A"*35 if provider == "dropbox" else "123",
         "Europe/London",
         legacy_default=True,
         **extra,
@@ -135,8 +135,9 @@ def test_dropbox_scoped_replay_uses_committed_checkpoint_and_pinned_folders(tmp_
     calls = []
     folder_id = {"/health": "id:health", "/workouts": "id:workouts"}
     client.dbx = SimpleNamespace(
+        users_get_current_account=lambda: SimpleNamespace(account_id=binding.account_id, root_info=SimpleNamespace(root_namespace_id=binding.namespace_id)),
         files_get_metadata=lambda path: dropbox.files.FolderMetadata(
-            name=path[1:], id=folder_id[path]
+            name=path[1:], id=folder_id[path], path_lower=path
         ),
         files_list_folder=lambda *args, **kwargs: calls.append(args)
         or dropbox.files.ListFolderResult(entries=[], cursor="next", has_more=False),

@@ -1,9 +1,9 @@
-﻿"""Utility for checking Pete Eebot auth prerequisites.
+"""Utility for checking Pete Eebot auth prerequisites.
 
-This module inspects the locally stored Withings token file and the
-environment-backed Dropbox credentials to confirm that the inputs needed for
-scheduled syncs are present. No network calls are performed â€“ the script only
-looks at files and configuration values that already exist on disk.
+Inspect Withings prerequisites, optional Apple Health binding inputs and
+the independent backup destination locally. This does not authenticate either
+Dropbox connection. Run pete status and scripts.dropbox_destination check
+separately for authenticated checks.
 
 Run via ``python -m scripts.check_auth`` to print a small status report.
 """
@@ -50,7 +50,7 @@ class AuthStatus:
             "action_required": "ACTION REQUIRED",
         }
         label = labels.get(self.state, self.state.upper())
-        return f"{self.name}: {label} â€“ {self.message}"
+        return f"{self.name}: {label} – {self.message}"
 
 
 def load_env_file(path: Path) -> dict[str, str]:
@@ -157,7 +157,11 @@ def determine_withings_status(
 
     missing_fields = [
         key
-        for key in ("WITHINGS_CLIENT_ID", "WITHINGS_CLIENT_SECRET", "WITHINGS_REDIRECT_URI")
+        for key in (
+            "WITHINGS_CLIENT_ID",
+            "WITHINGS_CLIENT_SECRET",
+            "WITHINGS_REDIRECT_URI",
+        )
         if not _get_env_value(key, env)
     ]
     if missing_fields:
@@ -184,50 +188,37 @@ def determine_withings_status(
 def determine_dropbox_status(env: Optional[Mapping[str, str]] = None) -> AuthStatus:
     """Return the Dropbox credential status."""
 
-    name = "Dropbox"
+    name = "Apple Health Dropbox bootstrap (not connection health)"
     required_keys = ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN"]
     missing = [key for key in required_keys if not _get_env_value(key, env)]
 
     if not missing:
         return AuthStatus(
             name=name,
-            state="ok",
-            message=(
-                "App key, secret, and refresh token are present. Tokens are long-lived, "
-                "but re-run the Dropbox console flow if you ever rotate the app secret."
-            ),
+            state="warning",
+            message="App key, secret, and refresh token present, unverified. Check bound Apple Health via status.",
         )
 
-    if missing == ["DROPBOX_REFRESH_TOKEN"]:
-        return AuthStatus(
-            name=name,
-            state="action_required",
-            message=(
-                "App key and secret found, but no DROPBOX_REFRESH_TOKEN. Visit the Dropbox App Console, "
-                "generate a scoped refresh token for your Health Auto Export app, and add it to .env."
-            ),
-        )
-
-    missing_list = ", ".join(missing)
     return AuthStatus(
         name=name,
-        state="action_required",
-        message=(
-            "Missing Dropbox OAuth values in .env: "
-            f"{missing_list}. Create a Dropbox scoped app with files.read access, generate the key, secret, "
-            "and refresh token, then update .env before running syncs."
-        ),
+        state="warning",
+        message="Optional binding inputs absent ("
+        + ", ".join(missing)
+        + "). Existing connections use their own credentials. Use pete status for Apple Health.",
     )
 
 
 def main() -> int:
     """Entry point for the script."""
 
+    from pete_e.infrastructure.backup_destination import status as backup_status
+
     token_path = TOKEN_FILE_PATH
 
     statuses = [
         determine_withings_status(token_path=token_path),
         determine_dropbox_status(),
+        AuthStatus("Dropbox backup", "warning", backup_status()),
     ]
 
     for status in statuses:
@@ -238,5 +229,3 @@ def main() -> int:
 
 if __name__ == "__main__":  # pragma: no cover - exercised via tests on the helpers
     raise SystemExit(main())
-
-

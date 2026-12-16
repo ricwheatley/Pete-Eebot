@@ -1212,13 +1212,14 @@ def console_backups(request: Request):
     from pete_e.infrastructure import backup_retention as retention, backup_report
 
     def context(user):
+        from pete_e.infrastructure.backup_destination import status
         state = retention.read_state()
         pending = state.get("preview")
         if pending and (pending["owner"] != user.id or pending["expires"] < time.time()):
             pending = None
         jobs = dependencies.get_job_service().list_recent_jobs(limit=100)
         return {
-            "retention": state, "pending": pending, "limits": retention.LIMITS,
+            "destination_status": status(), "retention": state, "pending": pending, "limits": retention.LIMITS,
             "confirm": retention.CONFIRM, "storage": backup_report.storage(),
             "upload": backup_report.upload_status(),
             "runs": [j for j in jobs if j.operation == "maintenance"

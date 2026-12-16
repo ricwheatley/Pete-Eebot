@@ -12,6 +12,14 @@ import sys
 
 # Never return arbitrary log lines, paths, command arguments or exception text.
 _ERRORS = (
+    ("dropbox backup destination unenrolled", "Dropbox destination unenrolled"),
+    ("dropbox api permissions insufficient", "Dropbox permissions insufficient"),
+    ("dropbox credentials revoked", "Dropbox credentials rejected"),
+    ("dropbox account mismatch", "Dropbox account mismatch"),
+    ("dropbox namespace mismatch", "Dropbox namespace mismatch"),
+    ("dropbox destination pin", "Dropbox destination pin mismatch"),
+    ("dropbox backup folder", "Dropbox backup folder mismatch"),
+
     ("empty postgresql archive", "empty PostgreSQL archive"),
     ("pg_restore:", "archive validation failed"),
     ("another backup is running", "another backup is running"),
@@ -122,7 +130,7 @@ def upload_status():
                 os.fstat(stream.fileno()).st_mtime, timezone.utc
             )
             label = labels[stream.read(32).strip()]
-        return f"Dropbox backup · {label} · {when:%Y-%m-%d %H:%M} UTC"
+        return f"Dropbox backup · historical job only (destination unverified) · {label} · {when:%Y-%m-%d %H:%M} UTC"
     except (OSError, KeyError, ValueError, OverflowError):
         return "Dropbox backup status unavailable"
 

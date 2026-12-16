@@ -98,6 +98,9 @@ bound connection. `refresh-withings` now refreshes the bound legacy connection.
 Bootstrap helper output is not an instruction to rebind an existing source.
 
 Dropbox binding performs authenticated **read-only** account/folder discovery.
+Include `--account-id` with the reviewed Dropbox ID. A matching email or display
+name conveys no authority. See [Dropbox recovery](dropbox_qualification.md#recovery)
+for verified re-authorisation and the separate backup destination.
 `--start-after` is required and timezone-aware. It creates a new connection
 checkpoint in the same transaction as registration, rather than copying the old
 global `ImportLog`. Choose the cutoff for this source deliberately. Files strictly

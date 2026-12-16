@@ -130,7 +130,7 @@ Copy `.env.sample` to `.env` and fill in:
 
 - Telegram: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`
 - Withings: `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET`, `WITHINGS_REDIRECT_URI`, `WITHINGS_REFRESH_TOKEN`
-- Dropbox: `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN`, `DROPBOX_HEALTH_METRICS_DIR`, `DROPBOX_WORKOUTS_DIR`
+- Dropbox Apple Health binding inputs only · `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN`, `DROPBOX_HEALTH_METRICS_DIR`, `DROPBOX_WORKOUTS_DIR`
 - Postgres: either `DATABASE_URL` alone or `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, optional `POSTGRES_PORT`, and `POSTGRES_DB`
 - API/Webhook if you use them: `PETEEEBOT_API_KEY`, trusted-proxy CIDRs,
   `GITHUB_WEBHOOK_SECRET`, immutable GitHub repository ID, exact deploy ref,
@@ -204,7 +204,10 @@ pete withings-code  # paste the short-lived code at the hidden prompt
 pete refresh-withings
 ```
 
-Dropbox and Withings local sanity check:
+For Dropbox, the local check reports credential presence. Use `pete status` for
+the scheduled Apple Health connection and follow [backup destination verification
+and recovery](dropbox_qualification.md) for the independent off-site grant.
+Run the local Dropbox and Withings check with the service environment exported.
 
 ```bash
 python -m scripts.check_auth

@@ -82,14 +82,15 @@ def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
         client = provide_apple_dropbox_client(request_timeout=timeout)
         detail = client.ping()
     except Exception as exc:  # pragma: no cover - handled via result
-        detail = _format_exception(exc)
+        from pete_e.domain.provider_connection import ConnectionUnavailable
+        detail = str(exc) if isinstance(exc, ConnectionUnavailable) else "Dropbox connection unavailable"
         _record_result("Dropbox", False, start, kind="external_api")
         alerts.emit_auth_expiry_if_needed(provider="Dropbox", detail=detail)
-        return CheckResult(name="Dropbox", ok=False, detail=detail)
+        return CheckResult(name="Apple Health Dropbox", ok=False, detail=detail)
     if not detail:
         detail = _format_duration(start)
     _record_result("Dropbox", True, start, kind="external_api")
-    return CheckResult(name="Dropbox", ok=True, detail=detail)
+    return CheckResult(name="Apple Health Dropbox", ok=True, detail=detail)
     """Perform check dropbox."""
 
 

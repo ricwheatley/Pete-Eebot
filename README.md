@@ -152,6 +152,8 @@ Dropbox:
 3. Generate a refresh token.
 4. Set `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN`, `DROPBOX_HEALTH_METRICS_DIR`, and `DROPBOX_WORKOUTS_DIR`.
 
+5. [Bind the reviewed source](docs/provider_connection_contracts.md#explicit-transition-and-operator-commands) to the intended profile with an explicit account ID and cutoff. Runtime clients read only that connection’s credentials. Email and display name have no authority.
+
 ### 6. Verify integrations
 
 ```bash
@@ -530,19 +532,26 @@ Each deployment requires a new nonempty local dump with a readable archive
 catalog. A failed Dropbox upload warns via Telegram and Maintenance and allows
 deployment to continue. Standalone backups still return an error on upload failure.
 
-Optional encrypted Dropbox upload:
+Before enabling encrypted upload, follow the [Dropbox enrollment and recovery guide](docs/dropbox_qualification.md).
+The owner must verify the app, account, namespaces and existing private folder.
+Use the approved digest below. Apple Health credentials cannot enable backups.
+Retention v3 requires a fresh owner preview and approval on upgrade. Give the
+service a private directory for current approval receipts outside every
+backup and restore set. Use the same location for API, cron and deploy.
 
 ```bash
 BACKUP_CLOUD_UPLOAD=1
 DROPBOX_BACKUP_DIR="/Pete-Eebot Backups"
+DROPBOX_BACKUP_PIN="<reviewed-destination-digest>"
+DROPBOX_RETENTION_AUTHORITY_DIR=/opt/myapp/shared/retention-authority
 BACKUP_ENCRYPTION_KEY_FILE=/opt/myapp/shared/.backup_key
 ```
 
-Decrypt a cloud backup:
+Decrypt a file from a verified complete timestamped set. Replace STAMP with its UTC timestamp.
 
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 \
-  -in postgres_latest.enc \
+  -in postgres_STAMP.enc \
   -out latest.dump \
   -pass file:/opt/myapp/shared/.backup_key
 ```
@@ -606,9 +615,10 @@ Settings representations and must not be logged.
 
 | Variable | Purpose |
 | --- | --- |
-| `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | Dropbox OAuth credentials. |
+| `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | Optional Apple Health binding inputs only. |
 | `DROPBOX_HEALTH_METRICS_DIR`, `DROPBOX_WORKOUTS_DIR` | Dropbox folders containing Apple Health export files. |
-| `DROPBOX_BACKUP_DIR`, `DROPBOX_BACKUP_TIMEOUT` | Optional Dropbox backup upload settings. |
+| `DROPBOX_RETENTION_AUTHORITY_DIR` | Private service-owned directory outside BACKUP_ROOT. Never restore historical receipts. |
+| `DROPBOX_BACKUP_DIR`, `DROPBOX_BACKUP_TIMEOUT`, `DROPBOX_BACKUP_PIN` | Existing default-root folder, timeout and required destination digest for remote operations. |
 
 ### Withings
 
