@@ -1,4 +1,148 @@
 {
+  "next_seven": [
+    {
+      "date": "2026-06-15",
+      "plan_status": "partial",
+      "items": [
+        {
+          "date": "2026-06-15",
+          "time": null,
+          "discipline": "running",
+          "intent": "easy",
+          "name": "Easy run",
+          "targets": [
+            "30 min @ 9.0 km/h"
+          ],
+          "sets": null,
+          "reps": null,
+          "kg": null,
+          "optional": false
+        }
+      ],
+      "jefit": {
+        "date": "2026-06-15",
+        "status": "rest",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-16",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-16",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-17",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-17",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-18",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-18",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-19",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-19",
+        "status": "scheduled",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [
+          {
+            "session_id": "e9895ba7-41f9-5aaa-8e4b-84d78584875f",
+            "original": "2026-06-19",
+            "scheduled": "2026-06-19",
+            "revision": 1,
+            "effective": "2026-05-26",
+            "name": "Lower",
+            "exercises": [
+              {
+                "name": "Squat",
+                "sets": 3,
+                "targets": [
+                  "3 × 5 reps · 70 kg"
+                ]
+              }
+            ],
+            "changes": [],
+            "substitution": null,
+            "outcome": "unknown",
+            "performed_on": null
+          }
+        ],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-20",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-20",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-21",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-21",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    }
+  ],
+  "current_targets": [
+    {
+      "metric": "calories_est",
+      "low": 2000,
+      "high": 2300,
+      "effective": "2026-06-01"
+    },
+    {
+      "metric": "protein_g",
+      "low": 110,
+      "high": 140,
+      "effective": "2026-06-01"
+    }
+  ],
   "report": "morning",
   "generated_at": "2026-06-15T07:30:00+01:00",
   "timezone": "Europe/London",
@@ -19,38 +163,114 @@
   "sources": {
     "apple_health": {
       "status": "current",
-      "last_success": "2026-06-15T06:25:00+00:00"
+      "last_success": "2026-06-15T06:25:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": "2026-06-15T07:00:00+01:00",
+      "through": null,
+      "fresh_until": "2026-06-16T06:25:00+00:00",
+      "coverage": "current",
+      "records": null
     },
     "apple_workouts": {
       "status": "current",
-      "last_success": "2026-06-15T06:10:00+00:00"
+      "last_success": "2026-06-15T06:10:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": "2026-06-16T06:10:00+00:00",
+      "coverage": "current",
+      "records": null
     },
     "jefit": {
       "status": "current",
-      "last_success": "2026-06-15T05:30:00+00:00"
+      "last_success": "2026-06-15T05:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": "2026-06-15T01:00:00+01:00",
+      "through": "2026-06-14",
+      "fresh_until": "2026-06-17T05:30:00+00:00",
+      "coverage": "partial",
+      "records": null
     },
     "jefit_routine": {
       "status": "current",
-      "last_success": "2026-06-14T06:30:00+00:00"
+      "last_success": "2026-06-15T04:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": "2026-06-15T01:05:00+01:00",
+      "through": null,
+      "fresh_until": "2026-06-17T04:30:00+00:00",
+      "coverage": "current",
+      "records": null
     },
     "withings": {
-      "status": "unknown",
-      "last_success": null
+      "status": "unverified",
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": "2026-06-15",
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "unverified",
+      "records": null
+    },
+    "dropbox": {
+      "status": "unverified",
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "unverified",
+      "records": null
     },
     "wger": {
-      "status": "unknown",
-      "last_success": null
+      "status": "available",
+      "last_success": "2026-06-15T05:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "available",
+      "records": null
     },
     "nutrition_log": {
       "status": "not_applicable",
-      "last_success": null
+      "last_success": null,
+      "observed_at": "2026-06-14T18:30:00+00:00",
+      "observed_date": "2026-06-14",
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "not_applicable",
+      "records": null
     },
     "active_plan": {
       "status": "not_applicable",
-      "last_success": null
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "not_applicable",
+      "records": null
     }
   },
   "goals": {
+    "priority": "Autumn 10K",
+    "benchmarks": [
+      {
+        "date": "2026-05-01",
+        "metric": "5 km",
+        "value": 1650,
+        "unit": "s"
+      }
+    ],
     "target_race": "Autumn 10K",
     "race_date": "2026-10-11",
     "target_time": "00:52:00",
@@ -58,14 +278,14 @@
     "goal_weight_kg": 76
   },
   "subjective": {
-    "status": "not_captured",
-    "date": null,
-    "check_in": null
+    "status": "reported",
+    "date": "2026-06-15",
+    "check_in": "well"
   },
-  "constraints": "not_captured",
+  "constraints": [],
   "fixed_jefit_routine": {
     "name": "Base",
-    "calendar": "unmapped",
+    "calendar": "see_dated_schedule",
     "days": [
       {
         "name": "Lower",
@@ -79,7 +299,15 @@
               "3 × 5 reps · 70 kg"
             ]
           }
-        ]
+        ],
+        "day_id": "1"
+      },
+      {
+        "name": "Rest",
+        "week": 1,
+        "rest": true,
+        "exercises": [],
+        "day_id": "2"
       }
     ]
   },
@@ -209,8 +437,8 @@
       },
       "classified_minutes": 420,
       "elapsed_minutes": 420.0,
-      "coverage": "partial",
-      "full_night_confirmed": null
+      "coverage": "full",
+      "full_night_confirmed": true
     },
     "recent": {
       "start": "2026-06-02",
@@ -790,6 +1018,137 @@
       ]
     },
     "nutrition": {
+      "complete_dates": [
+        "2026-06-14"
+      ],
+      "comparisons": [
+        {
+          "date": "2026-06-08",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1978.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-08",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 127.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-09",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1974.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-09",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 126.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-10",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1970.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-10",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 125.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-11",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1966.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-11",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 124.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-12",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1962.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-12",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 123.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-13",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": null,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-13",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": null,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-14",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1954.0,
+          "status": "below"
+        },
+        {
+          "date": "2026-06-14",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 121.0,
+          "status": "within"
+        }
+      ],
       "start": "2026-06-08",
       "end": "2026-06-14",
       "logged_day_averages": {
@@ -820,9 +1179,21 @@
       },
       "unlogged_days": 1,
       "coverage": "partial",
-      "target_status": "not_configured",
+      "target_status": "approved",
       "shortfall": null
     }
   },
-  "weekly": null
+  "weekly": null,
+  "sleep_delivery": {
+    "status": "full",
+    "expected_by": "2026-06-15T07:00:00+01:00",
+    "wear": "full"
+  },
+  "decision_confidence": {
+    "status": "limited",
+    "withhold_intensity": true,
+    "reasons": [
+      "strength_coverage_unverified"
+    ]
+  }
 }

@@ -20,7 +20,9 @@ pytestmark = pytest.mark.contract
 NOW = datetime.fromisoformat("2026-06-15T06:30:00+00:00")
 TODAY = date(2026, 6, 15)
 DAY = timedelta(days=1)
-PROFILE = UserProfile(20, "synthetic", "Private athlete", goal_weight_kg=76, timezone="Europe/London")
+PROFILE = UserProfile(
+    20, "synthetic", "Private athlete", goal_weight_kg=76, timezone="Europe/London"
+)
 GOAL = RunningGoal("Autumn 10K", date(2026, 10, 11), "00:52:00")
 EXAMPLES = Path(__file__).resolve().parents[1] / "integrations/chatgpt/examples"
 
@@ -69,12 +71,60 @@ class Source:
         return dict(
             state="current",
             synced=NOW - timedelta(hours=1),
+            through=TODAY - DAY,
+            coverage="partial",
+            fresh_seconds=172800,
             routine_state="current",
-            routine_synced=NOW - DAY,
+            routine_synced=NOW - timedelta(hours=2),
             routine=dict(
-                name="Base", days=[dict(name="Lower", week=1, rest=False, exercises=[exercise])]
+                id=9,
+                name="Base",
+                days=[
+                    dict(
+                        id=1,
+                        name="Lower",
+                        weekday="Friday",
+                        week=1,
+                        rest=False,
+                        exercises=[exercise],
+                    ),
+                    dict(id=2, name="Rest", weekday="Monday", week=1, rest=True, exercises=[]),
+                ],
             ),
         )
+
+    def coach_evidence(self, profile, status, now):
+        assert profile.id == 20
+        if self.empty:
+            return [], []
+        revisions = [
+            dict(
+                grant_id=UUID(int=1),
+                revision=1,
+                effective=TODAY - 20 * DAY,
+                routine=status["routine"],
+            )
+        ]
+        events = [
+            dict(
+                kind="targets",
+                effective="2026-06-01",
+                ranges={"calories_est": [2000, 2300], "protein_g": [110, 140]},
+            ),
+            dict(kind="priority", priority="Autumn 10K"),
+            dict(kind="benchmark", date="2026-05-01", metric="5 km", value=1650, unit="s"),
+            dict(kind="delivery", by="07:00"),
+            dict(
+                kind="complete",
+                date="2026-06-14",
+                complete=True,
+                snapshot={"meals_logged": 3},
+                recorded=NOW - DAY / 4,
+            ),
+            dict(kind="wear", date="2026-06-15", wear="full"),
+            dict(kind="check_in", date="2026-06-15", check_in="well"),
+        ]
+        return revisions, events
 
     def approved_jefit_history(self, window):
         assert window.profile_id == 20
@@ -86,7 +136,9 @@ class Source:
                 ObservedSet("squat", "weight_and_reps", 5, Decimal(kg), None, "log", str(n), "work")
                 for n in range(3)
             )
-            workouts.append(CompletedWorkout(20, UUID(int=1), UUID(int=2), str(i), NOW - i * DAY, sets))
+            workouts.append(
+                CompletedWorkout(20, UUID(int=1), UUID(int=2), str(i), NOW - i * DAY, sets)
+            )
         return SavedActivity(window, saved=tuple(workouts)) if workouts else None
 
     def get_recent_running_workouts_for_profile(self, profile_id, *, days, end_date):
@@ -120,6 +172,7 @@ class Source:
             return {}
         return {
             "metrics": ("stale data" if self.lag else "current", NOW - timedelta(minutes=5)),
+            "wger": ("available", NOW - timedelta(hours=1)),
             "workouts": ("current", NOW - timedelta(minutes=20)),
         }
 
@@ -156,7 +209,10 @@ class Source:
                 day_of_week=1,
                 exercise_name="Easy run",
                 is_cardio=True,
-                details={"session_type": "easy", "steps": [{"duration_minutes": 30, "speed_kph": 9}]},
+                details={
+                    "session_type": "easy",
+                    "steps": [{"duration_minutes": 30, "speed_kph": 9}],
+                },
             )
         ]
 
@@ -168,7 +224,9 @@ class Source:
 def example(kind, data=None, now=NOW):
     source = data or Source()
     return jsonable_encoder(
-        build_report(source, PROFILE, GOAL, kind, MetricsService(source)._derive_coach_state, now=now)
+        build_report(
+            source, PROFILE, GOAL, kind, MetricsService(source)._derive_coach_state, now=now
+        )
     )
 
 
@@ -266,3 +324,268 @@ def test_old_observation_does_not_extend_coach_state_or_trigger_an_alert():
     morning = example("morning", source)["morning"]
     assert morning["pete"]["data_quality"]["last_sync_at"] is None
     assert morning["pete"]["summary"]["data_reliability_flag"] == "low"
+
+
+@pytest.mark.parametrize(
+    "wear,lag,deadline,expected",
+    [
+        (None, 1, "08:00", "pending"),
+        (None, 1, "07:00", "delayed"),
+        (None, 1, None, "missing"),
+        ("partial", 0, "07:00", "partial_wear"),
+        (None, 0, None, "unverified"),
+        ("full", 0, "07:00", "full"),
+    ],
+)
+def test_coverage_is_independent_of_ingest(wear, lag, deadline, expected):
+    data = Source()
+    data.lag = lag
+    if lag:
+        data.coach_source_syncs = lambda *_: {"metrics": ("current", NOW - timedelta(hours=1))}
+    revisions, _ = data.coach_evidence(PROFILE, data.jefit_status(20), NOW)
+    events = []
+    if wear:
+        events.append(dict(kind="wear", date=TODAY.isoformat(), wear=wear))
+    if deadline:
+        events.append(dict(kind="delivery", by=deadline))
+    data.coach_evidence = lambda *_: (revisions, events)
+    result = example("morning", data)
+    assert result["sleep_delivery"]["status"] == expected
+    if expected != "full":
+        assert result["decision_confidence"]["withhold_intensity"]
+        assert result["morning"]["adaptive_suggestion"] is None
+    assert result["sources"]["dropbox"]["status"] == "unverified"
+    assert result["sources"]["withings"]["last_success"] is None
+
+
+def test_stale_ingest_even_with_new_observations_and_owner_cautions():
+    data = Source()
+    data.switched = False
+    first = example("morning", data)
+    assert first["decision_confidence"]["status"] == "supported"
+    feeds = data.coach_source_syncs(20)
+    data.coach_source_syncs = lambda *_: dict(feeds, metrics=("current", NOW - 2 * DAY, TODAY, 11))
+    result = example("morning", data)
+    assert result["morning"]["pete"] == first["morning"]["pete"]
+    assert result["sources"]["apple_health"]["observed_date"] == TODAY.isoformat()
+    assert result["decision_confidence"]["reasons"] == ["apple_health_unverified"]
+    assert result["morning"]["adaptive_suggestion"] is None
+    revisions, events = data.coach_evidence(PROFILE, data.jefit_status(20), NOW)
+    events.extend(
+        [
+            dict(kind="restriction", start="2026-06-15", end="2026-06-15", restriction="No impact"),
+            dict(kind="restriction", start="2026-05-10", end="2026-05-11", restriction="Expired"),
+        ]
+    )
+    data.coach_evidence = lambda *_: (revisions, events)
+    result = example("morning", data)
+    assert (
+        len(result["constraints"]) == 1
+        and "owner_caution" in result["decision_confidence"]["reasons"]
+    )
+
+
+def test_goals_and_complete_days_invalidate_on_late_logging():
+    data = Source()
+    result = example("weekly", data)
+    completed = result["weekly"]["completed"]["nutrition"]
+    assert completed["shortfall"] is None and completed["unlogged_days"] == 1
+    assert completed["complete_dates"] == ["2026-06-14"]
+    assert [c["status"] for c in completed["comparisons"] if c["metric"] == "calories_est"] == [
+        "unknown"
+    ] * 6 + ["below"]
+    assert result["goals"]["benchmarks"][0]["unit"] == "s"
+    meals = data.coach_nutrition_days(20, None, None)
+    meals[-1]["last_logged"] = NOW
+    data.coach_nutrition_days = lambda *_: meals
+    assert example("morning", data)["morning"]["nutrition"]["complete_dates"] == []
+    from pete_e.application.coach_reports import nutrition
+
+    day = TODAY - DAY
+    events = [
+        dict(kind="targets", effective="2026-06-10", ranges={"calories_est": [2100, 2400]}),
+        dict(kind="targets", effective="2026-06-15", ranges={"calories_est": [3000, 3500]}),
+        dict(
+            kind="complete",
+            date=day.isoformat(),
+            complete=True,
+            snapshot={"meals_logged": 3},
+            recorded=NOW,
+        ),
+    ]
+    meals[-1]["calories_est"] = Decimal("1954.25")
+    events[0]["ranges"]["calories_est"][0] = 2100.0
+    assert nutrition(meals, day, day, events)["shortfall"] == 145.75
+    meals[-1]["meals_logged"] = 2
+    assert nutrition(meals, day, day, events)["shortfall"] is None
+
+
+def test_report_compares_same_work_sets_only():
+    from dataclasses import replace
+
+    class Mixed(Source):
+        def approved_jefit_history(self, window):
+            history = super().approved_jefit_history(window)
+            if not history:
+                return None
+            saved = []
+            for w in history.saved:
+                first = w.sets[0]
+                additional = (
+                    replace(
+                        first,
+                        set_ref="4",
+                        weight_kg=Decimal(110),
+                        reps=1 if w.session_ref == "3" else 2,
+                    ),
+                    replace(first, set_ref="5", weight_kg=Decimal(90), set_type="warm-up"),
+                    replace(
+                        first,
+                        set_ref="6",
+                        weight_kg=Decimal(80),
+                        side="left" if w.session_ref == "3" else "right",
+                    ),
+                )
+                saved.append(replace(w, sets=w.sets + additional))
+            return replace(history, saved=tuple(saved))
+
+    progress = example("weekly", Mixed())["weekly"]["progression"]
+    assert progress == [
+        dict(
+            exercise="Squat",
+            set_type="work",
+            reps=5,
+            side=None,
+            prior_n=3,
+            n=3,
+            prior_best_kg=65,
+            best_kg=70,
+        )
+    ]
+
+
+@pytest.mark.parametrize("sunday", [date(2026, 3, 29), date(2026, 10, 25)])
+def test_reschedule_across_clock_and_week_preserves_snapshot(sunday):
+    from pete_e.application.coach_approvals import Move, Substitute, Outcome, validate_event
+    from pete_e.domain.coach_calendar import Calendar
+
+    data = Source()
+    revisions, _ = data.coach_evidence(PROFILE, data.jefit_status(20), NOW)
+    r = revisions[0]
+    r["effective"] = sunday
+    r["routine"]["days"][0]["weekday"] = "Sunday"
+    events = []
+    monday = sunday + DAY
+    first = Calendar(revisions, events, sunday, True).day(sunday)["sessions"][0]
+    args = dict(original=sunday, session_id=first["session_id"], revision=1)
+    for event in [
+        Move(kind="move", to=monday, **args),
+        Substitute(kind="substitute", replacement="Bike", **args),
+        Outcome(kind="outcome", outcome="completed", performed_on=monday, **args),
+    ]:
+        events.append(
+            validate_event(
+                event, monday if isinstance(event, Outcome) else sunday, revisions, events, True
+            )
+        )
+    data.coach_evidence = lambda *_: (revisions, events)
+    weekly = example(
+        "weekly", data, datetime.combine(monday + 7 * DAY, datetime.min.time(), timezone.utc)
+    )["weekly"]
+    before = weekly["prior"]["jefit"]
+    after = weekly["completed"]["jefit"]
+    assert before[0]["status"] == "unknown" and before[-1]["sessions"] == []
+    moved = before[-1]["moved_out"][0]
+    assert moved == after[0]["sessions"][0]
+    assert moved["session_id"] == first["session_id"] and moved["outcome"] == "completed"
+    assert moved["scheduled"] == monday.isoformat() and moved["substitution"] == "Bike"
+    assert len(moved["changes"]) == 3 and moved["name"] == "Lower"
+
+
+def test_mapping_and_revision_boundaries_and_unknown_history():
+    from copy import deepcopy
+    from pete_e.application.coach_approvals import Schedule, validate_event
+    from pete_e.domain.coach_calendar import Calendar
+
+    data = Source()
+    revisions, _ = data.coach_evidence(PROFILE, data.jefit_status(20), NOW)
+    r = revisions[0]
+    r["effective"] = TODAY
+    r["routine"]["days"][0]["weekday"] = 1
+    schedule = Schedule(
+        kind="schedule",
+        effective=TODAY,
+        revision=1,
+        weeks=2,
+        anchor=TODAY,
+        offsets={"2": 0, "1": 9},
+    )
+    assert not Calendar(revisions, [], TODAY, True).day(TODAY + 9 * DAY)["sessions"]
+    events = [validate_event(schedule, TODAY, revisions, [], True)]
+    cal = Calendar(revisions, events, TODAY, True)
+    assert cal.day(TODAY)["status"] == "rest"
+    assert cal.day(TODAY - DAY)["revision"] is None
+    assert cal.day(TODAY + DAY)["status"] == "unknown"
+    slot = cal.day(TODAY + 9 * DAY)["sessions"][0]
+    edited = deepcopy(r)
+    edited.update(revision=2, effective=TODAY + 7 * DAY)
+    edited["routine"]["days"][0]["name"] = "Changed"
+    revisions.append(edited)
+    assert not cal.day(TODAY + 9 * DAY)["sessions"]
+    events.append(
+        validate_event(
+            schedule.model_copy(update={"revision": 2, "effective": TODAY + 7 * DAY}),
+            TODAY,
+            revisions,
+            events,
+            True,
+        )
+    )
+    cal = Calendar(revisions, events, TODAY, True)
+    updated = cal.day(TODAY + 9 * DAY)["sessions"][0]
+    assert updated["name"] == "Changed" and updated["session_id"] == slot["session_id"]
+    assert cal.day(TODAY)["revision"] == 1
+    assert Calendar(revisions, events, TODAY, False).day(TODAY)["status"] == "unknown"
+    with pytest.raises(ValueError):
+        validate_event(schedule, TODAY + DAY, revisions, events, True)
+
+
+def test_rolling_dates_span_calendar_week():
+    data = Source()
+    report = example("weekly", data, NOW + 3 * DAY)
+    assert report["next_seven"][0]["date"] == "2026-06-18"
+    assert report["next_seven"][-1]["date"] == "2026-06-24"
+    assert report["weekly"]["upcoming"]["start"] == "2026-06-22"
+    assert report["weekly"]["upcoming_jefit"][0]["status"] == "rest"
+    assert len(report["weekly"]["longer_trends"]) == 2
+
+
+def test_approval_rejects_unapproved_drafts_invalid_days_and_unrelated_links():
+    from pete_e.application.coach_approvals import Approval, validate_event
+
+    raw = dict(
+        request_id=str(UUID(int=5)), approved=True, event={"kind": "priority", "priority": "Race"}
+    )
+    for invalid in (
+        dict(approved=False),
+        dict(approved=1),
+        dict(profile_id=1),
+        dict(event={"kind": "write"}),
+    ):
+        with pytest.raises(ValueError):
+            Approval.model_validate(raw | invalid)
+    for event in (
+        dict(kind="targets", effective="2026-06-01", ranges={"protein_g": [100, 120]}),
+        dict(kind="targets", effective="2026-06-15", ranges={"protein_g": [140, 120]}),
+        dict(kind="wear", date="2026-06-16", wear="full"),
+        dict(
+            kind="move",
+            revision=1,
+            session_id=str(UUID(int=4)),
+            original="2026-06-15",
+            to="2026-06-16",
+        ),
+    ):
+        approved = Approval.model_validate(dict(raw, event=event))
+        with pytest.raises(ValueError):
+            validate_event(approved.event, TODAY, [], [], True)

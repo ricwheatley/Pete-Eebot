@@ -12,12 +12,30 @@ from pete_e.application.api_services import (
     _numeric_values,
     _window_rows,
 )
-from pete_e.application.coach_sessions import comparison, exercise_labels, local_runs, observed, plan, routine
-from pete_e.application.daily_summary import DailySummaryRenderProfile, DailySummarySupplementalBuilder
+from pete_e.application.coach_sessions import (
+    comparison,
+    exercise_labels,
+    local_runs,
+    observed,
+    plan,
+    routine,
+)
+from pete_e.application.daily_summary import (
+    DailySummaryRenderProfile,
+    DailySummarySupplementalBuilder,
+)
 from pete_e.application.nutrition_service import _window_summary
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.workout_switch import switch_for
+from pete_e.domain.coach_calendar import Calendar
+from pete_e.application.coach_quality import (
+    confidence,
+    inputs,
+    latest as last_event,
+    sleep_quality,
+    source_status,
+)
 
 DAY = timedelta(days=1)
 WEEK = 7 * DAY
@@ -94,45 +112,72 @@ def latest_sleep(rows, today, zone):
     )
 
 
-def nutrition(days, start, end):
+def targets(events, day):
+    valid = [e for e in events if e["kind"] == "targets" and e["effective"] <= day.isoformat()]
+    return max(reversed(valid), key=lambda e: e["effective"], default={})
+
+
+def nutrition(days, start, end, events):
     logged = [r for r in days if start <= r["date"] <= end and r["meals_logged"]]
     summary = _window_summary(logged)
     gap = (end - start).days + 1 - len(logged)
+    comparisons = []
+    complete_days = []
+    for offset in range((end - start).days + 1):
+        day = start + offset * DAY
+        row = next((r for r in logged if r["date"] == day), None)
+        marker = last_event(events, "complete", day)
+        complete = bool(
+            row
+            and marker.get("complete")
+            and marker["recorded"] >= row["last_logged"]
+            and marker.get("snapshot", {}).get("meals_logged") == row["meals_logged"]
+        )
+        if complete:
+            complete_days.append(day)
+        approved = targets(events, day)
+        for metric, (low, high) in approved.get("ranges", {}).items():
+            value = float(row[metric]) if row and row.get(metric) is not None else None
+            state = "unknown"
+            if complete and value is not None:
+                state = "below" if value < low else ("above" if value > high else "within")
+            comparisons.append(
+                dict(
+                    date=day,
+                    effective=approved["effective"],
+                    metric=metric,
+                    low=low,
+                    high=high,
+                    observed=value,
+                    status=state,
+                )
+            )
+    energy = [c for c in comparisons if c["metric"] == "calories_est" and c["status"] != "unknown"]
     return dict(
+        complete_dates=complete_days,
+        comparisons=comparisons,
         start=start,
         end=end,
         logged_day_averages=summary,
         logged_dates=[r["date"] for r in logged],
         observations={k: sum(r.get(k) is not None for r in logged) for k in NUTRIENTS},
         unlogged_days=gap,
-        coverage="partial" if logged else "missing",
-        target_status="not_configured",
-        shortfall=None,
+        coverage="complete"
+        if not gap and len(complete_days) == len(logged)
+        else ("partial" if logged else "missing"),
+        target_status="approved" if comparisons else "not_configured",
+        shortfall=round(sum(max(0, c["low"] - c["observed"]) for c in energy), 2)
+        if len(energy) == (end - start).days + 1
+        else None,
     )
 
 
-def source_status(dal, profile, status):
-    feeds = dal.coach_source_syncs(profile.id)
-
-    def source(state, synced):
-        return dict(status=state, last_success=synced)
-
-    return dict(
-        apple_health=source(*feeds.get("metrics", ("unknown", None))),
-        apple_workouts=source(*feeds.get("workouts", ("unknown", None))),
-        jefit=source(status["state"], status.get("synced")),
-        jefit_routine=source(status.get("routine_state") or "missing", status.get("routine_synced")),
-        withings=source("unknown", None),
-        wger=source(*feeds.get("wger", ("unknown", None))),
-        nutrition_log=source("not_applicable", None),
-        active_plan=source("not_applicable", None),
-    )
-
-
-def morning(dal, profile, now, status, switched, rows, runs, meals, derive):
+def morning(dal, profile, now, status, switched, rows, runs, meals, derive, events):
     today = now.date()
     yesterday = today - DAY
-    calendar, prescriptions = plan(dal, profile, today - today.weekday() * DAY, switched, only=today)
+    calendar, prescriptions = plan(
+        dal, profile, today - today.weekday() * DAY, switched, only=today
+    )
     adjustment = None
     if not switched and prescriptions:
         advice = build_morning_training_adjustment(
@@ -182,7 +227,7 @@ def morning(dal, profile, now, status, switched, rows, runs, meals, derive):
         previous=health_window(rows, today - 13 * DAY, today - 7 * DAY, ("weight_kg",)),
         baseline=health_window(rows, today - 27 * DAY, today, ("hr_resting", "hrv_sdnn_ms")),
         yesterday=health_window(rows, yesterday, yesterday, tuple(_METRIC_UNITS)),
-        nutrition=nutrition(meals, today - WEEK, yesterday),
+        nutrition=nutrition(meals, today - WEEK, yesterday, events),
     )
 
 
@@ -199,19 +244,20 @@ def progression(first, second, status):
         before, after = prior[key], value
         changes.append(
             dict(
-                exercise=str(labels.get(key, key)),
-                prior_best_kg=before["best_weight_kg"],
-                best_kg=after["best_weight_kg"],
-                prior_best_reps=before["best_reps"],
-                best_reps=after["best_reps"],
-                prior_n=before["sessions"],
-                n=after["sessions"],
+                exercise=str(labels.get(key[0], key[0])),
+                set_type=key[1],
+                side=key[2],
+                reps=key[3],
+                prior_best_kg=max(before),
+                best_kg=max(after),
+                prior_n=len(before),
+                n=len(after),
             )
         )
     return changes
 
 
-def weekly(dal, profile, today, status, switched, rows, runs, meals):
+def weekly(dal, profile, today, status, switched, rows, runs, meals, events, schedule):
     monday = today - today.weekday() * DAY
     upcoming = monday if today == monday else monday + WEEK
     outcomes = dal.coach_reported_strength(profile.id, monday - 2 * WEEK, monday - DAY)
@@ -220,22 +266,33 @@ def weekly(dal, profile, today, status, switched, rows, runs, meals):
         end = start + 6 * DAY
         calendar, _ = plan(dal, profile, start, switched)
         actual, progress = observed(dal, profile, status, runs, start, end, with_progress=True)
+        dated = schedule.week(start)
+        counts = comparison(calendar, actual)
+        if switched:
+            count = sum(len(d["sessions"]) for d in dated)
+            strength = next(c for c in counts if c["discipline"] == "strength")
+            strength["planned_slots"] = (
+                count if count or all(d["status"] == "rest" for d in dated) else None
+            )
         return dict(
+            jefit=dated,
             start=start,
             end=end,
             current_plan_view=calendar,
             original_plan="unknown",
             recorded=actual,
-            by_discipline=comparison(calendar, actual),
+            by_discipline=counts,
             reported_outcomes=[r for r in outcomes if start <= r["scheduled"] <= end],
             recovery=health_window(rows, start, end),
-            nutrition=nutrition(meals, start, end),
+            nutrition=nutrition(meals, start, end, events),
         ), progress
 
     prior, first = week(monday - 2 * WEEK)
     completed, second = week(monday - WEEK)
     changes = []
-    for old, new in zip(prior["recovery"]["metrics"], completed["recovery"]["metrics"], strict=True):
+    for old, new in zip(
+        prior["recovery"]["metrics"], completed["recovery"]["metrics"], strict=True
+    ):
         delta = new["mean"] - old["mean"] if None not in (old["mean"], new["mean"]) else None
         changes.append(dict(metric=new["metric"], unit=new["unit"], mean_change=delta))
     return dict(
@@ -243,6 +300,11 @@ def weekly(dal, profile, today, status, switched, rows, runs, meals):
         completed=completed,
         recovery_changes=changes,
         progression=progression(first, second, status),
+        longer_trends=[
+            health_window(rows, monday - 56 * DAY, monday - 29 * DAY),
+            health_window(rows, monday - 28 * DAY, monday - DAY),
+        ],
+        upcoming_jefit=schedule.week(upcoming),
         upcoming=plan(dal, profile, upcoming, switched)[0],
     )
 
@@ -252,13 +314,37 @@ def build_report(dal, profile, goal, kind, derive, *, now=None):
     today = local.date()
     switched = switch_for(dal, profile.id) is not None
     status = dal.jefit_status(profile.id)
-    start = today - ((90 if switched else 180) if kind == "morning" else 21) * DAY
+    start = today - ((90 if switched else 180) if kind == "morning" else 63) * DAY
     reader = ProfileHealthReader(dal, profile, target_date=today, include_sleep_times=True)
     rows = sorted(reader.get_historical_data(start, today), key=lambda r: r["date"])
     runs = local_runs(dal, profile, local, 91 if kind == "morning" else 21)
     meals = dal.coach_nutrition_days(profile.id, today - 21 * DAY, today)
     latest = meals[-1] if meals else None
+    revisions, events = dal.coach_evidence(profile, status, local)
+    schedule = Calendar(
+        revisions, events, today, switched and status.get("routine_state") == "current"
+    )
+    check, restrictions, benchmarks = inputs(events, today)
+    next_seven = []
+    calendars = {}
+    for day in schedule.week(today):
+        when = day["date"]
+        monday = when - when.weekday() * DAY
+        if monday not in calendars:
+            calendars[monday] = plan(dal, profile, monday, switched)[0]
+        calendar = calendars[monday]
+        items = [i for i in calendar["items"] if i["date"] == when]
+        state = calendar["status"]
+        if state == "scheduled" and not items:
+            state = "rest"
+        next_seven.append(dict(date=when, plan_status=state, items=items, jefit=day))
+    active = targets(events, today)
     result = dict(
+        next_seven=next_seven,
+        current_targets=[
+            dict(metric=k, low=v[0], high=v[1], effective=active["effective"])
+            for k, v in active.get("ranges", {}).items()
+        ],
         report=kind,
         generated_at=local,
         timezone=profile.timezone,
@@ -276,19 +362,39 @@ def build_report(dal, profile, goal, kind, derive, *, now=None):
             hrv="ms",
             weight_rate="% body weight/week",
         ),
-        sources=source_status(dal, profile, status),
-        goals=dict(**asdict(goal), goal_weight_kg=profile.goal_weight_kg),
-        subjective=dict(status="not_captured", date=None, check_in=None),
-        constraints="not_captured",
+        sources=source_status(dal, profile, status, rows, latest, local, events),
+        goals=dict(
+            priority=last_event(events, "priority").get("priority"),
+            benchmarks=benchmarks,
+            **asdict(goal),
+            goal_weight_kg=profile.goal_weight_kg,
+        ),
+        subjective=check,
+        constraints=restrictions,
         fixed_jefit_routine=routine(status),
         latest_logged_day=latest,
         morning=None,
         weekly=None,
     )
     if kind == "morning":
-        result[kind] = morning(dal, profile, local, status, switched, rows, runs, meals, derive)
+        result[kind] = morning(
+            dal, profile, local, status, switched, rows, runs, meals, derive, events
+        )
     elif kind == "weekly":
-        result[kind] = weekly(dal, profile, today, status, switched, rows, runs, meals)
+        result[kind] = weekly(
+            dal, profile, today, status, switched, rows, runs, meals, events, schedule
+        )
     else:
         raise ValueError("Unknown report")
+    night = (
+        result["morning"]["overnight"]
+        if kind == "morning"
+        else latest_sleep(rows, today, local.tzinfo)
+    )
+    result["sleep_delivery"] = sleep_quality(
+        night, events, local, result["sources"]["apple_health"]["last_success"]
+    )
+    result["decision_confidence"] = confidence(result, status, switched)
+    if kind == "morning" and result["decision_confidence"]["withhold_intensity"]:
+        result["morning"]["adaptive_suggestion"] = None
     return result

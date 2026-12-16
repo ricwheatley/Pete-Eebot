@@ -25,7 +25,9 @@ pytestmark = pytest.mark.integration
 
 def test_profile_only_report_and_exact_outcome(runtime, monkeypatch):
     with runtime.pool.connection() as conn:
-        conn.execute("INSERT INTO wger_exercise(id,uuid,name) VALUES (73,gen_random_uuid(),'Bench')")
+        conn.execute(
+            "INSERT INTO wger_exercise(id,uuid,name) VALUES (73,gen_random_uuid(),'Bench')"
+        )
         device = conn.execute(
             """INSERT INTO "Device"(name) VALUES ('Watch') RETURNING device_id"""
         ).fetchone()[0]
@@ -74,11 +76,42 @@ def test_profile_only_report_and_exact_outcome(runtime, monkeypatch):
         "PETEEEBOT_COACH_KEY_SHA256",
         SecretStr(hashlib.sha256(token.encode()).hexdigest()),
     )
+    from pete_e.application.orchestrator import Orchestrator
+    from pete_e.application.morning_report import MorningReportOperation
+    from pete_e.infrastructure.jefit_operations import JefitOperations
+    from unittest.mock import Mock
+
+    forbidden = Mock(side_effect=AssertionError("read triggered a command"))
+    for method in (
+        "run_weekly_calibration",
+        "run_cycle_rollover",
+        "run_daily_sync",
+        "run_withings_only_sync",
+        "send_telegram_message",
+    ):
+        monkeypatch.setattr(Orchestrator, method, forbidden)
+    monkeypatch.setattr(MorningReportOperation, "execute", forbidden)
+    monkeypatch.setattr(JefitOperations, "daily", forbidden)
     path = "/api/v1/coach_report?report="
     with TestClient(api.app, headers={"Authorization": "Bearer " + token}) as client:
+        # A sequence survives rollback, so even swallowed write attempts fail the test.
+        with runtime.pool.connection() as conn:
+            conn.execute("""
+                CREATE SEQUENCE read_guard;
+                CREATE FUNCTION track_write() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN PERFORM nextval('read_guard'); RETURN NULL; END $$;
+                DO $$ DECLARE t regclass; BEGIN
+                  FOR t IN SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
+                  LOOP EXECUTE format('CREATE TRIGGER guard_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION track_write()',t);
+                  END LOOP;
+                END $$;
+            """)
         for kind in ["morning", "weekly"]:
             response = client.get(path + kind)
             assert response.status_code == 200, response.text
+            forbidden.assert_not_called()
+            with runtime.pool.connection() as conn:
+                assert not conn.execute("SELECT is_called FROM read_guard").fetchone()[0]
             assert response.headers["cache-control"] == "no-store"
             result = response.json()
             assert result["latest_logged_day"]["protein_g"] == 25
@@ -114,3 +147,60 @@ def test_profile_only_report_and_exact_outcome(runtime, monkeypatch):
         with runtime.pool.connection() as conn:
             conn.execute("UPDATE training_plan_workouts SET reps=6 WHERE id=%s", (workout,))
         assert client.get(path + "weekly").json()["weekly"]["completed"]["reported_outcomes"] == []
+
+
+def test_separate_owner_approval(runtime, monkeypatch):
+    from uuid import uuid4
+    from tests.test_maintenance import session
+    from pete_e.domain.auth import ROLE_OPERATOR
+    from pete_e.infrastructure.coach_reads import evidence
+
+    with runtime.pool.connection() as conn:
+        conn.execute("""INSERT INTO auth_users(id, username, username_normalized, password_hash)
+               VALUES (1, 'approval-test', 'approval-test', 'synthetic')""")
+        conn.execute("INSERT INTO auth_user_roles(user_id, role_name) VALUES (1, 'owner')")
+    monkeypatch.setattr(dependencies.settings, "PETEEEBOT_COACH_PROFILE_ID", runtime.b)
+    path = "/console/coach/approve"
+    payload = dict(
+        approved=True, request_id=str(uuid4()), event=dict(kind="priority", priority="Race")
+    )
+    _, request = session(monkeypatch)
+    monkeypatch.setattr(dependencies, "get_dal", lambda: PostgresDal(runtime.pool))
+    with TestClient(api.app, cookies=request.cookies, headers=request.headers) as client:
+        for key in ["authorization", "x-api-key"]:
+            assert (
+                client.post(
+                    path, json=payload, headers={key: "Bearer pe_coach_" + "a" * 64}
+                ).status_code
+                == 403
+            )
+        assert client.post(path, json=dict(payload, profile_id=runtime.a)).status_code == 422
+        for _ in range(2):
+            assert client.post(path, json=payload).status_code == 200
+        payload["event"]["priority"] = "Strength"
+        assert client.post(path, json=payload).status_code == 422
+        complete = dict(
+            approved=True,
+            request_id=str(uuid4()),
+            event=dict(kind="complete", date="2025-06-01", complete=True),
+        )
+        assert client.post(path, json=complete).status_code == 422
+        with runtime.pool.connection() as conn:
+            conn.execute(
+                """INSERT INTO nutrition_log(profile_id,local_date,eaten_at,protein_g,carbs_g,
+          fat_g,calories_est,source,confidence,dedupe_fingerprint,raw_payload_json)
+          VALUES (%s,'2025-06-01','2025-06-01 07:12+00',25,30,10,310,'test','high','meal','{}')""",
+                (runtime.b,),
+            )
+        assert client.post(path, json=complete).status_code == 200
+        client.headers.pop(dependencies.CSRF_HEADER_NAME)
+        assert client.post(path, json=payload).status_code == 403
+    _, request = session(monkeypatch, ROLE_OPERATOR)
+    with TestClient(api.app, cookies=request.cookies, headers=request.headers) as client:
+        assert client.post(path, json=payload).status_code == 403
+    with runtime.pool.connection() as conn:
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        assert not evidence(conn, runtime.a, "Europe/London", {}, now)[1]
+        events = evidence(conn, runtime.b, "Europe/London", {}, now)[1]
+        assert len(events) == 2 and events[0]["priority"] == "Race"
+        assert events[1]["snapshot"] == {"meals_logged": 1}

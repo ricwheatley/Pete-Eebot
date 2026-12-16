@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import re
 import time
+from collections import deque
+from threading import Lock
 
 import fastapi
 from fastapi import Header, HTTPException, Query, Request
@@ -11,7 +13,8 @@ from pete_e.application.exceptions import ApplicationError
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.api_routes.dependencies import (
-    enforce_command_rate_limit,
+    DEFAULT_COMMAND_RATE_LIMIT_MAX_REQUESTS,
+    DEFAULT_COMMAND_RATE_LIMIT_WINDOW_SECONDS,
     mark_authenticated_request,
     get_metrics_service,
     get_profile_service,
@@ -80,6 +83,24 @@ def recent_workouts(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 
+# One configured bearer, two fixed operations. Never persist a counter on a report read.
+_read_lock = Lock()
+_read_windows = {}
+
+
+def _limit_coach_reads(operation, digest):
+    with _read_lock:
+        now = time.monotonic()
+        if operation not in _read_windows or _read_windows[operation][0] != digest:
+            _read_windows[operation] = (digest, deque())
+        history = _read_windows[operation][1]
+        while history and history[0] <= now - DEFAULT_COMMAND_RATE_LIMIT_WINDOW_SECONDS:
+            history.popleft()
+        if len(history) >= DEFAULT_COMMAND_RATE_LIMIT_MAX_REQUESTS:
+            raise HTTPException(429, "Too many reads")
+        history.append(now)
+
+
 def _coach_access(
     request: Request, key: str | None, *, operation: str, parameter: str, value: str,
 ) -> tuple[AuthenticatedPrincipal, int]:
@@ -102,7 +123,7 @@ def _coach_access(
         "chatgpt-coach", auth_scheme="api_key", scopes=(f"{operation}:read",),
     )
     mark_authenticated_request(request, principal)
-    enforce_command_rate_limit(request, operation)
+    _limit_coach_reads(operation, digest)
     return principal, profile_id
 
 

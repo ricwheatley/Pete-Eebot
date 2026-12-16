@@ -138,7 +138,7 @@ class ProfileWorkoutReader:
         ):
             raise ValueError("Unrelated strength evidence")
 
-    def strength(self):
+    def strength(self, *, match_sets=False):
         try:
             history = self.completed()
         except ValueError:
@@ -186,6 +186,7 @@ class ProfileWorkoutReader:
                                 if s.weight_kg is not None
                                 else None,
                                 type=s.set_type,
+                                **(dict(side=s.side, kind=s.kind) if match_sets else {}),
                             )
                             for s in sets
                         ],

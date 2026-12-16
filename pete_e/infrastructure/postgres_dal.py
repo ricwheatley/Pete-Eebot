@@ -2465,6 +2465,11 @@ class PostgresDal(PlanRepository):
         self._require_profile_id(profile_id)
         return archived_sets(self.pool,profile_id,start,end,zone)
 
+    def coach_evidence(self, profile, status, now):
+        from pete_e.infrastructure.coach_reads import evidence
+        with self.pool.connection() as conn:
+            return evidence(conn, profile.id, profile.timezone, status, now)
+
     def coach_other_workouts(self, profile_id, zone, start, end):
         from pete_e.infrastructure.coach_reads import other_workouts
         return other_workouts(self.pool, self._require_profile_id(profile_id), zone, start, end)

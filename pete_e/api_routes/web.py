@@ -2274,3 +2274,22 @@ def _require_job(job_id: str):
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
+
+
+@router.post("/console/coach/approve")
+def approve_coach_input(request: Request, payload: dict[str, Any]):
+    from pete_e.application.coach_approvals import Approval
+    from pete_e.infrastructure.coach_approvals import approve
+
+    if "authorization" in request.headers or "x-api-key" in request.headers:
+        raise HTTPException(403, "Owner session required")
+    owner = _require_owner_command_user(request, "approve_coach_input")
+    profile_id = dependencies.settings.PETEEEBOT_COACH_PROFILE_ID
+    if not profile_id:
+        raise HTTPException(403, "Profile unavailable")
+    try:
+        approval = Approval.model_validate(payload)
+        approve(dependencies.get_dal().pool, owner.id, profile_id, approval)
+    except ValueError:
+        raise HTTPException(422, "Invalid or conflicting approval") from None
+    return {"approved": True, "request_id": approval.request_id}

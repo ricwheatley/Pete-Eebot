@@ -215,6 +215,9 @@ test("one pinned owner-only GET per typed report, matching the Python examples",
     assert.equal(init.headers.Authorization, "Bearer " + env.PETE_COACH_TOKEN);
     assert.equal(init.redirect, "manual");
     assert.equal(init.credentials, "omit");
+    data.decision_confidence.withhold_intensity = false;
+    assert.equal((await read({ report })).outcome, "unverified_coach_report");
+    data.decision_confidence.withhold_intensity = true;
     data[report].raw = "private";
     assert.equal((await read({ report })).outcome, "unverified_coach_report");
   }

@@ -60,6 +60,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261224_apple_push",
     "20261225_nutrition_reader",
     "20261226_nutrition_write_access",
+    "20261227_coach_evidence",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -794,6 +795,12 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             WHERE table_schema = 'public' AND table_name = 'nutrition_reader'
               AND column_name = 'writes_enabled_at' AND is_nullable = 'YES'
               AND column_default IS NULL)""",
+    ),
+    SchemaProbe(
+        "20261227_coach_evidence",
+        "Dated coaching evidence",
+        """SELECT to_regclass('public.coach_prescriptions') IS NOT NULL
+          AND to_regclass('public.coach_approvals') IS NOT NULL""",
     ),
 )
 

@@ -8,7 +8,7 @@ from pete_e.infrastructure.apple_push import overview
 def syncs(pool, profile_id):
     with pool.connection() as conn:
         feeds = {
-            row["feed"]: (row["state"], row["accepted_at"])
+            row["feed"]: (row["state"], row["accepted_at"], row["latest_day"], row["records"])
             for row in overview(conn, profile_id)
             if row["direct"] and row["id"] == profile_id
         }
@@ -40,7 +40,7 @@ def nutrition_days(pool, profile_id, start, end):
         return cur.execute(
             """
             SELECT local_date AS date, count(*) AS meals_logged, max(eaten_at) AS last_meal,
-                   max(created_at) AS last_logged, sum(protein_g) AS protein_g,
+                   max(greatest(created_at,updated_at)) AS last_logged, sum(protein_g) AS protein_g,
                    sum(carbs_g) AS carbs_g, sum(fat_g) AS fat_g,
                    sum(calories_est) AS calories_est,
                    CASE WHEN count(fiber_g)=count(*) THEN sum(fiber_g) END AS fiber_g,
@@ -107,3 +107,30 @@ def other_workouts(pool, profile_id, zone, start, end):
             """,
             {"owner": profile_id, "zone": zone, "start": start, "end": end},
         ).fetchall()
+
+
+def evidence(conn, profile_id, zone, status, now):
+    from pete_e.infrastructure.jefit_dashboard import label_routine
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        events = cur.execute(
+            """
+            SELECT document, recorded FROM coach_approvals
+            WHERE profile_id=%s AND zone=%s AND recorded<=%s ORDER BY sequence
+        """,
+            (profile_id, zone, now),
+        ).fetchall()
+        revisions = []
+        if status.get("routine_synced") and status.get("zone") == zone:
+            revisions = cur.execute(
+                """
+                SELECT revision, effective, grant_id, routine FROM coach_prescriptions
+                WHERE profile_id=%s AND zone=%s AND grant_id=%s AND captured<=%s
+                ORDER BY effective, revision
+            """,
+                (profile_id, zone, status["grant_id"], min(now, status["routine_synced"])),
+            ).fetchall()
+            for r in revisions:
+                if r["routine"]:
+                    r["routine"] = label_routine(r["routine"])
+        return revisions, [dict(**r["document"], recorded=r["recorded"]) for r in events]

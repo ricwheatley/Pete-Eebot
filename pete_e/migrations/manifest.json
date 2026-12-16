@@ -331,6 +331,12 @@
       "filename": "20261226_nutrition_write_access.sql",
       "sha256": "82f9fe8cbc010c012c1abbcbf110b1f4ba1ea320086ddb558e2650b846196b20",
       "transactional": true
+    },
+    {
+      "revision": "20261227_coach_evidence",
+      "filename": "20261227_coach_evidence.sql",
+      "sha256": "e6e8f62aa0e7d398ffb0e6ece776a69fffe62ba603cb818a833ef0d2e4daf91e",
+      "transactional": true
     }
   ]
 }

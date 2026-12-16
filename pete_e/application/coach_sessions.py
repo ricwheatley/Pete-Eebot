@@ -1,7 +1,8 @@
 """Calendar prescriptions, suggestions and source-owned observations stay separate."""
 
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
+from pete_e.domain.coach_calendar import exercises as exercise_targets
 from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -50,7 +51,9 @@ def plan(dal, profile, monday, switched, *, only=None):
     # An absent plan/week is not evidence of rest. The preview applies Pete's
     # source cutover and includes only the exact profile's active plan.
     reference = dal.get_plan_week_reference_for_profile(profile.id, monday)
-    rows = PlanReadModel(dal).plan_for_week(monday, profile_id=profile.id)["rows"] if reference else []
+    rows = (
+        PlanReadModel(dal).plan_for_week(monday, profile_id=profile.id)["rows"] if reference else []
+    )
     if only:
         rows = [r for r in rows if r["workout_date"] == only]
     items = [prescription(row) for row in rows]
@@ -74,25 +77,16 @@ def routine(status):
         return None
     days = []
     for day in current["days"]:
-        exercises = []
-        for exercise in day["exercises"]:
-            targets = Counter(target for target in exercise["targets"] if target)
-            exercises.append(
-                dict(
-                    name=exercise.get("name") or None,
-                    sets=len(exercise["targets"]),
-                    targets=[f"{n} × {target}" for target, n in targets.items()],
-                )
-            )
         days.append(
             dict(
                 name=day.get("name") or None,
                 week=day.get("week"),
                 rest=bool(day["rest"]) if day.get("rest") is not None else None,
-                exercises=exercises,
+                exercises=exercise_targets(day),
+                day_id=str(day["id"]),
             )
         )
-    return dict(name=current["name"], calendar="unmapped", days=days)
+    return dict(name=current["name"], calendar="see_dated_schedule", days=days)
 
 
 def local_runs(dal, profile, now, days):
@@ -110,7 +104,9 @@ def local_runs(dal, profile, now, days):
             stamp = stamp.replace(tzinfo=timezone.utc)
         stamp = stamp.astimezone(ZoneInfo(profile.timezone))
         finished = stamp.astimezone(timezone.utc) + timedelta(seconds=float(row["duration_sec"]))
-        if today - timedelta(days=days) < stamp.date() <= today and finished <= now.astimezone(timezone.utc):
+        if today - timedelta(days=days) < stamp.date() <= today and finished <= now.astimezone(
+            timezone.utc
+        ):
             unique[row["workout_id"]] = dict(row, workout_date=stamp.date(), start_time=stamp)
     return sorted(unique.values(), key=lambda r: r["start_time"], reverse=True)
 
@@ -158,13 +154,18 @@ def strength_sessions(facts, status):
                 )
             )
         result.append(
-            dict(date=day, source=source, grouping="session" if ref else "exercise_day", exercises=lifts)
+            dict(
+                date=day,
+                source=source,
+                grouping="session" if ref else "exercise_day",
+                exercises=lifts,
+            )
         )
     return sorted(result, key=lambda s: s["date"], reverse=True)
 
 
 def observed(dal, profile, status, runs, start, end, *, with_progress=False):
-    facts = ProfileWorkoutReader(dal, profile, start, end).strength()
+    facts = ProfileWorkoutReader(dal, profile, start, end).strength(match_sets=with_progress)
     strength = strength_sessions(facts, status)
     running = [
         dict(
@@ -200,14 +201,16 @@ def observed(dal, profile, status, runs, start, end, *, with_progress=False):
         strength_status=facts["status"],
         run_km=sum(r["km"] for r in running) if running else None,
         run_seconds=sum(r["seconds"] for r in running) if running else None,
-        strength_sets=sum(e["sets"] for s in strength for e in s["exercises"]) if strength else None,
+        strength_sets=sum(e["sets"] for s in strength for e in s["exercises"])
+        if strength
+        else None,
         volume_kg=sum(loads) if loads and None not in loads else None,
         known_load_groups=sum(v is not None for v in loads),
         exercise_groups=len(loads),
     )
 
     if with_progress:
-        return result, (facts.get("connection_id"), facts.get("window_progression", {}))
+        return result, (facts.get("connection_id"), matched_sets(facts["workouts"]))
     return result
 
 
@@ -229,9 +232,28 @@ def comparison(calendar, actual):
         rows.append(
             dict(
                 discipline=sport,
-                planned_slots=count if count or calendar["status"] in {"rest", "scheduled"} else None,
+                planned_slots=count
+                if count or calendar["status"] in {"rest", "scheduled"}
+                else None,
                 recorded_sessions=recorded,
                 adherence="unknown",
             )
         )
     return rows
+
+
+def matched_sets(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        if row.get("source") != "jefit":
+            continue
+        for obs in row["observations"]:
+            if (
+                obs["kind"] == "weight_and_reps"
+                and obs["type"] in {"default", "normal", "work", "working"}
+                and obs["reps"]
+                and obs["weight_kg"] is not None
+            ):
+                key = (row["exercise_id"], obs["type"], obs["side"], obs["reps"])
+                groups[key].append(obs["weight_kg"])
+    return groups

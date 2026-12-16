@@ -127,3 +127,12 @@ def test_report_credential_and_selector_denials(adapter):
     del client.headers["authorization"]
     assert client.get(path).status_code == 401
     assert client.get(path, headers={"X-API-Key":"general"}).status_code == 401
+
+
+def test_read_throttle_uses_no_persistent_counters(adapter, monkeypatch):
+    client, _ = adapter
+    monkeypatch.setattr(metrics, "DEFAULT_COMMAND_RATE_LIMIT_MAX_REQUESTS", 1)
+    monkeypatch.setattr(dependencies, "get_edge_security_repository",
+                        lambda: pytest.fail("no persistent rate counter"))
+    assert client.get(READ).status_code == 200
+    assert client.get(READ).status_code == 429
