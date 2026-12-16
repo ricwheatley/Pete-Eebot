@@ -582,7 +582,10 @@ def test_login_and_console_version_installed_assets_by_content(monkeypatch):
     plan = _body(web.console_plan(
         _Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token})
     ))
-    for name in ("operator_console.css", "operator_console.js", "theme.js"):
+    for page in (login, plan):
+        assert 'rel="apple-touch-icon" sizes="180x180"' in page
+    for name in ("operator_console.css", "operator_console.js", "theme.js",
+                 "apple-touch-icon.png", "favicon-16.png", "favicon-32.png"):
         digest = sha256((web.STATIC_DIR / name).read_bytes()).hexdigest()[:16]
         for page in (login, plan):
             assert f'"/static/{name}?v={digest}"' in page

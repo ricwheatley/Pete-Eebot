@@ -62,6 +62,17 @@ class ProfileService:
 
         return profile_from_settings(settings)
 
+    def resolve_coach_profile(
+        self, profile_id: int, *, principal: AuthenticatedPrincipal, report: bool = False,
+    ) -> UserProfile:
+        required = "coach_report:read" if report else "coach_state:read"
+        if not principal.has_scope(required) or self.repository is None:
+            raise ForbiddenError()
+        profile = self.repository.get_profile_by_id(profile_id)
+        if not profile or profile.id != profile_id or not profile.is_active:
+            raise ForbiddenError()
+        return profile
+
     def resolve_nutrition_profile(
         self, profile_id: int, *, principal: AuthenticatedPrincipal,
     ) -> UserProfile:

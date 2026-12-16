@@ -1,0 +1,1204 @@
+{
+  "next_seven": [
+    {
+      "date": "2026-06-15",
+      "plan_status": "partial",
+      "items": [
+        {
+          "date": "2026-06-15",
+          "time": null,
+          "discipline": "running",
+          "intent": "easy",
+          "name": "Easy run",
+          "targets": [
+            "30 min @ 9.0 km/h"
+          ],
+          "sets": null,
+          "reps": null,
+          "kg": null,
+          "optional": false
+        }
+      ],
+      "jefit": {
+        "date": "2026-06-15",
+        "status": "rest",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-16",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-16",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-17",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-17",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-18",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-18",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-19",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-19",
+        "status": "scheduled",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [
+          {
+            "session_id": "e9895ba7-41f9-5aaa-8e4b-84d78584875f",
+            "original": "2026-06-19",
+            "scheduled": "2026-06-19",
+            "revision": 1,
+            "effective": "2026-05-26",
+            "name": "Lower",
+            "exercises": [
+              {
+                "name": "Squat",
+                "sets": 3,
+                "targets": [
+                  "3 × 5 reps · 70 kg"
+                ]
+              }
+            ],
+            "changes": [],
+            "substitution": null,
+            "outcome": "unknown",
+            "performed_on": null
+          }
+        ],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-20",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-20",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    },
+    {
+      "date": "2026-06-21",
+      "plan_status": "partial",
+      "items": [],
+      "jefit": {
+        "date": "2026-06-21",
+        "status": "unknown",
+        "revision": 1,
+        "effective": "2026-05-26",
+        "sessions": [],
+        "moved_out": []
+      }
+    }
+  ],
+  "current_targets": [
+    {
+      "metric": "calories_est",
+      "low": 2000,
+      "high": 2300,
+      "effective": "2026-06-01"
+    },
+    {
+      "metric": "protein_g",
+      "low": 110,
+      "high": 140,
+      "effective": "2026-06-01"
+    }
+  ],
+  "report": "morning",
+  "generated_at": "2026-06-15T07:30:00+01:00",
+  "timezone": "Europe/London",
+  "local_date": "2026-06-15",
+  "units": {
+    "calories_est": "kcal",
+    "macros": "g",
+    "distance": "km",
+    "time": "s",
+    "pace": "min/km",
+    "weight": "kg",
+    "volume": "kg × reps",
+    "sleep": "min",
+    "resting_hr": "bpm",
+    "hrv": "ms",
+    "weight_rate": "% body weight/week"
+  },
+  "sources": {
+    "apple_health": {
+      "status": "current",
+      "last_success": "2026-06-15T06:25:00+00:00",
+      "observed_at": null,
+      "observed_date": "2026-06-15",
+      "expected_by": "2026-06-15T07:00:00+01:00",
+      "through": null,
+      "fresh_until": "2026-06-16T06:25:00+00:00",
+      "coverage": "current",
+      "records": 10
+    },
+    "apple_workouts": {
+      "status": "current",
+      "last_success": "2026-06-15T06:10:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": "2026-06-16T06:10:00+00:00",
+      "coverage": "current",
+      "records": null
+    },
+    "jefit": {
+      "status": "current",
+      "last_success": "2026-06-15T05:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": "2026-06-15T01:00:00+01:00",
+      "through": "2026-06-14",
+      "fresh_until": "2026-06-17T05:30:00+00:00",
+      "coverage": "partial",
+      "records": null
+    },
+    "jefit_routine": {
+      "status": "current",
+      "last_success": "2026-06-15T04:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": "2026-06-15T01:05:00+01:00",
+      "through": null,
+      "fresh_until": "2026-06-17T04:30:00+00:00",
+      "coverage": "current",
+      "records": null
+    },
+    "withings": {
+      "status": "unverified",
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": "2026-06-15",
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "unverified",
+      "records": null
+    },
+    "dropbox": {
+      "status": "unverified",
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "unverified",
+      "records": null
+    },
+    "wger": {
+      "status": "available",
+      "last_success": "2026-06-15T05:30:00+00:00",
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "available",
+      "records": null
+    },
+    "nutrition_log": {
+      "status": "not_applicable",
+      "last_success": null,
+      "observed_at": "2026-06-14T18:30:00+00:00",
+      "observed_date": "2026-06-14",
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "not_applicable",
+      "records": null
+    },
+    "active_plan": {
+      "status": "not_applicable",
+      "last_success": null,
+      "observed_at": null,
+      "observed_date": null,
+      "expected_by": null,
+      "through": null,
+      "fresh_until": null,
+      "coverage": "not_applicable",
+      "records": null
+    }
+  },
+  "goals": {
+    "priority": "Autumn 10K",
+    "benchmarks": [
+      {
+        "date": "2026-05-01",
+        "metric": "5 km",
+        "value": 1650,
+        "unit": "s"
+      }
+    ],
+    "target_race": "Autumn 10K",
+    "race_date": "2026-10-11",
+    "target_time": "00:52:00",
+    "weight_loss_target_kg": null,
+    "goal_weight_kg": 76
+  },
+  "subjective": {
+    "status": "reported",
+    "date": "2026-06-15",
+    "check_in": "well"
+  },
+  "constraints": [],
+  "fixed_jefit_routine": {
+    "name": "Base",
+    "calendar": "see_dated_schedule",
+    "days": [
+      {
+        "name": "Lower",
+        "week": 1,
+        "rest": false,
+        "exercises": [
+          {
+            "name": "Squat",
+            "sets": 3,
+            "targets": [
+              "3 × 5 reps · 70 kg"
+            ]
+          }
+        ],
+        "day_id": "1"
+      },
+      {
+        "name": "Rest",
+        "week": 1,
+        "rest": true,
+        "exercises": [],
+        "day_id": "2"
+      }
+    ]
+  },
+  "latest_logged_day": {
+    "date": "2026-06-14",
+    "meals_logged": 3,
+    "protein_g": 121,
+    "carbs_g": 210,
+    "fat_g": 70,
+    "alcohol_g": 0,
+    "fiber_g": null,
+    "calories_est": 1954,
+    "last_meal": "2026-06-14T18:30:00+00:00",
+    "last_logged": "2026-06-14T19:30:00+00:00"
+  },
+  "morning": {
+    "fixed_plan": {
+      "start": "2026-06-15",
+      "end": "2026-06-15",
+      "status": "partial",
+      "cycle_week": 1,
+      "source": "active_plan",
+      "items": [
+        {
+          "date": "2026-06-15",
+          "time": null,
+          "discipline": "running",
+          "intent": "easy",
+          "name": "Easy run",
+          "targets": [
+            "30 min @ 9.0 km/h"
+          ],
+          "sets": null,
+          "reps": null,
+          "kg": null,
+          "optional": false
+        }
+      ]
+    },
+    "adaptive_suggestion": null,
+    "pete_trends": [
+      "HRV: 49 ms (steady) vs 7d avg 50 ms",
+      "Trend check: Steps trend: 8,000 steps/day (steady vs 30d avg 8,000 steps/day; 60d base still forming). Sleep trend: 6.5 h/night (steady vs 30d avg 6.5 h/night; 60d base still forming)."
+    ],
+    "run_observations_7d": 0,
+    "yesterday_nutrition": {
+      "date": "2026-06-14",
+      "meals_logged": 3,
+      "protein_g": 121,
+      "carbs_g": 210,
+      "fat_g": 70,
+      "alcohol_g": 0,
+      "fiber_g": null,
+      "calories_est": 1954,
+      "last_meal": "2026-06-14T18:30:00+00:00",
+      "last_logged": "2026-06-14T19:30:00+00:00"
+    },
+    "pete": {
+      "date": "2026-06-15",
+      "readiness_reasons": [
+        "sleep_debt_with_adverse_rhr_and_hrv"
+      ],
+      "summary": {
+        "readiness_state": "red",
+        "data_reliability_flag": "high",
+        "possible_underfueling_flag": false,
+        "deload_due": false
+      },
+      "derived": {
+        "weight_rate_pct_bw_per_week": -0.5361930294906192,
+        "sleep_debt_7d_minutes": 210.0,
+        "rhr_delta_vs_28d_bpm": 4.5,
+        "hrv_delta_vs_28d_ms": -6.0,
+        "run_load_7d_km": null,
+        "strength_load_7d_kg": 1050.0
+      },
+      "baselines": {
+        "weight_avg_7d_kg": 79.5,
+        "weight_avg_prev_7d_kg": 79.92857142857143,
+        "sleep_avg_7d_minutes": 390.0,
+        "rhr_avg_7d_bpm": 56.0,
+        "rhr_avg_28d_bpm": 51.5,
+        "hrv_avg_7d_ms": 49.0,
+        "hrv_avg_28d_ms": 55.0
+      },
+      "data_quality": {
+        "last_sync_at": "2026-06-15",
+        "stale_days": 0,
+        "completeness_pct": 100.0,
+        "reliability_flag": "high",
+        "primary_fields": [
+          "weight_kg",
+          "sleep_asleep_minutes",
+          "hr_resting",
+          "hrv_sdnn_ms"
+        ],
+        "jefit": "current",
+        "jefit_synced_at": "2026-06-15T05:30:00+00:00",
+        "jefit_routine": "current"
+      },
+      "missing_subjective_inputs": [
+        "pain_location_and_severity",
+        "soreness_0_10",
+        "hunger_0_10",
+        "stress_0_10",
+        "gi_issues",
+        "schedule_changes"
+      ],
+      "coaching_notes": [
+        "JEFIT saved sessions may be partial. Never infer missed sessions or lifetime records from missing observations.",
+        "Use wearable calories only as a relative trend, not as a direct calorie target.",
+        "Treat body composition percentages, body age, VO2max, and sleep stages as secondary context.",
+        "Do not progress running intensity when sleep debt and recovery deltas are adverse."
+      ]
+    },
+    "overnight": {
+      "date": "2026-06-15",
+      "start": "2026-06-14T23:30:00+01:00",
+      "end": "2026-06-15T06:30:00+01:00",
+      "minutes": {
+        "asleep": 390,
+        "total": 420,
+        "awake": 30,
+        "deep": 60,
+        "core": 245,
+        "rem": 85
+      },
+      "classified_minutes": 420,
+      "elapsed_minutes": 420.0,
+      "coverage": "full",
+      "full_night_confirmed": true
+    },
+    "recent": {
+      "start": "2026-06-02",
+      "end": "2026-06-15",
+      "running": [
+        {
+          "date": "2026-06-08",
+          "start": "2026-06-08T17:05:00+01:00",
+          "km": 5.0,
+          "seconds": 1650.0,
+          "pace_min_km": 5.5,
+          "avg_hr_bpm": null
+        },
+        {
+          "date": "2026-06-08",
+          "start": "2026-06-08T00:05:00+01:00",
+          "km": 5.0,
+          "seconds": 1650.0,
+          "pace_min_km": 5.5,
+          "avg_hr_bpm": null
+        },
+        {
+          "date": "2026-06-07",
+          "start": "2026-06-07T23:05:00+01:00",
+          "km": 5.0,
+          "seconds": 1650.0,
+          "pace_min_km": 5.5,
+          "avg_hr_bpm": null
+        }
+      ],
+      "strength": [
+        {
+          "date": "2026-06-12",
+          "source": "jefit",
+          "grouping": "session",
+          "exercises": [
+            {
+              "name": "Squat",
+              "sets": 3,
+              "reps": 15,
+              "seconds": null,
+              "top_kg": 70.0,
+              "volume_kg": 1050.0,
+              "load_status": "known"
+            }
+          ]
+        },
+        {
+          "date": "2026-06-05",
+          "source": "jefit",
+          "grouping": "session",
+          "exercises": [
+            {
+              "name": "Squat",
+              "sets": 3,
+              "reps": 15,
+              "seconds": null,
+              "top_kg": 65.0,
+              "volume_kg": 975.0,
+              "load_status": "known"
+            }
+          ]
+        }
+      ],
+      "apple_other": [
+        {
+          "date": "2026-06-13",
+          "start": "2026-06-13T06:30:00+00:00",
+          "activity": "HIIT",
+          "seconds": 2700,
+          "discipline": "hiit"
+        }
+      ],
+      "strength_load_status": "partial",
+      "run_n": 3,
+      "running_status": "partial",
+      "strength_status": "partial",
+      "run_km": 15.0,
+      "run_seconds": 4950.0,
+      "strength_sets": 6,
+      "volume_kg": 2025.0,
+      "known_load_groups": 2,
+      "exercise_groups": 2
+    },
+    "rolling": {
+      "start": "2026-06-09",
+      "end": "2026-06-15",
+      "metrics": [
+        {
+          "metric": "weight_kg",
+          "source": "withings_or_body_age",
+          "unit": "kg",
+          "n": 7,
+          "mean": 79.5,
+          "latest": 79.5,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_asleep_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 7,
+          "mean": 390.0,
+          "latest": 390.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_total_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 7,
+          "mean": 420.0,
+          "latest": 420.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "hr_resting",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 7,
+          "mean": 56.0,
+          "latest": 56.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "hrv_sdnn_ms",
+          "source": "apple_health",
+          "unit": "ms",
+          "n": 7,
+          "mean": 49.0,
+          "latest": 49.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "strength_volume_kg",
+          "source": "jefit_or_archived_strength",
+          "unit": "kg",
+          "n": 1,
+          "mean": 1050.0,
+          "latest": 1050.0,
+          "last_date": "2026-06-12",
+          "status": "partial"
+        }
+      ]
+    },
+    "previous": {
+      "start": "2026-06-02",
+      "end": "2026-06-08",
+      "metrics": [
+        {
+          "metric": "weight_kg",
+          "source": "withings_or_body_age",
+          "unit": "kg",
+          "n": 7,
+          "mean": 79.92857142857143,
+          "latest": 79.5,
+          "last_date": "2026-06-08",
+          "status": "observed"
+        }
+      ]
+    },
+    "baseline": {
+      "start": "2026-05-19",
+      "end": "2026-06-15",
+      "metrics": [
+        {
+          "metric": "hr_resting",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 28,
+          "mean": 51.5,
+          "latest": 56.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        },
+        {
+          "metric": "hrv_sdnn_ms",
+          "source": "apple_health",
+          "unit": "ms",
+          "n": 28,
+          "mean": 55.0,
+          "latest": 49.0,
+          "last_date": "2026-06-15",
+          "status": "observed"
+        }
+      ]
+    },
+    "yesterday": {
+      "start": "2026-06-14",
+      "end": "2026-06-14",
+      "metrics": [
+        {
+          "metric": "weight_kg",
+          "source": "withings_or_body_age",
+          "unit": "kg",
+          "n": 1,
+          "mean": 79.5,
+          "latest": 79.5,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "body_fat_pct",
+          "source": "withings_or_body_age",
+          "unit": "%",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "muscle_pct",
+          "source": "withings_or_body_age",
+          "unit": "%",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "water_pct",
+          "source": "withings_or_body_age",
+          "unit": "%",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "fat_free_mass_kg",
+          "source": "apple_health",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "fat_mass_kg",
+          "source": "apple_health",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "muscle_mass_kg",
+          "source": "apple_health",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "water_mass_kg",
+          "source": "apple_health",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "bone_mass_kg",
+          "source": "apple_health",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "bmr_kcal_day",
+          "source": "apple_health",
+          "unit": "kcal/day",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "steps",
+          "source": "apple_health",
+          "unit": "count",
+          "n": 1,
+          "mean": 8000.0,
+          "latest": 8000.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "exercise_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "calories_active",
+          "source": "apple_health",
+          "unit": "kcal",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "calories_resting",
+          "source": "apple_health",
+          "unit": "kcal",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "stand_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "distance_m",
+          "source": "apple_health",
+          "unit": "m",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "flights_climbed",
+          "source": "apple_health",
+          "unit": "count",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "respiratory_rate",
+          "source": "apple_health",
+          "unit": "breaths/min",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "walking_hr_avg",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "blood_oxygen_saturation",
+          "source": "apple_health",
+          "unit": "%",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "wrist_temperature",
+          "source": "apple_health",
+          "unit": "degC",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "time_in_daylight",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "cardio_recovery",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "hr_resting",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 1,
+          "mean": 56.0,
+          "latest": 56.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "hrv_sdnn_ms",
+          "source": "apple_health",
+          "unit": "ms",
+          "n": 1,
+          "mean": 49.0,
+          "latest": 49.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "vo2_max",
+          "source": "apple_health",
+          "unit": "ml/kg/min",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "hr_avg",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "hr_max",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "hr_min",
+          "source": "apple_health",
+          "unit": "bpm",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "sleep_total_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 420.0,
+          "latest": 420.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_asleep_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 390.0,
+          "latest": 390.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_rem_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 85.0,
+          "latest": 85.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_deep_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 60.0,
+          "latest": 60.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_core_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 245.0,
+          "latest": 245.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "sleep_awake_minutes",
+          "source": "apple_health",
+          "unit": "min",
+          "n": 1,
+          "mean": 30.0,
+          "latest": 30.0,
+          "last_date": "2026-06-14",
+          "status": "observed"
+        },
+        {
+          "metric": "body_age_years",
+          "source": "withings_or_body_age",
+          "unit": "years",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "body_age_delta_years",
+          "source": "apple_health",
+          "unit": "years",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        },
+        {
+          "metric": "strength_volume_kg",
+          "source": "jefit_or_archived_strength",
+          "unit": "kg",
+          "n": 0,
+          "mean": null,
+          "latest": null,
+          "last_date": null,
+          "status": "missing"
+        }
+      ]
+    },
+    "nutrition": {
+      "complete_dates": [
+        "2026-06-14"
+      ],
+      "comparisons": [
+        {
+          "date": "2026-06-08",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1978.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-08",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 127.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-09",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1974.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-09",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 126.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-10",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1970.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-10",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 125.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-11",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1966.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-11",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 124.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-12",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1962.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-12",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 123.0,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-13",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": null,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-13",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": null,
+          "status": "unknown"
+        },
+        {
+          "date": "2026-06-14",
+          "effective": "2026-06-01",
+          "metric": "calories_est",
+          "low": 2000,
+          "high": 2300,
+          "observed": 1954.0,
+          "status": "below"
+        },
+        {
+          "date": "2026-06-14",
+          "effective": "2026-06-01",
+          "metric": "protein_g",
+          "low": 110,
+          "high": 140,
+          "observed": 121.0,
+          "status": "within"
+        }
+      ],
+      "start": "2026-06-08",
+      "end": "2026-06-14",
+      "logged_day_averages": {
+        "logging_days": 6,
+        "meals_logged": 18,
+        "protein_g_avg": 124.33333333333333,
+        "carbs_g_avg": 210.0,
+        "fat_g_avg": 70.0,
+        "avg_alcohol_g": 0.0,
+        "avg_fiber_g": null,
+        "avg_estimated_calories": 1967.3333333333333
+      },
+      "logged_dates": [
+        "2026-06-08",
+        "2026-06-09",
+        "2026-06-10",
+        "2026-06-11",
+        "2026-06-12",
+        "2026-06-14"
+      ],
+      "observations": {
+        "protein_g": 6,
+        "carbs_g": 6,
+        "fat_g": 6,
+        "fiber_g": 0,
+        "alcohol_g": 6,
+        "calories_est": 6
+      },
+      "unlogged_days": 1,
+      "coverage": "partial",
+      "target_status": "approved",
+      "shortfall": null
+    }
+  },
+  "weekly": null,
+  "sleep_delivery": {
+    "status": "full",
+    "expected_by": "2026-06-15T07:00:00+01:00",
+    "wear": "full"
+  },
+  "decision_confidence": {
+    "run_guidance": "ease_off",
+    "status": "limited",
+    "withhold_intensity": true,
+    "reasons": [
+      "strength_coverage_unverified",
+      "run_caution",
+      "Resting HR 55.1 exceeds baseline 50.0 by 10.3%",
+      "HRV 50.1 ms below baseline 57.0 ms by 12.0%",
+      "run load jumped to 10.0 km in 7 days vs 1.7 km/week baseline"
+    ]
+  }
+}

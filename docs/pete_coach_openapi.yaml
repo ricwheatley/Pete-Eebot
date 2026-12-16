@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pete-Eebot Coach API
-  version: 1.2.0
+  version: 1.4.0
   description: Coaching endpoints including the private nutrition adapter. Browser sessions also use the existing role and CSRF checks.
 servers:
   - url: https://api.myroadmapp.com/api/v1
@@ -9,11 +9,51 @@ servers:
 security:
   - ApiKeyAuth: []
 paths:
+  /coach_report:
+    get:
+      operationId: get_coach_report
+      summary: Read one morning brief or weekly review for the bound profile
+      description: >-
+        Uses the server clock in the bound profile's time zone. Exactly one report
+        parameter is allowed. Includes no profile selector, arbitrary URL or writes.
+        Only the selected branch has a value. See integrations/chatgpt/COACH_REPORTS.md
+        for period definitions, source limitations and synthetic examples.
+      security:
+        - CoachBearer: []
+      parameters:
+        - name: report
+          in: query
+          required: true
+          schema: {type: string, enum: [morning, weekly]}
+      responses:
+        "200":
+          description: Profile-local evidence for one report. All dates are inclusive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden parameters, route or unavailable profile binding.
+        "422":
+          description: Report parameter missing.
+        "429":
+          description: Read rate limit reached.
   /coach_state:
     get:
       operationId: get_coach_state
       summary: Get compact derived coaching state
-      description: Default first call for the GPT. Returns readiness, trend deltas, load, data quality, goals, plan context, and missing subjective inputs. Browser sessions are assignment-scoped; the configured machine API key has trusted global profile-read scope.
+      security:
+        - CoachBearer: []
+        - ApiKeyAuth: []
+      description: >-
+        CoachBearer accepts only date and returns summary, derived, baselines, data_quality,
+        workout_data_quality, missing_subjective_inputs and coaching_notes. Browser sessions
+        are assignment-scoped and the configured machine API key has global profile-read scope.
+        Both retain the full state including goals, nutrition, workouts and plan context.
       parameters:
         - name: date
           in: query
@@ -27,7 +67,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Optional profile slug. Browser sessions select an assigned default/first profile; the machine key selects the global default.
+          description: Forbidden with CoachBearer. Optional profile slug. Browser sessions select an assigned default/first profile; the machine key selects the global default.
       responses:
         "200":
           description: Coach-ready state for the requested date.
@@ -39,6 +79,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Disallowed selector or unavailable bound profile.
         "404":
           $ref: "#/components/responses/ProfileNotFound"
   /daily_summary:
@@ -392,6 +434,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
+    CoachBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated read-only credential for GET /api/v1/coach_report and GET /api/v1/coach_state on one explicitly configured active profile.
     NutritionBearer:
       type: http
       scheme: bearer
@@ -456,6 +502,158 @@ components:
             details:
               type: object
               additionalProperties: true
+    CoachReport:
+      type: object
+      additionalProperties: false
+      required: [report, generated_at, timezone, local_date, units, sources, decision_confidence, sleep_delivery, next_seven, current_targets, goals, subjective, constraints, fixed_jefit_routine, latest_logged_day, morning, weekly]
+      properties:
+        report: {type: string, enum: [morning, weekly]}
+        generated_at: {type: string, format: date-time}
+        timezone: {type: string, description: IANA time zone}
+        local_date: {type: string, format: date}
+        units: {type: object, additionalProperties: {type: string}}
+        sources:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status, last_success, observed_at, observed_date, expected_by, through, fresh_until, coverage, records]
+            properties:
+              status: {type: string}
+              last_success: {type: [string, "null"], format: date-time}
+              observed_at: {type: [string, "null"], format: date-time}
+              observed_date: {type: [string, "null"], format: date}
+              expected_by: {type: [string, "null"], format: date-time}
+              through: {type: [string, "null"], format: date}
+              fresh_until: {type: [string, "null"], format: date-time}
+              coverage: {type: string}
+              records: {type: [integer, "null"], minimum: 0}
+        decision_confidence:
+          type: object
+          required: [status, withhold_intensity, reasons, run_guidance]
+          properties:
+            status: {enum: [supported, limited]}
+            withhold_intensity: {type: boolean, description: Withhold pace targets and increases in effort or lifting load.}
+            run_guidance: {enum: [controlled_as_planned, ease_off, hold_for_evidence, not_applicable]}
+            reasons: {type: array, items: {type: string}}
+        sleep_delivery:
+          type: object
+          required: [status, expected_by, wear]
+          properties:
+            status: {enum: [missing, delayed, pending, unverified, observed, full, partial_wear]}
+            expected_by: {type: [string, "null"], format: date-time}
+            wear: {enum: [full, partial, unknown, null]}
+        next_seven:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [date, plan_status, items, jefit]
+            properties:
+              date: {type: string, format: date}
+              jefit: {$ref: "#/components/schemas/JefitDay"}
+              items: {type: array, items: {type: object}}
+              plan_status: {enum: [missing, partial, scheduled, rest]}
+        current_targets: {type: array, items: {type: object, required: [metric, low, high, effective]}}
+        goals: {type: object, required: [priority, benchmarks], description: Profile goals and dated owner inputs.}
+        subjective: {type: object, description: Explicit capture status with date and check_in.}
+        constraints: {type: array, items: {type: object, required: [start, end, restriction]}}
+        fixed_jefit_routine: {type: [object, "null"], description: Current prescription without calendar inference.}
+        latest_logged_day: {type: [object, "null"], description: Latest logged local day totals with meal and logging times.}
+        morning:
+          type: [object, "null"]
+          required: [pete, fixed_plan, adaptive_suggestion, overnight, recent, rolling, previous, baseline, yesterday, nutrition, yesterday_nutrition, pete_trends, run_observations_7d]
+          properties:
+            pete: {$ref: "#/components/schemas/CoachState"}
+            fixed_plan: {$ref: "#/components/schemas/CoachCalendar"}
+            adaptive_suggestion: {type: [object, "null"]}
+            overnight: {type: [object, "null"]}
+            recent: {$ref: "#/components/schemas/RecordedActivity"}
+            rolling: {$ref: "#/components/schemas/HealthWindow"}
+            previous: {$ref: "#/components/schemas/HealthWindow"}
+            baseline: {$ref: "#/components/schemas/HealthWindow"}
+            yesterday: {$ref: "#/components/schemas/HealthWindow"}
+            nutrition: {$ref: "#/components/schemas/NutritionWindow"}
+            yesterday_nutrition: {type: [object, "null"]}
+            pete_trends: {type: array, items: {type: string}}
+            run_observations_7d: {type: integer}
+        weekly:
+          type: [object, "null"]
+          required: [prior, completed, recovery_changes, progression, upcoming, upcoming_jefit, longer_trends]
+          properties:
+            prior: {$ref: "#/components/schemas/ReviewWeek"}
+            completed: {$ref: "#/components/schemas/ReviewWeek"}
+            recovery_changes: {type: array, items: {type: object}}
+            progression: {type: array, items: {type: object, required: [exercise, set_type, side, reps, prior_n, n, prior_best_kg, best_kg]}}
+            longer_trends: {type: array, items: {$ref: "#/components/schemas/HealthWindow"}}
+            upcoming_jefit: {type: array, items: {$ref: "#/components/schemas/JefitDay"}}
+            upcoming: {$ref: "#/components/schemas/CoachCalendar"}
+      oneOf:
+        - properties: {report: {const: morning}, morning: {type: object}, weekly: {type: "null"}}
+        - properties: {report: {const: weekly}, weekly: {type: object}, morning: {type: "null"}}
+    JefitDay:
+      type: object
+      required: [date, revision, effective, status, sessions, moved_out]
+      properties:
+        date: {type: string, format: date}
+        revision: {type: [integer, "null"]}
+        effective: {type: [string, "null"], format: date}
+        status: {enum: [unknown, rest, scheduled]}
+        sessions: {type: array, items: {$ref: "#/components/schemas/JefitPrescription"}}
+        moved_out: {type: array, items: {$ref: "#/components/schemas/JefitPrescription"}}
+    JefitPrescription:
+      type: object
+      required: [session_id, revision, effective, original, scheduled, name, exercises, changes, substitution, outcome, performed_on]
+      properties:
+        session_id: {type: string, format: uuid}
+        outcome: {enum: [unknown, completed, not_completed]}
+        changes: {type: array, items: {type: object, required: [kind, from_date, to_date, replacement, outcome]}}
+    ReviewWeek:
+      type: object
+      required: [start, end, jefit, current_plan_view, original_plan, recorded, by_discipline, reported_outcomes, recovery, nutrition]
+      properties:
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        current_plan_view: {$ref: "#/components/schemas/CoachCalendar"}
+        jefit: {type: array, items: {$ref: "#/components/schemas/JefitDay"}}
+        original_plan: {const: unknown}
+        recorded: {$ref: "#/components/schemas/RecordedActivity"}
+        by_discipline: {type: array, items: {type: object, required: [discipline, planned_slots, recorded_sessions, adherence]}}
+        reported_outcomes: {type: array, items: {type: object, required: [scheduled, performed_on, status, name]}}
+        recovery: {$ref: "#/components/schemas/HealthWindow"}
+        nutrition: {$ref: "#/components/schemas/NutritionWindow"}
+    CoachCalendar:
+      type: object
+      required: [start, end, source, cycle_week, status, items]
+      properties:
+        status: {enum: [missing, partial, scheduled, rest]}
+        items: {type: array, items: {type: object, required: [date, discipline, intent, name, targets, optional]}}
+    RecordedActivity:
+      type: object
+      required: [start, end, running, strength, apple_other, run_n, run_km, run_seconds, strength_sets, volume_kg, running_status, strength_status, strength_load_status, known_load_groups, exercise_groups]
+      description: Source-owned session summaries. Unknown load and missing sessions cannot prove a zero.
+    HealthWindow:
+      type: object
+      required: [start, end, metrics]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [metric, source, unit, n, mean, latest, last_date, status]
+            properties:
+              n: {type: integer, minimum: 0}
+              mean: {type: [number, "null"]}
+              latest: {type: [number, "null"]}
+              status: {enum: [observed, partial, stale, missing]}
+    NutritionWindow:
+      type: object
+      required: [start, end, logged_day_averages, logged_dates, observations, unlogged_days, coverage, target_status, shortfall, comparisons, complete_dates]
+      description: Approved ranges by effective date. Only complete logged days qualify for comparison.
+      properties:
+        complete_dates: {type: array, items: {type: string, format: date}}
+        comparisons: {type: array, items: {type: object, required: [date, effective, metric, low, high, observed, status]}}
+        shortfall: {type: [number, "null"], description: Sum of daily kcal gaps below the minimum only for fully comparable windows.}
     CoachState:
       type: object
       additionalProperties: true
@@ -482,23 +680,34 @@ components:
           type: object
           properties:
             weight_rate_pct_bw_per_week:
-              type: number
-              nullable: true
+              type: [number, "null"]
             sleep_debt_7d_minutes:
-              type: number
-              nullable: true
+              type: [number, "null"]
             rhr_delta_vs_28d_bpm:
-              type: number
-              nullable: true
+              type: [number, "null"]
             hrv_delta_vs_28d_ms:
-              type: number
-              nullable: true
+              type: [number, "null"]
             run_load_7d_km:
-              type: number
-              nullable: true
+              type: [number, "null"]
             strength_load_7d_kg:
-              type: number
-              nullable: true
+              type: [number, "null"]
+        baselines:
+          type: object
+          description: Rolling averages. Missing observations yield null.
+        data_quality:
+          type: object
+          description: Sync recency, completeness, reliability and optional JEFIT quality.
+        workout_data_quality:
+          type: object
+          description: CoachBearer projection of recent_workouts.data_quality.
+        coaching_notes:
+          type: array
+          items:
+            type: string
+        readiness_reasons:
+          type: array
+          items: {type: string}
+          description: Deciding rules supplied in the morning report.
         missing_subjective_inputs:
           type: array
           items:

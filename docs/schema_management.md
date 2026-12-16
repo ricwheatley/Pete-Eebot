@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261226_nutrition_write_access` (revision 55). It adds
+The current head is `20261227_coach_evidence` (revision 56). It adds append-only
+routine revisions and owner approvals. Apply the transactional migration before
+enabling the new report contract. The routine refresh trigger starts history at
+the first successful refresh. There is no backfill, new grant or food log change.
+The ingest role needs insert and sequence access for the revision trigger.
+Protect both tables as private profile data in backups.
+
+Revision 55 (`20261226_nutrition_write_access`) adds
 a nullable `writes_enabled_at` timestamp with no default. All existing
 pairings retain their profile and credential and remain read-only. New
 pairings always start read-only. The application role also needs UPDATE on

@@ -8,7 +8,7 @@ test("discovery, tool annotations and notification safety", async t => {
   assert.deepEqual((await rpc("server/discover")).result.supportedVersions, ["2026-07-28"]);
   assert.equal((await rpc("initialize", { protocolVersion: "2025-06-18" })).result.protocolVersion, "2025-06-18");
   const { tools } = (await rpc("tools/list")).result;
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 8);
   assert.deepEqual(tools.filter(x => !x.annotations.readOnlyHint).map(x => x.name),
     ["log_nutrition_macros", "update_nutrition_log"]);
   const params = { name: "log_nutrition_macros", arguments: {
@@ -124,4 +124,108 @@ test("console mode checks access before sending any meal and fails closed", asyn
     assert.equal(init.method, "GET");
     assert.equal(init.body, undefined);
   }
+});
+
+test("coach read requires owner, independent token and a single calendar date", async t => {
+  const { call, env, headers, rpc } = await setup();
+  const name = "get_coach_state";
+  const spec = (await rpc("tools/list")).result.tools.find(tool => tool.name === name);
+  assert.equal(spec.annotations.readOnlyHint, true);
+  const date = "2026-08-22";
+  const read = (args = { date }) => call(name, args);
+  const spy = t.mock.method(globalThis, "fetch", async () => Response.json({}, { status: 403 }));
+  assert.equal((await read()).outcome, "disabled");
+  env.PETE_COACH_TOKEN = env.PETE_NUTRITION_TOKEN;
+  assert.equal((await read()).outcome, "disabled");
+  env.PETE_COACH_TOKEN = "pe_coach_" + "d".repeat(64);
+  for (const bad of [{}, { date, profile: "other" }, { date, url: "x" }, { date: "2026-02-29" },
+    { date: "20260822" }, { date: date + "&profile_id=2" }]) {
+    assert.equal((await read(bad)).outcome, "invalid_arguments");
+  }
+  headers["oai-authenticated-user-id"] = "other";
+  assert.equal((await read()).outcome, "owner_required");
+  assert.equal(spy.mock.callCount(), 0);
+});
+
+test("coach read preserves signed deltas, zeros, nulls and quality, rejects unrelated data", async t => {
+  const { call, env } = await setup();
+  delete env.PETE_NUTRITION_TOKEN;
+  delete env.PETE_WRITES;
+  env.PETE_COACH_TOKEN = "pe_coach_" + "d".repeat(64);
+  const date = "2026-08-22";
+  const state = {
+    date,
+    summary: { readiness_state: "amber", data_reliability_flag: "low",
+      possible_underfueling_flag: false, deload_due: false },
+    derived: { weight_rate_pct_bw_per_week: -1.25, sleep_debt_7d_minutes: 0,
+      rhr_delta_vs_28d_bpm: null, hrv_delta_vs_28d_ms: null, run_load_7d_km: null, strength_load_7d_kg: null },
+    baselines: { weight_avg_7d_kg: 79, weight_avg_prev_7d_kg: 80, sleep_avg_7d_minutes: 420,
+      rhr_avg_7d_bpm: null, rhr_avg_28d_bpm: null, hrv_avg_7d_ms: null, hrv_avg_28d_ms: null },
+    data_quality: { last_sync_at: date, stale_days: 0, completeness_pct: 50, primary_fields: ["weight_kg"],
+      reliability_flag: "low", jefit: "unavailable", jefit_synced_at: null, jefit_routine: null },
+    workout_data_quality: { running_available: false, strength_available: false, strength_status: "unavailable",
+      strength_load_status: "unavailable", strength_reason: "unavailable", running_status: "empty" },
+    missing_subjective_inputs: ["hunger_0_10"], coaching_notes: [],
+  };
+  let response = state;
+  const spy = t.mock.method(globalThis, "fetch", async () => Response.json(response));
+  const read = () => call("get_coach_state", { date });
+  assert.deepEqual(await read(), { outcome: "coach_state", coach_state: state });
+  const [url, init] = spy.mock.calls[0].arguments;
+  assert.equal(url, "https://api.myroadmapp.com/api/v1/coach_state?date=" + date);
+  assert.equal(init.method, "GET");
+  assert.equal(init.redirect, "manual");
+  assert.equal(init.credentials, "omit");
+  assert.equal(init.headers.Authorization, "Bearer " + env.PETE_COACH_TOKEN);
+  for (const extra of [{ date: "2026-08-21" }, { profile: "foreign" }, { derived: {} }]) {
+    response = { ...state, ...extra };
+    assert.equal((await read()).outcome, "unverified_coach_state");
+  }
+  spy.mock.mockImplementation(async () => Response.json({ secret: "hidden" }, { status: 403 }));
+  assert.deepEqual(await read(), { outcome: "forbidden" });
+});
+
+test("one pinned owner-only GET per typed report, matching the Python examples", async t => {
+  const { readFile } = await import("node:fs/promises");
+  const { call, env, headers, rpc } = await setup();
+  const name = "get_coach_report";
+  const read = args => call(name, args);
+  const tools = (await rpc("tools/list")).result.tools;
+  assert.equal(tools.find(x => x.name === name).annotations.readOnlyHint, true);
+  let data;
+  const spy = t.mock.method(globalThis, "fetch", async () => Response.json(data));
+  assert.equal((await read({ report: "morning" })).outcome, "disabled");
+  delete env.PETE_NUTRITION_TOKEN;
+  env.PETE_COACH_TOKEN = "pe_coach_" + "b".repeat(64);
+  for (const args of [{}, { report: "other" }, { report: "morning", profile: "a" },
+    { report: "weekly", url: "x" }, { report: "weekly", date: "2026-05-08" }]) {
+    assert.equal((await read(args)).outcome, "invalid_arguments");
+  }
+  assert.equal(spy.mock.callCount(), 0);
+  for (const report of ["morning", "weekly"]) {
+    data = JSON.parse(await readFile(new URL("../examples/" + report + ".json", import.meta.url)));
+    const before = spy.mock.callCount();
+    const result = await read({ report });
+    assert.equal(result.outcome, "coach_report");
+    assert.deepEqual(result.report, data);
+    assert.equal(spy.mock.callCount(), before + 1);
+    const [url, init] = spy.mock.calls.at(-1).arguments;
+    assert.equal(url, "https://api.myroadmapp.com/api/v1/coach_report?report=" + report);
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.Authorization, "Bearer " + env.PETE_COACH_TOKEN);
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.credentials, "omit");
+    const guidance = report === "morning" ? "ease_off" : "not_applicable";
+    assert.equal(result.report.decision_confidence.run_guidance, guidance);
+    data.decision_confidence.run_guidance = report === "morning" ? "clear_for_intensity" : "controlled_as_planned";
+    assert.equal((await read({ report })).outcome, "unverified_coach_report");
+    data.decision_confidence.run_guidance = guidance;
+    data.decision_confidence.withhold_intensity = false;
+    assert.equal((await read({ report })).outcome, "unverified_coach_report");
+    data.decision_confidence.withhold_intensity = true;
+    data[report].raw = "private";
+    assert.equal((await read({ report })).outcome, "unverified_coach_report");
+  }
+  delete headers["oai-authenticated-user-id"];
+  assert.equal((await read({ report: "weekly" })).outcome, "owner_required");
 });

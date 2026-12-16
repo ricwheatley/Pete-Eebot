@@ -157,6 +157,8 @@ class Settings(BaseSettings):
 
     # --- API KEYS (from environment) ---
     PETEEEBOT_API_KEY: SecretStr | None = None
+    PETEEEBOT_COACH_KEY_SHA256: SecretStr | None = None
+    PETEEEBOT_COACH_PROFILE_ID: int | None = Field(default=None, gt=0)
     PETEEEBOT_NUTRITION_KEY_SHA256: SecretStr | None = None
     PETEEEBOT_NUTRITION_PROFILE_ID: int | None = Field(default=None, gt=0)
     PETEEEBOT_NUTRITION_WRITES: bool = False

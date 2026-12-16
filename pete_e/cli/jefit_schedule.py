@@ -7,6 +7,8 @@ import sys
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+from pete_e.domain.jefit_routine import daily_slot
+
 
 def _due(instant, zone, routine, backfill):
     local = instant.astimezone(ZoneInfo(zone))
@@ -14,9 +16,7 @@ def _due(instant, zone, routine, backfill):
         return False
     if backfill:
         return local.hour >= 1 and local.minute == 10
-    # Round-trip the first 01:00 through UTC. A skipped UK hour becomes 02:00.
-    target = local.replace(hour=1, minute=5 if routine else 0, fold=0)
-    return local == target.astimezone(timezone.utc).astimezone(local.tzinfo)
+    return local == daily_slot(local, routine)
 
 
 def due_grants(pool, routine, *, now=None, backfill=False):

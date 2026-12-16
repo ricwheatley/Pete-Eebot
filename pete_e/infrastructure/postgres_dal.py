@@ -2272,6 +2272,7 @@ class PostgresDal(PlanRepository):
         end_date: date,
         *,
         timezone_name: str = "Europe/London",
+        include_sleep_times: bool = False,
     ) -> List[Dict[str, Any]]:
         """Derive health rows from exactly one authorized ownership scope.
 
@@ -2377,7 +2378,7 @@ class PostgresDal(PlanRepository):
             sleep AS (
                 SELECT DISTINCT ON (date)
                     date,
-                    total_sleep_hrs,
+                    sleep_start, sleep_end, total_sleep_hrs,
                     core_hrs,
                     deep_hrs,
                     rem_hrs,
@@ -2426,6 +2427,8 @@ class PostgresDal(PlanRepository):
                 hr.hr_avg,
                 hr.hr_max,
                 hr.hr_min,
+                sleep.sleep_start AT TIME ZONE 'UTC' AS sleep_start,
+                sleep.sleep_end AT TIME ZONE 'UTC' AS sleep_end,
                 (sleep.total_sleep_hrs * 60)::numeric AS sleep_total_minutes,
                 ((sleep.core_hrs + sleep.deep_hrs + sleep.rem_hrs) * 60)::numeric
                     AS sleep_asleep_minutes,
@@ -2450,12 +2453,55 @@ class PostgresDal(PlanRepository):
                     "timezone_name": timezone_name,
                 },
             )
-            return [dict(row) for row in cur.fetchall()]
+            rows = [dict(row) for row in cur.fetchall()]
+            if not include_sleep_times:
+                for row in rows:
+                    row.pop("sleep_start", None)
+                    row.pop("sleep_end", None)
+            return rows
 
     def archived_strength(self, profile_id, start, end, zone):
         from pete_e.infrastructure.jefit_dashboard import archived_sets
         self._require_profile_id(profile_id)
         return archived_sets(self.pool,profile_id,start,end,zone)
+
+    @contextmanager
+    def coach_snapshot(self):
+        """Pin all report repositories to one MVCC snapshot, without changing the shared DAL."""
+        with self.pool.connection() as conn, conn.transaction(force_rollback=True):
+            # The existing provider lease checks use locking SELECTs, which are
+            # incompatible with READ ONLY. Always roll back the outer transaction.
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+
+            class SnapshotPool:
+                @contextmanager
+                def connection(self):
+                    # Isolate failures in optional readers with a savepoint.
+                    with conn.transaction():
+                        yield conn
+
+            yield PostgresDal(SnapshotPool())
+
+    def coach_evidence(self, profile, status, now):
+        from pete_e.infrastructure.coach_reads import evidence
+        with self.pool.connection() as conn:
+            return evidence(conn, profile.id, profile.timezone, status, now)
+
+    def coach_other_workouts(self, profile_id, zone, start, end):
+        from pete_e.infrastructure.coach_reads import other_workouts
+        return other_workouts(self.pool, self._require_profile_id(profile_id), zone, start, end)
+
+    def coach_source_syncs(self, profile_id):
+        from pete_e.infrastructure.coach_reads import syncs
+        return syncs(self.pool, self._require_profile_id(profile_id))
+
+    def coach_nutrition_days(self, profile_id, start, end):
+        from pete_e.infrastructure.coach_reads import nutrition_days
+        return nutrition_days(self.pool, self._require_profile_id(profile_id), start, end)
+
+    def coach_reported_strength(self, profile_id, start, end):
+        from pete_e.infrastructure.coach_reads import reported_strength
+        return reported_strength(self.pool, self._require_profile_id(profile_id), start, end)
 
     def apple_direct_status(self, profile_id):
         from pete_e.infrastructure.apple_push import direct_status

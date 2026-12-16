@@ -112,7 +112,9 @@ class ProfileHealthReader:
         *,
         target_date: date,
         include_global_strength: bool = True,
+        include_sleep_times: bool = False,
     ) -> None:
+        self._include_sleep_times = include_sleep_times
         self._dal = dal
         self._profile = profile
         self._target_date = target_date
@@ -225,6 +227,7 @@ class ProfileHealthReader:
             health_start,
             end_date,
             timezone_name=self._profile.timezone,
+            **({"include_sleep_times": True} if self._include_sleep_times else {}),
         )
         health_rows = [dict(row) for row in cast(Iterable[Mapping[str, Any]], raw_health or ())]
         self._attach_body_age(health_rows)

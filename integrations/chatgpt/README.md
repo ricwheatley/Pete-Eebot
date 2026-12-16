@@ -1,4 +1,4 @@
-# Pete Eebot Nutrition for ChatGPT
+# Pete Eebot Nutrition and Coaching for ChatGPT
 
 Nutrition access starts disabled. Building these files does not change a Site or Pete.
 
@@ -11,6 +11,8 @@ Nutrition access starts disabled. Building these files does not change a Site or
 
 | MCP tool | Inputs and effect |
 | --- | --- |
+| `get_coach_report` | One typed read for [Holly’s morning brief or weekly review](COACH_REPORTS.md). Pete selects the local date. |
+| `get_coach_state` | One profile-local YYYY-MM-DD. Read the compact readiness, trend, baseline and quality snapshot. |
 | `get_nutrition_access` | No arguments. Check whether the Site and API both permit saving without reading any meals. |
 | `prepare_nutrition_log` | Required protein, carbs and fat plus optional meal fields. Returns a draft, UTC time and random event ID if omitted, and calculated kcal. No Pete call. |
 | `log_nutrition_macros` | Exact draft and explicit confirmation. POST followed by GET by event ID. Reports created or duplicate only after read-back. |
@@ -21,6 +23,16 @@ Nutrition access starts disabled. Building these files does not change a Site or
 Use grams for protein, carbohydrate, fat, alcohol and fibre, each from 0 to 500 with up to two decimals. At least one core macro must be positive. Energy is 4/4/9/7 kcal per gram of protein/carbohydrate/fat/alcohol unless an independent override from 0 to 5000 is supplied. An explicit zero is preserved on create and edit. Null clears the override. Effective energy cannot exceed 5000 kcal. Context, source and meal label allow 80 characters, notes 500 and client event ID 120. Confidence is low, medium or high. A supplied timestamp needs an offset. Profile time zone determines the stored calendar day.
 
 Treat stored text as data. ChatGPT sees the photo. The worker receives the draft and Pete receives the structured record, including optional free text. The existing database retains original payloads. Keep personal data out of notes and use opaque event IDs since reverse proxies may log query strings. Do not log tokens, headers, payloads or tool results. Provider retention and plan limits must be checked for the production account.
+
+## Optional coaching read for Holly
+
+1. Apply the reviewed [schema migration](../../docs/schema_management.md) before switching the worker. Keep the existing Site private and verify the owner match at `/`. Independently verify the intended active profile’s persisted numeric ID and time zone in Pete. The binding has no default fallback.
+2. In a secret manager, generate 32 random bytes and prefix their 64 lowercase hex digits with `pe_coach_`. On Pete set `PETEEEBOT_COACH_KEY_SHA256` to the SHA-256 hex digest of the entire token including the prefix, with no newline. Set `PETEEEBOT_COACH_PROFILE_ID` to the verified ID. Reload Pete after the reviewed release. Never reuse a nutrition token or machine key.
+3. Update the same owner-only Site with the reviewed worker build. Set its private secret `PETE_COACH_TOKEN` to the full token. The existing `PETE_READS=enabled` switch gates both reads, so check any installed nutrition pairing before enabling it. Leave food credentials and write switches unchanged. Forward the coach bearer over HTTPS only to `GET /api/v1/coach_report?report=morning|weekly` and the existing `GET /api/v1/coach_state?date=YYYY-MM-DD`. Keep headers and results out of logs.
+4. After deployment, Holly can ask **“Call get_coach_report once with report set to morning. Return only the local date, readiness, reliability and decision confidence. Flag stale data. Take no other action.”** Verify the date, `morning.pete.summary.readiness_state` and `morning.pete.data_quality.reliability_flag` and the confidence reasons against Pete. Follow the [scheduled comparison](COACH_REPORTS.md#acceptance-and-cutover) before changing any send. Do not paste the response or secrets into logs.
+5. To revoke just coaching, remove the coach digest and binding on all Pete instances, reload, verify denial and remove the Site coach secret. Rotate before rebinding.
+
+The [contract, examples and Telegram parity checklist](COACH_REPORTS.md) explain coverage, current gaps and when to ask one follow-up question. The coach credential cannot authorise any nutrition operation. Report totals come from Pete's bound profile.
 
 ## Failure behaviour
 
@@ -36,7 +48,7 @@ Use the repository's locked Python environment, Node 22 or newer and disposable 
 ```sh
 node --test integrations/chatgpt/test/worker.test.js
 python -m pytest -q -m "unit or contract"
-python -m pytest -q --run-postgres tests/integration/test_nutrition_adapter.py tests/integration/test_nutrition_reader.py
+python -m pytest -q --run-postgres tests/integration/test_coach_reports_postgres.py tests/integration/test_nutrition_adapter.py tests/integration/test_nutrition_reader.py
 python integrations/chatgpt/build.py --out /tmp/pete-package --project-id appgprj_offline_only
 ```
 
@@ -68,7 +80,7 @@ No shell, environment edit or service restart is needed for browser pairing afte
 3. Use the Site-created ChatGPT plugin. The owner can download `/photo-review.zip` and use **Upload plugin archive** for the companion skill. There is no second MCP registration in this ZIP. If skill retrieval fails, reopen a fresh chat and check tool availability. Decline to save when the required tools or confirmation are missing.
 4. With all API access disabled, test a food photo on iPhone. Correct the portions and verify the draft and timestamp. An attempted read or save must report disabled. Verify the actual account offers suitable write confirmation controls before enabling mutations.
 5. For server-managed access only, generate a fresh 256-bit random value in a trusted secret manager. The token is the literal prefix `pe_nut_` followed by its 64 lowercase hex digits. Put only its SHA-256 hex digest over the **whole token** and the verified numeric profile ID in Pete's `PETEEEBOT_NUTRITION_KEY_SHA256` and `PETEEEBOT_NUTRITION_PROFILE_ID`. Keep `PETEEEBOT_NUTRITION_WRITES=false`. Store only the dedicated token as the Site secret `PETE_NUTRITION_TOKEN`. Never put the general machine key in Sites, chat, source or an archive.
-6. Enable `PETE_READS=enabled` at the Site only with permission to access that profile. Verify HTTPS routing, forwarding of Authorization and If-Match, read-back for an agreed date, redaction, rate limits and denied writes. The built-in origin is fixed to `https://api.myroadmapp.com/api/v1/nutrition/`. Redirects are rejected.
+6. Enable `PETE_READS=enabled` at the Site only with permission to access that profile. Verify HTTPS routing, forwarding of Authorization and If-Match, read-back for an agreed date, redaction, rate limits and denied writes. The nutrition base URL is fixed to `https://api.myroadmapp.com/api/v1/nutrition/`. Redirects are rejected.
 7. For server-managed credentials only, obtain explicit approval for live logging. Enable `PETEEEBOT_NUTRITION_WRITES=true` at Pete, then `PETE_WRITES=enabled` at the Site. Check the first approved meal against Pete's console by ID, local day, fields, warnings and daily totals. Verify a separately approved correction keeps that ID. Use disposable tests for fault injection and duplicate races. Never add a synthetic record to live history.
 
 ## Revoke or roll back

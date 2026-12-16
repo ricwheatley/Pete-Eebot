@@ -441,3 +441,141 @@ def test_manual_job_after_shadow_then_combined_refresh(daily, monkeypatch):
         PostgresDal(s.run.pool), profile, first, s.today
     )
     assert reader.strength()["observed_sessions"] == 1
+
+
+def test_reports_resolve_late_overlapping_imports_once(daily):
+    from datetime import datetime, timezone
+    from pete_e.application.api_services import MetricsService
+    from pete_e.application.coach_reports import build_report
+    from pete_e.domain.profile import UserProfile
+    from pete_e.domain.running_planner import RunningGoal
+
+    s = daily
+    ops.grant(s)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, lab.DAY)
+    dal = PostgresDal(s.run.pool)
+    profile = UserProfile(s.run.a, "fake", "Synthetic", timezone=lab.ZONE)
+
+    def report(kind):
+        now = datetime.combine(s.today, datetime.min.time(), timezone.utc)
+        return build_report(
+            dal,
+            profile,
+            RunningGoal(),
+            kind,
+            MetricsService(dal)._derive_coach_state,
+            now=now,
+        )[kind]
+
+    s.send.return_value = lab.data()
+    s.read()
+    assert report("morning")["recent"]["strength"] == []
+    s.today += timedelta(days=1)
+    s.send.return_value = lab.data(lab.workout())
+    s.read()
+    assert report("morning")["recent"]["strength"][0]["exercises"][0]["reps"] == 8
+    s.today += timedelta(days=2)
+    s.send.return_value = lab.data(lab.workout(1))
+    s.read()
+    s.read()
+    recorded = report("weekly")["completed"]["recorded"]
+    assert len(recorded["strength"]) == 1
+    assert recorded["strength"][0]["exercises"][0]["reps"] == 9
+    assert recorded["strength_sets"] == 2
+    assert s.send.call_count == 3
+
+
+def test_routine_revisions_are_scoped_and_append_only(daily):
+    import json
+    import psycopg
+    from pete_e.infrastructure.coach_reads import evidence
+
+    s = daily
+    ops.grant(s)
+    s.api.activate_daily(s.owner, s.run.a, s.source.id, s.grant, lab.DAY)
+    body = {
+        "data": {
+            "name": "Base",
+            "id": "r",
+            "days": [
+                dict(
+                    id="one",
+                    user_id=int(s.source.account_id),
+                    name="Rest",
+                    day_of_week="Sunday",
+                    rest_day=True,
+                    day_exercises=[],
+                )
+            ],
+        }
+    }
+    s.send.return_value = SimpleNamespace(
+        status_code=200, content=json.dumps(body).encode(), headers={}
+    )
+    s.api.daily(s.run.a, s.grant, routine=True)
+    dal = PostgresDal(s.run.pool)
+    with s.run.pool.connection() as conn:
+        conn.execute(
+            "UPDATE jefit_routines SET synced_at=clock_timestamp() WHERE grant_id=%s",
+            (s.grant,),
+        )
+        conn.execute(
+            """UPDATE jefit_routines SET routine=jsonb_set(routine,'{name}','"Edited"'),
+                      synced_at=clock_timestamp() WHERE grant_id=%s""",
+            (s.grant,),
+        )
+    status = dal.jefit_status(s.run.a)
+    with s.run.pool.connection() as conn:
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        revisions, _ = evidence(conn, s.run.a, lab.ZONE, status, now)
+        assert [r["routine"]["name"] for r in revisions] == ["Base", "Edited"]
+        assert revisions[0]["routine"]["days"][0]["weekday"] == "Sunday"
+        assert not evidence(conn, s.run.b, lab.ZONE, status, now)[0]
+        with pytest.raises(psycopg.errors.RaiseException), conn.transaction():
+            conn.execute("DELETE FROM coach_prescriptions")
+
+    # Link to an actual retained row through the owner path, then re-read the journal.
+    from uuid import uuid4
+    from zoneinfo import ZoneInfo
+    from psycopg.types.json import Jsonb
+    from pete_e.application.coach_approvals import Approval
+    from pete_e.domain.coach_calendar import Calendar
+    from pete_e.infrastructure.coach_approvals import approve
+
+    routine = revisions[-1]["routine"]
+    today = now.astimezone(ZoneInfo(lab.ZONE)).date()
+    routine["days"][0].update(
+        rest=False,
+        name="Lift",
+        weekday=today.strftime("%A"),
+        exercises=[dict(name="Press", exercise_id="test", targets=["5 reps"])],
+    )
+    with s.run.pool.connection() as conn:
+        conn.execute(
+            "UPDATE jefit_routines SET routine=%s,synced_at=clock_timestamp() WHERE grant_id=%s",
+            (Jsonb(routine), s.grant),
+        )
+    status = dal.jefit_status(s.run.a)
+    profile = SimpleNamespace(id=s.run.a, timezone=lab.ZONE)
+    revisions, _ = dal.coach_evidence(profile, status, status["routine_synced"])
+    slot = Calendar(revisions, [], today, True).day(today)["sessions"][0]
+    tomorrow = today + timedelta(days=1)
+    event = dict(
+        kind="move",
+        original=today,
+        to=tomorrow,
+        revision=slot["revision"],
+        session_id=slot["session_id"],
+    )
+    approval = Approval(request_id=uuid4(), approved=True, event=event)
+    with pytest.raises(ValueError):
+        approve(s.run.pool, s.owner.user.id, s.run.b, approval)
+    for _ in range(2):
+        approve(s.run.pool, s.owner.user.id, s.run.a, approval)
+    with s.run.pool.connection() as conn:
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        revisions, events = evidence(conn, s.run.a, lab.ZONE, status, now)
+    cal = Calendar(revisions, events, today, True)
+    assert not cal.day(today)["sessions"]
+    moved = cal.day(tomorrow)["sessions"][0]
+    assert moved["session_id"] == slot["session_id"] and len(moved["changes"]) == 1

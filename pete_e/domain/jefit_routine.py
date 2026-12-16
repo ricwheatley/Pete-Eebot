@@ -89,6 +89,7 @@ def routine_view(body, account):
                 id=day["id"],
                 week=day.get("week"),
                 index=day.get("index"),
+                weekday=day.get("day_of_week"),
                 rest=day.get("rest_day"),
                 exercises=exercises,
             )
@@ -102,7 +103,14 @@ def routine_view(body, account):
         description=plan.get("description"),
         days=days,
         days_per_week=plan.get("days_per_week"),
+        indexing=plan.get("day_indexing_style"),
         updated=datetime.fromtimestamp(updated, timezone.utc).isoformat()
         if updated
         else None,
     )
+
+
+def daily_slot(local, routine):
+    """First local slot. Round-trip a skipped hour through UTC to the valid instant."""
+    target = local.replace(hour=1, minute=5 if routine else 0, fold=0)
+    return target.astimezone(timezone.utc).astimezone(local.tzinfo)
