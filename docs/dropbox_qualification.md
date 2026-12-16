@@ -93,9 +93,9 @@ python -m scripts.dropbox_destination check
    `check` reads authenticated metadata without writing Dropbox files.
    Maintenance displays the local identity and historical results. Neither
    a previous upload nor a credential file proves live authorization.
-7. Reconcile in owner Maintenance. Version 2 binds the entire state and plan
-   to the reviewed identity. Unscoped state supplies only a bounded proposed
-   policy. The first save archives the previous JSON under
+7. Configure [retention v3](#retention-v3) before starting writers. Reconcile
+   in owner Maintenance. Version 2, older unscoped records and stale copies of
+   this destination's state can supply only a bounded proposed policy. The first save archives the previous JSON under
    `.retention-archive-*.json`. No fingerprints, quota, verified records,
    tokens or approval carry over. Inspect a new preview against known files,
    including complete legacy sets proposed for deletion. Stop if provenance
@@ -142,7 +142,9 @@ use a fresh private root, UUID, discovery and review. Never restore approval
 from a snapshot of uncertain age. Quarantine suspect JSON before a fresh
 preview. For rollback disable cloud upload and stop retention jobs before
 reverting code. Older releases can use global tokens and unscoped state.
-Keep those files isolated and remove the new pin from older strict settings.
+Keep those files isolated. Remove unsupported settings from older strict
+configurations, including DROPBOX_RETENTION_AUTHORITY_DIR and, if unsupported,
+DROPBOX_BACKUP_PIN. Never let old code interpret a v3 ledger.
 
 If retention state is unreadable, leave pruning off. Inspect the private backup
 directory and preserve the file or link itself for investigation. Use a clean
@@ -151,10 +153,68 @@ approval authoritative by changing its file permissions. Backups reject an
 existing timestamp folder, a shared latest file and a changed latest revision.
 Preserve partial sets and retry with a new timestamp only after review.
 
+## Retention v3
+
+**Upgrade requires renewed approval.** Quiesce older workers and pause pruning.
+Keep existing destination enrollment, IDs, credentials, encrypted sets and
+Apple Health connections. No database migration is needed. Before starting
+the new API, cron or deploy backup process, provide one private absolute
+DROPBOX_RETENTION_AUTHORITY_DIR for all three, such as
+`/opt/myapp/shared/retention-authority`. Use mode 0700 and the same service
+UID as BACKUP_ROOT. Its parent must exist. The default is a sibling of
+BACKUP_ROOT named `.pete-retention`. The directory itself cannot be a symlink
+or inside BACKUP_ROOT. Choose independent persistent storage excluded from
+backup, restore and release replacement. Maintain one active installation per
+destination with a single shared backup lock. Avoid mixed-version writers.
+
+The authority module `pete_e/infrastructure/retention_authority.py` keeps a
+receipt per destination fingerprint. Each save makes the previous receipt
+unusable, publishes a fresh generation of the ledger, then publishes the
+matching receipt. Each replacement uses file and directory fsync. The receipt
+binds the generation, full state digest and the ledger's filesystem device,
+inode and change time. Restoring copied files, replacing the ledger, editing
+permissions or migrating filesystems can therefore require review. Only trust
+a matching current pair. Never copy a receipt from backup, regenerate a receipt
+for an old ledger or edit either file to reactivate pruning.
+
+A preview belongs to its owner and expires after 30 minutes. Another preview,
+pause, verified upload or consumption invalidates it. Approval and automatic
+cleanup persist a suspension before destructive work. Only the running
+operation can use its single-use in-memory authorization. Successful completion
+records the enabled policy. Interruption after suspension leaves pruning and
+extra daily runs off. Review Maintenance after exit 23. If a record is unsafe
+or unreadable, stop workers, preserve suspect files separately, and start with
+a clean directory and a fresh owner preview. Never recover by restoring both
+records. To roll back, disable uploads, stop old and new workers, and isolate
+the ledger and receipts before applying the earlier release.
+
+### Concurrent Dropbox changes
+
+Rotation fingerprints now include the timestamp directory ID. Inventories
+require the private directory entry. Changed or missing managed sets block the
+automatic batch. Pete preflights the retained anchor and proposed removals,
+then checks the retained files again for each deletion. Each delete uses a
+revision condition, checks the current receipt and checks the private parent
+and enrolled root before and after the call. The same parent checks surround
+downloads, small uploads and each upload session step. Both upload phases
+re-read committed file IDs, revisions, paths, hashes and sizes before proceeding.
+SDK retries for rate limits and server errors are disabled for backups so a
+retry cannot silently bypass verification. Allow for extra metadata requests
+and a longer run. Keep other writers out during the maintenance window.
+
+If an external change is detected after a commit, the already accepted write
+or deletion may remain. Pete stops the batch and does not attempt a compensating
+write. Preserve the complete timestamped anchor, inspect Dropbox history and
+the exact partial set, reconcile manually under owner authority, then run a fresh
+preview. Never assume latest is a consistent set after an interruption.
+
 ## Residual risks
 
 The private filesystem, owner CLI and independent pin are trusted. Protect
-against coordinated rollback of configuration and state. Use a single host
+against coordinated rollback of configuration and state. An exact whole-system
+snapshot rollback preserving filesystem metadata and the independent receipt,
+or an actor controlling both stores, cannot be detected by local software.
+Keep the receipt outside that rollback domain and quarantine it after host recovery. Use a single host
 or storage with reliable shared flock and atomic rename semantics. A crash
 during first enrollment can leave an unreferenced protected credential file.
 Quarantine it under owner review before retry. Dropbox path operations cannot
@@ -224,8 +284,9 @@ owner permissions were needed.
 | Existing automatic-pruning tests did not switch accounts between checking the candidate and issuing deletion. | A synthetic test drives the automatic path through encrypted anchor verification with a local catalog probe. The identity changes after metadata lookup. No delete reaches the transport and incomplete retention remains recorded. |
 
 The service account, local state and separately held pin remain trusted.
-The state checks detect unsafe files and inconsistent records. They cannot
-detect replay of an intact, once-approved state for the same destination.
+At b1d882a the checks detected unsafe files and inconsistent records but could
+accept an older approval for the same destination. The v3 receipt above
+addresses that finding.
 Quarantine restored approval state and renew owner review. Additional metadata
 checks increase API costs. Dropbox cannot transact the complete upload or
 prune batch together with all identity checks.
@@ -248,3 +309,29 @@ the original location and independent identity pin, authorize enrollment and
 verify the actual destination. An authorized off-site backup and restore
 drill is still required. Leave pruning disabled pending separate reconciliation
 and approval. The owner retains the decision to enable Multi-Workspace OAuth.
+
+## Retention v3 adversarial evidence
+
+Follow-up to `b1d882a`. No production service, Dropbox account, grant or
+remote file was used. The test suite substitutes Dropbox transport or SDK
+responses and performs all destructive cases on synthetic inventories.
+
+| Scenario | Observed outcome |
+| --- | --- |
+| Replay a previously enabled ledger after pause, restore both historical files, remove the receipt, or present v2 state | No managed set or approval was inherited. A new upload did not delete any file. A new preview could be requested. |
+| Replay an unexpired preview with unchanged inventory, reuse a suspended cleanup or fail between state publications | Old tokens and disk-restored cleanup attempts were rejected. Only the live operation could consume its authorization once. |
+| Change the last candidate folder, retained anchor, receipt or approval deadline during review | The whole batch stopped before its first delete. |
+| Replace a managed folder before automatic rotation, or switch account, child folder or authority just before deletion | The synthetic client recorded no deletes and automatic pruning remained off. The unchanged control completed and retained its approval. |
+| Replace a directory after one deletion or while uploading | The post-call check stopped subsequent deletes or uploads. The partial cleanup remained suspended. Upload tests covered small files and session start, append and finish. |
+| Use independent Python processes outside the checkout | The installed package accepted current synthetic state, observed a pause, then rejected copied historical state both alone and with its matching historical receipt. |
+
+The frozen unit and contract suites passed 2,317 tests per interpreter on
+Python 3.11, 3.12 and 3.13 with one existing VO₂max skip each. Python 3.11
+coverage was 70% with all 18 protected files at 100%. Installed artifact,
+dependency checks, Ruff, configured mypy and Bash syntax passed. The local
+encrypted restore drill retained its deployment warning with an unenrolled
+destination, matched the decrypted dump byte for byte and restored the
+synthetic value 2718 into a second disposable PostgreSQL database.
+
+The final isolated PostgreSQL rerun passed all 16 schema tests and 281
+application integration tests. All Dropbox responses were synthetic.

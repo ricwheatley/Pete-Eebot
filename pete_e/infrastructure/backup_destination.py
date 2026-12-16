@@ -187,7 +187,9 @@ def connect(credentials, local_id, mode, expected=None):
             app_secret=credentials["app_secret"],
             oauth2_refresh_token=credentials["refresh_token"],
             timeout=float(os.getenv("DROPBOX_BACKUP_TIMEOUT", "60")),
-            max_retries_on_rate_limit=1,
+            # Retries must repeat the identity checks, including on 429 and 5xx.
+            max_retries_on_rate_limit=0,
+            max_retries_on_error=0,
             scope=SCOPES,
             session=scoped_session(SCOPES),
         )
@@ -292,32 +294,64 @@ class Verified:
         self.verify()
         return self._sdk.users_get_space_usage()
 
-    def files_download_to_file(self, local, path, *, rev):
-        self._check_path(path)
-        return self._sdk.files_download_to_file(local, path, rev=rev)
+    def files_download_to_file(self, local, path, *, rev, parent_id):
+        self._check_parent(path, parent_id)
+        result = self._sdk.files_download_to_file(local, path, rev=rev)
+        self._check_parent(path, parent_id)
+        return result
 
-    def files_delete_v2(self, path, *, parent_rev=None):
+    def _check_parent(self, path, parent_id):
         self._check_path(path)
-        if not parent_rev:
-            raise Rejected("A Dropbox file revision is required.")
-        return self._sdk.files_delete_v2(path, parent_rev=parent_rev)
+        parent = path.rsplit("/", 1)[0]
+        metadata = self._sdk.files_get_metadata(
+            parent, include_has_explicit_shared_members=True
+        )
+        if (
+            not isinstance(metadata, FolderMetadata)
+            or not private(metadata)
+            or not parent_id
+            or metadata.id != parent_id
+            or metadata.path_lower != parent.lower()
+        ):
+            raise Rejected("Dropbox backup subfolder changed.")
+        self.verify()
+
+    def files_delete_v2(self, path, *, parent_rev=None, parent_id=None, authority=None):
+        if not parent_rev or not authority:
+            raise Rejected("A Dropbox file revision and current approval are required.")
+        self._check_parent(path, parent_id)
+        authority()
+        result = self._sdk.files_delete_v2(path, parent_rev=parent_rev)
+        self._check_parent(path, parent_id)
+        authority()
+        return result
 
     def files_create_folder_v2(self, path):
         self._check_path(path)
-        return self._sdk.files_create_folder_v2(path)
-
-    def files_upload(self, data, path, **options):
-        self._check_path(path)
-        return self._sdk.files_upload(data, path, **options)
-
-    def files_upload_session_start(self, data):
+        result = self._sdk.files_create_folder_v2(path)
         self.verify()
-        return self._sdk.files_upload_session_start(data)
+        return result
 
-    def files_upload_session_append_v2(self, data, cursor):
-        self.verify()
-        return self._sdk.files_upload_session_append_v2(data, cursor)
+    def files_upload(self, data, path, *, parent_id=None, **options):
+        self._check_parent(path, parent_id)
+        result = self._sdk.files_upload(data, path, **options)
+        self._check_parent(path, parent_id)
+        return result
 
-    def files_upload_session_finish(self, data, cursor, commit):
-        self._check_path(commit.path)
-        return self._sdk.files_upload_session_finish(data, cursor, commit)
+    def files_upload_session_start(self, data, *, path, parent_id):
+        self._check_parent(path, parent_id)
+        result = self._sdk.files_upload_session_start(data)
+        self._check_parent(path, parent_id)
+        return result
+
+    def files_upload_session_append_v2(self, data, cursor, *, path, parent_id):
+        self._check_parent(path, parent_id)
+        result = self._sdk.files_upload_session_append_v2(data, cursor)
+        self._check_parent(path, parent_id)
+        return result
+
+    def files_upload_session_finish(self, data, cursor, commit, *, parent_id):
+        self._check_parent(commit.path, parent_id)
+        result = self._sdk.files_upload_session_finish(data, cursor, commit)
+        self._check_parent(commit.path, parent_id)
+        return result

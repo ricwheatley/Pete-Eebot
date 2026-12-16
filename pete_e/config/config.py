@@ -133,6 +133,7 @@ class Settings(BaseSettings):
     DROPBOX_REFRESH_TOKEN: SecretStr = SecretStr("")
     DROPBOX_BACKUP_DIR: str = "/Pete-Eebot Backups"
     DROPBOX_BACKUP_PIN: str = ""
+    DROPBOX_RETENTION_AUTHORITY_DIR: Path | None = None
     DROPBOX_BACKUP_TIMEOUT: float = 60.0
 
     # --- DUCKDNS ---

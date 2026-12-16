@@ -787,6 +787,11 @@ Daily summaries and derived scores refresh on the existing sync schedule.
 1. Sign in as owner and open Maintenance → Dropbox retention. Check the backup
    and storage status. The service and backup scripts must share the same
    private BACKUP_ROOT, Dropbox app, backup directory and encryption key.
+   Before switching releases stop older backup and retention workers. Set
+   DROPBOX_RETENTION_AUTHORITY_DIR to the same private, service-owned 0700
+   directory for every writer. Keep it on persistent storage outside backups
+   and exclude it from restore jobs. See [retention v3](dropbox_qualification.md#retention-v3)
+   for the required new approval and rollback procedure.
    Complete [owner enrollment and reconciliation](dropbox_qualification.md#rollout)
    before enabling uploads or previewing. All four scopes including
    account_info.read are required. The quota warning threshold is 85%.
@@ -814,5 +819,8 @@ Daily summaries and derived scores refresh on the existing sync schedule.
    **PAUSE PRUNING** stops rotation and the extra daily runs. Renew approval
    to change settings or enrol additional files. Private local state in
    BACKUP_ROOT/.retention.json tracks reviewed fingerprints and recent activity.
-   Losing that file disables rotation until reviewed again. Local backups and
-   encrypted staging continue to accumulate independently.
+   A matching current receipt outside the backup tree is also required.
+   Never restore a receipt. Missing or stale records and interrupted pruning
+   disable rotation and extra daily backups pending new approval. Sunday and
+   deployment backups remain available. Check retained files and partial sets
+   before approval. Local backups and encrypted staging accumulate independently.

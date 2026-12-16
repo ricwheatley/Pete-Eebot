@@ -56,13 +56,15 @@ def test_rotation_and_persistence(enrolled, monkeypatch):
 )
 def test_no_mutation(enrolled, tmp_path, issue, capsys):
     a, b, path, identity = enrolled
-    state = {
-        **r.read_state(),
-        "enabled": True,
-        "approved_by": 1,
-        "root": identity["folder"],
-        "managed": {"old": "fingerprint"},
-    }
+    state = r.read_state()
+    state.update(
+        {
+            "enabled": True,
+            "approved_by": 1,
+            "root": identity["folder"],
+            "managed": {"old": "fingerprint"},
+        }
+    )
     r.save(state)
     active = d.Verified()
     if issue == "token":
@@ -106,7 +108,7 @@ def test_no_mutation(enrolled, tmp_path, issue, capsys):
         r.execute("preview", 1, r.DEFAULT)
     if issue in ("folder", "namespace", "home", "account", "missing"):
         with pytest.raises(d.Rejected):
-            r.after_upload(active, stamp, {}, "scheduled")
+            r.after_upload(active, stamp, {}, "scheduled", parent_id="id:child")
         with pytest.raises((ValueError, d.Rejected)):
             active.files_delete_v2("/Backups/old", parent_rev="a" * 12)
     assert not a.writes and not b.writes
@@ -165,7 +167,9 @@ def test_chunked_upload_holds_destination_through_latest(
     def create(path):
         assert path in ("/Backups/" + stamp, "/Backups/latest")
         a.entries[path] = FolderMetadata(
-            name=path.split("/")[-1], id="id:child", path_lower=path.lower()
+            name=path.split("/")[-1],
+            id="id:" + path.split("/")[-1],
+            path_lower=path.lower(),
         )
         return SimpleNamespace(metadata=a.entries[path])
 
@@ -193,12 +197,15 @@ def test_chunked_upload_holds_destination_through_latest(
         assert commit.mode.is_update() == ("/latest/" in commit.path)
         assert commit.strict_conflict
         commits.append(commit.path)
-        return SimpleNamespace(
+        a.entries[commit.path] = d.dropbox.files.FileMetadata(
+            name=commit.path.split("/")[-1],
+            id="id:file" + str(len(commits)),
             size=9,
             rev="a" * 12,
             path_lower=commit.path.lower(),
             content_hash=r.content_hash(paths[0]),
         )
+        return a.entries[commit.path]
 
     if incomplete:
 

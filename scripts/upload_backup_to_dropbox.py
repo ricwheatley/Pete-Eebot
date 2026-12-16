@@ -110,11 +110,14 @@ def upload_file(dbx, local_path: Path, dropbox_path: str, *, mode, parent_id):
                 handle.read(),
                 dropbox_path,
                 mode=mode,
+                parent_id=parent_id,
                 strict_conflict=True,
                 mute=True,
             )
 
-        session = dbx.files_upload_session_start(handle.read(CHUNK_SIZE))
+        session = dbx.files_upload_session_start(
+            handle.read(CHUNK_SIZE), path=dropbox_path, parent_id=parent_id
+        )
         cursor = UploadSessionCursor(
             session_id=session.session_id, offset=handle.tell()
         )
@@ -127,10 +130,15 @@ def upload_file(dbx, local_path: Path, dropbox_path: str, *, mode, parent_id):
             if remaining <= CHUNK_SIZE:
                 check_target()
                 return dbx.files_upload_session_finish(
-                    handle.read(CHUNK_SIZE), cursor, commit
+                    handle.read(CHUNK_SIZE), cursor, commit, parent_id=parent_id
                 )
             else:
-                dbx.files_upload_session_append_v2(handle.read(CHUNK_SIZE), cursor)
+                dbx.files_upload_session_append_v2(
+                    handle.read(CHUNK_SIZE),
+                    cursor,
+                    path=dropbox_path,
+                    parent_id=parent_id,
+                )
                 cursor.offset = handle.tell()
 
 
@@ -198,12 +206,35 @@ def upload(args):
         for path in args.files
     }
     uploaded = {}
+    commits = {}
+    parents = {}
+
+    def verify_batch():
+        # Re-read the committed objects, not just the upload responses. The
+        # timestamp set must still be intact before latest and before pruning.
+        for remote, expected in commits.items():
+            current = existing(dbx, remote)
+            if (
+                not isinstance(current, dropbox.files.FileMetadata)
+                or not retention.private(current)
+                or current.path_lower != remote.lower()
+                or (current.id, current.rev, current.content_hash, current.size)
+                != expected
+            ):
+                raise retention.Rejected("Committed Dropbox backup changed.")
+        for directory, expected in parents.items():
+            if child_id(existing(dbx, directory), directory) != expected:
+                raise retention.Rejected("Dropbox backup subfolder changed.")
+
     # Finish the full immutable set before updating the convenience copies.
     for latest, directory in ((False, args.target_dir), (True, args.latest_dir)):
         parent_id = latest_id if latest else None
         if not parent_id:
             child = dbx.files_create_folder_v2(directory).metadata
             parent_id = child_id(child, directory)
+        if parent_id in parents.values() or (not latest and parent_id == latest_id):
+            raise retention.Rejected("Ambiguous Dropbox backup folders.")
+        parents[directory] = parent_id
         for path in args.files:
             name = latest_filename(path.name) if latest else path.name
             remote = dropbox_join(directory, name)
@@ -215,18 +246,30 @@ def upload(args):
                 parent_id=parent_id,
             )
             if (
-                not metadata.rev
+                not metadata.id
+                or not metadata.rev
                 or not retention.private(metadata)
                 or metadata.size != path.stat().st_size
                 or metadata.content_hash != retention.content_hash(path)
                 or metadata.path_lower != remote.lower()
             ):
                 raise ValueError("Dropbox verification failed")
+            commits[remote] = (
+                metadata.id,
+                metadata.rev,
+                metadata.content_hash,
+                metadata.size,
+            )
             if not latest:
                 uploaded[path.name] = metadata.rev
+        verify_batch()
     try:
         retention.after_upload(
-            dbx, stamp, uploaded, os.getenv("PETE_BACKUP_KIND", "scheduled")
+            dbx,
+            stamp,
+            uploaded,
+            os.getenv("PETE_BACKUP_KIND", "scheduled"),
+            parent_id=parents[args.target_dir],
         )
     except Exception:
         retention.notify(

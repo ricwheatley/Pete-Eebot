@@ -18,6 +18,7 @@ class Remote:
         self.identity = {"folder": "id:base"}
         self.root = r.folder()
         self.files = {}
+        self.parents = {}
         self.deleted = []
         self.users_get_space_usage = lambda: SimpleNamespace(
             used=1,
@@ -36,6 +37,10 @@ class Remote:
         assert self.base.id == self.identity["folder"]
 
     def add(self, stamp):
+        parent = f"{self.root}/{stamp}"
+        self.parents[parent] = r.FolderMetadata(
+            name=stamp, id="id:" + stamp, path_display=parent, path_lower=parent.lower()
+        )
         for kind in ("env", "postgres"):
             name = f"{kind}_{stamp}.enc"
             path = f"{self.root}/{stamp}/{name}"
@@ -53,6 +58,8 @@ class Remote:
         if path == self.root:
             return self.base
         assert kwargs["include_has_explicit_shared_members"]
+        if path in self.parents:
+            return self.parents[path]
         if path not in self.files:
             from dropbox.files import GetMetadataError, LookupError
 
@@ -64,14 +71,18 @@ class Remote:
     def files_list_folder(self, path, **kwargs):
         assert kwargs["include_has_explicit_shared_members"]
         return SimpleNamespace(
-            entries=list(self.files.values())[:3], has_more=True, cursor="next"
+            entries=[*self.parents.values(), *list(self.files.values())[:3]],
+            has_more=True,
+            cursor="next",
         )
 
     def files_list_folder_continue(self, cursor):
         assert cursor == "next"
         return SimpleNamespace(entries=list(self.files.values())[3:], has_more=False)
 
-    def files_delete_v2(self, path, parent_rev):
+    def files_delete_v2(self, path, parent_rev, *, parent_id, authority):
+        authority()
+        assert self.parents[path.rsplit("/", 1)[0]].id == parent_id
         assert parent_rev == self.files[path].rev
         self.deleted.append(self.files.pop(path).name)
 
@@ -157,12 +168,16 @@ def test_rotation(remote, monkeypatch, tmp_path):
     remote.add("20210101T010000Z")
     for i in (2, 3):
         stamp = f"2021010{i}T010000Z"
-        r.after_upload(remote, stamp, remote.add(stamp), "deployment")
+        r.after_upload(
+            remote, stamp, remote.add(stamp), "deployment", parent_id="id:" + stamp
+        )
     assert len(remote.deleted) == 10
     assert all("2020010" in name for name in remote.deleted)
     r.execute("pause", 1, None)
     stamp = "20210104T010000Z"
-    r.after_upload(remote, stamp, remote.add(stamp), "deployment")
+    r.after_upload(
+        remote, stamp, remote.add(stamp), "deployment", parent_id="id:" + stamp
+    )
     assert len(remote.deleted) == 10 and not r.read_state()["enabled"]
 
 
@@ -211,18 +226,23 @@ def test_upload_checks_before_latest(remote, monkeypatch, tmp_path):
 
     def upload(data, path, **kwargs):
         calls.append(path)
-        return SimpleNamespace(
+        remote.files[path] = r.FileMetadata(
+            name=path.split("/")[-1],
+            id="id:file" + str(len(calls)),
             size=len(data),
             path_lower=path.lower(),
             rev="a" * 12,
-            content_hash="bad" if len(calls) == 2 else r.content_hash(paths[0]),
+            content_hash="a" * 64 if len(calls) == 2 else r.content_hash(paths[0]),
         )
+        return remote.files[path]
 
     remote.files_upload = upload
 
     def create(path):
         remote.files[path] = r.FolderMetadata(
-            name=path.split("/")[-1], id="id:sub", path_lower=path.lower()
+            name=path.split("/")[-1],
+            id="id:" + path.split("/")[-1],
+            path_lower=path.lower(),
         )
         return SimpleNamespace(metadata=remote.files[path])
 
@@ -253,7 +273,9 @@ def test_pressure_alert_once_per_day(remote, monkeypatch):
     monkeypatch.setattr(r, "notify", messages.append)
     for i in (1, 2):
         stamp = f"2022010{i}T010000Z"
-        r.after_upload(remote, stamp, remote.add(stamp), "deployment")
+        r.after_upload(
+            remote, stamp, remote.add(stamp), "deployment", parent_id="id:" + stamp
+        )
     assert len(messages) == 1 and "85%" in messages[0]
     assert not remote.deleted and r.read_state()["usage"]["used"] == 85
 
@@ -285,7 +307,9 @@ def test_daily_job_requires_approval(tmp_path, monkeypatch):
     identity = {"path": d.folder().lower(), "folder": "id:base"}
     d.atomic(d.manifest(), identity)
     monkeypatch.setenv("DROPBOX_BACKUP_PIN", d.fingerprint(identity))
-    r.save({**r.read_state(), "enabled": True, "approved_by": 1, "root": "id:base"})
+    state = r.read_state()
+    state.update(enabled=True, approved_by=1, root="id:base")
+    r.save(state)
     subprocess.run(cmd, check=True)
     assert dump.read_text() == "archive\n"
 
@@ -315,4 +339,129 @@ def test_conflicting_canonical_path_blocks_review(remote):
     next(iter(remote.files.values())).path_lower = "/other/file"
     with pytest.raises(r.Rejected):
         preview()
+    assert not remote.deleted
+
+
+@pytest.mark.parametrize("restore", ["state", "both", "missing-receipt", "v2"])
+def test_historical_approval_cannot_undo_pause(remote, monkeypatch, restore):
+    monkeypatch.setattr(r, "verify_anchor", lambda client, plan: max(plan["keep"]))
+    token = preview()["token"]
+    r.execute("approve", 1, token)
+    approved = r.read_state()
+    assert approved["enabled"]
+    old = approved.path.read_bytes()
+    receipt = approved.receipt.read_bytes()
+    assert not approved.receipt.is_relative_to(approved.path.parent)
+    r.execute("pause", 1, None)
+    deleted = list(remote.deleted)
+    with pytest.raises(r.Rejected, match="changed"):
+        r.save(approved)
+    approved.path.write_bytes(old)
+    if restore == "both":
+        approved.receipt.write_bytes(receipt)
+    elif restore == "missing-receipt":
+        approved.receipt.unlink()
+    elif restore == "v2":
+        import json
+
+        approved.path.write_text(json.dumps({**approved, "version": 2}))
+    current = r.read_state()
+    assert not current["enabled"] and not current["managed"]
+    assert current["reconciliation"]
+    stamp = "20240101T010000Z"
+    r.after_upload(
+        remote, stamp, remote.add(stamp), "deployment", parent_id="id:" + stamp
+    )
+    assert remote.deleted == deleted and not r.read_state()["enabled"]
+    assert preview()["token"] != token
+
+
+def test_replayed_unexpired_preview_cannot_authorize(remote, monkeypatch):
+    # Use a policy retaining all sets, so a replay sees identical inventory.
+    monkeypatch.setattr(r, "verify_anchor", lambda client, plan: max(plan["keep"]))
+    r.execute("preview", 1, {**r.DEFAULT, "deployments": 10})
+    state = r.read_state()
+    old = state.path.read_bytes()
+    token = state["preview"]["token"]
+    r.execute("approve", 1, token)
+    assert not remote.deleted
+    state.path.write_bytes(old)
+    with pytest.raises(r.Rejected, match="Preview"):
+        r.execute("approve", 1, token)
+    assert not r.read_state()["enabled"]
+
+
+@pytest.mark.parametrize("fail_at", [2, 3])
+def test_failed_publish_never_restores_consumed_token(remote, monkeypatch, fail_at):
+    from pete_e.infrastructure import retention_authority as authority
+
+    token = preview()["token"]
+    original = authority.atomic
+    calls = 0
+
+    def fail(path, data):
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise OSError("interrupted")
+        original(path, data)
+
+    monkeypatch.setattr(authority, "atomic", fail)
+    with pytest.raises(r.Rejected):
+        r.execute("approve", 1, token)
+    assert not r.read_state().get("preview")
+    with pytest.raises(r.Rejected, match="Preview"):
+        r.execute("approve", 1, token)
+    assert not remote.deleted
+
+
+@pytest.mark.parametrize("change", ["candidate", "anchor", "receipt", "expires"])
+def test_change_after_verification_blocks_entire_batch(remote, monkeypatch, change):
+    pending = preview()
+
+    def change_during_review(client, plan):
+        stamp = max(plan["keep"])
+        if change == "receipt":
+            r.read_state().receipt.unlink()
+        elif change == "expires":
+            monkeypatch.setattr(r.time, "time", lambda: pending["expires"] + 1)
+        else:
+            target = stamp if change == "anchor" else plan["remove"][-1]
+            client.parents[client.root + "/" + target].id = "id:replacement"
+        return stamp
+
+    monkeypatch.setattr(r, "verify_anchor", change_during_review)
+    with pytest.raises(r.Rejected):
+        r.execute("approve", 1, pending["token"])
+    assert not remote.deleted and not r.read_state()["enabled"]
+
+
+def test_changed_managed_folder_suspends_automatic_pruning(remote, monkeypatch):
+    monkeypatch.setattr(r, "verify_anchor", lambda client, plan: max(plan["keep"]))
+    r.execute("approve", 1, preview()["token"])
+    deleted = list(remote.deleted)
+    managed = max(r.read_state()["managed"])
+    remote.parents[remote.root + "/" + managed].id = "id:replacement"
+    stamp = "20240101T010000Z"
+    with pytest.raises(r.Rejected, match="managed backup changed"):
+        r.after_upload(
+            remote, stamp, remote.add(stamp), "deployment", parent_id="id:" + stamp
+        )
+    state = r.read_state()
+    assert (
+        remote.deleted == deleted
+        and not state["enabled"]
+        and state["retention_incomplete"]
+    )
+
+
+def test_suspended_cleanup_cannot_be_resumed_from_disk_or_used_twice(remote):
+    plan = preview()["plan"]
+    state = r.read_state()
+    assert state.suspend_for_cleanup(preview=state["preview"])
+    with pytest.raises(r.Rejected, match="No active"):
+        r.prune(remote, plan, r.read_state())
+    state.consume_cleanup()
+    with pytest.raises(r.Rejected, match="No active"):
+        r.prune(remote, plan, state)
     assert not remote.deleted

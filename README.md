@@ -535,12 +535,15 @@ deployment to continue. Standalone backups still return an error on upload failu
 Before enabling encrypted upload, follow the [Dropbox enrollment and recovery guide](docs/dropbox_qualification.md).
 The owner must verify the app, account, namespaces and existing private folder.
 Use the approved digest below. Apple Health credentials cannot enable backups.
-Legacy retention requires a new preview and approval.
+Retention v3 requires a fresh owner preview and approval on upgrade. Give the
+service a private directory for current approval receipts outside every
+backup and restore set. Use the same location for API, cron and deploy.
 
 ```bash
 BACKUP_CLOUD_UPLOAD=1
 DROPBOX_BACKUP_DIR="/Pete-Eebot Backups"
 DROPBOX_BACKUP_PIN="<reviewed-destination-digest>"
+DROPBOX_RETENTION_AUTHORITY_DIR=/opt/myapp/shared/retention-authority
 BACKUP_ENCRYPTION_KEY_FILE=/opt/myapp/shared/.backup_key
 ```
 
@@ -614,6 +617,7 @@ Settings representations and must not be logged.
 | --- | --- |
 | `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | Optional Apple Health binding inputs only. |
 | `DROPBOX_HEALTH_METRICS_DIR`, `DROPBOX_WORKOUTS_DIR` | Dropbox folders containing Apple Health export files. |
+| `DROPBOX_RETENTION_AUTHORITY_DIR` | Private service-owned directory outside BACKUP_ROOT. Never restore historical receipts. |
 | `DROPBOX_BACKUP_DIR`, `DROPBOX_BACKUP_TIMEOUT`, `DROPBOX_BACKUP_PIN` | Existing default-root folder, timeout and required destination digest for remote operations. |
 
 ### Withings

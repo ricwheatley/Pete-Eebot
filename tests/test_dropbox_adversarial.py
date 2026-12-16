@@ -146,12 +146,14 @@ def test_restored_state_needs_protected_approval(
 ):
     accounts(monkeypatch)
     identity = destination()
-    state = {
-        **r.read_state(),
-        "enabled": True,
-        "approved_by": 1,
-        "root": identity["folder"],
-    }
+    state = r.read_state()
+    state.update(
+        {
+            "enabled": True,
+            "approved_by": 1,
+            "root": identity["folder"],
+        }
+    )
     if issue == "wrong-root":
         state["root"] = "id:other"
     elif issue == "no-owner":
@@ -183,8 +185,11 @@ def test_reject_paths_outside_authorised_folder(destination, monkeypatch):
     assert not a.writes and not b.writes
 
 
+@pytest.mark.parametrize(
+    "issue", ["account", "folder", "receipt", "post-delete", "stable"]
+)
 def test_auto_prune_rechecks_identity_between_metadata_and_delete(
-    destination, monkeypatch, tmp_path
+    destination, monkeypatch, tmp_path, issue
 ):
     """An account change after checking the first candidate must stop the delete."""
     import os
@@ -204,6 +209,13 @@ def test_auto_prune_rechecks_identity_between_metadata_and_delete(
     monkeypatch.setenv("PATH", str(tmp_path) + ":" + os.environ["PATH"])
     uploaded = {}
     for stamp in (old, incoming):
+        directory = f"/Backups/{stamp}"
+        a.entries[directory] = dropbox.files.FolderMetadata(
+            name=stamp,
+            id="id:" + stamp,
+            path_display=directory,
+            path_lower=directory.lower(),
+        )
         for kind in ("env", "postgres"):
             name = f"{kind}_{stamp}.enc"
             local = staging / name
@@ -240,9 +252,9 @@ def test_auto_prune_rechecks_identity_between_metadata_and_delete(
     )
     dbx = d.Verified()
     _, sets, _, _ = r.inventory(dbx)
-    r.save(
+    state = r.read_state()
+    state.update(
         {
-            **r.read_state(),
             "approved_by": 1,
             "enabled": True,
             "root": identity["folder"],
@@ -250,17 +262,128 @@ def test_auto_prune_rechecks_identity_between_metadata_and_delete(
             "managed": {old: r.fingerprint(sets[old])},
         }
     )
+    r.save(state)
     original = a.files_get_metadata
 
+    checked = 0
+    changed = False
+
     def switch(path, **kwargs):
+        nonlocal checked, changed
         result = original(path, **kwargs)
-        if old in path:
-            a.account = b.account
+        if path.endswith(f"env_{old}.enc"):
+            checked += 1
+            # First the batch preflight, then the final candidate check.
+            if checked == 2:
+                if issue == "account":
+                    a.account = b.account
+                elif issue == "folder":
+                    a.entries[f"/Backups/{old}"].id = "id:changed"
+                elif issue == "receipt":
+                    r.read_state().receipt.unlink()
+                changed = True
         return result
 
     a.files_get_metadata = switch
-    with r.locked(), pytest.raises(d.Rejected, match="account mismatch"):
-        r.after_upload(dbx, incoming, uploaded, "scheduled")
-    assert a.account is b.account
-    assert r.read_state()["retention_incomplete"]
+    if issue in ("stable", "post-delete"):
+
+        def delete(path, parent_rev):
+            assert a.entries[path].rev == parent_rev and old in path
+            a.writes.append(path)
+            del a.entries[path]
+            if issue == "post-delete":
+                a.entries[f"/Backups/{old}"].id = "id:changed"
+
+        a.files_delete_v2 = delete
+        if issue == "post-delete":
+            with r.locked(), pytest.raises(d.Rejected, match="changed"):
+                r.after_upload(
+                    dbx, incoming, uploaded, "scheduled", parent_id="id:" + incoming
+                )
+            assert len(a.writes) == 1
+            assert (
+                not r.read_state()["enabled"] and r.read_state()["retention_incomplete"]
+            )
+            return
+        with r.locked():
+            r.after_upload(
+                dbx, incoming, uploaded, "scheduled", parent_id="id:" + incoming
+            )
+        assert changed and len(a.writes) == 2 and r.read_state()["enabled"]
+        return
+    with r.locked(), pytest.raises(d.Rejected, match="mismatch|changed"):
+        r.after_upload(dbx, incoming, uploaded, "scheduled", parent_id="id:" + incoming)
+    assert changed and not r.read_state()["enabled"]
+    if issue != "receipt":
+        assert r.read_state()["retention_incomplete"]
     assert not a.writes and not b.writes
+
+
+@pytest.mark.parametrize("phase", ["start", "append", "finish", "small"])
+def test_folder_swap_stops_upload_batch(destination, monkeypatch, tmp_path, phase):
+    from types import SimpleNamespace
+
+    a, b = accounts(monkeypatch)
+    destination()
+    stamp = "20250101T010000Z"
+    parent = "/Backups/" + stamp
+    paths = [tmp_path / f"{name}_{stamp}.enc" for name in ("postgres", "env")]
+    for path in paths:
+        path.write_bytes(b"encrypted")
+
+    def create(path):
+        assert path == parent
+        a.entries[path] = dropbox.files.FolderMetadata(
+            name=stamp, id="id:child", path_lower=path.lower()
+        )
+        return SimpleNamespace(metadata=a.entries[path])
+
+    operations = []
+
+    def change(step):
+        operations.append(step)
+        if step == phase:
+            a.entries[parent].id = "id:changed"
+
+    def start(data):
+        change("start")
+        return SimpleNamespace(session_id="session")
+
+    def upload(data, path, **kwargs):
+        change("small")
+
+    def append(data, cursor):
+        change("append")
+
+    def finish(data, cursor, commit):
+        change("finish")
+
+    a.files_create_folder_v2 = create
+    a.files_upload = upload
+    a.files_upload_session_start = start
+    a.files_upload_session_append_v2 = append
+    a.files_upload_session_finish = finish
+    if phase != "small":
+        monkeypatch.setattr(uploader, "SMALL_UPLOAD_LIMIT", 2)
+        monkeypatch.setattr(uploader, "CHUNK_SIZE", 3)
+    with pytest.raises(d.Rejected, match="subfolder changed"):
+        uploader.main(
+            [
+                "--target-dir",
+                parent,
+                "--latest-dir",
+                "/Backups/latest",
+                *map(str, paths),
+            ]
+        )
+    assert operations[-1] == phase and not a.writes and not b.writes
+    assert "verified" not in r.read_state()
+
+
+def test_reject_receipt_in_backup_tree(destination, monkeypatch, tmp_path):
+    accounts(monkeypatch)
+    destination()
+    monkeypatch.setenv("DROPBOX_RETENTION_AUTHORITY_DIR", str(tmp_path / "authority"))
+    assert r.read_state()["unreadable"]
+    with pytest.raises(d.Rejected):
+        r.execute("preview", 1, r.DEFAULT)
