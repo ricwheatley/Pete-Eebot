@@ -99,6 +99,7 @@ pete_e = [
     "templates/**/*.html",
     "static/*.css",
     "static/*.js",
+    "static/*.png",
     "resources/phrases_tagged.json",
     "resources/pete_crontab.csv",
     "resources/jefit_exercises.csv",

@@ -108,7 +108,10 @@ _templates.filters["display_datetime"] = _display_datetime
 # browser cache entry even when the other asset changes in a release.
 _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
-    for ext, name in (("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"))
+    for ext, name in (
+        ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
+        ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
+    )
 }
 
 
