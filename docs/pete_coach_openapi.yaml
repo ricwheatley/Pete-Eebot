@@ -13,7 +13,14 @@ paths:
     get:
       operationId: get_coach_state
       summary: Get compact derived coaching state
-      description: Default first call for the GPT. Returns readiness, trend deltas, load, data quality, goals, plan context, and missing subjective inputs. Browser sessions are assignment-scoped; the configured machine API key has trusted global profile-read scope.
+      security:
+        - CoachBearer: []
+        - ApiKeyAuth: []
+      description: >-
+        CoachBearer accepts only date and returns summary, derived, baselines, data_quality,
+        workout_data_quality, missing_subjective_inputs and coaching_notes. Browser sessions
+        are assignment-scoped and the configured machine API key has global profile-read scope.
+        Both retain the full state including goals, nutrition, workouts and plan context.
       parameters:
         - name: date
           in: query
@@ -27,7 +34,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Optional profile slug. Browser sessions select an assigned default/first profile; the machine key selects the global default.
+          description: Forbidden with CoachBearer. Optional profile slug. Browser sessions select an assigned default/first profile; the machine key selects the global default.
       responses:
         "200":
           description: Coach-ready state for the requested date.
@@ -39,6 +46,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Disallowed selector or unavailable bound profile.
         "404":
           $ref: "#/components/responses/ProfileNotFound"
   /daily_summary:
@@ -392,6 +401,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
+    CoachBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated read-only credential for GET /api/v1/coach_state on one explicitly configured active profile.
     NutritionBearer:
       type: http
       scheme: bearer
@@ -499,6 +512,19 @@ components:
             strength_load_7d_kg:
               type: number
               nullable: true
+        baselines:
+          type: object
+          description: Rolling averages. Missing observations yield null.
+        data_quality:
+          type: object
+          description: Sync recency, completeness, reliability and optional JEFIT quality.
+        workout_data_quality:
+          type: object
+          description: CoachBearer projection of recent_workouts.data_quality.
+        coaching_notes:
+          type: array
+          items:
+            type: string
         missing_subjective_inputs:
           type: array
           items:

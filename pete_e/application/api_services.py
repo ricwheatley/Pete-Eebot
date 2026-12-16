@@ -470,6 +470,19 @@ class MetricsService(_DateParserMixin):
                 profile_slug,
                 principal=principal,
             )
+        return self._coach_state_for_profile(target_date, profile, health_reader=health_reader)
+
+    def bound_coach_state(
+        self, iso_date: str, *, principal: AuthenticatedPrincipal, profile_id: int,
+    ) -> Dict[str, Any]:
+        target_date = self._parse_iso_date(iso_date, "date")
+        profile = self._profile_service.resolve_coach_profile(profile_id, principal=principal)
+        return self._coach_state_for_profile(target_date, profile, compact=True)
+
+    def _coach_state_for_profile(
+        self, target_date: date, profile: UserProfile, *,
+        health_reader: ProfileHealthReader | None = None, compact: bool = False,
+    ) -> Dict[str, Any]:
         history_start = target_date - timedelta(days=34)
         try:
             scoped_reader = health_reader or ProfileHealthReader(
@@ -515,13 +528,10 @@ class MetricsService(_DateParserMixin):
             target_date.isoformat(),
             profile_id=profile.id,
         )
-        nutrition_context = build_nutrition_context_for_profile(
-            self._dal,
-            target_date=target_date,
-            profile_id=profile.id,
-        )
         deload_due = bool(plan_context.get("deload_due"))
-        data_quality = self._coach_data_quality(rows=rows, last_7=last_7, target_date=target_date)
+        data_quality = self._coach_data_quality(
+            rows=rows, last_7=last_7, target_date=target_date, emit_alerts=not compact,
+        )
         if plan_context.get("source") == "jefit":
             data_quality["jefit"] = plan_context["data_quality"]
             data_quality["jefit_synced_at"] = plan_context.get("synced_at")
@@ -542,7 +552,7 @@ class MetricsService(_DateParserMixin):
             possible_underfueling=possible_underfueling,
         )
 
-        return {
+        state: Dict[str, Any] = {
             "date": target_date.isoformat(),
             "summary": {
                 "readiness_state": readiness,
@@ -567,11 +577,6 @@ class MetricsService(_DateParserMixin):
                 "hrv_avg_7d_ms": _json_safe(hrv_7),
                 "hrv_avg_28d_ms": _json_safe(hrv_28),
             },
-            "recent_workouts": workouts,
-            "plan_context": plan_context,
-            "nutrition": nutrition_context,
-            "profile": profile.as_public_dict(),
-            "goal_state": self._goal_state_for_profile(profile),
             "data_quality": data_quality,
             "missing_subjective_inputs": [
                 "pain_location_and_severity",
@@ -588,7 +593,19 @@ class MetricsService(_DateParserMixin):
                 "Do not progress running intensity when sleep debt and recovery deltas are adverse.",
             ],
         }
-        """Perform coach state."""
+        if compact:
+            state["workout_data_quality"] = workouts["data_quality"]
+            return state
+        return {
+            **state,
+            "recent_workouts": workouts,
+            "plan_context": plan_context,
+            "nutrition": build_nutrition_context_for_profile(
+                self._dal, target_date=target_date, profile_id=profile.id,
+            ),
+            "profile": profile.as_public_dict(),
+            "goal_state": self._goal_state_for_profile(profile),
+        }
 
     def goal_state(
         self,
@@ -760,6 +777,7 @@ class MetricsService(_DateParserMixin):
         rows: list[dict[str, Any]],
         last_7: list[dict[str, Any]],
         target_date: date,
+        emit_alerts: bool = True,
     ) -> Dict[str, Any]:
         # A workout-only day must not advance the last health observation.
         last_dates = [
@@ -782,12 +800,13 @@ class MetricsService(_DateParserMixin):
             "reliability_flag": reliability,
             "primary_fields": list(_PRIMARY_FIELDS),
         }
-        alerts.emit_stale_ingest_if_needed(
-            source="daily_summary",
-            stale_days=stale_days,
-            last_sync_at=data_quality["last_sync_at"],
-            completeness_pct=completeness,
-        )
+        if emit_alerts:
+            alerts.emit_stale_ingest_if_needed(
+                source="daily_summary",
+                stale_days=stale_days,
+                last_sync_at=data_quality["last_sync_at"],
+                completeness_pct=completeness,
+            )
         return data_quality
         """Perform coach data quality."""
 

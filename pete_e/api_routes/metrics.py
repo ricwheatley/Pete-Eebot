@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import re
 import time
 
 import fastapi
@@ -5,7 +8,11 @@ from fastapi import Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from pete_e.application.exceptions import ApplicationError
+from pete_e.config import settings
+from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.api_routes.dependencies import (
+    enforce_command_rate_limit,
+    mark_authenticated_request,
     get_metrics_service,
     get_profile_service,
     validate_api_key,
@@ -73,6 +80,30 @@ def recent_workouts(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 
+def _read_bound_coach_state(request: Request, date: str, key: str | None):
+    # A bearer request must never fall through to a session or machine key.
+    headers = request.headers
+    match = re.fullmatch(r"(?i:Bearer) (pe_coach_[0-9a-f]{64})", headers["authorization"])
+    digest = settings.PETEEEBOT_COACH_KEY_SHA256
+    profile_id = settings.PETEEEBOT_COACH_PROFILE_ID
+    if not match or len(headers.getlist("authorization")) != 1 or key is not None:
+        raise HTTPException(401, "Invalid coach credential")
+    actual = hashlib.sha256(match[1].encode()).hexdigest()
+    expected = digest.get_secret_value().lower() if digest else ""
+    if not profile_id or not hmac.compare_digest(actual.encode(), expected.encode()):
+        raise HTTPException(401, "Invalid coach credential")
+    if request.url.path != "/api/v1/coach_state" or request.query_params.multi_items() != [("date", date)]:
+        raise HTTPException(403, "Coach operation not permitted")
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise HTTPException(400, "Expected YYYY-MM-DD")
+    principal = AuthenticatedPrincipal.for_machine(
+        "chatgpt-coach", auth_scheme="api_key", scopes=("coach_state:read",),
+    )
+    mark_authenticated_request(request, principal)
+    enforce_command_rate_limit(request, "coach_state")
+    return get_metrics_service().bound_coach_state(date, principal=principal, profile_id=profile_id)
+
+
 @router.get("/coach_state")
 def coach_state(
     request: Request,
@@ -80,6 +111,8 @@ def coach_state(
     profile: str | None = None,
     x_api_key: str = Header(None),
 ):
+    if "authorization" in request.headers:
+        return _read_bound_coach_state(request, date, x_api_key)
     principal = validate_api_key(request, x_api_key)
     try:
         return get_metrics_service().coach_state(date, principal=principal, profile_slug=profile)
