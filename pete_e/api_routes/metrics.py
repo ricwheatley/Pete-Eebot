@@ -80,9 +80,13 @@ def recent_workouts(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 
-def _read_bound_coach_state(request: Request, date: str, key: str | None):
+def _coach_access(
+    request: Request, key: str | None, *, operation: str, parameter: str, value: str,
+) -> tuple[AuthenticatedPrincipal, int]:
     # A bearer request must never fall through to a session or machine key.
     headers = request.headers
+    if "authorization" not in headers:
+        raise HTTPException(401, "Missing coach credential")
     match = re.fullmatch(r"(?i:Bearer) (pe_coach_[0-9a-f]{64})", headers["authorization"])
     digest = settings.PETEEEBOT_COACH_KEY_SHA256
     profile_id = settings.PETEEEBOT_COACH_PROFILE_ID
@@ -92,16 +96,24 @@ def _read_bound_coach_state(request: Request, date: str, key: str | None):
     expected = digest.get_secret_value().lower() if digest else ""
     if not profile_id or not hmac.compare_digest(actual.encode(), expected.encode()):
         raise HTTPException(401, "Invalid coach credential")
-    if request.url.path != "/api/v1/coach_state" or request.query_params.multi_items() != [("date", date)]:
+    if request.url.path != f"/api/v1/{operation}" or request.query_params.multi_items() != [(parameter, value)]:
         raise HTTPException(403, "Coach operation not permitted")
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
-        raise HTTPException(400, "Expected YYYY-MM-DD")
     principal = AuthenticatedPrincipal.for_machine(
-        "chatgpt-coach", auth_scheme="api_key", scopes=("coach_state:read",),
+        "chatgpt-coach", auth_scheme="api_key", scopes=(f"{operation}:read",),
     )
     mark_authenticated_request(request, principal)
-    enforce_command_rate_limit(request, "coach_state")
-    return get_metrics_service().bound_coach_state(date, principal=principal, profile_id=profile_id)
+    enforce_command_rate_limit(request, operation)
+    return principal, profile_id
+
+
+@router.get("/coach_report")
+def coach_report(request: Request, report: str = Query(...), x_api_key: str | None = Header(None)):
+    principal, profile_id = _coach_access(
+        request, x_api_key, operation="coach_report", parameter="report", value=report,
+    )
+    if report not in {"morning", "weekly"}:
+        raise HTTPException(400, "Expected morning or weekly")
+    return get_metrics_service().bound_coach_report(report, principal=principal, profile_id=profile_id)
 
 
 @router.get("/coach_state")
@@ -112,7 +124,12 @@ def coach_state(
     x_api_key: str = Header(None),
 ):
     if "authorization" in request.headers:
-        return _read_bound_coach_state(request, date, x_api_key)
+        principal, profile_id = _coach_access(
+            request, x_api_key, operation="coach_state", parameter="date", value=date,
+        )
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+            raise HTTPException(400, "Expected YYYY-MM-DD")
+        return get_metrics_service().bound_coach_state(date, principal=principal, profile_id=profile_id)
     principal = validate_api_key(request, x_api_key)
     try:
         return get_metrics_service().coach_state(date, principal=principal, profile_slug=profile)

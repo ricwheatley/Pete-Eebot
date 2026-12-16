@@ -145,6 +145,20 @@ def _json_safe(value: Any) -> Any:
     """Perform json safe."""
 
 
+def _jefit_plan_context(target_date: date, status: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "date": target_date.isoformat(),
+        "active_plan": status.get("routine")
+        if status.get("routine_state") == "current"
+        else None,
+        "routine_state": status.get("routine_state"),
+        "synced_at": _json_safe(status.get("synced")),
+        "deload_due": False,
+        "source": "jefit",
+        "data_quality": status["state"],
+    }
+
+
 def _avg(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
     """Perform avg."""
@@ -479,6 +493,15 @@ class MetricsService(_DateParserMixin):
         profile = self._profile_service.resolve_coach_profile(profile_id, principal=principal)
         return self._coach_state_for_profile(target_date, profile, compact=True)
 
+    def bound_coach_report(
+        self, report: str, *, principal: AuthenticatedPrincipal, profile_id: int,
+    ) -> Dict[str, Any]:
+        from pete_e.application.coach_reports import build_report
+
+        profile = self._profile_service.resolve_coach_profile(profile_id, principal=principal, report=True)
+        goal = self._running_goal_resolver.resolve(AthleteReference(profile.id, profile.slug))
+        return build_report(self._dal, profile, goal.running_goal, report, self._derive_coach_state)
+
     def _coach_state_for_profile(
         self, target_date: date, profile: UserProfile, *,
         health_reader: ProfileHealthReader | None = None, compact: bool = False,
@@ -496,6 +519,32 @@ class MetricsService(_DateParserMixin):
             rows = list(scoped_reader.get_historical_data(history_start, target_date) or [])
         except Exception as exc:
             raise DataAccessError("Failed to load coaching history.") from exc
+        workouts = self._recent_workouts_for_profile(
+            profile,
+            days=14,
+            end_date=target_date,
+        )
+        plan_context = self.plan_context(
+            target_date.isoformat(),
+            profile_id=profile.id,
+        )
+        state = self._derive_coach_state(target_date, rows, workouts, plan_context, emit_alerts=not compact)
+        state.pop("readiness_reasons")
+        if compact:
+            state["workout_data_quality"] = workouts["data_quality"]
+            return state
+        return {
+            **state,
+            "recent_workouts": workouts,
+            "plan_context": plan_context,
+            "nutrition": build_nutrition_context_for_profile(
+                self._dal, target_date=target_date, profile_id=profile.id,
+            ),
+            "profile": profile.as_public_dict(),
+            "goal_state": self._goal_state_for_profile(profile),
+        }
+
+    def _derive_coach_state(self, target_date, rows, workouts, plan_context, *, emit_alerts=False):
         last_7 = _window_rows(rows, target_date - timedelta(days=6), target_date)
         prev_7 = _window_rows(rows, target_date - timedelta(days=13), target_date - timedelta(days=7))
         last_28 = _window_rows(rows, target_date - timedelta(days=27), target_date)
@@ -516,21 +565,12 @@ class MetricsService(_DateParserMixin):
         rhr_delta = rhr_7 - rhr_28 if rhr_7 is not None and rhr_28 is not None else None
         hrv_delta = hrv_7 - hrv_28 if hrv_7 is not None and hrv_28 is not None else None
 
-        workouts = self._recent_workouts_for_profile(
-            profile,
-            days=14,
-            end_date=target_date,
-        )
         run_load_7d = self._run_load(workouts.get("running", []), target_date=target_date, days=7)
         strength_load_7d = _sum_field(last_7, "strength_volume_kg")
 
-        plan_context = self.plan_context(
-            target_date.isoformat(),
-            profile_id=profile.id,
-        )
         deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(
-            rows=rows, last_7=last_7, target_date=target_date, emit_alerts=not compact,
+            rows=rows, last_7=last_7, target_date=target_date, emit_alerts=emit_alerts,
         )
         if plan_context.get("source") == "jefit":
             data_quality["jefit"] = plan_context["data_quality"]
@@ -544,7 +584,7 @@ class MetricsService(_DateParserMixin):
             rhr_delta=rhr_delta,
             hrv_delta=hrv_delta,
         )
-        readiness = self._readiness_state(
+        readiness, reasons = self._readiness_decision(
             sleep_debt=sleep_debt,
             rhr_delta=rhr_delta,
             hrv_delta=hrv_delta,
@@ -554,6 +594,7 @@ class MetricsService(_DateParserMixin):
 
         state: Dict[str, Any] = {
             "date": target_date.isoformat(),
+            "readiness_reasons": reasons,
             "summary": {
                 "readiness_state": readiness,
                 "data_reliability_flag": data_quality["reliability_flag"],
@@ -593,19 +634,7 @@ class MetricsService(_DateParserMixin):
                 "Do not progress running intensity when sleep debt and recovery deltas are adverse.",
             ],
         }
-        if compact:
-            state["workout_data_quality"] = workouts["data_quality"]
-            return state
-        return {
-            **state,
-            "recent_workouts": workouts,
-            "plan_context": plan_context,
-            "nutrition": build_nutrition_context_for_profile(
-                self._dal, target_date=target_date, profile_id=profile.id,
-            ),
-            "profile": profile.as_public_dict(),
-            "goal_state": self._goal_state_for_profile(profile),
-        }
+        return state
 
     def goal_state(
         self,
@@ -675,17 +704,7 @@ class MetricsService(_DateParserMixin):
                 status = self._dal.jefit_status(profile_id)
             except Exception:
                 status = {"state": "unavailable"}
-            return {
-                "date": target_date.isoformat(),
-                "active_plan": status.get("routine")
-                if status.get("routine_state") == "current"
-                else None,
-                "routine_state": status.get("routine_state"),
-                "synced_at": _json_safe(status.get("synced")),
-                "deload_due": False,
-                "source": "jefit",
-                "data_quality": status["state"],
-            }
+            return _jefit_plan_context(target_date, status)
         if switch_for(self._dal, profile_id):
             return {
                 "date": target_date.isoformat(),
@@ -826,16 +845,16 @@ class MetricsService(_DateParserMixin):
         """Perform possible underfueling."""
 
     @staticmethod
-    def _readiness_state(
+    def _readiness_decision(
         *,
         sleep_debt: float | None,
         rhr_delta: float | None,
         hrv_delta: float | None,
         data_quality: dict[str, Any],
         possible_underfueling: bool,
-    ) -> str:
+    ) -> tuple[str, list[str]]:
         if data_quality.get("reliability_flag") == "low":
-            return "amber"
+            return "amber", ["low_data_reliability"]
         adverse_recovery = (
             sleep_debt is not None
             and sleep_debt >= 210
@@ -844,12 +863,18 @@ class MetricsService(_DateParserMixin):
             and hrv_delta is not None
             and hrv_delta <= -5
         )
-        if possible_underfueling or adverse_recovery:
-            return "red"
-        if (sleep_debt is not None and sleep_debt >= 120) or (rhr_delta is not None and rhr_delta >= 3):
-            return "amber"
-        return "green"
-        """Perform readiness state."""
+        reasons = []
+        if possible_underfueling:
+            reasons.append("review_possible_underfueling")
+        if adverse_recovery:
+            reasons.append("sleep_debt_with_adverse_rhr_and_hrv")
+        if reasons:
+            return "red", reasons
+        if sleep_debt is not None and sleep_debt >= 120:
+            reasons.append("sleep_debt_at_least_120_min")
+        if rhr_delta is not None and rhr_delta >= 3:
+            reasons.append("resting_hr_at_least_3_bpm_above_baseline")
+        return ("amber", reasons) if reasons else ("green", ["no_backoff_threshold_met"])
 
     def _latest_training_maxes(
         self,

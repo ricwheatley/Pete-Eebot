@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pete-Eebot Coach API
-  version: 1.2.0
+  version: 1.3.0
   description: Coaching endpoints including the private nutrition adapter. Browser sessions also use the existing role and CSRF checks.
 servers:
   - url: https://api.myroadmapp.com/api/v1
@@ -9,6 +9,39 @@ servers:
 security:
   - ApiKeyAuth: []
 paths:
+  /coach_report:
+    get:
+      operationId: get_coach_report
+      summary: Read one morning brief or weekly review for the bound profile
+      description: >-
+        Uses the server clock in the bound profile's time zone. Exactly one report
+        parameter is allowed. Includes no profile selector, arbitrary URL or writes.
+        Only the selected branch has a value. See integrations/chatgpt/COACH_REPORTS.md
+        for period definitions, source limitations and synthetic examples.
+      security:
+        - CoachBearer: []
+      parameters:
+        - name: report
+          in: query
+          required: true
+          schema: {type: string, enum: [morning, weekly]}
+      responses:
+        "200":
+          description: Profile-local evidence for one report. All dates are inclusive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden parameters, route or unavailable profile binding.
+        "422":
+          description: Report parameter missing.
+        "429":
+          description: Read rate limit reached.
   /coach_state:
     get:
       operationId: get_coach_state
@@ -404,7 +437,7 @@ components:
     CoachBearer:
       type: http
       scheme: bearer
-      description: Dedicated read-only credential for GET /api/v1/coach_state on one explicitly configured active profile.
+      description: Dedicated read-only credential for GET /api/v1/coach_report and GET /api/v1/coach_state on one explicitly configured active profile.
     NutritionBearer:
       type: http
       scheme: bearer
@@ -469,6 +502,99 @@ components:
             details:
               type: object
               additionalProperties: true
+    CoachReport:
+      type: object
+      additionalProperties: false
+      required: [report, generated_at, timezone, local_date, units, sources, goals, subjective, constraints, fixed_jefit_routine, latest_logged_day, morning, weekly]
+      properties:
+        report: {type: string, enum: [morning, weekly]}
+        generated_at: {type: string, format: date-time}
+        timezone: {type: string, description: IANA time zone}
+        local_date: {type: string, format: date}
+        units: {type: object, additionalProperties: {type: string}}
+        sources:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status, last_success]
+            properties:
+              status: {type: string}
+              last_success: {type: [string, "null"], format: date-time}
+        goals: {type: object, description: Profile weight goal and persisted running goal only.}
+        subjective: {type: object, description: Explicit capture status with date and check_in.}
+        constraints: {const: not_captured}
+        fixed_jefit_routine: {type: [object, "null"], description: Current prescription without calendar inference.}
+        latest_logged_day: {type: [object, "null"], description: Latest logged local day totals with meal and logging times.}
+        morning:
+          type: [object, "null"]
+          required: [pete, fixed_plan, adaptive_suggestion, overnight, recent, rolling, previous, baseline, yesterday, nutrition, yesterday_nutrition, pete_trends, run_observations_7d]
+          properties:
+            pete: {$ref: "#/components/schemas/CoachState"}
+            fixed_plan: {$ref: "#/components/schemas/CoachCalendar"}
+            adaptive_suggestion: {type: [object, "null"]}
+            overnight: {type: [object, "null"]}
+            recent: {$ref: "#/components/schemas/RecordedActivity"}
+            rolling: {$ref: "#/components/schemas/HealthWindow"}
+            previous: {$ref: "#/components/schemas/HealthWindow"}
+            baseline: {$ref: "#/components/schemas/HealthWindow"}
+            yesterday: {$ref: "#/components/schemas/HealthWindow"}
+            nutrition: {$ref: "#/components/schemas/NutritionWindow"}
+            yesterday_nutrition: {type: [object, "null"]}
+            pete_trends: {type: array, items: {type: string}}
+            run_observations_7d: {type: integer}
+        weekly:
+          type: [object, "null"]
+          required: [prior, completed, recovery_changes, progression, upcoming]
+          properties:
+            prior: {$ref: "#/components/schemas/ReviewWeek"}
+            completed: {$ref: "#/components/schemas/ReviewWeek"}
+            recovery_changes: {type: array, items: {type: object}}
+            progression: {type: array, items: {type: object}}
+            upcoming: {$ref: "#/components/schemas/CoachCalendar"}
+      oneOf:
+        - properties: {report: {const: morning}, morning: {type: object}, weekly: {type: "null"}}
+        - properties: {report: {const: weekly}, weekly: {type: object}, morning: {type: "null"}}
+    ReviewWeek:
+      type: object
+      required: [start, end, current_plan_view, original_plan, recorded, by_discipline, reported_outcomes, recovery, nutrition]
+      properties:
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        current_plan_view: {$ref: "#/components/schemas/CoachCalendar"}
+        original_plan: {const: unknown}
+        recorded: {$ref: "#/components/schemas/RecordedActivity"}
+        by_discipline: {type: array, items: {type: object, required: [discipline, planned_slots, recorded_sessions, adherence]}}
+        reported_outcomes: {type: array, items: {type: object, required: [scheduled, performed_on, status, name]}}
+        recovery: {$ref: "#/components/schemas/HealthWindow"}
+        nutrition: {$ref: "#/components/schemas/NutritionWindow"}
+    CoachCalendar:
+      type: object
+      required: [start, end, source, cycle_week, status, items]
+      properties:
+        status: {enum: [missing, partial, scheduled, rest]}
+        items: {type: array, items: {type: object, required: [date, discipline, intent, name, targets, optional]}}
+    RecordedActivity:
+      type: object
+      required: [start, end, running, strength, apple_other, run_n, run_km, run_seconds, strength_sets, volume_kg, running_status, strength_status, strength_load_status, known_load_groups, exercise_groups]
+      description: Source-owned session summaries. Unknown load and missing sessions cannot prove a zero.
+    HealthWindow:
+      type: object
+      required: [start, end, metrics]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [metric, source, unit, n, mean, latest, last_date, status]
+            properties:
+              n: {type: integer, minimum: 0}
+              mean: {type: [number, "null"]}
+              latest: {type: [number, "null"]}
+              status: {enum: [observed, partial, stale, missing]}
+    NutritionWindow:
+      type: object
+      required: [start, end, logged_day_averages, logged_dates, observations, unlogged_days, coverage, target_status, shortfall]
+      description: Logged-day estimates only. No configured targets or reliable day-complete signal.
     CoachState:
       type: object
       additionalProperties: true
@@ -495,23 +621,17 @@ components:
           type: object
           properties:
             weight_rate_pct_bw_per_week:
-              type: number
-              nullable: true
+              type: [number, "null"]
             sleep_debt_7d_minutes:
-              type: number
-              nullable: true
+              type: [number, "null"]
             rhr_delta_vs_28d_bpm:
-              type: number
-              nullable: true
+              type: [number, "null"]
             hrv_delta_vs_28d_ms:
-              type: number
-              nullable: true
+              type: [number, "null"]
             run_load_7d_km:
-              type: number
-              nullable: true
+              type: [number, "null"]
             strength_load_7d_kg:
-              type: number
-              nullable: true
+              type: [number, "null"]
         baselines:
           type: object
           description: Rolling averages. Missing observations yield null.
@@ -525,6 +645,10 @@ components:
           type: array
           items:
             type: string
+        readiness_reasons:
+          type: array
+          items: {type: string}
+          description: Deciding rules supplied in the morning report.
         missing_subjective_inputs:
           type: array
           items:

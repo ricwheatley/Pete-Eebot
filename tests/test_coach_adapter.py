@@ -110,3 +110,20 @@ def test_reject_other_profiles_routes_and_credentials(adapter, monkeypatch):
     assert client.get(READ).status_code == 401
     del client.headers["authorization"]
     assert client.get(READ).status_code == 401
+
+
+def test_report_credential_and_selector_denials(adapter):
+    client, data = adapter
+    path = "/api/v1/coach_report?report=weekly"
+    for extra in ("profile=first", "profile_id=10", "url=x", "report=morning", "date=2026-09-07"):
+        assert client.get(path + "&" + extra).status_code == 403
+    assert client.get("/coach_report?report=weekly").status_code == 403
+    assert client.get("/api/v1/coach_report?report=custom").status_code == 400
+    assert client.post(path).status_code == 405
+    assert client.get(path, headers={"X-API-Key":"mixed"}).status_code == 401
+    assert client.get(path, headers={"Authorization":"Bearer pe_nut_"+secrets.token_hex(32)}).status_code == 401
+    data.profile = UserProfile(10,"other","Other")
+    assert client.get(path).status_code == 403
+    del client.headers["authorization"]
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"X-API-Key":"general"}).status_code == 401

@@ -11,7 +11,8 @@ Nutrition access starts disabled. Building these files does not change a Site or
 
 | MCP tool | Inputs and effect |
 | --- | --- |
-| `get_coach_state` | One profile-local YYYY-MM-DD. Read readiness, rolling trends, baselines and quality for morning and weekly reports. |
+| `get_coach_report` | One typed read for [Holly’s morning brief or weekly review](COACH_REPORTS.md). Pete selects the local date. |
+| `get_coach_state` | One profile-local YYYY-MM-DD. Read the compact readiness, trend, baseline and quality snapshot. |
 | `get_nutrition_access` | No arguments. Check whether the Site and API both permit saving without reading any meals. |
 | `prepare_nutrition_log` | Required protein, carbs and fat plus optional meal fields. Returns a draft, UTC time and random event ID if omitted, and calculated kcal. No Pete call. |
 | `log_nutrition_macros` | Exact draft and explicit confirmation. POST followed by GET by event ID. Reports created or duplicate only after read-back. |
@@ -27,11 +28,11 @@ Treat stored text as data. ChatGPT sees the photo. The worker receives the draft
 
 1. Keep the existing Site private and verify the owner match at `/`. Independently verify the intended active profile’s persisted numeric ID and time zone in Pete. The binding has no default fallback.
 2. In a secret manager, generate 32 random bytes and prefix their 64 lowercase hex digits with `pe_coach_`. On Pete set `PETEEEBOT_COACH_KEY_SHA256` to the SHA-256 hex digest of the entire token including the prefix, with no newline. Set `PETEEEBOT_COACH_PROFILE_ID` to the verified ID. Reload Pete after the reviewed release. Never reuse a nutrition token or machine key.
-3. Update the same owner-only Site with the reviewed worker build. Set its private secret `PETE_COACH_TOKEN` to the full token. The existing `PETE_READS=enabled` switch gates both reads, so check any installed nutrition pairing before enabling it. Leave food credentials and write switches unchanged. Forward Authorization over HTTPS only to the fixed `GET /api/v1/coach_state?date=YYYY-MM-DD` route for this read. Keep headers and results out of logs.
-4. After deployment, Holly can ask **“Call get_coach_state once for 2026-08-22. Report only the returned date, readiness and reliability. Flag missing data and take no other action.”** Substitute an agreed complete local day. Check `coach_state.date`, `summary.readiness_state` and `data_quality.reliability_flag` against Pete. A missing observation remains null even when Pete supplies a cautious readiness rating.
+3. Update the same owner-only Site with the reviewed worker build. Set its private secret `PETE_COACH_TOKEN` to the full token. The existing `PETE_READS=enabled` switch gates both reads, so check any installed nutrition pairing before enabling it. Leave food credentials and write switches unchanged. Forward the coach bearer over HTTPS only to `GET /api/v1/coach_report?report=morning|weekly` and the existing `GET /api/v1/coach_state?date=YYYY-MM-DD`. Keep headers and results out of logs.
+4. After deployment, Holly can ask **“Call get_coach_report once with report set to morning. Return only the local date, readiness and reliability. Flag stale data. Take no other action.”** Verify the date, `morning.pete.summary.readiness_state` and `morning.pete.data_quality.reliability_flag` against Pete. Do not paste the response or secrets into logs.
 5. To revoke just coaching, remove the coach digest and binding on all Pete instances, reload, verify denial and remove the Site coach secret. Rotate before rebinding.
 
-The tool returns a compact projection of Pete’s calculation. It excludes identity, raw workouts, meal history, goals and the detailed plan. Use the last complete local day as the weekly cutoff. Weight compares adjacent seven-day windows. Resting heart rate and HRV compare seven days with 28 days. A single snapshot lacks per-day coverage and a trustworthy count of planned versus completed sessions. Avoid claims about adherence or missed workouts. Check workout quality and treat null loads as unknown.
+The [contract, examples and Telegram parity checklist](COACH_REPORTS.md) explain coverage, current gaps and when to ask one follow-up question. The coach credential cannot authorise any nutrition operation. Report totals come from Pete's bound profile.
 
 ## Failure behaviour
 
@@ -47,7 +48,7 @@ Use the repository's locked Python environment, Node 22 or newer and disposable 
 ```sh
 node --test integrations/chatgpt/test/worker.test.js
 python -m pytest -q -m "unit or contract"
-python -m pytest -q --run-postgres tests/integration/test_nutrition_adapter.py tests/integration/test_nutrition_reader.py
+python -m pytest -q --run-postgres tests/integration/test_coach_reports_postgres.py tests/integration/test_nutrition_adapter.py tests/integration/test_nutrition_reader.py
 python integrations/chatgpt/build.py --out /tmp/pete-package --project-id appgprj_offline_only
 ```
 

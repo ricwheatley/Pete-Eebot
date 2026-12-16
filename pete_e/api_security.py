@@ -32,7 +32,7 @@ def _hsts_enabled() -> bool:
 async def security_headers_middleware(request, call_next):
     response = await call_next(request)
     path = getattr(request, "scope", {}).get("path", "")
-    if path == "/api/v1/coach_state" or path.startswith(("/api/v1/nutrition/", "/nutrition/")):
+    if path in {"/api/v1/coach_state", "/api/v1/coach_report"} or path.startswith(("/api/v1/nutrition/", "/nutrition/")):
         response.headers["Cache-Control"] = "no-store"
     for header, value in SECURITY_HEADERS.items():
         if header not in response.headers:

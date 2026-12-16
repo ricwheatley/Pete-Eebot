@@ -768,6 +768,8 @@ def _authenticated_rate_limit_subject(request: Request) -> str:
     scheme = str(getattr(state, "auth_scheme", "") or "")
     if scheme == "api_key":
         principal = getattr(state, "auth_principal", None)
+        if getattr(principal, "machine_client_id", None) == "chatgpt-coach":
+            return "chatgpt-coach"
         if getattr(principal, "machine_client_id", None) == "chatgpt-nutrition":
             return "chatgpt-nutrition"
         return "machine-api-key"
