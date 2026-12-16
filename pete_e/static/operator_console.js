@@ -37,46 +37,99 @@ function scrubCredentialQuery() {
   }
 }
 
-async function signIn(form) {
-  const error = form.querySelector("[data-form-error]");
-  if (error) {
-    error.hidden = true;
-    error.textContent = "";
+async function timedResponse(url, options, read) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { ...options, cache: "no-store", signal: controller.signal });
+    return await read(response);
+  } finally {
+    window.clearTimeout(timer);
   }
+}
 
-  const formData = new FormData(form);
-  const response = await fetch("/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify({
-      login: formData.get("login"),
-      password: formData.get("password"),
-      mfa_code: formData.get("mfa_code"),
-    }),
-  });
-  const body = await response.json().catch(() => ({}));
-
-  if (response.ok) {
-    if (body.mfa_required) {
-      const mfaField = form.querySelector("[data-mfa-field]");
-      if (mfaField) {
-        mfaField.hidden = false;
-        mfaField.querySelector("input")?.focus();
-      }
-      if (error) {
-        error.textContent = "Enter your MFA code.";
-        error.hidden = false;
-      }
+async function signIn(form) {
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  const error = form.querySelector("[data-form-error]");
+  function show(message) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+  error.hidden = true;
+  button.disabled = true;
+  button.textContent = "Signing in…";
+  let navigating = false;
+  try {
+    const data = new FormData(form);
+    const result = await timedResponse("/auth/login", {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        login: data.get("login"),
+        password: data.get("password"),
+        mfa_code: data.get("mfa_code"),
+      }),
+    }, async (response) => {
+      if (response.status === 429) return show("Too many attempts. Try again later.");
+      if (response.status === 401) return show("Sign in failed. Check your details.");
+      if (!response.ok) return show("Pete couldn’t sign you in. Try again later.");
+      return response.json();
+    });
+    if (!result) {
+      if (error.hidden) show("Pete couldn’t confirm sign-in. Try again.");
       return;
     }
-    window.location.assign(form.dataset.next || "/console");
-    return;
+    if (result.mfa_required) {
+      const field = form.querySelector("[data-mfa-field]");
+      field.hidden = false;
+      field.querySelector("input").focus();
+      return show("Enter your MFA code.");
+    }
+    if (result.authenticated !== true) return show("Pete couldn’t confirm sign-in. Try again.");
+    button.textContent = "Opening Pete…";
+    window.location.replace(form.dataset.next || "/console");
+    navigating = true;
+    // If navigation stalls, offer a GET without resubmitting credentials.
+    window.setTimeout(() => {
+      document.querySelector("[data-login-recovery]").hidden = false;
+    }, 10000);
+  } catch (err) {
+    show(err.name === "AbortError" ? "Sign-in timed out. Check your connection and try again."
+      : "Couldn’t reach Pete. Check your connection and try again.");
+  } finally {
+    if (!navigating) {
+      button.disabled = false;
+      button.textContent = "Sign in";
+    }
   }
+}
 
-  if (error) {
-    error.textContent = response.status === 429 ? "Too many attempts. Try again later." : "Sign in failed.";
-    error.hidden = false;
+async function loadToday(panel) {
+  const status = panel.querySelector('[role="status"]');
+  const retry = panel.querySelector("button");
+  retry.hidden = true;
+  status.textContent = "Loading your training, nutrition and recovery…";
+  try {
+    const html = await timedResponse("/console?view=full", { credentials: "same-origin" }, (response) => {
+      if (response.redirected && new URL(response.url).pathname === "/login") {
+        window.location.replace("/login?next=/console");
+        return null;
+      }
+      if (!response.ok || response.redirected) throw new Error();
+      return response.text();
+    });
+    if (html === null) return;
+    const page = new DOMParser().parseFromString(html, "text/html");
+    const content = page.getElementById("main-content");
+    if (!content || !content.querySelector(".daily")) throw new Error();
+    panel.replaceWith(...content.childNodes);
+    bindDayButtons();
+  } catch {
+    status.textContent = "Today’s data didn’t load. You can still use the menu.";
+    retry.hidden = false;
   }
 }
 
@@ -535,13 +588,23 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted && document.querySelector(".app-shell")) window.location.reload();
 });
 
-document.querySelectorAll("[data-day]").forEach((button) => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll("[data-day]").forEach((day) => {
-      day.setAttribute("aria-pressed", String(day === button));
-    });
-    document.querySelectorAll("[data-sessions]").forEach((list) => {
-      list.hidden = list.id !== button.getAttribute("aria-controls");
+function bindDayButtons() {
+  document.querySelectorAll("[data-day]").forEach((button) => {
+    button.addEventListener("click", () => {
+      document.querySelectorAll("[data-day]").forEach((day) => {
+        day.setAttribute("aria-pressed", String(day === button));
+      });
+      document.querySelectorAll("[data-sessions]").forEach((list) => {
+        list.hidden = list.id !== button.getAttribute("aria-controls");
+      });
     });
   });
-});
+}
+
+const todayPanel = document.querySelector("[data-today-loading]");
+if (todayPanel) {
+  todayPanel.querySelector("button").addEventListener("click", () => loadToday(todayPanel));
+  loadToday(todayPanel);
+} else {
+  bindDayButtons();
+}

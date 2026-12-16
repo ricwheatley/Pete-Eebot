@@ -96,6 +96,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/resources/phrases_tagged.json",
         "pete_e/resources/pete_crontab.csv",
         "pete_e/resources/jefit_exercises.csv",
+        "pete_e/static/pete.webmanifest",
         "pete_e/static/apple-touch-icon.png",
         "pete_e/static/favicon-16.png",
         "pete_e/static/favicon-32.png",

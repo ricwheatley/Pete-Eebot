@@ -110,6 +110,7 @@ _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
         ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
+        ("manifest", "pete.webmanifest"),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
     )
 }
@@ -902,7 +903,14 @@ def console_index(request: Request):
             "trends_view": model.snapshots(target_date=today, principal=principal),
         }
 
-    return _render_console(request, "dashboard", context_loader=today_context)
+    # An authenticated launch must not wait for optional training and health reads.
+    full = request.query_params.get("view") == "full"
+    response = _render_console(
+        request, "dashboard", context_loader=today_context if full else None,
+        loading_today=not full,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.get("/console/account")
