@@ -171,7 +171,12 @@ class Source:
         if self.empty:
             return {}
         return {
-            "metrics": ("stale data" if self.lag else "current", NOW - timedelta(minutes=5)),
+            "metrics": (
+                "stale data" if self.lag else "current",
+                NOW - timedelta(minutes=5),
+                TODAY - self.lag * DAY,
+                10,
+            ),
             "wger": ("available", NOW - timedelta(hours=1)),
             "workouts": ("current", NOW - timedelta(minutes=20)),
         }
@@ -261,7 +266,7 @@ def test_morning_and_late_delivery():
     assert result["adaptive_suggestion"] is None
     assert result["baseline"]["metrics"][0]["n"] == 28
     data.switched = False
-    assert example("morning", data)["morning"]["adaptive_suggestion"]
+    assert example("morning", data)["decision_confidence"]["run_guidance"] == "ease_off"
 
 
 def test_week_rollover_and_deduplication():
@@ -333,7 +338,7 @@ def test_old_observation_does_not_extend_coach_state_or_trigger_an_alert():
         (None, 1, "07:00", "delayed"),
         (None, 1, None, "missing"),
         ("partial", 0, "07:00", "partial_wear"),
-        (None, 0, None, "unverified"),
+        (None, 0, None, "observed"),
         ("full", 0, "07:00", "full"),
     ],
 )
@@ -362,13 +367,13 @@ def test_stale_ingest_even_with_new_observations_and_owner_cautions():
     data = Source()
     data.switched = False
     first = example("morning", data)
-    assert first["decision_confidence"]["status"] == "supported"
+    assert first["decision_confidence"]["run_guidance"] == "ease_off"
     feeds = data.coach_source_syncs(20)
     data.coach_source_syncs = lambda *_: dict(feeds, metrics=("current", NOW - 2 * DAY, TODAY, 11))
     result = example("morning", data)
     assert result["morning"]["pete"] == first["morning"]["pete"]
     assert result["sources"]["apple_health"]["observed_date"] == TODAY.isoformat()
-    assert result["decision_confidence"]["reasons"] == ["apple_health_unverified"]
+    assert "apple_health_unverified" in result["decision_confidence"]["reasons"]
     assert result["morning"]["adaptive_suggestion"] is None
     revisions, events = data.coach_evidence(PROFILE, data.jefit_status(20), NOW)
     events.extend(
@@ -531,6 +536,8 @@ def test_mapping_and_revision_boundaries_and_unknown_history():
     edited.update(revision=2, effective=TODAY + 7 * DAY)
     edited["routine"]["days"][0]["name"] = "Changed"
     revisions.append(edited)
+    assert cal.day(TODAY + 9 * DAY)["sessions"][0]["session_id"] == slot["session_id"]
+    edited["routine"]["days"][0]["weekday"] = 2
     assert not cal.day(TODAY + 9 * DAY)["sessions"]
     events.append(
         validate_event(
@@ -589,3 +596,136 @@ def test_approval_rejects_unapproved_drafts_invalid_days_and_unrelated_links():
         approved = Approval.model_validate(dict(raw, event=event))
         with pytest.raises(ValueError):
             validate_event(approved.event, TODAY, [], [], True)
+
+
+class RunMorning(Source):
+    """No optional wear, check-in or completion event."""
+
+    def get_recent_running_workouts_for_profile(self, *args, **kwargs):
+        return super().get_recent_running_workouts_for_profile(*args, **kwargs)[:3]
+
+    def coach_evidence(self, *args):
+        revisions, events = super().coach_evidence(*args)
+        return revisions, [e for e in events if e["kind"] == "delivery"]
+
+    def get_health_history_for_profile(self, *args, **kwargs):
+        rows = super().get_health_history_for_profile(*args, **kwargs)
+        for row in rows:
+            row.update(
+                hr_resting=50,
+                hrv_sdnn_ms=57,
+                sleep_asleep_minutes=420,
+                sleep_core_minutes=275,
+                sleep_awake_minutes=0,
+            )
+        return rows
+
+    def coach_source_syncs(self, profile_id):
+        # 06:45 local, after the 06:30 wake and before the 07:00 deadline.
+        return dict(
+            super().coach_source_syncs(profile_id),
+            metrics=("current", NOW - timedelta(minutes=45), TODAY - self.lag * DAY, 10),
+        )
+
+
+@pytest.mark.parametrize("delivery", ["early", "old", "absent"])
+def test_expected_by_is_a_deadline(delivery):
+    data = RunMorning()
+    if delivery == "old":
+        data.lag = 1
+    if delivery == "absent":
+        feeds = data.coach_source_syncs(20)
+        del feeds["metrics"]
+        data.coach_source_syncs = lambda *_: feeds
+    result = example("morning", data)
+    confidence = result["decision_confidence"]
+    assert result["sleep_delivery"]["expected_by"] == "2026-06-15T07:00:00+01:00"
+    assert confidence["withhold_intensity"]
+    assert "strength_coverage_unverified" in confidence["reasons"]
+    if delivery == "early":
+        assert result["morning"]["pete"]["summary"]["readiness_state"] == "green"
+        assert result["sleep_delivery"]["status"] == "observed"
+        assert result["morning"]["overnight"]["full_night_confirmed"] is None
+        assert confidence["run_guidance"] == "controlled_as_planned"
+        assert "apple_health_overdue" not in confidence["reasons"]
+    else:
+        assert result["sleep_delivery"]["status"] == "delayed"
+        assert confidence["run_guidance"] == "hold_for_evidence"
+
+
+def test_run_caution_and_incomplete_wear():
+    data = RunMorning()
+    data.get_health_history_for_profile = Source().get_health_history_for_profile
+    result = example("morning", data)
+    assert result["morning"]["pete"]["summary"]["readiness_state"] == "red"
+    assert result["next_seven"][0]["jefit"]["status"] == "rest"
+    assert result["decision_confidence"]["run_guidance"] == "ease_off"
+    for wear in ("partial", "unknown"):
+        revisions, events = RunMorning().coach_evidence(PROFILE, data.jefit_status(20), NOW)
+        events.append(dict(kind="wear", date=TODAY.isoformat(), wear=wear))
+        data.coach_evidence = lambda *_: (revisions, events)
+        assert (
+            example("morning", data)["decision_confidence"]["run_guidance"] == "hold_for_evidence"
+        )
+
+
+def test_inconsistent_stages_or_old_receipt_cannot_clear_a_run():
+    data = RunMorning()
+
+    def broken(*args, **kwargs):
+        rows = RunMorning().get_health_history_for_profile(*args, **kwargs)
+        rows[0]["sleep_core_minutes"] = 20
+        return rows
+
+    data.get_health_history_for_profile = broken
+    assert example("morning", data)["decision_confidence"]["run_guidance"] == "hold_for_evidence"
+    data = RunMorning()
+    feeds = data.coach_source_syncs(20)
+    data.coach_source_syncs = lambda *_: dict(
+        feeds, metrics=("current", NOW - timedelta(minutes=45), TODAY - DAY, 10)
+    )
+    assert example("morning", data)["decision_confidence"]["run_guidance"] == "hold_for_evidence"
+
+
+def test_run_load_caution_even_with_green_readiness():
+    data = RunMorning()
+    data.get_recent_running_workouts_for_profile = Source().get_recent_running_workouts_for_profile
+    result = example("morning", data)
+    assert result["morning"]["pete"]["summary"]["readiness_state"] == "green"
+    assert result["decision_confidence"]["run_guidance"] == "ease_off"
+    assert any("run load" in r for r in result["decision_confidence"]["reasons"])
+
+
+def test_missing_run_history_and_no_planned_run_are_distinct():
+    data = RunMorning()
+    data.get_recent_running_workouts_for_profile = lambda *args, **kwargs: []
+    decision = example("morning", data)["decision_confidence"]
+    assert decision["run_guidance"] == "hold_for_evidence"
+    assert "running_history_missing" in decision["reasons"]
+    data.get_plan_for_week_for_profile = lambda *_: ([], [])
+    assert example("morning", data)["decision_confidence"]["run_guidance"] == "not_applicable"
+
+
+def test_fully_evidenced_pete_managed_run_retains_adaptive_suggestion():
+    data = RunMorning()
+    data.switched = False
+    data.coach_evidence = Source().coach_evidence
+    result = example("morning", data)
+    assert result["decision_confidence"]["status"] == "supported"
+    assert result["morning"]["adaptive_suggestion"]
+
+
+def test_correlated_decimal_sleep_stages_support_effort_only():
+    data = RunMorning()
+
+    def decimal_rows(*args, **kwargs):
+        rows = RunMorning().get_health_history_for_profile(*args, **kwargs)
+        for key, value in rows[0].items():
+            if key.endswith("_minutes"):
+                rows[0][key] = Decimal(value)
+        return rows
+
+    data.get_health_history_for_profile = decimal_rows
+    assert (
+        example("morning", data)["decision_confidence"]["run_guidance"] == "controlled_as_planned"
+    )

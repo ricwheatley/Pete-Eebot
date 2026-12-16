@@ -529,16 +529,17 @@ components:
               records: {type: [integer, "null"], minimum: 0}
         decision_confidence:
           type: object
-          required: [status, withhold_intensity, reasons]
+          required: [status, withhold_intensity, reasons, run_guidance]
           properties:
             status: {enum: [supported, limited]}
-            withhold_intensity: {type: boolean, description: Overrides any inference from qualitative readiness.}
+            withhold_intensity: {type: boolean, description: Withhold pace targets and increases in effort or lifting load.}
+            run_guidance: {enum: [controlled_as_planned, ease_off, hold_for_evidence, not_applicable]}
             reasons: {type: array, items: {type: string}}
         sleep_delivery:
           type: object
           required: [status, expected_by, wear]
           properties:
-            status: {enum: [missing, delayed, pending, unverified, full, partial_wear]}
+            status: {enum: [missing, delayed, pending, unverified, observed, full, partial_wear]}
             expected_by: {type: [string, "null"], format: date-time}
             wear: {enum: [full, partial, unknown, null]}
         next_seven:

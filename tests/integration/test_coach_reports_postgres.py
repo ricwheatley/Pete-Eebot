@@ -204,3 +204,73 @@ def test_separate_owner_approval(runtime, monkeypatch):
         events = evidence(conn, runtime.b, "Europe/London", {}, now)[1]
         assert len(events) == 2 and events[0]["priority"] == "Race"
         assert events[1]["snapshot"] == {"meals_logged": 1}
+
+
+@pytest.mark.parametrize("kind", ["morning", "weekly"])
+def test_import_commit_between_observations_and_receipts(runtime, monkeypatch, kind):
+    from dataclasses import replace
+    from datetime import timedelta
+    from tests.test_coach_reports import PROFILE, GOAL
+    from pete_e.application.api_services import MetricsService
+
+    dal = PostgresDal(runtime.pool)
+    profile = replace(PROFILE, id=runtime.b)
+    day = date(2026, 6, 14)
+    early = NOW - timedelta(minutes=45)
+    with runtime.pool.connection() as conn:
+        device = conn.execute(
+            """INSERT INTO "Device"(name) VALUES ('Watch') RETURNING device_id"""
+        ).fetchone()[0]
+        conn.execute(
+            """INSERT INTO "DailySleepSummary"(profile_id,device_id,date,sleep_start,sleep_end,
+            total_sleep_hrs,core_hrs,deep_hrs,rem_hrs,awake_hrs)
+            VALUES (%s,%s,%s,'2026-06-13 22:30','2026-06-14 05:30',7,4,1,1.5,0.5)""",
+            (runtime.b, device, day),
+        )
+        conn.execute("INSERT INTO apple_push_mode VALUES (%s,true)", (runtime.b,))
+        conn.execute(
+            """INSERT INTO apple_push_feeds(profile_id,feed,token_hash,issued_at,accepted_at,latest_day,records)
+                     VALUES (%s,'metrics','synthetic',%s,%s,%s,1)""",
+            (runtime.b, early - timedelta(days=2), early, day),
+        )
+
+    original = PostgresDal.coach_source_syncs
+    imported = False
+
+    def commit_then_read(reader, profile_id):
+        nonlocal imported
+        if not imported:
+            with runtime.pool.connection() as writer:
+                writer.execute(
+                    """UPDATE "DailySleepSummary" SET core_hrs=3,total_sleep_hrs=6
+                            WHERE profile_id=%s AND date=%s""",
+                    (profile_id, day),
+                )
+                writer.execute(
+                    """UPDATE apple_push_feeds SET accepted_at=%s,records=2
+                                WHERE profile_id=%s AND feed='metrics'""",
+                    (NOW, profile_id),
+                )
+            imported = True
+        return original(reader, profile_id)
+
+    monkeypatch.setattr(PostgresDal, "coach_source_syncs", commit_then_read)
+
+    def read():
+        result = coach_reports.build_report(
+            dal, profile, GOAL, kind, MetricsService(dal)._derive_coach_state, now=NOW
+        )
+        window = (
+            result[kind]["yesterday"]
+            if kind == "morning"
+            else result[kind]["completed"]["recovery"]
+        )
+        minutes = next(
+            m["latest"] for m in window["metrics"] if m["metric"] == "sleep_total_minutes"
+        )
+        receipt = result["sources"]["apple_health"]
+        return minutes, receipt["last_success"], receipt["records"]
+
+    assert read() == (420, early, 1)
+    assert imported
+    assert read() == (360, NOW, 2)

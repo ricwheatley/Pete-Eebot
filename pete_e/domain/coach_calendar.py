@@ -33,6 +33,19 @@ def selected_days(revision, mapping, day):
     return [d for d in days if str(d.get("weekday")).lower() == WEEKDAYS[day.weekday()]]
 
 
+def cycle_identity(revision):
+    routine = revision["routine"]
+    return (
+        revision["grant_id"],
+        routine.get("id"),
+        routine.get("indexing"),
+        [
+            (d["id"], d.get("week"), d.get("index"), d.get("weekday"), d.get("rest"))
+            for d in routine.get("days", [])
+        ],
+    )
+
+
 class Calendar:
     def __init__(self, revisions, events, today, current):
         self.revisions = revisions
@@ -49,11 +62,20 @@ class Calendar:
         revision = next((r for r in reversed(self.revisions) if r["effective"] <= day), None)
         if not revision:
             return None, False, []
+        # Keep the approved anchor across target edits, but never revive an
+        # old map after an intervening cycle, identity or weekday change.
+        compatible = set()
+        for candidate in reversed(self.revisions):
+            if candidate["effective"] > day:
+                continue
+            if cycle_identity(candidate) != cycle_identity(revision):
+                break
+            compatible.add(candidate["revision"])
         mapping = max(
             (
                 m
                 for m in reversed(self.maps)
-                if m["revision"] == revision["revision"] and m["effective"] <= day.isoformat()
+                if m["revision"] in compatible and m["effective"] <= day.isoformat()
             ),
             key=lambda e: e["effective"],
             default=None,

@@ -165,12 +165,12 @@
       "status": "current",
       "last_success": "2026-06-15T06:25:00+00:00",
       "observed_at": null,
-      "observed_date": null,
+      "observed_date": "2026-06-15",
       "expected_by": "2026-06-15T07:00:00+01:00",
       "through": null,
       "fresh_until": "2026-06-16T06:25:00+00:00",
       "coverage": "current",
-      "records": null
+      "records": 10
     },
     "apple_workouts": {
       "status": "current",
@@ -1458,6 +1458,7 @@
     "wear": "full"
   },
   "decision_confidence": {
+    "run_guidance": "not_applicable",
     "status": "limited",
     "withhold_intensity": true,
     "reasons": [

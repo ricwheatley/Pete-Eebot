@@ -49,7 +49,19 @@ def delivery(events, now):
     return local.astimezone(timezone.utc).astimezone(now.tzinfo)
 
 
-def sleep_quality(night, events, now, receipt):
+def delivered(feed, now, end=None):
+    receipt = feed["last_success"]
+    return bool(
+        feed["status"] == "current"
+        and receipt
+        and receipt.astimezone(now.tzinfo).date() == now.date()
+        and feed["observed_date"] == now.date()
+        and receipt.timestamp() <= now.timestamp()
+        and (end is None or receipt.timestamp() >= end.timestamp())
+    )
+
+
+def sleep_quality(night, events, now, feed):
     today = now.date()
     expected = delivery(events, now)
     wear = latest(events, "wear", today).get("wear")
@@ -57,7 +69,7 @@ def sleep_quality(night, events, now, receipt):
         state = "missing"
         if expected and now.timestamp() < expected.timestamp():
             state = "pending"
-        elif expected and (not receipt or receipt.timestamp() < expected.timestamp()):
+        elif expected and not delivered(feed, now):
             state = "delayed"
         if wear == "partial":
             state = "partial_wear"
@@ -71,13 +83,37 @@ def sleep_quality(night, events, now, receipt):
             and start.timestamp() < end.timestamp()
             and (night["minutes"]["asleep"] or 0) > 0
         )
-        state = "full" if wear == "full" and valid else "unverified"
+        state = "unverified"
+        if valid and delivered(feed, now, end):
+            if wear == "full":
+                state = "full"
+            elif wear is None and coherent_interval(night):
+                state = "observed"
+        elif expected and not delivered(feed, now, end):
+            state = "pending" if now.timestamp() < expected.timestamp() else "delayed"
         if wear == "partial":
             state = "partial_wear"
         night.update(
             coverage=state, full_night_confirmed={"full": True, "partial_wear": False}.get(state)
         )
     return dict(status=state, expected_by=expected, wear=wear)
+
+
+def coherent_interval(night):
+    # Sufficient for conservative effort guidance only. No inference of full wear.
+    minutes = night["minutes"]
+    elapsed = night["elapsed_minutes"]
+    return (
+        night["classified_minutes"] is not None
+        and all(v is not None and v >= 0 for v in minutes.values())
+        and abs(float(night["classified_minutes"]) - elapsed) <= 2
+        and abs(float(minutes["asleep"] + minutes["awake"]) - elapsed) <= 2
+        and min(
+            abs(float(minutes["total"]) - elapsed),
+            abs(float(minutes["total"]) - float(minutes["asleep"])),
+        )
+        <= 2
+    )
 
 
 def source_status(dal, profile, status, rows, meal, now, events):
@@ -178,11 +214,15 @@ def confidence(report, status, switched):
         source = sources[name]
         if source["status"] != "current":
             reasons.append(name + "_unverified")
+        elif name == "apple_health" and not delivered(source, report["generated_at"]):
+            reasons.append("apple_health_evidence_missing")
         elif (
-            source["expected_by"]
-            and source["last_success"].timestamp()
-            < source["expected_by"].timestamp()
-            <= report["generated_at"].timestamp()
+            name.startswith("jefit")
+            and source["expected_by"]
+            and (
+                source["expected_by"].timestamp() <= report["generated_at"].timestamp()
+                and source["last_success"].astimezone(report["generated_at"].tzinfo).date() != today
+            )
         ):
             reasons.append(name + "_overdue")
     if report["sleep_delivery"]["status"] != "full":
@@ -199,8 +239,35 @@ def confidence(report, status, switched):
                 reasons.append(metric["metric"] + "_insufficient")
     else:
         reasons.append("weekly_context_only")
+    planned_run = brief and any(
+        item["discipline"] == "running" for item in brief["fixed_plan"]["items"]
+    )
+    if planned_run and not brief["recent"]["run_n"]:
+        reasons.append("running_history_missing")
+    run = run_guidance(brief, reasons) if planned_run else "not_applicable"
+    if run == "ease_off":
+        reasons.append("run_caution")
+        reasons.extend((brief["adaptive_suggestion"] or {}).get("reasons", []))
     return dict(
+        run_guidance=run,
         status="limited" if reasons else "supported",
         withhold_intensity=bool(reasons),
         reasons=reasons,
     )
+
+
+def run_guidance(brief, reasons):
+    """Allow only the prescribed run at controlled effort, never a progression."""
+    # A corroborated sleep interval can support effort advice without proving
+    # continuous wear. Lifting coverage cannot establish or veto run readiness.
+    if set(reasons) - {"strength_coverage_unverified", "sleep_observed"}:
+        return "hold_for_evidence"
+    summary = brief["pete"]["summary"]
+    if (brief["adaptive_suggestion"] or {}).get("should_adjust") or summary["readiness_state"] in (
+        "red",
+        "amber",
+    ):
+        return "ease_off"
+    if summary["readiness_state"] != "green":
+        return "hold_for_evidence"
+    return "controlled_as_planned"

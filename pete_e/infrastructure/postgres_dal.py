@@ -2465,6 +2465,23 @@ class PostgresDal(PlanRepository):
         self._require_profile_id(profile_id)
         return archived_sets(self.pool,profile_id,start,end,zone)
 
+    @contextmanager
+    def coach_snapshot(self):
+        """Pin all report repositories to one MVCC snapshot, without changing the shared DAL."""
+        with self.pool.connection() as conn, conn.transaction(force_rollback=True):
+            # The existing provider lease checks use locking SELECTs, which are
+            # incompatible with READ ONLY. Always roll back the outer transaction.
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+
+            class SnapshotPool:
+                @contextmanager
+                def connection(self):
+                    # Isolate failures in optional readers with a savepoint.
+                    with conn.transaction():
+                        yield conn
+
+            yield PostgresDal(SnapshotPool())
+
     def coach_evidence(self, profile, status, now):
         from pete_e.infrastructure.coach_reads import evidence
         with self.pool.connection() as conn:

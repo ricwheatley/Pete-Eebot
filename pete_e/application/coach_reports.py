@@ -1,5 +1,6 @@
 """Read-only report composition. No command targets, sync jobs, voice or delivery."""
 
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -179,7 +180,13 @@ def morning(dal, profile, now, status, switched, rows, runs, meals, derive, even
         dal, profile, today - today.weekday() * DAY, switched, only=today
     )
     adjustment = None
-    if not switched and prescriptions:
+    if switched:
+        prescriptions = [
+            row
+            for row, item in zip(prescriptions, calendar["items"], strict=True)
+            if item["discipline"] == "running"
+        ]
+    if prescriptions:
         advice = build_morning_training_adjustment(
             health_metrics=[r for r in rows if r["date"] < today],
             recent_runs=[r for r in runs if r["workout_date"] < today],
@@ -310,6 +317,12 @@ def weekly(dal, profile, today, status, switched, rows, runs, meals, events, sch
 
 
 def build_report(dal, profile, goal, kind, derive, *, now=None):
+    snapshot = getattr(dal, "coach_snapshot", None)
+    with snapshot() if snapshot else nullcontext(dal) as reader:
+        return _compose(reader, profile, goal, kind, derive, now)
+
+
+def _compose(dal, profile, goal, kind, derive, now):
     local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(profile.timezone))
     today = local.date()
     switched = switch_for(dal, profile.id) is not None
@@ -392,9 +405,9 @@ def build_report(dal, profile, goal, kind, derive, *, now=None):
         else latest_sleep(rows, today, local.tzinfo)
     )
     result["sleep_delivery"] = sleep_quality(
-        night, events, local, result["sources"]["apple_health"]["last_success"]
+        night, events, local, result["sources"]["apple_health"]
     )
     result["decision_confidence"] = confidence(result, status, switched)
-    if kind == "morning" and result["decision_confidence"]["withhold_intensity"]:
+    if kind == "morning" and (switched or result["decision_confidence"]["withhold_intensity"]):
         result["morning"]["adaptive_suggestion"] = None
     return result
