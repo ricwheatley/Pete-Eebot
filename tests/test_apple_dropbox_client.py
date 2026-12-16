@@ -132,7 +132,7 @@ def test_constructor_unwraps_credentials_only_for_dropbox_sdk(
         def files_get_metadata(self, path):
             from dropbox.files import FolderMetadata
 
-            return FolderMetadata(name=path[1:], id="id:" + path[1:])
+            return FolderMetadata(name=path[1:], id="id:" + path[1:], path_lower=path)
 
     monkeypatch.setattr(apple_dropbox_client.dropbox, "Dropbox", CapturingDropbox)
 
@@ -146,6 +146,8 @@ def test_constructor_unwraps_credentials_only_for_dropbox_sdk(
         ),
     )
 
+    assert captured.pop("scope") == apple_dropbox_client.READ_SCOPES
+    assert captured.pop("session").hooks["response"]
     assert captured == {**sentinels, "timeout": 12.5}
     assert client.health_metrics_path == "/health"
     assert client.workouts_path == "/workouts"

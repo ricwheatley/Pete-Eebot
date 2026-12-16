@@ -34,7 +34,7 @@ def test_rotation_and_persistence(enrolled, monkeypatch):
     d.atomic(path, credentials("b"))
     with pytest.raises(d.Rejected, match="account mismatch"):
         d.install(path, rotate=True)
-    assert d.Verified().sdk is a
+    assert d.Verified().identity == identity
     a.account.email = "changed@example.invalid"
     d.atomic(path, credentials("renewed"))
     with r.locked():
@@ -56,7 +56,13 @@ def test_rotation_and_persistence(enrolled, monkeypatch):
 )
 def test_no_mutation(enrolled, tmp_path, issue, capsys):
     a, b, path, identity = enrolled
-    state = {**r.read_state(), "enabled": True, "managed": {"old": "fingerprint"}}
+    state = {
+        **r.read_state(),
+        "enabled": True,
+        "approved_by": 1,
+        "root": identity["folder"],
+        "managed": {"old": "fingerprint"},
+    }
     r.save(state)
     active = d.Verified()
     if issue == "token":
@@ -132,7 +138,7 @@ def test_legacy_and_cross_destination(enrolled, monkeypatch, tmp_path):
     with pytest.raises(d.Rejected, match="pin"):
         d.Verified()
     monkeypatch.setenv("DROPBOX_BACKUP_PIN", pin)
-    assert d.Verified().sdk is b
+    assert d.Verified().identity == other
     with pytest.raises(d.Rejected, match="Preview"):
         r.execute("approve", 1, token)
     assert not a.writes and not b.writes and not r.read_state()["enabled"]
@@ -158,10 +164,19 @@ def test_chunked_upload_holds_destination_through_latest(
 
     def create(path):
         assert path in ("/Backups/" + stamp, "/Backups/latest")
-        return SimpleNamespace(
-            metadata=FolderMetadata(
-                name=path.split("/")[-1], id="id:child", path_lower=path.lower()
-            )
+        a.entries[path] = FolderMetadata(
+            name=path.split("/")[-1], id="id:child", path_lower=path.lower()
+        )
+        return SimpleNamespace(metadata=a.entries[path])
+
+    create("/Backups/latest")
+    for name in ("env", "postgres"):
+        path = f"/Backups/latest/{name}_latest.enc"
+        a.entries[path] = d.dropbox.files.FileMetadata(
+            name=path.split("/")[-1],
+            path_lower=path.lower(),
+            rev="a" * 12,
+            id="id:" + name,
         )
 
     def start(data):
@@ -175,7 +190,8 @@ def test_chunked_upload_holds_destination_through_latest(
 
     def finish(data, cursor, commit):
         assert data == b"ted" and cursor.offset == 6
-        assert commit.mode.is_overwrite() == ("/latest/" in commit.path)
+        assert commit.mode.is_update() == ("/latest/" in commit.path)
+        assert commit.strict_conflict
         commits.append(commit.path)
         return SimpleNamespace(
             size=9,

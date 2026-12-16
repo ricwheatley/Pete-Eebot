@@ -22,7 +22,7 @@ sources by email, name, path alone, app key or possession of a token.
 | Reads and ingest | `application/composition.py`, `infrastructure/di_container.py`, `application/apple_dropbox_ingest.py`, `profile_command_dispatch.py`, CLI, web commands and scheduled sync select a bound source. `infrastructure/apple_dropbox_client.py` constructs the SDK on open/reload, checks account and namespace, uses PathRoot.root as before, checks both folder IDs, lists pages and downloads direct children. `apple_health_ingestor.py`, `apple_ingest_coordinator.py` and `apple_writer.py` keep grouped checkpoints and observation ownership. `apple_push.py` and the console Apple view retain direct ingestion and Dropbox rollback. |
 | Status | `cli/status.py`, API status through `application/api_services.py`, `web_console.py` and `coach_quality.py` report provider or stored data health. ChatGPT worker reports and examples are consumers only. `tests/test_dropbox.py` formerly had a standalone access-token listing probe. It now makes only synthetic calls. |
 | Backup authority | `scripts/dropbox_destination.py` is a trusted local owner command. `infrastructure/backup_destination.py` is the only backup SDK constructor. It requests the approved scopes, discovers account, root and home namespace IDs and private folder metadata. `dropbox_identity.py` validates opaque IDs for both lanes. The pin covers the UUID, IDs, canonical path, app-key digest, reviewed access mode and default rooting policy. No team-root header is added. |
-| Backup jobs | `resources/pete_crontab.csv` weekly and approval-gated daily jobs, `resources/deploy.sh`, manual runs and owner Maintenance call `scripts/backup_db.sh`. `scripts/upload_backup_to_dropbox.py` validates a complete encrypted set, creates only child folders, adds immutable timestamped files, then overwrites latest via small uploads or session start/append/finish. Size, path and Dropbox block hash are checked. |
+| Backup jobs | `resources/pete_crontab.csv` weekly and approval-gated daily jobs, `resources/deploy.sh`, manual runs and owner Maintenance call `scripts/backup_db.sh`. `scripts/upload_backup_to_dropbox.py` validates a complete encrypted set, creates only child folders, adds immutable timestamped files, then updates latest using the reviewed revision or creates it with strict conflict checks. Both small and session uploads enforce this rule. Size, path and Dropbox block hash are checked. |
 | Retention | `api_routes/web.py` owner routes under `/console/maintenance/backups`, the backups and maintenance templates, `infrastructure/maintenance.py`, `backup_report.py` and `backup_retention.py` cover job status, preview, explicit approval, pause, backup now, quota, recursive inventory, revision downloads, retained anchor verification, automatic pruning and revision-conditional file deletion. Existing owner, global command, CSRF, rate, confirmation and preview-owner checks remain in place. |
 
 Paths without a top-level prefix are under `pete_e`. The initial schema,
@@ -44,6 +44,8 @@ cron and readiness sequence.
    account ID, both namespaces, original folder and scopes. Require
    `account_info.read`, `files.metadata.read`, `files.content.read` and
    `files.content.write`. The SDK requests this subset on refresh. The
+   application checks any returned scope list before the SDK accepts a token.
+   Scope omission is treated as unchanged under RFC 6749 §5.1. The
    account API does not report the app's access type. The operator must
    verify the mode against the console and the original path before approval.
    App Folder paths remain relative to the app folder. Full Dropbox keeps
@@ -142,6 +144,13 @@ preview. For rollback disable cloud upload and stop retention jobs before
 reverting code. Older releases can use global tokens and unscoped state.
 Keep those files isolated and remove the new pin from older strict settings.
 
+If retention state is unreadable, leave pruning off. Inspect the private backup
+directory and preserve the file or link itself for investigation. Use a clean
+state and a fresh preview if provenance is uncertain. Never make an untrusted
+approval authoritative by changing its file permissions. Backups reject an
+existing timestamp folder, a shared latest file and a changed latest revision.
+Preserve partial sets and retry with a new timestamp only after review.
+
 ## Residual risks
 
 The private filesystem, owner CLI and independent pin are trusted. Protect
@@ -156,7 +165,7 @@ calls increase latency and rate-limit exposure. No development test establishes
 actual production grants, access mode, quota, team policy or live restore
 readiness. Those remain release gates.
 
-## Qualification evidence
+## Original candidate evidence
 
 Local implementation review traced all four SDK constructors and checked
 the staged changes for schema, authority and deployment drift. No independent
@@ -196,3 +205,46 @@ human approval is implied. The following checks used Linux and Python 3.12.
   pre-existing VO₂max conditioning skip. The installed-artifact lane passed
   its wheel, source distribution and out-of-checkout checks. The CI Python
   version matrix remains a release check.
+
+## Adversarial review of ccea742
+
+The review compared the candidate to the original qualification criteria and
+rechecked SDK constructors, configuration and credential lookup, callers,
+retention state and the deployment barrier. The inventory above still applies.
+No changes to connection cardinality, migration history, deployment order or
+owner permissions were needed.
+
+| Finding | Correction and evidence |
+| --- | --- |
+| A successful token response could report fewer permissions than requested. The SDK discarded that field. Apple clients also requested the default grant. | Both lanes request explicit scopes. A response hook rejects any reported shortfall. The pinned SDK test replaces only HTTP transport, checks the submitted scope list, decodes a team account with different home and root namespaces, verifies no path-root override and refuses a reduced grant before replacing credentials. |
+| The upload checked privacy after a write, could overwrite a shared latest file and reused existing timestamp directories. The SDK omits explicit sharing flags by default. | Both branches are inspected before writes. File metadata and retention inventory request explicit membership. Child IDs are checked before upload and again before session commit. Existing latest files use revision-conditional updates. New files use strict add. Four unsafe preflight cases recorded zero writes. |
+| The verified client forwarded arbitrary paths inside its SDK method allowlist. | Explicit methods enforce the enrolled path boundary and require a deletion revision. Tests cover a sibling prefix, traversal, root creation and missing revision. |
+| A restored state file could be a link, have unsafe permissions or enable pruning with a truthy string, missing approver or wrong folder. | Owner-only regular-file reads and validation reject these five cases. The backup lock is no longer opened with truncation. Maintenance labels old job results and flags unreadable state. |
+| Apple discovery and runtime checked different subsets of folder metadata. The original reload test rewrote just the token payload. | Both paths now check the canonical folder path, ID and privacy. PostgreSQL coverage replaces a folder and swaps complete credential envelopes across same-email profiles. |
+| Existing automatic-pruning tests did not switch accounts between checking the candidate and issuing deletion. | A synthetic test drives the automatic path through encrypted anchor verification with a local catalog probe. The identity changes after metadata lookup. No delete reaches the transport and incomplete retention remains recorded. |
+
+The service account, local state and separately held pin remain trusted.
+The state checks detect unsafe files and inconsistent records. They cannot
+detect replay of an intact, once-approved state for the same destination.
+Quarantine restored approval state and renew owner review. Additional metadata
+checks increase API costs. Dropbox cannot transact the complete upload or
+prune batch together with all identity checks.
+
+### Review rerun and release gates
+
+| Local check | Result |
+| --- | --- |
+| Frozen unit and contract suites on Python 3.11, 3.12 and 3.13 | 2,295 passed on each version, one existing VO₂max skip per version |
+| PostgreSQL 15 on Python 3.12 | 16 schema and 281 application tests passed, including same-email ingestion, credential swaps and direct Apple delivery |
+| Installed artifact on Python 3.12 | One passed, including wheel and source distribution checks |
+| Python 3.11 branch coverage | 69% overall against 66% minimum, 100% on all 18 protected files |
+| Lock, pip check, changed-file Ruff checks, configured mypy, Bash syntax and diff whitespace | Passed |
+| Local deploy and encrypted restore drill | Unenrolled destination warned without Dropbox contact. Local dump matched decryption byte for byte and the restored database returned 2718. |
+
+The pinned SDK emitted UTC deprecation warnings on newer Python versions.
+No live provider was exercised. Before release, the owner must compare the
+production app access mode and granted scopes to the reviewed app, confirm
+the original location and independent identity pin, authorize enrollment and
+verify the actual destination. An authorized off-site backup and restore
+drill is still required. Leave pruning disabled pending separate reconciliation
+and approval. The owner retains the decision to enable Multi-Workspace OAuth.

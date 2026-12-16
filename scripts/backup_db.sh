@@ -143,7 +143,11 @@ if [[ -z "${DATABASE_URL}" && ( -z "${POSTGRES_USER}" || -z "${POSTGRES_PASSWORD
 fi
 
 # Serialize weekly and deployment backups, including updates to latest links.
-exec 8>"${BACKUP_ROOT}/.backup.lock"
+if [[ -L "${BACKUP_ROOT}/.backup.lock" ]]; then
+    log "ERROR: Unsafe backup lock."
+    exit 1
+fi
+exec 8>>"${BACKUP_ROOT}/.backup.lock"
 flock -n 8 || { log "ERROR: Another backup is running."; exit 1; }
 # Keep the existing weekly backup even before the owner enables daily rotation.
 if [[ "${1:-}" == "--daily" ]]; then

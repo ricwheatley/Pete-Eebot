@@ -6,7 +6,13 @@ from typing import Dict, List, Tuple
 import dropbox
 from dropbox.exceptions import AuthError, DropboxException
 from dropbox.files import FileMetadata, ListFolderResult
-from pete_e.infrastructure.dropbox_identity import account_identity, folder_id
+from pete_e.infrastructure.dropbox_identity import (
+    account_identity,
+    source_folder_id,
+    scoped_session,
+    READ_SCOPES,
+    InsufficientScope,
+)
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.connection_credentials import connection_operation
 from pete_e.domain.provider_connection import ConnectionUnavailable
@@ -40,6 +46,8 @@ class AppleDropboxClient:
             raise ConnectionUnavailable("Incomplete Dropbox credentials")
         try:
             client = dropbox.Dropbox(
+                scope=READ_SCOPES,
+                session=scoped_session(READ_SCOPES),
                 app_key=credentials["app_key"],
                 app_secret=credentials["app_secret"],
                 oauth2_refresh_token=credentials["refresh_token"],
@@ -53,10 +61,12 @@ class AppleDropboxClient:
             return rooted
         except ConnectionUnavailable:
             raise
+        except InsufficientScope:
+            raise ConnectionUnavailable("Dropbox permission missing") from None
         except AuthError as exc:
             raise ConnectionUnavailable(
                 "Dropbox permission missing"
-                if "missing_scope" in str(exc)
+                if "missing_scope" in str(exc) or "invalid_scope" in str(exc)
                 else "Dropbox credentials revoked or invalid"
             ) from None
         except Exception:
@@ -90,11 +100,11 @@ class AppleDropboxClient:
             (self.binding.workouts_folder, self.binding.workouts_folder_id),
         ):
             folder = client.files_get_metadata(path)
-            if (
-                not isinstance(folder, dropbox.files.FolderMetadata)
-                or folder_id(folder) != expected
-                or folder.sharing_info is not None
-            ):
+            try:
+                actual = source_folder_id(folder, path)
+            except ValueError:
+                actual = None
+            if not actual or actual != expected:
                 raise ConnectionUnavailable(
                     "Dropbox source folder changed or became shared"
                 )

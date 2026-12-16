@@ -791,3 +791,24 @@ def test_same_email_dropbox_lifecycle(runtime, monkeypatch):
     rotate("renewed")
     assert runtime.repository.select("dropbox",connection_id=first.id).identity() == first.identity()
     assert ingestors[0].get_last_import_timestamp() == changed
+    # A same-account source replacement must not replace the working grant.
+    original = a.files_get_metadata
+    def replaced(path):
+        metadata = original(path)
+        if path == "/health":
+            metadata.id = "id:other"
+        return metadata
+    monkeypatch.setattr(a, "files_get_metadata", replaced)
+    with pytest.raises(ConnectionUnavailable):
+        rotate("a")
+    with pytest.raises(ConnectionUnavailable):
+        clients[0].ping()
+    assert runtime.credentials.read(first) == credentials("renewed")
+    monkeypatch.setattr(a, "files_get_metadata", original)
+    # Swapping complete envelopes must fail before contacting the SDK.
+    location = runtime.credentials.root / f"{first.id}.json"
+    other = runtime.credentials.root / f"{second.id}.json"
+    location.write_bytes(other.read_bytes())
+    with pytest.raises(ConnectionUnavailable):
+        clients[0].ping()
+    assert str(second.id) in clients[1].ping()

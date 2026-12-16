@@ -58,27 +58,51 @@ def latest_filename(filename: str) -> str:
     return f"{match.group(1)}_latest.enc"
 
 
-def ensure_dropbox_folder(dbx: dropbox.Dropbox, folder_path: str) -> None:
-    # The enrolled root must already exist. Never create its ancestors.
+def existing(dbx, path):
+    """Only an explicit not_found permits creation."""
     try:
-        result = dbx.files_create_folder_v2(folder_path)
-        child = result.metadata
+        return dbx.files_get_metadata(path, include_has_explicit_shared_members=True)
     except ApiError as exc:
-        if not exc.error.is_path() or not exc.error.get_path().is_conflict():
-            raise
-        child = dbx.files_get_metadata(folder_path)
+        if exc.error.is_path() and exc.error.get_path().is_not_found():
+            return None
+        raise
+
+
+def child_id(child, path):
     if (
         not isinstance(child, dropbox.files.FolderMetadata)
+        or not child.id
         or not retention.private(child)
-        or child.path_lower != folder_path.lower()
+        or child.path_lower != path.lower()
     ):
         raise retention.Rejected("Unsafe backup subfolder.")
+    return child.id
 
 
-def upload_file(
-    dbx: dropbox.Dropbox, local_path: Path, dropbox_path: str, *, latest=False
-):
-    mode = WriteMode("overwrite" if latest else "add")
+def latest_mode(dbx, path):
+    current = existing(dbx, path)
+    if current is None:
+        return WriteMode.add
+    if (
+        not isinstance(current, dropbox.files.FileMetadata)
+        or not current.rev
+        or not retention.private(current)
+        or current.path_lower != path.lower()
+    ):
+        raise retention.Rejected("Unsafe latest backup file.")
+    return WriteMode.update(current.rev)
+
+
+def upload_file(dbx, local_path: Path, dropbox_path: str, *, mode, parent_id):
+    parent = dropbox_path.rsplit("/", 1)[0]
+
+    def check_target():
+        if child_id(existing(dbx, parent), parent) != parent_id:
+            raise retention.Rejected("Backup subfolder changed.")
+        if mode.is_update() and latest_mode(dbx, dropbox_path) != mode:
+            raise retention.Rejected("Latest backup changed.")
+
+    check_target()
     size = local_path.stat().st_size
     with local_path.open("rb") as handle:
         if size <= SMALL_UPLOAD_LIMIT:
@@ -86,7 +110,7 @@ def upload_file(
                 handle.read(),
                 dropbox_path,
                 mode=mode,
-                strict_conflict=not latest,
+                strict_conflict=True,
                 mute=True,
             )
 
@@ -95,12 +119,13 @@ def upload_file(
             session_id=session.session_id, offset=handle.tell()
         )
         commit = CommitInfo(
-            path=dropbox_path, mode=mode, strict_conflict=not latest, mute=True
+            path=dropbox_path, mode=mode, strict_conflict=True, mute=True
         )
 
         while handle.tell() < size:
             remaining = size - handle.tell()
             if remaining <= CHUNK_SIZE:
+                check_target()
                 return dbx.files_upload_session_finish(
                     handle.read(CHUNK_SIZE), cursor, commit
                 )
@@ -155,14 +180,40 @@ def upload(args):
         p.name for p in args.files
     }:
         raise ValueError("Incomplete backup")
+    if len({p.name for p in args.files}) != len(args.files) or any(
+        not p.stat().st_size for p in args.files
+    ):
+        raise ValueError("Empty or duplicate backup artifact")
+    # Inspect both branches before the first mutation. Never reuse a timestamp.
+    if existing(dbx, args.target_dir) is not None:
+        raise retention.Rejected("Timestamped backup already exists.")
+    previous = existing(dbx, args.latest_dir)
+    latest_id = child_id(previous, args.latest_dir) if previous is not None else None
+    modes = {
+        path.name: latest_mode(
+            dbx, dropbox_join(args.latest_dir, latest_filename(path.name))
+        )
+        if latest_id
+        else WriteMode.add
+        for path in args.files
+    }
     uploaded = {}
     # Finish the full immutable set before updating the convenience copies.
     for latest, directory in ((False, args.target_dir), (True, args.latest_dir)):
-        ensure_dropbox_folder(dbx, directory)
+        parent_id = latest_id if latest else None
+        if not parent_id:
+            child = dbx.files_create_folder_v2(directory).metadata
+            parent_id = child_id(child, directory)
         for path in args.files:
             name = latest_filename(path.name) if latest else path.name
             remote = dropbox_join(directory, name)
-            metadata = upload_file(dbx, path, remote, latest=latest)
+            metadata = upload_file(
+                dbx,
+                path,
+                remote,
+                mode=modes[path.name] if latest else WriteMode.add,
+                parent_id=parent_id,
+            )
             if (
                 not metadata.rev
                 or not retention.private(metadata)

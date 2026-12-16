@@ -1,9 +1,9 @@
 """Utility for checking Pete Eebot auth prerequisites.
 
-This module inspects the locally stored Withings token file and the
-environment-backed Dropbox credentials to confirm that the inputs needed for
-scheduled syncs are present. No network calls are performed – the script only
-looks at files and configuration values that already exist on disk.
+Inspect Withings prerequisites, optional Apple Health binding inputs and
+the independent backup destination locally. This does not authenticate either
+Dropbox connection. Run pete status and scripts.dropbox_destination check
+separately for authenticated checks.
 
 Run via ``python -m scripts.check_auth`` to print a small status report.
 """

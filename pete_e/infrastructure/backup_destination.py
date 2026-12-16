@@ -15,14 +15,16 @@ import dropbox
 from dropbox.files import FolderMetadata
 
 from pete_e.infrastructure.backup_report import backup_root
-from pete_e.infrastructure.dropbox_identity import account_identity, folder_id
+from pete_e.infrastructure.dropbox_identity import (
+    account_identity,
+    folder_id,
+    private as private,
+    scoped_session,
+    READ_SCOPES,
+    InsufficientScope,
+)
 
-SCOPES = [
-    "account_info.read",
-    "files.metadata.read",
-    "files.content.read",
-    "files.content.write",
-]
+SCOPES = [*READ_SCOPES, "files.content.write"]
 MODES = ("app-folder", "full-dropbox")
 
 
@@ -40,7 +42,10 @@ def locked():
         or info.st_uid != os.geteuid()
     ):
         raise Rejected("A private, service-owned backup directory is required.")
-    with (root / ".backup.lock").open("a") as lock:
+    with os.fdopen(
+        os.open(root / ".backup.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600),
+        "a",
+    ) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -57,19 +62,6 @@ def folder():
     ):
         raise Rejected("Invalid Dropbox backup directory.")
     return root
-
-
-def private(entry):
-    return not any(
-        getattr(entry, key, None)
-        for key in (
-            "sharing_info",
-            "shared_folder_id",
-            "parent_shared_folder_id",
-            "symlink_info",
-            "has_explicit_shared_members",
-        )
-    )
 
 
 def fingerprint(data):
@@ -129,7 +121,7 @@ def credential_path(identity):
 def failure(exc):
     if isinstance(exc, Rejected):
         return exc
-    if any(
+    if isinstance(exc, InsufficientScope) or any(
         code in str(exc)
         for code in (
             "missing_scope",
@@ -197,6 +189,7 @@ def connect(credentials, local_id, mode, expected=None):
             timeout=float(os.getenv("DROPBOX_BACKUP_TIMEOUT", "60")),
             max_retries_on_rate_limit=1,
             scope=SCOPES,
+            session=scoped_session(SCOPES),
         )
         # OAuth refresh with an explicit subset fails for an ungranted scope.
         dbx.refresh_access_token(scope=SCOPES)
@@ -260,7 +253,7 @@ class Verified:
 
     def __init__(self):
         self.identity, credentials = local()
-        self.sdk, _ = connect(
+        self._sdk, _ = connect(
             credentials, self.identity["id"], self.identity["access"], self.identity
         )
 
@@ -269,28 +262,62 @@ class Verified:
         if destination() != i:
             raise Rejected("Dropbox destination changed.")
         try:
-            identify(self.sdk, i["id"], i["access"], i["app"], i)
+            identify(self._sdk, i["id"], i["access"], i["app"], i)
         except Exception as exc:
             raise failure(exc) from None
 
-    def __getattr__(self, name):
-        if name not in {
-            "files_get_metadata",
-            "files_list_folder",
-            "files_list_folder_continue",
-            "files_download_to_file",
-            "users_get_space_usage",
-            "files_delete_v2",
-            "files_create_folder_v2",
-            "files_upload",
-            "files_upload_session_start",
-            "files_upload_session_append_v2",
-            "files_upload_session_finish",
-        }:
-            raise AttributeError(name)
+    def _check_path(self, path, *, allow_root=False):
+        self.verify()
+        root = self.identity["path"]
+        if allow_root and path.lower() == root:
+            return
+        if not path.lower().startswith(root + "/") or any(
+            part in ("", ".", "..") for part in path[1:].split("/")
+        ):
+            raise Rejected("Outside enrolled Dropbox folder.")
 
-        def call(*args, **kwargs):
-            self.verify()
-            return getattr(self.sdk, name)(*args, **kwargs)
+    def files_get_metadata(self, path, **options):
+        self._check_path(path, allow_root=True)
+        return self._sdk.files_get_metadata(path, **options)
 
-        return call
+    def files_list_folder(self, path, **options):
+        self._check_path(path, allow_root=True)
+        return self._sdk.files_list_folder(path, **options)
+
+    def files_list_folder_continue(self, cursor):
+        self.verify()
+        return self._sdk.files_list_folder_continue(cursor)
+
+    def users_get_space_usage(self):
+        self.verify()
+        return self._sdk.users_get_space_usage()
+
+    def files_download_to_file(self, local, path, *, rev):
+        self._check_path(path)
+        return self._sdk.files_download_to_file(local, path, rev=rev)
+
+    def files_delete_v2(self, path, *, parent_rev=None):
+        self._check_path(path)
+        if not parent_rev:
+            raise Rejected("A Dropbox file revision is required.")
+        return self._sdk.files_delete_v2(path, parent_rev=parent_rev)
+
+    def files_create_folder_v2(self, path):
+        self._check_path(path)
+        return self._sdk.files_create_folder_v2(path)
+
+    def files_upload(self, data, path, **options):
+        self._check_path(path)
+        return self._sdk.files_upload(data, path, **options)
+
+    def files_upload_session_start(self, data):
+        self.verify()
+        return self._sdk.files_upload_session_start(data)
+
+    def files_upload_session_append_v2(self, data, cursor):
+        self.verify()
+        return self._sdk.files_upload_session_append_v2(data, cursor)
+
+    def files_upload_session_finish(self, data, cursor, commit):
+        self._check_path(commit.path)
+        return self._sdk.files_upload_session_finish(data, cursor, commit)

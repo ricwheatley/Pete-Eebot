@@ -49,10 +49,20 @@ class Remote:
             )
         return {f.name: f.rev for f in self.files.values() if stamp in f.name}
 
-    def files_get_metadata(self, path):
-        return self.base if path == self.root else self.files[path]
+    def files_get_metadata(self, path, **kwargs):
+        if path == self.root:
+            return self.base
+        assert kwargs["include_has_explicit_shared_members"]
+        if path not in self.files:
+            from dropbox.files import GetMetadataError, LookupError
+
+            raise uploader.ApiError(
+                "request", GetMetadataError.path(LookupError.not_found), None, None
+            )
+        return self.files[path]
 
     def files_list_folder(self, path, **kwargs):
+        assert kwargs["include_has_explicit_shared_members"]
         return SimpleNamespace(
             entries=list(self.files.values())[:3], has_more=True, cursor="next"
         )
@@ -209,17 +219,23 @@ def test_upload_checks_before_latest(remote, monkeypatch, tmp_path):
         )
 
     remote.files_upload = upload
-    remote.files_create_folder_v2 = lambda path: SimpleNamespace(
-        metadata=r.FolderMetadata(
+
+    def create(path):
+        remote.files[path] = r.FolderMetadata(
             name=path.split("/")[-1], id="id:sub", path_lower=path.lower()
         )
-    )
+        return SimpleNamespace(metadata=remote.files[path])
+
+    remote.files_create_folder_v2 = create
     args = SimpleNamespace(
         target_dir="/backups/" + stamp, latest_dir="/backups/latest", files=paths
     )
     with pytest.raises(ValueError):
         uploader.upload(args)
     assert not any("latest" in path for path in calls)
+    with pytest.raises(r.Rejected, match="already exists"):
+        uploader.upload(args)
+    remote.files.pop(args.target_dir)
     uploader.upload(args)
     assert calls[-1] == "/backups/latest/postgres_latest.enc"
     assert not remote.deleted
@@ -266,10 +282,10 @@ def test_daily_job_requires_approval(tmp_path, monkeypatch):
     assert not dump.exists()
     from pete_e.infrastructure import backup_destination as d
 
-    identity = {"path": d.folder().lower()}
+    identity = {"path": d.folder().lower(), "folder": "id:base"}
     d.atomic(d.manifest(), identity)
     monkeypatch.setenv("DROPBOX_BACKUP_PIN", d.fingerprint(identity))
-    r.save({**r.read_state(), "enabled": True})
+    r.save({**r.read_state(), "enabled": True, "approved_by": 1, "root": "id:base"})
     subprocess.run(cmd, check=True)
     assert dump.read_text() == "archive\n"
 

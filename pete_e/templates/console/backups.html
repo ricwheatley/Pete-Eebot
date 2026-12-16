@@ -20,13 +20,14 @@
   <a href="/console/maintenance">Maintenance</a>
   <h1>Dropbox retention</h1>
   <p>{{ destination_status }}</p>
-  {% if retention.reconciliation %}<p>Prior state is unscoped or belongs to another destination. Review a fresh preview before enabling pruning.</p>{% endif %}
+  {% if retention.unreadable %}<p>Retention state is unreadable or has unsafe permissions. Pruning is blocked. Preserve the file and follow the recovery runbook.</p>
+  {% elif retention.reconciliation %}<p>Prior state is invalid, unscoped or belongs to another destination. Review a fresh preview before enabling pruning.</p>{% endif %}
   <p>{{ storage }}</p><p>{{ upload }}</p>
   <p><strong>Automatic pruning {{ "enabled" if retention.enabled else "off" }}</strong> · Local backups are always retained.</p>
   {% if retention.retention_incomplete %}<p>Verified upload with incomplete retention. Review inventory before retrying.</p>{% endif %}
   {% if retention.verified %}<p>Historical verified upload to this destination · {{ retention.verified }}</p>{% endif %}
   {% if retention.usage and not pending %}{{ usage(retention.usage) }}{% endif %}
-  {% if runs %}<p role="status"><a href="/console/jobs/{{ runs[0].id }}">{{ runs[0].request_summary.title }}</a> · {{ runs[0].status }}<br>{{ runs[0].result_summary or "" }}</p>{% endif %}
+  {% if runs %}<p role="status">Historical maintenance job · <a href="/console/jobs/{{ runs[0].id }}">{{ runs[0].request_summary.title }}</a> · {{ runs[0].status }}<br>{{ runs[0].result_summary or "" }}</p>{% endif %}
 </section>
 {% if pending %}
 {% set plan = pending.plan %}

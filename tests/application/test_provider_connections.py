@@ -137,7 +137,7 @@ def test_dropbox_scoped_replay_uses_committed_checkpoint_and_pinned_folders(tmp_
     client.dbx = SimpleNamespace(
         users_get_current_account=lambda: SimpleNamespace(account_id=binding.account_id, root_info=SimpleNamespace(root_namespace_id=binding.namespace_id)),
         files_get_metadata=lambda path: dropbox.files.FolderMetadata(
-            name=path[1:], id=folder_id[path]
+            name=path[1:], id=folder_id[path], path_lower=path
         ),
         files_list_folder=lambda *args, **kwargs: calls.append(args)
         or dropbox.files.ListFolderResult(entries=[], cursor="next", has_more=False),

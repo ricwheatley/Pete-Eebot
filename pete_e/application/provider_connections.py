@@ -3,7 +3,7 @@
 from pathlib import Path
 from datetime import timezone
 from uuid import NAMESPACE_URL, uuid5
-from pete_e.infrastructure.dropbox_identity import account_identity, folder_id
+from pete_e.infrastructure.dropbox_identity import (account_identity, source_folder_id, scoped_session, READ_SCOPES)
 
 from pete_e.config import get_env, settings
 from pete_e.domain.provider_connection import ConnectionUnavailable, ProviderConnection
@@ -176,6 +176,7 @@ class ProviderConnectionService:
                        for k in ("app_key", "app_secret", "refresh_token")):
                 raise ValueError("Incomplete Dropbox credentials")
             with dropbox.Dropbox(
+                scope=READ_SCOPES, session=scoped_session(READ_SCOPES),
                 app_key=credentials["app_key"],
                 app_secret=credentials["app_secret"],
                 oauth2_refresh_token=credentials["refresh_token"],
@@ -192,23 +193,17 @@ class ProviderConnectionService:
 
         try:
             with dropbox.Dropbox(
+                scope=READ_SCOPES, session=scoped_session(READ_SCOPES),
                 app_key=credentials["app_key"],
                 app_secret=credentials["app_secret"],
                 oauth2_refresh_token=credentials["refresh_token"],
                 timeout=30,
             ) as client:
                 rooted = client.with_path_root(dropbox.common.PathRoot.root(namespace))
-                folders = [
-                    rooted.files_get_metadata(p)
-                    for p in (health_folder, workouts_folder)
-                ]
-                if any(
-                    not isinstance(f, dropbox.files.FolderMetadata)
-                    or f.sharing_info is not None
-                    for f in folders
-                ):
-                    raise ValueError("Shared folders are unsupported")
-                return tuple(folder_id(f) for f in folders)
+                return tuple(
+                    source_folder_id(rooted.files_get_metadata(path), path)
+                    for path in (health_folder, workouts_folder)
+                )
         except Exception:
             raise ConnectionUnavailable(
                 "Dropbox folders unavailable or shared"

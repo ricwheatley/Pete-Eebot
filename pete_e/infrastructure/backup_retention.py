@@ -3,7 +3,6 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -22,6 +21,7 @@ from pete_e.infrastructure.backup_destination import (
     fingerprint,
     folder,
     private,
+    protected_json,
     locked as locked,
 )
 from dropbox.exceptions import DropboxException
@@ -50,11 +50,42 @@ def read_state():
     except Rejected:
         identity = None
     try:
-        state = json.loads((backup_root() / ".retention.json").read_text())
+        state = protected_json(backup_root() / ".retention.json")
     except FileNotFoundError:
         state = {}
+    except (Rejected, OSError, ValueError):
+        # Preserve the original for recovery. Never follow links or replace it.
+        return dict(
+            version=2,
+            destination=None,
+            policy=DEFAULT.copy(),
+            enabled=False,
+            managed={},
+            events=[],
+            reconciliation=True,
+            unreadable=True,
+        )
+    if not isinstance(state, dict):
+        state = {"invalid": True}
     if identity and state.get("version") == 2 and state.get("destination") == identity:
-        return state
+        try:
+            _, policy = validate({**state["policy"], "action": "preview"})
+            if (
+                policy == state["policy"]
+                and isinstance(state["managed"], dict)
+                and type(state["enabled"]) is bool
+                and isinstance(state["events"], list)
+                and (
+                    not state["enabled"]
+                    or (
+                        state.get("approved_by")
+                        and state.get("root") == identity["folder"]
+                    )
+                )
+            ):
+                return state
+        except (TypeError, KeyError, Rejected):
+            pass
     # Never adopt legacy fingerprints, observations, tokens or approval.
     policy = DEFAULT.copy()
     if not state.get("destination"):
@@ -82,7 +113,7 @@ def save(state):
     if state.pop("reconciliation", False) and path.exists():
         atomic(
             path.with_name(".retention-archive-" + secrets.token_hex(8) + ".json"),
-            json.loads(path.read_text()),
+            protected_json(path),
         )
     atomic(path, state)
 
@@ -109,7 +140,12 @@ def inventory(dbx):
     ignored = set()
     size = 0
     count = 0
-    page = dbx.files_list_folder(root, recursive=True, include_mounted_folders=False)
+    page = dbx.files_list_folder(
+        root,
+        recursive=True,
+        include_mounted_folders=False,
+        include_has_explicit_shared_members=True,
+    )
     while True:
         for entry in page.entries:
             count += 1
@@ -155,6 +191,7 @@ def inventory(dbx):
                 or match[2] != stamp
                 or not isinstance(entry, FileMetadata)
                 or not private(entry)
+                or not entry.id
                 or not entry.rev
                 or not entry.content_hash
                 or not entry.size
@@ -268,9 +305,11 @@ def review(dbx, state, policy, *, incoming=None):
 
 def check_remote(dbx, stamp, item):
     path = f'{folder()}/{stamp}/{item["name"]}'
-    current = dbx.files_get_metadata(path)
+    current = dbx.files_get_metadata(path, include_has_explicit_shared_members=True)
     if (
         not isinstance(current, FileMetadata)
+        or (current.path_lower or (current.path_display or "").lower()) != path.lower()
+        or current.size != item["size"]
         or current.id != item["id"]
         or current.rev != item["rev"]
         or current.content_hash != item["hash"]

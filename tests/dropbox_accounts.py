@@ -36,6 +36,7 @@ class Account(nullcontext):
             path_display="/Backups",
             path_lower="/backups",
         )
+        self.entries = {}
         self.writes = []
         self.error = None
         self.export = b""
@@ -62,7 +63,19 @@ class Account(nullcontext):
         self.rooted = True
         return self
 
-    def files_get_metadata(self, path):
+    def files_get_metadata(self, path, **kwargs):
+        if path.lower().startswith("/backups/"):
+            assert kwargs["include_has_explicit_shared_members"]
+            if path in self.entries:
+                return self.entries[path]
+            raise dropbox.exceptions.ApiError(
+                "request",
+                dropbox.files.GetMetadataError.path(
+                    dropbox.files.LookupError.not_found
+                ),
+                None,
+                None,
+            )
         if path.lower() == "/backups":
             assert not self.rooted
             return self.base

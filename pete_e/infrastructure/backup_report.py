@@ -12,6 +12,14 @@ import sys
 
 # Never return arbitrary log lines, paths, command arguments or exception text.
 _ERRORS = (
+    ("dropbox backup destination unenrolled", "Dropbox destination unenrolled"),
+    ("dropbox api permissions insufficient", "Dropbox permissions insufficient"),
+    ("dropbox credentials revoked", "Dropbox credentials rejected"),
+    ("dropbox account mismatch", "Dropbox account mismatch"),
+    ("dropbox namespace mismatch", "Dropbox namespace mismatch"),
+    ("dropbox destination pin", "Dropbox destination pin mismatch"),
+    ("dropbox backup folder", "Dropbox backup folder mismatch"),
+
     ("empty postgresql archive", "empty PostgreSQL archive"),
     ("pg_restore:", "archive validation failed"),
     ("another backup is running", "another backup is running"),
