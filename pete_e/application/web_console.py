@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import csv
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from importlib.util import find_spec
 import json
+import math
 import re
 from typing import Any, Callable
 
@@ -103,6 +104,14 @@ def _nested_log_value(payload: dict[str, Any], key: str) -> Any:
         if isinstance(container, dict) and container.get(key) is not None:
             return container.get(key)
     return None
+
+
+def _log_time(row: dict[str, Any]) -> datetime:
+    try:
+        stamp = datetime.fromisoformat(row["timestamp"] or "")
+        return stamp.astimezone(timezone.utc) if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError):
+        return datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _parse_log_row(line: str) -> dict[str, Any]:
@@ -360,7 +369,7 @@ class WebConsoleReadModel:
                 "error": "Could not load JEFIT training data.",
             }
 
-    def trends(
+    def snapshots(
         self, *, target_date: date, principal: AuthenticatedPrincipal
     ) -> dict[str, Any]:
         coach_state = _safe_load(
@@ -423,7 +432,15 @@ class WebConsoleReadModel:
                 "delta_label": "run km 7d",
             },
         ]
-        trend_rows = _safe_load(
+        return {
+            "date": target_date.isoformat(),
+            "summary": coach_state.get("summary") or {},
+            "snapshots": snapshots,
+            "data_quality": coach_state.get("data_quality") or daily_summary.get("data_quality") or {},
+        }
+
+    def trends(self, *, target_date: date, principal: AuthenticatedPrincipal) -> dict[str, Any]:
+        history = _safe_load(
             lambda: {
                 "rows": list(
                     self._metrics_service.health_history_for_profile(
@@ -435,12 +452,15 @@ class WebConsoleReadModel:
                 )
             },
             {"rows": []},
-        ).get("rows", [])
+        )
+        trend_rows = history.get("rows", [])
         series: list[dict[str, Any]] = []
         for row in trend_rows:
             if not isinstance(row, dict):
                 continue
-            row_date = row.get("date")
+            row_date = _coerce_iso_date(row.get("date"))
+            if isinstance(row_date, datetime):
+                row_date = row_date.date()
             if not isinstance(row_date, date):
                 continue
             entry: dict[str, Any] = {"date": row_date.isoformat()}
@@ -448,18 +468,17 @@ class WebConsoleReadModel:
                 if key == "date":
                     continue
                 numeric_value = _to_float(value)
-                if numeric_value is not None:
+                if numeric_value is not None and math.isfinite(numeric_value):
                     entry[str(key)] = numeric_value
-            series.append(entry)
+            if len(entry) > 1:
+                series.append(entry)
         series.sort(key=lambda item: str(item["date"]))
 
         return {
-            "date": target_date.isoformat(),
-            "summary": coach_state.get("summary") or {},
-            "snapshots": snapshots,
-            "data_quality": coach_state.get("data_quality") or daily_summary.get("data_quality") or {},
+            **self.snapshots(target_date=target_date, principal=principal),
             "series": series,
-            "metric_catalog": _build_metric_catalog([row for row in trend_rows if isinstance(row, dict)]),
+            "history_unavailable": bool(history.get("error")),
+            "metric_catalog": _build_metric_catalog(series),
         }
 
     def nutrition(
@@ -467,6 +486,7 @@ class WebConsoleReadModel:
         *,
         target_date: date,
         principal: AuthenticatedPrincipal,
+        include_logs: bool = True,
     ) -> dict[str, Any]:
         if self._profile_service is None:
             raise RuntimeError("Profile service is required for nutrition reads")
@@ -484,6 +504,8 @@ class WebConsoleReadModel:
                 "data_quality": {"status": "unavailable"},
             },
         )
+        if not include_logs:
+            return summary
         logs = _safe_load(
             lambda: {
                 "rows": self._nutrition_service.daily_logs_for_profile(
@@ -589,6 +611,7 @@ class WebConsoleReadModel:
             for row in rows
             if _matches_filter(row.get("tag"), tag) and _matches_filter(row.get("outcome"), outcome)
         ]
+        rows.sort(key=_log_time, reverse=True)
         return {
             "status": "observed",
             "path": payload.get("path"),
@@ -615,6 +638,33 @@ class WebConsoleReadModel:
             for result in results
         ]
         return {"ok": all(check["ok"] for check in checks), "checks": checks}
+
+    def connections(self, principal: AuthenticatedPrincipal) -> dict[str, Any]:
+        # Global sync outcomes are owner-only. JEFIT status is scoped to the active profile.
+        sync = _safe_load(self._last_sync_outcome, {}) if principal.is_owner else {}
+        sources = sync.get("source_statuses") or {}
+        training = _safe_load(lambda: self._metrics_service.training_dashboard(
+            principal=principal, target_date=date.today()
+        ), {})
+        outcomes = {
+            "ok": ("Synced", "ok"),
+            "current": ("Current", "ok"),
+            "failed": ("Sync failed", "danger"),
+            "partial": ("Partial sync", "neutral"),
+            "stale": ("Out of date", "neutral"),
+            "unavailable": ("Unavailable", "neutral"),
+        }
+        services = [("JEFIT", "plan", training.get("state"))]
+        if principal.is_owner:
+            services.extend([
+                ("Apple Health", "HRV", sources.get("Apple Health", sources.get("AppleDropbox"))),
+                ("Withings", "Weight", sources.get("Withings")),
+            ])
+        rows = []
+        for name, icon, status in services:
+            label, tone = outcomes.get(str(status).lower(), ("Not reported", "neutral"))
+            rows.append({"name": name, "icon": icon, "label": label, "tone": tone})
+        return {"rows": rows, "ran_at": sync.get("ran_at") or training.get("synced")}
 
     def _last_sync_outcome(self) -> dict[str, Any]:
         loader = getattr(self._status_service, "last_sync_outcome", None)

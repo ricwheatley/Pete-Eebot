@@ -8,13 +8,13 @@
   <p class="page-summary">{{ page.summary }}</p>
 </section>
 
-<section class="panel-grid" aria-label="Trend snapshot sections">
-  <article class="panel">
+<section class="panel-grid trend-grid" aria-label="Trend snapshot sections">
+  <article class="panel panel-wide">
     <div class="panel-heading">
       <h2>Readiness</h2>
       {{ ui.badge(trends_view.summary.readiness_state or "Unknown", "neutral") }}
     </div>
-    <dl class="stat-list">
+    <dl class="stat-list readiness">
       <div>
         <dt>Reliability</dt>
         <dd>{{ trends_view.summary.data_reliability_flag or trends_view.data_quality.reliability_flag or "Unknown" }}</dd>
@@ -32,6 +32,7 @@
 
   {% for snapshot in trends_view.snapshots %}
   <article class="panel metric-card">
+    {{ ui.icon(snapshot.label) }}
     <span class="metric-label">{{ snapshot.label }}</span>
     <strong class="metric-value">
       {{ snapshot.value if snapshot.value is not none else "Missing" }}
@@ -50,6 +51,11 @@
   <div class="panel-heading">
     <h2>Metric trends</h2>
   </div>
+  {% if trends_view.history_unavailable %}
+  <p role="alert">Couldn’t load your trend history. Please try again later.</p>
+  {% elif not trends_view.series %}
+  <p>No measurements found for this profile in the last year.</p>
+  {% else %}
   <div class="controls-row">
     <select id="metric-a" class="metric-select" aria-label="Metric A">
       <option value="">Metric A</option>
@@ -77,10 +83,8 @@
     <label>To <input id="trend-end" type="date"></label>
   </div>
   <canvas id="trend-canvas" height="280" aria-label="Trend line chart"></canvas>
+  {% endif %}
 </section>
 
-<script>
-  window.trendsSeries = {{ trends_view.series | tojson }};
-  window.trendMetrics = {{ trends_view.metric_catalog | tojson }};
-</script>
+<script type="application/json" id="trend-data">{{ {"series": trends_view.series, "metrics": trends_view.metric_catalog} | tojson }}</script>
 {% endblock %}

@@ -3,45 +3,30 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#101820">
+    <meta name="theme-color" content="#101420">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>{{ page.title }} - Pete-Eebot</title>
+    <script src="{{ console_assets.theme }}"></script>
     <link rel="stylesheet" href="{{ console_assets.css }}">
     <script src="{{ console_assets.js }}" defer></script>
   </head>
   <body class="app-shell">
+    {% import "console/components.html" as ui %}
     <header class="topbar">
-      <a class="brand" href="/console" aria-label="Pete-Eebot console">
-        <span class="brand-mark">P</span>
-        <span class="brand-copy">
-          <strong>Pete-Eebot</strong>
-          <span>Operator Console</span>
-        </span>
+      <a class="brand" href="/console">
+        <span class="brand-mark">{{ ui.icon("HRV") }}</span>Pete-Eebot
       </a>
-      <div class="account">
-        <span class="account-name">{{ user_display_name }}</span>
-        <span class="account-role">{{ user.roles | join(", ") }}</span>
-        <button class="icon-button" type="button" data-logout aria-label="Sign out" title="Sign out">
-          <span aria-hidden="true">Logout</span>
-        </button>
-      </div>
+      <nav class="nav-list" aria-label="Main">
+        {% for item in nav_items %}
+        <a class="nav-link" href="{{ item.href }}" {% if item.key == active_nav %}aria-current="page"{% endif %}>
+          {{ ui.icon(item.key) }}{{ item.label }}
+        </a>
+        {% endfor %}
+      </nav>
     </header>
-
-    <div class="workspace">
-      <aside class="sidebar" aria-label="Console navigation">
-        <nav class="nav-list">
-          {% for item in nav_items %}
-          <a class="nav-link{% if item.key == active_nav %} is-active{% endif %}" href="{{ item.href }}">
-            {{ item.label }}
-          </a>
-          {% endfor %}
-        </nav>
-      </aside>
-
-      <main class="content" id="main-content">
-        {% block content %}{% endblock %}
-      </main>
-    </div>
+    <main class="content" id="main-content">
+      {% block content %}{% endblock %}
+    </main>
   </body>
 </html>

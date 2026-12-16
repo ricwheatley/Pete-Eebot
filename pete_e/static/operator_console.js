@@ -307,7 +307,10 @@ function updateCommandButton(form) {
 
 function initTrendChart() {
   const canvas = document.getElementById("trend-canvas");
-  if (!canvas || !Array.isArray(window.trendsSeries) || !Array.isArray(window.trendMetrics)) {
+  const data = document.getElementById("trend-data");
+  if (!data) return;
+  const { series, metrics: catalogData } = JSON.parse(data.textContent);
+  if (!canvas || !Array.isArray(series) || !Array.isArray(catalogData)) {
     return;
   }
   const metricA = document.getElementById("metric-a");
@@ -317,7 +320,7 @@ function initTrendChart() {
   const endInput = document.getElementById("trend-end");
   if (!metricA || !metricB || !range || !startInput || !endInput) return;
 
-  const catalog = window.trendMetrics.length ? window.trendMetrics : metricCatalogFromSeries(window.trendsSeries);
+  const catalog = catalogData.length ? catalogData : metricCatalogFromSeries(series);
   const metrics = catalog.filter((metric) => metric && metric.key);
   populateMetricSelect(metricA, metrics, "Metric A");
   populateMetricSelect(metricB, metrics, "Metric B");
@@ -326,7 +329,7 @@ function initTrendChart() {
   if (metricB.value && metricB.value === metricA.value) {
     metricB.value = metrics.find((metric) => metric.key !== metricA.value)?.key || "";
   }
-  const allDates = window.trendsSeries
+  const allDates = series
     .map((row) => row?.date)
     .filter((value) => typeof value === "string" && !Number.isNaN(Date.parse(value)))
     .sort();
@@ -338,9 +341,14 @@ function initTrendChart() {
     return;
   }
   function draw() {
+    const theme = getComputedStyle(document.documentElement);
+    const muted = theme.getPropertyValue("--muted");
     canvas.width = canvas.clientWidth || 800;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = "13px system-ui";
+    ctx.fillStyle = muted;
     if (!allDates.length) {
+      ctx.fillText("No measurements yet", 4, 40);
       return;
     }
     const days = Number(range.value);
@@ -352,46 +360,65 @@ function initTrendChart() {
     }
     if (range.value !== "custom" && Number.isFinite(days)) {
       start = new Date(latest);
-      start.setDate(start.getDate() - days + 1);
+      start.setUTCDate(start.getUTCDate() - days + 1);
       startInput.value = start.toISOString().slice(0, 10);
     }
-    const rows = window.trendsSeries.filter((r) => {
+    const rows = series.filter((r) => {
       const d = new Date(r.date);
       return d >= start && d <= end;
     });
-    const keys = [metricA.value, metricB.value].filter(Boolean);
-    if (!rows.length || !keys.length) return;
-    const values = rows.flatMap((r) => keys.map((k) => Number(r[k])).filter((v) => Number.isFinite(v)));
-    if (!values.length) return;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const pad = 24;
-    const w = canvas.width || canvas.clientWidth;
-    const h = canvas.height;
-    const x = (i) => pad + (i * (w - pad * 2)) / Math.max(1, rows.length - 1);
-    const y = (v) => h - pad - ((v - min) * (h - pad * 2)) / Math.max(1, max - min || 1);
-    [["#3b82f6", keys[0]], ["#ef4444", keys[1]]].forEach(([color, key]) => {
-      if (!key) return;
-      ctx.beginPath();
+    const selected = [metricA, metricB].filter((select) => select.value);
+    if (!selected.length || !rows.length) {
+      ctx.fillText("Choose a metric and a range with data", 4, 40);
+      return;
+    }
+    const width = canvas.width;
+    const height = (canvas.height - 24) / selected.length;
+    const first = Date.parse(rows[0].date);
+    const last = Date.parse(rows[rows.length - 1].date);
+    selected.forEach((select, index) => {
+      const top = index * height;
+      const color = theme.getPropertyValue(index ? "--secondary" : "--accent");
+      const points = rows.filter((row) => Number.isFinite(row[select.value]));
+      const values = points.map((row) => row[select.value]);
+      const label = select.selectedOptions[0].text;
+      ctx.fillStyle = color;
+      ctx.fillText(values.length ? label : label + " · No data", 4, top + 20, width - 8);
+      if (!values.length) return;
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const bottom = top + height - 12;
+      const y = (v) => bottom - (max === min ? 0.5 : (v - min) / (max - min)) * (height - 52);
+      ctx.fillStyle = muted;
+      for (const value of new Set([min, max])) {
+        ctx.fillText(String(value), 4, y(value) + 4, 49);
+        ctx.fillRect(58, y(value), width - 66, 0.4);
+      }
+      const x = (row) => 58 + (last === first ? 0.5 : (Date.parse(row.date) - first) / (last - first)) * (width - 66);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      let started = false;
-      rows.forEach((r, i) => {
-        const v = Number(r[key]);
-        if (!Number.isFinite(v)) return;
-        const px = x(i);
-        const py = y(v);
-        if (!started) {
-          ctx.moveTo(px, py);
-          started = true;
-        } else {
-          ctx.lineTo(px, py);
-        }
-      });
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      points.forEach((row) => ctx.lineTo(x(row), y(row[select.value])));
       ctx.stroke();
+      ctx.fillStyle = color;
+      if (points.length < 32) {
+        points.forEach((row) => {
+          ctx.beginPath();
+          ctx.arc(x(row), y(row[select.value]), 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
     });
+    ctx.fillStyle = muted;
+    ctx.fillText(rows[0].date, 4, canvas.height - 3);
+    if (last !== first) ctx.fillText(rows[rows.length - 1].date, width - 82, canvas.height - 3);
   }
-  [metricA, metricB, range, startInput, endInput].forEach((el) => el.addEventListener("change", draw));
+  [metricA, metricB, range, startInput, endInput].forEach((el) => el.addEventListener("change", () => {
+    if (el === startInput || el === endInput) range.value = "custom";
+    draw();
+  }));
+  window.addEventListener("resize", draw);
+  window.addEventListener("accentchange", draw);
   draw();
 }
 
@@ -474,15 +501,16 @@ document.addEventListener("DOMContentLoaded", () => {
 // The Plan page is rendered on the server. Announce navigation while it loads.
 const planLink = document.querySelector('.nav-link[href="/console/plan"]');
 if (planLink) {
-  const label = planLink.textContent;
+  const label = planLink.lastChild;
+  const original = label.textContent;
   planLink.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     planLink.setAttribute("aria-busy", "true");
-    planLink.textContent = "Loading plan…";
+    label.textContent = "Loading…";
   });
   window.addEventListener("pageshow", () => {
     planLink.removeAttribute("aria-busy");
-    planLink.textContent = label;
+    label.textContent = original;
   });
 }
 
@@ -491,5 +519,29 @@ window.addEventListener("pagehide", () => {
   document.querySelectorAll("[data-upload-value]").forEach((panel) => {
     panel.querySelector("input").value = "";
     panel.hidden = true;
+  });
+});
+
+const viewSwitch = document.querySelector("[data-view-owner]");
+if (viewSwitch) {
+  viewSwitch.addEventListener("click", () => {
+    const enabled = viewSwitch.getAttribute("aria-checked") === "true";
+    const value = enabled ? "; Max-Age=0" : viewSwitch.dataset.viewOwner;
+    document.cookie = `pete_standard_view=${value}; Path=/console; SameSite=Strict`;
+    window.location.reload();
+  });
+}
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && document.querySelector(".app-shell")) window.location.reload();
+});
+
+document.querySelectorAll("[data-day]").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("[data-day]").forEach((day) => {
+      day.setAttribute("aria-pressed", String(day === button));
+    });
+    document.querySelectorAll("[data-sessions]").forEach((list) => {
+      list.hidden = list.id !== button.getAttribute("aria-controls");
+    });
   });
 });

@@ -1,18 +1,71 @@
 {% extends "console/base.html" %}
-
+{% import "console/components.html" as ui %}
 {% block content %}
-<section class="page-header" aria-labelledby="page-title">
-  <p class="eyebrow">{{ page.eyebrow }}</p>
-  <h1 id="page-title">{{ page.title }}</h1>
-  <p class="page-summary">{{ page.summary }}</p>
+<section class="hero">
+  {% include "console/landscape.html" %}
+  <div>
+    <p class="eyebrow">{{ today.strftime('%A, %d %B') }}</p>
+    <h1>Hi, {{ user_display_name.split()|first }}!</h1>
+    <p>{{ plan_view.routine.name if plan_view.routine else "Your training and recovery" }}</p>
+    <a href="/console/plan">View routine {{ ui.icon('arrow') }}</a>
+  </div>
 </section>
 
-<section class="panel-grid" aria-label="{{ page.title }} sections">
-  {% for panel in page.panels %}
+<div class="daily">
+  <section class="panel">
+    <div class="panel-heading">
+      <h2>Training this week</h2>
+      <a href="/console/plan">Full plan {{ ui.icon('arrow') }}</a>
+    </div>
+    <div class="week">
+      {% for day in week %}
+      {% set name = day.strftime('%A') %}
+      <button type="button" data-day="{{ loop.index }}" aria-controls="sessions-{{ loop.index }}"
+              aria-pressed="{{ 'true' if day == today else 'false' }}" aria-label="{{ name }} {{ day.day }}{{ ', today' if day == today }}">
+        {{ name[:3] }}<strong>{{ day.day }}</strong>
+        <i class="{{ 'planned' if plan_view.sessions|selectattr('date','equalto',day)|list }}"></i>
+      </button>
+      {% endfor %}
+    </div>
+    <div aria-live="polite">
+      {% for day in week %}
+      <div id="sessions-{{ loop.index }}" data-sessions {% if day != today %}hidden{% endif %}>
+        {% if plan_view.error %}
+        <p>Couldn’t load saved sessions.</p>
+        {% else %}
+        {% for row in plan_view.sessions if row.date == day %}
+        <div class="exercise">{{ ui.icon('plan') }}<b>{{ row.name or "Saved session" }}</b><span>{{ row.sets or "–" }} sets · {{ row.reps or "–" }} reps</span></div>
+        {% else %}
+        <p>{% if day > today %}See your <a href="/console/plan">JEFIT routine</a> for upcoming training.{% else %}No saved sessions for {{ day.strftime('%A') }}.{% endif %}</p>
+        {% endfor %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-heading">
+      <h2>Today’s nutrition</h2>
+      <a href="/console/nutrition">Details {{ ui.icon('arrow') }}</a>
+    </div>
+    {% if nutrition_view.error %}<p>Couldn’t load nutrition.</p>
+    {% else %}
+    {{ ui.fuel(nutrition_view) }}
+    {% if not nutrition_view.meals_logged %}<p>No meals logged yet.</p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+<div class="panel-heading">
+  <h2>Body &amp; recovery</h2>
+  <a href="/console/trends">View trends {{ ui.icon('arrow') }}</a>
+</div>
+<div class="vitals">
+  {% for metric in trends_view.snapshots %}
   <article class="panel">
-    <h2>{{ panel.title }}</h2>
-    <p>{{ panel.body }}</p>
+    {{ ui.icon(metric.label) }} {{ metric.label }}
+    <strong class="metric-value">{{ metric.value if metric.value is not none else '–' }} <span>{{ metric.unit if metric.value is not none }}</span></strong>
+    <small>{{ metric.comparison if metric.value is not none else 'No data yet' }}</small>
   </article>
   {% endfor %}
-</section>
+</div>
 {% endblock %}

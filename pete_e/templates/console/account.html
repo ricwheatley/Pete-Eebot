@@ -1,0 +1,56 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block content %}
+<h1>Account</h1>
+<div class="panel-grid pairs account-grid">
+  <section class="panel profile-card">
+    <div class="identity">
+      <span class="avatar">{{ user_display_name[:1]|upper }}</span>
+      <div><h2>{{ user_display_name }}</h2><span>@{{ user.username }}</span></div>
+    </div>
+    <dl class="stat-list">
+      <div><dt>Email</dt><dd>{{ user.email or "Not provided" }}</dd></div>
+      <div><dt>Access</dt><dd>{{ "Owner" if owner_id is not none else "Operator" if user.can_operate else "Read only" }}</dd></div>
+      <div><dt>Two-factor authentication</dt><dd>{{ "On" if user.mfa_enabled else "Off" }}</dd></div>
+    </dl>
+    {% if owner_id is not none %}
+    <button type="button" role="switch" aria-checked="{{ 'true' if standard_view else 'false' }}"
+            data-view-owner="{{ owner_id }}" class="view-switch">User view<span></span></button>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Connections</h2>
+    <p class="sync-note">Last sync · {{ connections.ran_at | display_datetime("No sync recorded") }}</p>
+    {% for source in connections.rows %}
+    <div class="source-row">
+      {{ ui.icon(source.icon) }}<strong>{{ source.name }}</strong>{{ ui.badge(source.label, source.tone) }}
+    </div>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <h2>Appearance</h2>
+    <fieldset class="palette">
+      <legend>Accent colour</legend>
+      {% for key, label in [('lime','Electric Lime'), ('blue','Arctic Blue'), ('coral','Hot Coral')] %}
+      <label data-accent="{{ key }}">
+        <input type="radio" name="accent" value="{{ key }}">{{ label }}
+      </label>
+      {% endfor %}
+    </fieldset>
+  </section>
+
+  {% if account_tools %}
+  <section class="panel">
+    <h2>Tools</h2>
+    <div class="tool-links">
+      {% for item in account_tools %}
+      <a class="nav-link" href="{{ item.href }}">{{ item.label }} {{ ui.icon("arrow") }}</a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+<button class="icon-button sign-out" type="button" data-logout>{{ ui.icon("logout") }} Sign out</button>
+{% endblock %}

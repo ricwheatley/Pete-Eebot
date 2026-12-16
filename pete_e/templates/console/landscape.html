@@ -1,0 +1,39 @@
+<svg class="landscape" viewBox="0 0 740 260" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#101531"/>
+      <stop offset=".33" stop-color="var(--sky)"/>
+      <stop offset=".64" stop-color="var(--accent)"/>
+    </linearGradient>
+    <linearGradient id="trail" x2="0" y2="1">
+      <stop stop-color="var(--accent)"/><stop offset="1" stop-color="var(--secondary)"/>
+    </linearGradient>
+    <linearGradient id="mist">
+      <stop stop-color="#111933"/><stop offset=".59" stop-color="#111933" stop-opacity="0"/>
+    </linearGradient>
+    <path id="pine" d="M0 0l-14 4 7-13-6 2 8-14-5 2 7-14-4 2L0-51l7 20-4-2 7 14-5-2 8 14-6-2 7 13Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h740v260H0z"/>
+  <circle cx="510" cy="89" r="70" fill="var(--accent)" opacity=".24"/>
+  <circle cx="510" cy="89" r="48" fill="var(--accent)"/>
+  <g fill="#f4ffff">
+    {% for x,y in [(213,22),(257,36),(301,21),(313,52),(341,42),(362,19),(372,67),(392,30),(416,50),(449,15),(482,25),(536,15),(562,32),(578,58),(592,14),(615,38),(632,56),(654,23),(685,39),(709,16)] %}
+    <circle cx="{{ x }}" cy="{{ y }}" r="{{ 1.5 if loop.index % 3 == 0 else 0.85 }}"/>
+    {% endfor %}
+    <path d="M403 57l1 5 5 1-5 1-1 5-1-5-5-1 5-1ZM601 23l1 4 4 1-4 1-1 4-1-4-4-1 4-1Z"/>
+  </g>
+  <path fill="var(--sky)" d="M0 140 291 64l53 33 45-17 119 50 69-37 87 17 76-35v185H0Z"/>
+  <path fill="#373978" d="M0 55 220 36 346 111 390 102 510 161 598 108 664 89 740 32V260H0Z"/>
+  <path fill="#272a5a" d="M0 90 244 71 330 126 428 146 473 174 740 100V260H0Z"/>
+  <path fill="#484590" d="M0 165Q240 120 500 177T740 180V260H0Z"/>
+  <path fill="#313568" d="M740 138Q643 130 502 175T231 214V260H740Z"/>
+  <path fill="url(#trail)" d="M494 170C370 194 604 190 525 213S409 237 391 260H293C354 224 468 231 512 211S377 191 494 170Z"/>
+  {% for x,y,scale in [(356,150,0.6),(332,151,1),(641,161,1),(665,159,1.5),(701,162,2.1),(733,157,1.6)] %}
+  <use href="#pine" transform="translate({{ x }} {{ y }}) scale({{ scale }})" fill="#191e46"/>
+  {% endfor %}
+  <path fill="#0b1023" d="M0 105Q290 130 413 212L0 260ZM740 135Q628 144 535 260H740Z"/>
+  {% for x,y,scale in [(325,190,1.5),(281,182,2.6),(608,221,1.4),(638,201,1.9),(692,219,3.4),(732,224,2.7)] %}
+  <use href="#pine" transform="translate({{ x }} {{ y }}) scale({{ scale }})" fill="#0b1023"/>
+  {% endfor %}
+  <path fill="url(#mist)" d="M0 0h740v260H0z"/>
+</svg>

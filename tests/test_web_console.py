@@ -582,7 +582,7 @@ def test_login_and_console_version_installed_assets_by_content(monkeypatch):
     plan = _body(web.console_plan(
         _Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token})
     ))
-    for name in ("operator_console.css", "operator_console.js"):
+    for name in ("operator_console.css", "operator_console.js", "theme.js"):
         digest = sha256((web.STATIC_DIR / name).read_bytes()).hexdigest()[:16]
         for page in (login, plan):
             assert f'"/static/{name}?v={digest}"' in page
@@ -1048,7 +1048,7 @@ def test_operator_nav_exposes_scoped_operations_hides_owner_admin(monkeypatch: p
         ),
     )
 
-    response = web.console_plan(_Request(path="/console/plan", cookies={dependencies.session_cookie_name(): service.token}))
+    response = web.console_account(_Request(path="/console/account", cookies={dependencies.session_cookie_name(): service.token}))
 
     html = _body(response)
     assert 'href="/console/operations"' in html
@@ -1065,7 +1065,10 @@ def test_owner_nav_shows_admin(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 200
     assert "Owner access confirmed." in html
     assert "Create User" in html
-    assert 'href="/console/admin"' in html
+    _install_console_services(monkeypatch, service)
+    account = web.console_account(_Request(path="/console/account", cookies={dependencies.session_cookie_name(): service.token}))
+    assert 'href="/console/admin"' in _body(account)
+    assert 'href="/console/maintenance"' in _body(account)
 
 
 def test_admin_mutations_require_owner_and_audit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2219,3 +2222,92 @@ def test_activated_jefit_sync_queues_and_returns_job_link(monkeypatch, command):
     assert response["status_api_url"] == f"/console/jobs/{response['job_id']}/status"
     assert jobs.enqueued[0]["command_target"] is target
     assert callable(jobs.enqueued[0]["prepare_callback"])
+
+
+def test_today_uses_personal_data_and_has_no_view_switch_for_read_only(monkeypatch):
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    monkeypatch.setattr(web, "_operator_today", lambda: date(2026, 5, 11))
+    request = _Request(path="/console", cookies={dependencies.session_cookie_name(): service.token})
+    html = _body(web.console_index(request))
+    assert "Hi, Pete!" in html
+    assert "Upper" in html and "89.2" in html and "1870" in html
+    assert html.count("data-day=") == 7
+    assert "data-view-owner" not in html
+
+
+def test_owner_can_use_read_only_view_and_return(monkeypatch):
+    service = _UserService(_user(ROLE_OWNER))
+    _install_console_services(monkeypatch, service)
+    monkeypatch.setattr(dependencies, "audit_command_event", lambda *_args, **_kwargs: None)
+    csrf = dependencies.generate_csrf_token(service.token)
+    cookies = {
+        dependencies.session_cookie_name(): service.token,
+        dependencies.csrf_cookie_name(): csrf,
+        "pete_standard_view": str(service.user.id),
+    }
+    request = _Request(path="/console/nutrition", cookies=cookies)
+    html = _body(web.console_nutrition(request))
+    assert 'data-view-owner' not in html and 'User view' not in html
+    account = _body(web.console_account(_Request(path="/console/account", cookies=cookies)))
+    assert 'aria-checked="true"' in account
+    assert 'href="/console/operations"' not in account
+    assert 'href="/console/admin"' not in account
+    assert "Save nutrition log" not in html and 'href="/console/admin"' not in html
+    assert _location(web.console_admin(_Request(path="/console/admin", cookies=cookies))) == "/console"
+    stale_form = _Request(path="/console/nutrition/logs", method="POST", cookies=cookies,
+                          headers={dependencies.CSRF_HEADER_NAME: csrf})
+    with pytest.raises(web.HTTPException) as denied:
+        web.console_create_nutrition_log(stale_form, {})
+    assert denied.value.status_code == 403
+    assert service.user.is_owner
+    del cookies["pete_standard_view"]
+    html = _body(web.console_nutrition(request))
+    assert "Save nutrition log" in html
+    account = _body(web.console_account(_Request(path="/console/account", cookies=cookies)))
+    assert 'aria-checked="false"' in account and 'href="/console/admin"' in account
+
+
+def test_logs_sort_by_instant_and_keep_unknown_times_last(tmp_path, monkeypatch):
+    log_path = tmp_path / "pete_history.log"
+    log_path.write_text(
+        "untimed line\n"
+        "[2026-05-15T08:02:00Z] [INFO] [SYNC] latest\n"
+        "[2026-05-15T10:00:00+02:00] [INFO] [SYNC] earliest\n"
+        "[2026-05-15 08:01:00] [INFO] [SYNC] middle\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(type(api.settings), "log_path", property(lambda self: log_path))
+    _install_console_services(monkeypatch, _UserService(_user(ROLE_OWNER)))
+    rows = web._console_read_model().logs(lines=10)["rows"]
+    assert [row["message"] for row in rows] == ["latest", "middle", "earliest", "untimed line"]
+
+
+def test_trends_uses_inert_json_and_skips_invalid_numbers(monkeypatch):
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    monkeypatch.setattr(_MetricsService, "health_history_for_profile", lambda *a, **kw: [
+        {"date": "2026-05-12", "weight_kg": Decimal("NaN"), "steps": 0},
+        {"date": date(2026, 5, 11), "weight_kg": Decimal("77.4"), "other": float("inf")},
+    ])
+    request = _Request(path="/console/trends", cookies={dependencies.session_cookie_name(): service.token})
+    html = _body(web.console_trends(request))
+    assert "<script>" not in html
+    data = json.loads(html.split('<script type="application/json" id="trend-data">')[1].split("</script>")[0])
+    assert data["series"] == [{"date": "2026-05-11", "weight_kg": 77.4}, {"date": "2026-05-12", "steps": 0.0}]
+    assert [m["key"] for m in data["metrics"]] == ["steps", "weight_kg"]
+
+
+def test_trends_distinguishes_missing_data_from_failed_reads(monkeypatch):
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    request = _Request(path="/console/trends", cookies={dependencies.session_cookie_name(): service.token})
+    monkeypatch.setattr(_MetricsService, "health_history_for_profile", lambda *a, **kw: [])
+    assert "No measurements found" in _body(web.console_trends(request))
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("internal details")
+
+    monkeypatch.setattr(_MetricsService, "health_history_for_profile", fail)
+    html = _body(web.console_trends(request))
+    assert "Couldn’t load your trend history" in html and "internal details" not in html

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import re
 import sys
@@ -108,7 +108,7 @@ _templates.filters["display_datetime"] = _display_datetime
 # browser cache entry even when the other asset changes in a release.
 _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
-    for ext, name in (("css", "operator_console.css"), ("js", "operator_console.js"))
+    for ext, name in (("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"))
 }
 
 
@@ -121,11 +121,16 @@ class NavItem:
     min_role: RoleName
 
 
-NAV_ITEMS: tuple[NavItem, ...] = (
-    NavItem("status", "Status", "/console/status", ROLE_OWNER),
+PRIMARY_NAV: tuple[NavItem, ...] = (
+    NavItem("dashboard", "Today", "/console", ROLE_READ_ONLY),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
     NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
+    NavItem("account", "Account", "/console/account", ROLE_READ_ONLY),
+)
+
+ACCOUNT_TOOLS: tuple[NavItem, ...] = (
+    NavItem("status", "Status", "/console/status", ROLE_OWNER),
     NavItem("logs", "Logs", "/console/logs", ROLE_OWNER),
     NavItem("alerts", "Alerts", "/console/alerts", ROLE_OWNER),
     NavItem("scheduler", "Scheduler", "/console/scheduler", ROLE_OWNER),
@@ -138,16 +143,8 @@ NAV_ITEMS: tuple[NavItem, ...] = (
 )
 
 PAGE_CONTENT: dict[str, dict[str, object]] = {
-    "dashboard": {
-        "title": "Operator Console",
-        "eyebrow": "Overview",
-        "summary": "Daily operating surface.",
-        "panels": [
-            {"title": "Status", "body": "Health checks are ready to load."},
-            {"title": "Plan", "body": "View your JEFIT routine."},
-            {"title": "Nutrition", "body": "Daily nutrition summary is ready."},
-        ],
-    },
+    "dashboard": {"title": "Today"},
+    "account": {"title": "Account"},
     "status": {
         "title": "System Status",
         "eyebrow": "Health",
@@ -283,8 +280,8 @@ def _role_visible(user: AuthUser, min_role: RoleName) -> bool:
     return user.has_role(min_role)
 
 
-def visible_nav_items(user: AuthUser) -> list[NavItem]:
-    return [item for item in NAV_ITEMS if _role_visible(user, item.min_role)]
+def visible_account_tools(user: AuthUser) -> list[NavItem]:
+    return [item for item in ACCOUNT_TOOLS if _role_visible(user, item.min_role)]
 
 
 def _display_name(user: AuthUser) -> str:
@@ -611,7 +608,7 @@ def _query_int(request: Request, key: str, default: int, *, min_value: int, max_
 
 def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
-        user = require_role(request, ROLE_OPERATOR, require_csrf=True)
+        user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True)
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
         # Profile commands authorize their exact target before enqueueing.
         if command not in PROFILE_OPERATIONS | {"nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"}:
@@ -813,6 +810,17 @@ def _apple_ingest_failure_details(result: AppleHealthIngestResult) -> list[dict[
     ]
 
 
+def _standard_view(request: Request, user: AuthUser) -> bool:
+    return user.is_owner and request.cookies.get("pete_standard_view") == str(user.id)
+
+
+def _require_console_role(request: Request, role: RoleName, *, require_csrf: bool = False) -> AuthUser:
+    user = require_role(request, role, require_csrf=require_csrf)
+    if _standard_view(request, user):
+        raise HTTPException(status_code=403, detail="Switch back to owner view to use this tool")
+    return user
+
+
 def _render_console(
     request: Request,
     page_key: str,
@@ -829,6 +837,13 @@ def _render_console(
             return _login_redirect(request)
         raise
 
+    owner_id = user.id if user.is_owner else None
+    standard_view = _standard_view(request, user)
+    if standard_view:
+        if min_role != ROLE_READ_ONLY:
+            return RedirectResponse("/console", status_code=303)
+        user = replace(user, roles=(ROLE_READ_ONLY,))
+
     if not _role_visible(user, min_role):
         raise HTTPException(status_code=403, detail="Insufficient role")
 
@@ -841,8 +856,10 @@ def _render_console(
     page = PAGE_CONTENT[page_key]
     return _render(
         template_name,
-        active_nav=page_key,
-        nav_items=visible_nav_items(user),
+        active_nav="account" if any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
+        owner_id=owner_id,
+        standard_view=standard_view,
+        nav_items=PRIMARY_NAV,
         page=page,
         request_path=_request_path(request),
         user=user,
@@ -865,7 +882,37 @@ def login_page(request: Request):
 
 @router.get("/console")
 def console_index(request: Request):
-    return _render_console(request, "dashboard")
+    def today_context(user: AuthUser) -> dict[str, object]:
+        model = _console_read_model()
+        today = _operator_today()
+        monday = today - timedelta(days=today.weekday())
+        principal = AuthenticatedPrincipal.for_user(user)
+        try:
+            nutrition = model.nutrition(target_date=today, principal=principal, include_logs=False)
+        except ApplicationError:
+            nutrition = {"error": "Nutrition unavailable"}
+        return {
+            "today": today,
+            "week": [monday + timedelta(days=i) for i in range(7)],
+            "plan_view": model.plan(target_date=today, principal=principal),
+            "nutrition_view": nutrition,
+            "trends_view": model.snapshots(target_date=today, principal=principal),
+        }
+
+    return _render_console(request, "dashboard", context_loader=today_context)
+
+
+@router.get("/console/account")
+def console_account(request: Request):
+    return _render_console(
+        request,
+        "account",
+        template_name="console/account.html",
+        context_loader=lambda user: {
+            "account_tools": visible_account_tools(user),
+            "connections": _console_read_model().connections(AuthenticatedPrincipal.for_user(user)),
+        },
+    )
 
 
 @router.get("/console/status")
@@ -1078,7 +1125,7 @@ def console_job_detail(request: Request, job_id: str):
 
 @router.get("/console/jobs/{job_id}/status")
 def console_job_status(request: Request, job_id: str):
-    job = _authorized_job(job_id, require_role(request, ROLE_OPERATOR))
+    job = _authorized_job(job_id, _require_console_role(request, ROLE_OPERATOR))
     return JSONResponse({"job": job.to_status_payload()})
 
 
@@ -1117,7 +1164,7 @@ def console_command_history(request: Request):
 
 @router.get("/console/history.json")
 def console_command_history_api(request: Request):
-    dependencies.require_global_read(AuthenticatedPrincipal.for_user(require_role(request, ROLE_OPERATOR)))
+    dependencies.require_global_read(AuthenticatedPrincipal.for_user(_require_console_role(request, ROLE_OPERATOR)))
     context = _command_history_context(request)
     entries = context["history_entries"]
     return JSONResponse(
@@ -2092,7 +2139,7 @@ def _admin_users() -> list[AuthUser]:
 
 def _require_owner_command_user(request: Request, command: str) -> AuthUser:
     try:
-        return require_role(request, ROLE_OWNER, require_csrf=True)
+        return _require_console_role(request, ROLE_OWNER, require_csrf=True)
     except HTTPException as exc:
         dependencies.audit_command_event(
             request,

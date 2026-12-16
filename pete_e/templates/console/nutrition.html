@@ -8,7 +8,7 @@
   <p class="page-summary">{{ page.summary }}</p>
 </section>
 
-<section class="panel-grid" aria-label="Nutrition summary sections">
+<section class="panel-grid pairs" aria-label="Nutrition summary sections">
   <article class="panel">
     <div class="panel-heading">
       <h2>Today</h2>
@@ -40,21 +40,10 @@
     {% endif %}
   </article>
 
-  <article class="panel panel-wide">
+  <article class="panel">
     <h2>Macro Totals</h2>
+    {% if not nutrition_view.error %}{{ ui.fuel(nutrition_view) }}{% endif %}
     <div class="metric-grid">
-      <div class="metric-card inline-card">
-        <span class="metric-label">Protein</span>
-        <strong class="metric-value">{{ nutrition_view.total_protein_g or 0 }} <span>g</span></strong>
-      </div>
-      <div class="metric-card inline-card">
-        <span class="metric-label">Carbs</span>
-        <strong class="metric-value">{{ nutrition_view.total_carbs_g or 0 }} <span>g</span></strong>
-      </div>
-      <div class="metric-card inline-card">
-        <span class="metric-label">Fat</span>
-        <strong class="metric-value">{{ nutrition_view.total_fat_g or 0 }} <span>g</span></strong>
-      </div>
       <div class="metric-card inline-card">
         <span class="metric-label">Fiber</span>
         <strong class="metric-value">{{ nutrition_view.total_fiber_g or 0 }} <span>g</span></strong>
@@ -66,8 +55,8 @@
     </div>
   </article>
 
-  <article class="panel">
-    <h2>Sources</h2>
+  <details class="panel">
+    <summary>Sources</summary>
     {% if nutrition_view.source_breakdown %}
       <dl class="stat-list">
         {% for source, count in nutrition_view.source_breakdown.items() %}
@@ -80,10 +69,10 @@
     {% else %}
       {{ ui.empty_state("No source breakdown available.") }}
     {% endif %}
-  </article>
+  </details>
 
-  <article class="panel">
-    <h2>Confidence</h2>
+  <details class="panel">
+    <summary>Confidence</summary>
     {% if nutrition_view.confidence_breakdown %}
       <dl class="stat-list">
         {% for confidence, count in nutrition_view.confidence_breakdown.items() %}
@@ -96,16 +85,13 @@
     {% else %}
       {{ ui.empty_state("No confidence breakdown available.") }}
     {% endif %}
-  </article>
+  </details>
 </section>
 
 {% if user.can_operate %}
 <section class="panel-grid action-section" aria-label="Nutrition mutation controls">
-  <article class="panel panel-wide">
-    <div class="panel-heading">
-      <h2>Add Nutrition Log</h2>
-      {{ ui.badge("Operator", "neutral") }}
-    </div>
+  <details class="panel panel-wide">
+    <summary>Add Nutrition Log</summary>
     <form class="command-form" data-command-form data-endpoint="/console/nutrition/logs" data-requires-confirmation="false" data-refresh-on-success="true">
       <div class="field-grid">
         <label><span>Protein g</span><input name="protein_g" type="number" step="0.01" min="0" required></label>
@@ -121,7 +107,7 @@
       <button class="primary-button" type="submit" data-command-submit>Save nutrition log</button>
       <p class="command-result" hidden data-command-result></p>
     </form>
-  </article>
+  </details>
 </section>
 {% endif %}
 
@@ -129,41 +115,31 @@
   <article class="panel panel-wide">
     <h2>Recent Logs</h2>
     {% if nutrition_view.logs %}
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Time</th>
-          <th>Meal</th>
-          <th>Macros</th>
-          <th>Confidence</th>
-          {% if user.can_operate %}<th>Edit</th>{% endif %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for log in nutrition_view.logs %}
-        <tr>
-          <td class="nowrap">{{ log.eaten_at | display_datetime("-") }}</td>
-          <td>{{ log.meal_label or "Unlabelled" }}</td>
-          <td>{{ log.protein_g }}p / {{ log.carbs_g }}c / {{ log.fat_g }}f</td>
-          <td>{{ log.confidence or "medium" }}</td>
-          {% if user.can_operate %}
-          <td>
+    {% for log in nutrition_view.logs %}
+    <div class="meal">
+      <div class="exercise">
+        {{ ui.icon("nutrition") }}
+        <b>{{ log.meal_label or "Unlabelled" }}</b>
+        <span>{{ log.eaten_at | display_datetime("-") }} · {{ log.confidence or "medium" }} confidence</span>
+      </div>
+      <p>Protein {{ log.protein_g }} g · Carbs {{ log.carbs_g }} g · Fat {{ log.fat_g }} g</p>
+      {% if user.can_operate %}
+      <details>
+        <summary>Edit meal</summary>
             <form class="command-form compact-form" data-command-form data-endpoint="/console/nutrition/logs/{{ log.id }}" data-requires-confirmation="false" data-refresh-on-success="true">
               <div class="field-grid">
-                <input name="protein_g" type="number" step="0.01" min="0" value="{{ log.protein_g }}">
-                <input name="carbs_g" type="number" step="0.01" min="0" value="{{ log.carbs_g }}">
-                <input name="fat_g" type="number" step="0.01" min="0" value="{{ log.fat_g }}">
-                <input name="meal_label" value="{{ log.meal_label or '' }}" maxlength="80">
+                <input aria-label="Protein (g)" name="protein_g" type="number" step="0.01" min="0" value="{{ log.protein_g }}">
+                <input aria-label="Carbs (g)" name="carbs_g" type="number" step="0.01" min="0" value="{{ log.carbs_g }}">
+                <input aria-label="Fat (g)" name="fat_g" type="number" step="0.01" min="0" value="{{ log.fat_g }}">
+                <input aria-label="Meal" name="meal_label" value="{{ log.meal_label or '' }}" maxlength="80">
               </div>
               <button class="primary-button inline-button" type="submit" data-command-submit>Save</button>
               <p class="command-result" hidden data-command-result></p>
             </form>
-          </td>
-          {% endif %}
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
     {% else %}
       {{ ui.empty_state("No recent nutrition logs for this date.") }}
     {% endif %}
