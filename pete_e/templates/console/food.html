@@ -3,6 +3,7 @@
 {% block title %}Food{% endblock %}
 {% block assets %}
   <link rel="stylesheet" href="{{ console_assets.food_css }}">
+  <script src="{{ console_assets.products }}" defer></script>
   <script src="{{ console_assets.food_js }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -56,7 +57,10 @@
           </div>
         </section>
         {% endif %}
-        <h2>Quick log</h2>
+        <div class="food-row">
+          <h2>Quick log</h2>
+          <button id="open-products">{{ ui.icon('barcode') }} My products</button>
+        </div>
         <div class="quick-log">
           {% for slot in ['breakfast','lunch'] %}
           {% set saved = food.saved.get(slot) %}
@@ -113,7 +117,21 @@
           <p>{{ '%g'|format(entry.calories_est) }} kcal · {{ '%g'|format(entry.protein_g) }} g protein · {{ '%g'|format(entry.carbs_g) }} g carbs · {{ '%g'|format(entry.fat_g) }} g fat</p>
           {% if entry.notes and entry.source in ['text_estimate','photo_estimate'] %}<p>Assumptions · {{ entry.notes }}</p>{% endif %}
           {% if entry.ingredients %}<details><summary>Portions</summary>
-          {% for item in entry.ingredients %}<p>{{ item.name }} · {{ '%g'|format(item.quantity) }} {{ item.unit }}</p>{% endfor %}
+          {% for item in entry.ingredients %}
+            {% set label = entry.breakdown[loop.index0].label if entry.breakdown else none %}
+            <p>{{ item.name }} · {{ '%g'|format(item.quantity) }} {{ label.serving_name if label and item.unit == 'serving' else item.unit }}
+              {% if label and item.unit in ['pack','serving'] %}
+              {% set size = label.pack_size if item.unit == 'pack' else label.serving_size %}
+              {% if size %} ({{ '%g'|format(size * item.quantity) }} {{ label.pack_unit }}){% endif %}
+              {% endif %}
+            </p>
+            {% if entry.breakdown %}
+            {% set row = entry.breakdown[loop.index0] %}
+            <small>{{ row.nutrition.estimated_total_calories }} kcal · {{ row.nutrition.protein_g }} g protein · {{ row.nutrition.carbs_g }} g carbs · {{ row.nutrition.fat_g }} g fat</small>
+            <p class="portion-evidence">{% if row.label %}Checked {{ row.label.source }} · {{ row.label.checked_on }} · v{{ item.product.revision }}{% if row.label.reference %} · {{ row.label.reference }}{% endif %}{% else %}Estimate{% endif %}</p>
+            {% endif %}
+          {% endfor %}
+          {% if entry.override %}<p>Manual meal totals override these portions.</p>{% endif %}
           </details>{% endif %}
         </article>
         {% else %}<p>No meals logged {{ "yet" if today else "on this day" }}.</p>{% endfor %}
@@ -129,13 +147,18 @@
       <label>Meal name<input name="meal_label" required maxlength="80" placeholder="e.g. Porridge with berries" autocomplete="off"></label>
       <div class="food-row"><h3>Portions</h3><button type="button" id="half-portion">Halve meal</button></div>
       <div id="portions"></div>
-      <button type="button" id="add-portion">＋ Add ingredient</button>
+      <div class="food-row">
+        <button type="button" id="add-product">{{ ui.icon("barcode") }} Use product</button>
+        <button type="button" id="add-portion">＋ Add ingredient</button>
+      </div>
       {% if food.estimation %}
       <button type="button" id="estimate-portions">Estimate totals from ingredients</button>
       <p id="estimate-notes">Sends the ingredient list to OpenAI. You can override the estimate.</p>
       {% endif %}
       <h3>Nutrition for the whole meal</h3>
-      <p>Enter totals from labels or your own estimate. Adjust the totals if you change ingredients.</p>
+      <p id="manual-help">Enter totals or use products for automatic calculation.</p>
+      <p id="portion-total" role="status"></p>
+      <label id="override-label" hidden><input type="checkbox" id="override">Override calculated totals</label>
       <div class="food-fields">
         {% for key,label in [('protein_g','Protein'),('carbs_g','Carbs'),('fat_g','Fat'),('fiber_g','Fibre'),('alcohol_g','Alcohol'),('estimated_total_calories','Calories')] %}
         <label>{{ label }} {{ '(kcal)' if loop.last else '(g)' }}
@@ -149,13 +172,22 @@
       <button type="submit" id="food-save"></button>
     </form>
   </dialog>
+  {% include 'console/products.html' %}
   <template id="ingredient">
+    <article class="portion">
     <div class="ingredient">
       <input placeholder="Ingredient" aria-label="Ingredient" maxlength="100" required>
       <input placeholder="Qty" aria-label="Quantity" type="number" min="0.001" max="100000" step="any" inputmode="decimal" required>
       <input placeholder="Unit" aria-label="Unit" maxlength="24" required>
       <button type="button" aria-label="Remove ingredient">×</button>
     </div>
+    <div class="food-row portion-options">
+      <button type="button" data-pick>Link product</button>
+      <button type="button" data-portion-values>Enter nutrition</button>
+    </div>
+    <small class="portion-source"></small>
+    <p class="portion-macros"></p>
+    </article>
   </template>
 </section>
 {% endblock %}

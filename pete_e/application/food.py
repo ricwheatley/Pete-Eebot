@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
+import json
 from typing import Annotated, Literal
 from uuid import UUID, uuid5, NAMESPACE_URL
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import Field, TypeAdapter, ValidationError
 
 from pete_e.application.exceptions import (
     BadRequestError,
@@ -17,46 +19,55 @@ from pete_e.application.exceptions import (
     NotFoundError,
 )
 from pete_e.application.nutrition_service import NutritionService
-from pete_e.domain.nutrition import build_nutrition_log_record, NutritionValidationError
+from pete_e.domain.nutrition import (
+    build_nutrition_log_record,
+    NutritionValidationError,
+    estimate_calories,
+)
 from pete_e.domain.profile import UserProfile
+from pete_e.domain.food_products import (
+    Input,
+    Portion,
+    ProductId,
+    ProductLabel,
+    calculate_portions,
+)
 
 Slot = Literal["breakfast", "lunch"]
-
-
-class Input(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        str_strip_whitespace=True,
-        allow_inf_nan=False,
-        hide_input_in_errors=True,
-    )
-
-
-class Portion(Input):
-    name: str = Field(min_length=1, max_length=100)
-    quantity: float = Field(gt=0, le=100000)
-    unit: str = Field(min_length=1, max_length=24)
 
 
 class Meal(Input):
     meal_label: str = Field(min_length=1, max_length=80)
     ingredients: list[Portion] = Field(max_length=40)
-    protein_g: float
-    carbs_g: float
-    fat_g: float
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    override: bool = False
     fiber_g: float | None = None
     alcohol_g: float | None = None
     estimated_total_calories: float | None = None
     confidence: Literal["low", "medium", "high"] = "medium"
 
     def nutrition(self):
-        return self.model_dump(exclude={"ingredients"})
+        return self.model_dump(exclude={"ingredients", "override"})
 
 
 class Command(Input):
     event_id: UUID
     scope: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class Product(Command):
+    action: Literal["product"]
+    product_id: ProductId | None = None
+    revision: int = Field(ge=0, le=2147483646)
+    checked: bool
+    label: ProductLabel
+
+
+class Preview(Input):
+    scope: str = Field(pattern=r"^[a-f0-9]{64}$")
+    ingredients: list[Portion] = Field(min_length=1, max_length=40)
 
 
 class Save(Command):
@@ -89,8 +100,47 @@ class Check(Command):
 
 
 COMMAND = TypeAdapter(
-    Annotated[Save | Log | Add | Amend | Check, Field(discriminator="action")]
+    Annotated[Save | Log | Add | Amend | Check | Product, Field(discriminator="action")]
 )
+
+
+def _diary_portions(snapshot):
+    """Recover editable gram bases from original, unamended native estimates.
+
+    Older manual totals and estimates without exact row correspondence stay
+    manual. Reading a diary never changes a stored receipt or meal total.
+    """
+    portions = snapshot.get("ingredients", [])
+    breakdown = snapshot.get("breakdown", [])
+    items = snapshot.get("estimate", {}).get("ingredients", [])
+    if breakdown or not items or len(items) != len(portions):
+        return portions, breakdown
+    derived = []
+    try:
+        for portion, item in zip(portions, items):
+            if (portion["name"], portion["quantity"], portion["unit"]) != (
+                item["name"][:100].strip(),
+                item["grams"],
+                "g",
+            ):
+                return portions, breakdown
+            macros = {
+                k: Decimal(str(item[k])) for k in ("protein_g", "carbs_g", "fat_g")
+            }
+            kcal = estimate_calories(**macros, alcohol_g=None)
+            basis = dict(
+                quantity=item["grams"],
+                unit="g",
+                nutrition={
+                    **{k: float(v) for k, v in macros.items()},
+                    "estimated_total_calories": float(kcal),
+                },
+            )
+            derived.append(Portion.model_validate({**portion, "estimate": basis}))
+    except (ValidationError, KeyError):
+        return portions, breakdown
+    result = calculate_portions(derived, {})
+    return [p.model_dump() for p in derived], result["breakdown"]
 
 
 class FoodService:
@@ -98,6 +148,7 @@ class FoodService:
         if not profile.id or not profile.is_active:
             raise NotFoundError("An active profile is required.")
         self.repository = repository
+        self.user_id = user_id
         self.profile_id = profile.id
         self.profile_name = profile.display_name
         self.zone = ZoneInfo(profile.timezone)
@@ -113,11 +164,12 @@ class FoodService:
             nutrition = NutritionService(session.dal)
             summary = nutrition.daily_summary_for_profile(self.profile_id, day)
             entries = nutrition.daily_logs_for_profile(self.profile_id, day, limit=100)
-            portions = session.portions([entry["id"] for entry in entries])
+            snapshots = session.snapshots([entry["id"] for entry in entries])
             for entry in entries:
-                entry["ingredients"] = portions.get(
-                    (entry["id"], entry["revision"]), []
-                )
+                snapshot = snapshots.get((entry["id"], entry["revision"]), {})
+                entry["ingredients"], entry["breakdown"] = _diary_portions(snapshot)
+                entry["override"] = snapshot.get("override", False)
+
                 entry["time"] = (
                     datetime.fromisoformat(entry["eaten_at"])
                     .astimezone(self.zone)
@@ -133,15 +185,105 @@ class FoodService:
                 entries=entries,
             )
 
+    def catalogue(self):
+        with self.repository.session(self.profile_id) as session:
+            return {"scope": self.scope, "products": session.catalogue()}
+
+    def _save_product(self, session, command, digest, today):
+        label = command.label
+        if label.checked_on > today:
+            raise BadRequestError("The label check date cannot be in the future.")
+        if not command.checked:
+            raise BadRequestError("Check the nutrition against the stated source.")
+        product_id = command.product_id or str(command.event_id)
+        current = {p["product_id"]: p for p in session.catalogue()}
+        prior = current.get(product_id)
+        if command.product_id and not prior:
+            raise NotFoundError("Product not found.")
+        if command.revision != (prior["revision"] if prior else 0) or bool(
+            prior
+        ) != bool(command.product_id):
+            raise ConflictError("This label has changed. Reopen the catalogue.")
+        for key, other in current.items():
+            if key == product_id:
+                continue
+            existing = other["label"]
+            if (
+                label.gtin
+                and existing["barcode"]
+                and existing["barcode"].zfill(14) == label.gtin
+            ):
+                raise ConflictError("This barcode is already in your catalogue.")
+            if (
+                not label.barcode
+                and not existing["barcode"]
+                and (
+                    label.brand.casefold(),
+                    label.name.casefold(),
+                    label.pack_size,
+                    label.pack_unit,
+                )
+                == (
+                    existing["brand"].casefold(),
+                    existing["name"].casefold(),
+                    existing["pack_size"],
+                    existing["pack_unit"],
+                )
+            ):
+                raise ConflictError("This pack is already in your catalogue.")
+        session.insert_label(
+            product_id=product_id,
+            revision=command.revision + 1,
+            event_id=command.event_id,
+            digest=digest,
+            label=label,
+            user_id=self.user_id,
+        )
+
+    def preview(self, request: Preview):
+        if self.scope != request.scope:
+            raise ConflictError("Your active profile changed. Reload Food.")
+        with self.repository.session(self.profile_id) as session:
+            return self._calculate(session, request.ingredients)
+
+    @staticmethod
+    def _calculate(session, ingredients):
+        keys = {
+            (item.product.product_id, item.product.revision)
+            for item in ingredients
+            if item.product
+        }
+        labels = {
+            key: ProductLabel.model_validate_json(json.dumps(label))
+            for key, label in session.labels(keys).items()
+        }
+        try:
+            return calculate_portions(ingredients, labels)
+        except NutritionValidationError as exc:
+            raise BadRequestError(str(exc)) from exc
+
     def analysis_id(self, event_id: UUID) -> UUID:
         # A server-derived key for PostgreSQL admission. Only the winning
         # reservation reaches the external provider, even across workers.
         return uuid5(NAMESPACE_URL, f"pete:food:{self.profile_id}:{event_id}")
 
-    def execute(self, command: Save | Log | Add | Amend | Check, *, now=None):
+    def execute(self, command: Save | Log | Add | Amend | Check | Product, *, now=None):
         if self.scope != command.scope:
             raise ConflictError("Your active profile changed. Reload Food.")
-        digest = sha256(command.model_dump_json().encode()).hexdigest()
+        exclude = None
+        # Keep hashes of pre-catalogue commands replayable after upgrade.
+        if (
+            isinstance(command, (Save, Add, Amend))
+            and not command.meal.override
+            and not any(p.product or p.estimate for p in command.meal.ingredients)
+        ):
+            exclude = {
+                "meal": {
+                    "override": True,
+                    "ingredients": {"__all__": {"product", "estimate"}},
+                }
+            }
+        digest = sha256(command.model_dump_json(exclude=exclude).encode()).hexdigest()
         return self._persist(command, digest, now=now)
 
     def _persist(self, command, digest, *, now=None, estimate=None):
@@ -190,6 +332,8 @@ class FoodService:
 
     def _apply(self, session, command, digest, now, estimate):
         today = now.astimezone(self.zone).date()
+        if isinstance(command, Product):
+            return self._save_product(session, command, digest, today)
         slot = version = previous = None
         entry = {}
         if isinstance(command, (Save, Log)):
@@ -204,10 +348,29 @@ class FoodService:
             if saved["logged"]:
                 raise ConflictError("Already logged today. Review today's entries.")
             meal = Meal.model_validate(
-                {k: v for k, v in saved["meal"].items() if k != "calories_est"}
+                {k: v for k, v in saved["meal"].items() if k in Meal.model_fields}
             )
         else:
             meal = command.meal
+        calculation = None
+        source = "saved_meal" if slot else "manual"
+        if any(p.product or p.estimate for p in meal.ingredients):
+            calculation = self._calculate(session, meal.ingredients)
+            portions = [
+                p.model_copy(update={"name": row["name"]})
+                for p, row in zip(meal.ingredients, calculation["breakdown"])
+            ]
+            changes = {"ingredients": portions}
+            if not meal.override:
+                changes.update(calculation["totals"])
+                source = (
+                    "product_label"
+                    if all(p.product for p in portions)
+                    else "ingredient_estimate"
+                )
+            else:
+                source = "manual_override"
+            meal = meal.model_copy(update=changes)
         try:
             record = build_nutrition_log_record(
                 meal.nutrition(), timezone_name=str(self.zone), now=now
@@ -216,6 +379,8 @@ class FoodService:
             raise BadRequestError(str(exc)) from exc
         snapshot = meal.model_dump()
         snapshot["calories_est"] = float(record.calories_est)
+        if calculation:
+            snapshot.update(calculation)
         if estimate:
             snapshot["estimate"] = estimate
         nutrition = NutritionService(session.dal, timezone_name=str(self.zone))
@@ -232,10 +397,17 @@ class FoodService:
                     raise ConflictError(
                         "This entry changed. Review the latest version."
                     )
+                patch = meal.nutrition()
+                if calculation or previous["source"] in (
+                    "product_label",
+                    "ingredient_estimate",
+                    "manual_override",
+                ):
+                    patch["source"] = source
                 entry = nutrition.update_log_for_profile(
                     self.profile_id,
                     command.log_id,
-                    meal.nutrition(),
+                    patch,
                     expected_revision=command.revision,
                     now=now,
                 )
@@ -246,9 +418,7 @@ class FoodService:
                     **meal.nutrition(),
                     client_event_id=client_id,
                     context=slot,
-                    source=estimate["source"]
-                    if estimate
-                    else ("saved_meal" if slot else "manual"),
+                    source=estimate["source"] if estimate else source,
                     notes=estimate["assumptions"][:500] if estimate else None,
                 )
                 entry = nutrition.log_macros_for_profile(

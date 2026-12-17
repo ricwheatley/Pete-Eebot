@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261230_food` (revision 59). Adds the empty
+The current head is `20261231_product_labels` (revision 60). This additive
+migration creates an empty profile-owned label history. Grant the runtime
+role SELECT and INSERT on `food_product_labels` if roles differ. Include it
+with food_receipts, nutrition_log and user_profiles in private backups and
+check pinned product revisions on restore. No labels are seeded. Repair
+forward on the new manifest. A revision 59 binary rejects a newer ledger.
+
+Revision 59 (`20261230_food`) added the empty
 `food_receipts` table for saved meal versions and native nutrition receipts.
 The runtime role needs SELECT and INSERT. Keep this table and nutrition_log
 together in private database backups. Test their relationship on restore.

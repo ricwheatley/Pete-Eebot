@@ -112,7 +112,7 @@ _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
         ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
-        ("manifest", "pete.webmanifest"), ("food_js", "food.js"), ("food_css", "food.css"),
+        ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
     )
 }
@@ -1055,24 +1055,44 @@ def console_food(request: Request, day: date | None = None):
     return response
 
 
-def _food_authorize(request: Request):
+@router.get("/console/food/products", include_in_schema=False)
+def food_products(request: Request):
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+    user = _require_console_role(request, ROLE_OPERATOR)
+    return JSONResponse(_food_service(user).catalogue(), headers={"Cache-Control": "private, no-store"})
+
+
+def _food_authorize(request: Request, preview: bool):
     if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
         raise HTTPException(403, "Browser session required.")
     user = _require_operator_command_user(request, "food")
-    dependencies.enforce_command_rate_limit(request, "food")
+    if preview:
+        dependencies.enforce_command_rate_limit(request, "food_preview", max_requests=90)
+    else:
+        dependencies.enforce_command_rate_limit(request, "food")
     return user
 
 
-def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool):
+def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool, preview: bool):
     from pydantic import ValidationError
-    from pete_e.application.food import COMMAND
+    from pete_e.application.food import COMMAND, Preview
     from pete_e.application.food_estimates import Analyse, analyse
     from pete_e.application.composition import provide_ai_service
 
     try:
+        if preview:
+            result = _food_service(user).preview(Preview.model_validate_json(body))
+            return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
         command = Analyse.model_validate_json(body) if estimation else COMMAND.validate_json(body)
-    except ValidationError:
-        raise HTTPException(400, "Check the meal name, quantities, units and nutrition values.") from None
+    except ValidationError as exc:
+        error = exc.errors(include_input=False, include_url=False)[0]
+        message = "Check the meal name, quantities, units and nutrition values."
+        if "label" in error["loc"]:
+            message = "Check the product, barcode, label values and source."
+            if error["type"] == "value_error":
+                message = error["msg"].removeprefix("Value error, ")
+        raise HTTPException(400, message) from None
     try:
         if isinstance(command, Analyse):
             def resolve():
@@ -1102,10 +1122,15 @@ async def console_food_estimate(request: Request):
     return await _food_body(request, estimation=True)
 
 
-async def _food_body(request: Request, *, estimation: bool):
+@router.post("/console/food/preview", include_in_schema=False)
+async def console_food_preview(request: Request):
+    return await _food_body(request, estimation=False, preview=True)
+
+
+async def _food_body(request: Request, *, estimation: bool, preview: bool = False):
     from starlette.concurrency import run_in_threadpool
 
-    user = await run_in_threadpool(_food_authorize, request)
+    user = await run_in_threadpool(_food_authorize, request, preview)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "JSON required.")
     limit = 65536 + (4 * 1024 * 1024 if estimation else 0)
@@ -1114,7 +1139,7 @@ async def _food_body(request: Request, *, estimation: bool):
         if len(body) + len(chunk) > limit:
             raise HTTPException(413, "Meal too large.")
         body.extend(chunk)
-    return await run_in_threadpool(_food_submit, request, user, bytes(body), estimation)
+    return await run_in_threadpool(_food_submit, request, user, bytes(body), estimation, preview)
 
 
 @router.get("/console/nutrition")

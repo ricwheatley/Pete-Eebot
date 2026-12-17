@@ -1,0 +1,52 @@
+{% macro nutrition_fields() %}
+<div class="food-fields">
+  {% for key, label in [('estimated_total_calories','Energy (kcal)'),('protein_g','Protein (g)'),('carbs_g','Carbs (g)'),('fat_g','Fat (g)'),('fiber_g','Fibre (g)'),('alcohol_g','Alcohol (g)')] %}
+  <label>{{ label }}
+    <input name="{{ key }}" type="number" inputmode="decimal" min="0" max="{{ 50000 if loop.first else 10000 }}" step="any"
+           {% if loop.index <= 4 %}required{% else %}placeholder="Optional"{% endif %}>
+  </label>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+<dialog id="catalogue" aria-labelledby="catalogue-title">
+  <div class="food-row"><h2 id="catalogue-title">My products</h2><button type="button" data-dismiss>Close</button></div>
+  <label>Find a product<input id="product-search" type="search" autocomplete="off" placeholder="Brand, name or barcode"></label>
+  <button id="new-label" type="button">＋ Add a product</button>
+  <p id="catalogue-status" role="status"></p>
+  <div id="product-list"></div>
+</dialog>
+<dialog id="label-editor" aria-labelledby="label-title">
+  <form id="label-form" method="post" autocomplete="off">
+    <div class="food-row"><h2 id="label-title">Add product</h2><button type="button" data-dismiss>Cancel</button></div>
+    <p>Check the pack or the product page. Pete keeps each label version with the meals that use it.</p>
+    <label>Product name<input name="name" maxlength="75" required placeholder="e.g. Thick sliced white bread"></label>
+    <div class="food-fields">
+      <label>Brand<input name="brand" maxlength="60" required placeholder="e.g. Tesco"></label>
+      <label>Barcode<input name="barcode" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14" placeholder="Optional"></label>
+      <label>Pack size<input name="pack_size" type="number" step="any" min="0.001" max="100000" inputmode="decimal" required></label>
+      <label>Pack unit<select name="pack_unit"><option value="g">Grams</option><option value="ml">Millilitres</option></select></label>
+    </div>
+    <h3>Nutrition on the label</h3>
+    <label>Values per<select name="basis"><option value="100g">100 g</option><option value="100ml">100 ml</option><option value="serving">Serving</option></select></label>
+    <div class="food-fields">
+      <label>Serving name<input name="serving_name" maxlength="24" placeholder="e.g. slice"></label>
+      <label><span id="serving-unit">Serving size (g)</span><input type="number" name="serving_size" step="any" min="0.001" max="100000" inputmode="decimal" placeholder="Optional"></label>
+    </div>
+    {{ nutrition_fields() }}
+    <h3>Where you checked it</h3>
+    <label>Source<select name="source"><option value="pack">Product packaging</option><option value="manufacturer">Manufacturer</option><option value="retailer">Retailer</option></select></label>
+    <label>Reference<input name="reference" maxlength="240" placeholder="Product page or pack details"></label>
+    <label>Checked on<input type="date" name="checked_on" max="{{ food.today }}" required></label>
+    <p id="label-error" role="alert"></p>
+    <button type="submit" class="product-primary">Save checked label</button>
+  </form>
+</dialog>
+<dialog id="values-editor" aria-labelledby="values-title">
+  <form id="values-form" method="post" autocomplete="off">
+    <div class="food-row"><h2 id="values-title">Ingredient estimate</h2><button type="button" data-dismiss>Cancel</button></div>
+    <p id="values-description"></p>
+    {{ nutrition_fields() }}
+    <button type="submit" class="product-primary">Use these values</button>
+  </form>
+</dialog>

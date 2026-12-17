@@ -79,4 +79,37 @@
 .food-title small { display: block; max-width: 40vw; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .food-analysis button { background: var(--tint); width: 100%; }
 .food-analysis textarea { resize: vertical; width: 100%; border: 1px solid var(--border); color: var(--text); background: var(--surface); border-radius: 14px; padding: 12px; font: inherit; font-size: 16px; }
-#estimate-portions { display: flex; }
+#estimate-portions:not([hidden]) { display: flex; }
+
+/* Checked product labels and ingredient calculations */
+.food [hidden], .food dialog [hidden] { display: none; }
+#open-products, #add-product { gap: 7px; }
+#open-products { margin-top: 9px; }
+.food .product-primary { background: var(--accent); color: var(--ink); width: 100%; padding: 10px; margin-top: 14px; }
+#label-form h3 { margin-top: 22px; }
+#label-form label, #label-form input, #values-form label { min-width: 0; }
+#label-form input[type="date"] { appearance: none; }
+#label-error { color: var(--danger); margin-top: 10px; }
+#catalogue-status { margin: 0 0 12px; color: var(--muted); }
+#product-list { display: grid; gap: 12px; }
+#product-list article { border: 1px solid var(--border); border-radius: 16px; padding: 14px 14px 4px; }
+#product-list strong { display: block; margin-bottom: 4px; }
+#product-list .food-row { margin-top: 5px; }
+#product-list button:last-child { background: var(--tint); padding: 0 13px; }
+#portions .portion { padding: 10px 0; border-top: 1px solid var(--border); }
+#portions .ingredient { margin: 0; }
+#portions select { padding: 4px; }
+#portions .portion-options button { font-size: .83rem; }
+#portions .portion-options { justify-content: start; gap: 18px; }
+#portions .portion-source { display: block; color: var(--secondary); font-size: .8rem; }
+#portions .portion-macros { color: var(--text); font-size: .84rem; }
+#portion-total { font-weight: 600; color: var(--accent); }
+#override-label:not([hidden]) { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 2px; color: var(--text); }
+#override { width: 21px; height: 21px; min-height: auto; accent-color: var(--accent); }
+.food dialog input[readonly] { background: var(--bg); }
+.food-diary .portion-evidence { color: var(--secondary); font-size: .8rem; }
+.food-diary details p:first-of-type { margin-top: 0; }
+
+#portions .linked .ingredient { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) 44px; }
+#portions .linked .portion-source { margin-bottom: 7px; }
+#portions .portion-options { flex-wrap: wrap; row-gap: 0; }

@@ -64,6 +64,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261228_training_retirement",
     "20261229_ai_usage",
     "20261230_food",
+    "20261231_product_labels",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -825,6 +826,12 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
           AND to_regclass('public.food_saved_version') IS NOT NULL
           AND to_regclass('public.food_daily_slot') IS NOT NULL
           AND to_regclass('public.food_entry_revision') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261231_product_labels",
+        "Profile product labels and barcode lookup",
+        """SELECT to_regclass('public.food_product_labels') IS NOT NULL
+          AND to_regclass('public.food_product_barcode') IS NOT NULL""",
     ),
 )
 
