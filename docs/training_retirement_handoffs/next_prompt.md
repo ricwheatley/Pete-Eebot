@@ -1,6 +1,6 @@
 Resume R0 in ricwheatley/Pete-Eebot. Read docs/training_programming_retirement.md
 and docs/training_retirement_handoffs/{README,R0,R0_inventory,R0_release}.md.
-Check GitHub main, instructions, checks and the feature/r0-training-audit PR.
+Check GitHub main, instructions, checks and PR #198 (feature/r0-training-audit).
 If open, finish review there. Do not merge or deploy.
 
 After the audit merges, start a separate R0 branch from verified main for the

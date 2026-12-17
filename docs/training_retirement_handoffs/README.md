@@ -8,7 +8,7 @@ The earlier JEFIT handoffs describe provider integration and remain historical.
 
 | Sprint | Outcome | Status |
 | --- | --- | --- |
-| [R0](R0.md) | Trace dependencies and establish remote checks | Audit on `feature/r0-training-audit`, remote diagnostics pending |
+| [R0](R0.md) | Trace dependencies and establish remote checks | [Audit PR #198](https://github.com/ricwheatley/Pete-Eebot/pull/198), remote diagnostics pending |
 | R1 | All live training views use dated JEFIT evidence after cutover | Planned |
 | R2 | Retire commands, scheduling and active-plan coupling | Planned |
 | R3 | Deactivate legacy state while retaining history | Planned |

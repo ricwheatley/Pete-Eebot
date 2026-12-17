@@ -46,6 +46,16 @@ covered below. All R1 changes must keep profile selection and output contracts.
 | Weekly plan preview/resend → `composition.provide_weekly_plan_message_builder` | Bound `jefit:` selects `RoutineMessageBuilder`. Current routine becomes an ordered list, stale/missing becomes unavailable. Requested week is not resolved to dates. Other construction can select active plan, week rows, rendering and optional voice. Preserve recipient controls and explicitly separate routine overview from dated schedule. | R1/R2, PG, `weekly_plan_message`, `weekly_plan_message_dependencies` |
 | `/plan_decision_trace` → `decision_trace_for_profile` | Explicit profile, plan and week. Reads week trace from plan metadata. A matching profile can read inactive plans. The NULL legacy lane requires one active plan. No separate executable plan export found in scripts. Database dumps retain all rows. | R3, `plan_service`, `plan_persistence_integration`. Retest historical readback after migration. |
 
+**Database compatibility risk.** The [profile migration](../../pete_e/migrations/20260903_profile_scope_training_plans.sql)
+keeps a separate unique active-plan index for NULL ownership. Its two-argument
+`sp_plan_for_day` and `sp_plan_for_week` functions can return that unowned
+plan when a profile has none. They do not consult the source fence. PG proves
+both functions return the synthetic global run while the application returns
+no rows for either profile. Keep the exact-owner DAL queries in R1. No current
+application caller of these functions was found. Identify any external SQL
+consumers before R3. Schema probes still require both signatures, so removing
+them in R4 would also require a reviewed migration and compatibility plan.
+
 ## Coaching contract review
 
 [Contract](../../integrations/chatgpt/COACH_REPORTS.md) ·
@@ -114,8 +124,8 @@ shared and profile advisory locks. A different ID, including absence, raises
 the failure on four operations. Plain sync and scheduled startup already avoid
 this comparison. Telegram sync maps to daily and inherits it.
 
-Remove the dependency at **both** stages for unrelated work. Keep original
-actor checks, `application_jobs` claims, `profile_delivery_recipients`,
+Remove the dependency at **both** stages for unrelated work. Retain the restricted foreign key from saved targets to initial plans.
+Keep original actor checks, `application_jobs` claims, `profile_delivery_recipients`,
 immutable `profile_command_messages` and per-recipient/chunk
 `profile_command_deliveries`. Never automatically resend an uncertain attempt.
 Use the existing cron generator. Preserve hourly JEFIT sessions, routine and
@@ -133,7 +143,7 @@ separately. Never infer ownership from a default profile or a single live user.
 | --- | --- | --- |
 | `application/services.PlanService`, plan factory, `infrastructure/plan_persistence` | Generation reads goal, health, exercise, equipment, rest and load evidence. Replaces active flag within exact profile or separate NULL legacy group. Inserts `training_plans` → `training_plan_weeks` → `training_plan_workouts`. Retain command link, targets, baseline, scheduled times, labels, equipment and rest provenance. | R3/R4B, `plan_persistence_integration`, `w04_performance`, `w05_rest` |
 | `validation_service`, `ApplicationPlanService`, DAL adjustment and repair | Scoped assessment uses owned active plan. Legacy context can fall back by start date. Adjustment locks the week, excludes fenced owners, records hashes and decision in `plan_readiness_adjustments` and updates sets/RIR from baselines. Percentage target repair is a service seam with no direct route found. Keep trace and safety calculations. | R2/R4B, `weekly_calibration`, `plan_service` |
-| `strength_programme` and programme repository | Profile-owned `strength_programme_episodes` → `strength_episode_stages` and `strength_slot_assignments`. Stage references generated plan with deletion restricted. Preserve predecessors, transitions and assessment/block links. Validate plan and stage together. `training_cycle` has no profile owner. Found schema verification only, runtime rollover uses plan dates. | R3/R4A, `strength_programme_integration`, `strength_programme_lifecycle` |
+| `strength_programme` and programme repository | Profile-owned `strength_programme_episodes` → `strength_episode_stages` and `strength_slot_assignments`. Stage → generated plan uses deferred NO ACTION. An independent linked-plan delete fails at commit. Preserve predecessors, transitions and assessment/block links. Validate plan and stage together. `training_cycle` has no profile owner. Found schema verification only, runtime rollover uses plan dates. | R3/R4A, `strength_programme_integration`, `strength_programme_lifecycle` |
 | Evidence, scoped strength and completion repositories, `coach_reads.reported_strength` | Keep `strength_test_result`, `training_max`, source assessment IDs, `wger_strength_assessments` and inputs, quarantine, reported workout links through week to owned plan, approved JEFIT history, revisions and events. NULL, superseded or unmatched evidence cannot become verified current load. Preserve historical comparisons, health, running and nutrition. | R3–R5, `profile_strength_evidence_integration`, `scoped_strength_facts_integration`, `strength_completion_integration`, `coach_reports_postgres` |
 
 **Before R3** reconcile counts by confirmed fence, rollback, active plan,
