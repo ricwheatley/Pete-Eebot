@@ -185,3 +185,81 @@ revision 58 binary and ledger for a forward repair. A pre-58 binary will
 reject the new schema. If full recovery is necessary, use the documented
 [matched release and backup procedure](schema_management.md#transactions-failure-and-recovery)
 and reconcile post-backup records before restoring access.
+
+## AI2 Food activation
+
+**Only after a separately approved AI2 release.** Revision 59
+(`20261230_food`) adds `food_receipts`. Keep the preceding AI1 checks.
+Check that Release checks reports the matching build, schema 59 and zero
+pending revisions. Verify private backups include both nutrition tables.
+The Food tab works with no AI policy. Use a disposable assigned test
+profile to check saved versions, one-tap logging, lost responses and
+corrections before sending anything to a provider.
+
+```bash
+pete_server_python - <<'PY'
+from pete_e.infrastructure.postgres_dal import get_pool
+with get_pool().connection() as conn:
+    for privilege in ("SELECT", "INSERT"):
+        print(privilege, conn.execute(
+            "SELECT has_table_privilege(current_user,'public.food_receipts',%s)", (privilege,)
+        ).fetchone()[0])
+PY
+```
+
+Both must be true. Use the AI1 provisioning and paid checks only when
+authorised. The AI1 CLI policy leaves web estimation off by default.
+To enable it interactively after the checks, verify the allowed profile
+list first. Confirm the ingress supports the bounded upload size and
+request timeout before using photos. Leave the camera permissions policy
+in place. The page uses the operating system file picker.
+
+```bash
+pete_food_policy() {
+  sudo -u deploy /opt/myapp/shared/venv/bin/python -I -c '
+from pathlib import Path
+import sys
+from pete_e.domain.ai import Policy
+p = Path("/etc/pete-e/ai/policy.json")
+policy = Policy.model_validate_json(p.read_bytes())
+assert sys.argv[1] in ("on", "off")
+p.write_text(policy.model_copy(update={"native_food":sys.argv[1]=="on"}).model_dump_json())
+' "$1"
+}
+pete_food_policy on
+pete_ai_check status
+sudo install -d -m 0755 /etc/systemd/system/peteeebot.service.d
+sudo tee /etc/systemd/system/peteeebot.service.d/50-native-food.conf >/dev/null <<'UNIT'
+[Service]
+Environment=PETEEEBOT_AI_CONFIG_FILE=/etc/pete-e/ai/policy.json
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl restart peteeebot.service
+systemctl is-active peteeebot.service
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+Check the name on Food before testing. On an isolated profile only, enter
+a synthetic meal description and choose **Estimate and log** once. This
+can incur cost. Verify one receipt, an estimated source, portions,
+assumptions, macros, local date and one change to totals. Reload and
+confirm no duplicate. Edit, halve and save. The entry should keep its
+identity and show adjusted totals. Check `pete_ai_check usage --profile
+"$PROFILE"` for one estimate. Repeat with a non-personal food photograph
+only if separately authorised. A failed response calls for a receipt
+check first. Avoid personal data in diagnostics.
+
+To disable browser estimates, run `pete_food_policy off` and reload Food.
+Wait for any in-flight request and reconcile its receipt. To remove the
+service override as well, rename just the new drop-in and restart.
+
+```bash
+sudo mv /etc/systemd/system/peteeebot.service.d/50-native-food.conf \
+  /etc/systemd/system/peteeebot.service.d/50-native-food.conf.disabled
+sudo systemctl daemon-reload
+sudo systemctl restart peteeebot.service
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+Keep the revision 59 manifest for forward repairs. Never downgrade the
+migration ledger or restore a meal table in isolation.
