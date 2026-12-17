@@ -198,7 +198,7 @@ def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20261229_ai_usage"
+    assert upgraded.current_revision == "20261230_food"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT profile_id FROM nutrition_log WHERE id = %s",
@@ -774,6 +774,8 @@ def test_readiness_fails_when_stale_and_succeeds_at_head(
     assert head_revision() in result.detail
 
     with psycopg.connect(dsn) as connection:
+        # Remove only the new dependent key in this disposable corruption test.
+        connection.execute("ALTER TABLE food_receipts DROP CONSTRAINT food_receipts_log_id_fkey")
         connection.execute("DROP TABLE nutrition_log")
     incomplete = health_status.check_database(timeout=2)
 
@@ -951,7 +953,7 @@ def test_structured_running_migration_preserves_legacy_rows_and_adds_owner(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20261229_ai_usage"
+    assert upgraded.current_revision == "20261230_food"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             'SELECT profile_id FROM "Workout" WHERE workout_id = %s',

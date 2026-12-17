@@ -1,0 +1,161 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block title %}Food{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ console_assets.food_css }}">
+  <script src="{{ console_assets.food_js }}" defer></script>
+{% endblock %}
+{% block content %}
+{% set today = food.date == food.today %}
+{% set totals = food.summary %}
+<section class="food" aria-label="Food diary">
+  <div id="food-status" role="status" aria-live="polite"></div>
+  <button id="check-receipt" hidden>Check receipt</button>
+  <noscript>Enable JavaScript for one-tap logging or use <a href="/console/nutrition">Nutrition</a>.</noscript>
+  <div id="food-view" data-scope="{{ food.scope }}">
+    <div class="food-title">
+      <div><h1>Food</h1><small>{{ food.profile_name }}</small></div>
+      <nav aria-label="Diary date">
+        <a aria-label="Previous day" href="?day={{ previous }}">‹</a>
+        <label>{{ "Today" if today else selected.strftime('%d %b') }} {{ ui.icon('calendar') }}
+          <input type="date" aria-label="Choose date" max="{{ food.today }}" value="{{ food.date }}">
+        </label>
+        {% if today %}<span aria-hidden="true">›</span>{% else %}<a aria-label="Next day" href="?day={{ following }}">›</a>{% endif %}
+      </nav>
+    </div>
+    <div class="food-layout">
+      <div>
+        <section class="food-total">
+          <div class="food-row">
+            <div><p>{{ selected.strftime('%A, %d %B %Y') }}</p>
+              <strong>{{ totals.total_estimated_calories|round|int }}</strong> kcal
+            </div>
+            <span>{{ totals.meals_logged }} {{ "meal" if totals.meals_logged == 1 else "meals" }}</span>
+          </div>
+          <dl>
+          {% for label,key in [('Protein','protein'),('Carbs','carbs'),('Fat','fat')] %}
+            <div><dt>{{ label }}</dt><dd>{{ '%g'|format(totals['total_' ~ key ~ '_g']|round(1)) }} g</dd></div>
+          {% endfor %}
+          </dl>
+        </section>
+        {% if today %}
+        {% if food.estimation %}
+        <section class="food-analysis">
+
+          <div class="photo-actions">
+            <button data-photo="camera">{{ ui.icon("camera") }}Take photo</button>
+            <button data-photo="library">{{ ui.icon("photo") }}Choose photo</button>
+            <button id="show-description" aria-expanded="false" aria-controls="meal-text">{{ ui.icon("describe") }}Describe</button>
+          </div>
+          <input type="file" hidden id="camera" accept="image/*" capture="environment">
+          <input type="file" hidden id="library" accept="image/*">
+          <p>OpenAI estimates meals from photos and descriptions. Pete logs identifiable meals immediately.</p>
+          <div id="meal-text" hidden>
+          <textarea id="description" aria-label="Describe your meal" rows="2" placeholder="Two slices of toast and 20 g of butter" maxlength="4096"></textarea>
+          <button id="describe-meal">Estimate and log</button>
+          </div>
+        </section>
+        {% endif %}
+        <h2>Quick log</h2>
+        <div class="quick-log">
+          {% for slot in ['breakfast','lunch'] %}
+          {% set saved = food.saved.get(slot) %}
+          <article>
+            <div class="food-row">
+              <svg aria-hidden="true" viewBox="0 0 72 56" width="68" height="54">
+                {% if slot == 'breakfast' %}
+                <path d="M43 27 64 5" stroke="#b4c5e1" stroke-width="6" stroke-linecap="round"/>
+                <ellipse cx="33" cy="26" rx="30" ry="11" fill="#ffd695"/>
+                <circle cx="19" cy="18" r="7" fill="#ff7866"/><circle cx="33" cy="20" r="6" fill="#7e72e2"/>
+                <path d="M18 14Q6 14 8 5Q16 5 18 14" fill="#9cd358"/>
+                <circle cx="43" cy="19" r="5" fill="#ff9876"/>
+                <path d="M3 26Q33 40 63 26Q59 51 33 51T3 26" fill="#5cd6df"/>
+                <path d="M4 30Q33 44 62 30" fill="none" stroke="#c8f8ff" stroke-width="3"/>
+                {% else %}
+                <path d="M7 36 33 24 65 35 63 44 33 53 8 45Z" fill="#dc8a42"/>
+                <path d="M7 32 64 31V41L33 48 6 41Z" fill="#ffd86a"/>
+                <path d="M9 33 32 39 63 31" fill="none" stroke="#f46759" stroke-width="8"/>
+                <path d="M6 28Q14 37 20 31Q32 43 41 33Q49 37 65 27" stroke="#9fd968" fill="none" stroke-width="7" stroke-linecap="round"/>
+                <path d="M6 19 32 10 65 19V27L34 35 6 27Z" fill="#da8a4d"/>
+                <path d="M6 19 26 5Q34 1 46 7L65 19 34 28Z" fill="#ffcf86"/>
+                <path d="m26 13 2 1m8-4 2 1m4 6 2 1" stroke="#fff4cb" stroke-width="3" stroke-linecap="round"/>
+                {% endif %}
+              </svg>
+              {% if saved %}<button data-edit="{{ slot }}" aria-label="Edit {{ slot }}">Edit</button>{% endif %}
+            </div>
+            <h3>{{ slot|capitalize }}</h3>
+            {% if saved %}
+            <p>{{ saved.meal.meal_label }} · {{ saved.meal.calories_est|round|int }}&nbsp;kcal</p>
+            <button class="slot-button" data-log="{{ slot }}" data-version="{{ saved.version }}" {{ 'disabled' if saved.logged }}>
+              {{ "✓ Logged" if saved.logged else "Log " ~ slot }}
+            </button>
+            {% else %}
+            <p>Save your usual</p>
+            <button class="slot-button" data-edit="{{ slot }}" aria-label="Set up {{ slot }}">＋ Set up</button>
+            {% endif %}
+          </article>
+          {% endfor %}
+        </div>
+        <button id="add-food">＋ Add a meal</button>
+        {% else %}
+        <a class="back-today" href="/console/food">Back to today</a>
+        {% endif %}
+      </div>
+      <section class="food-diary">
+        <h2>{{ "Today’s meals" if today else "Meals" }}</h2>
+        {% for entry in food.entries %}
+        <article>
+          <div class="food-row">
+            <b>{{ entry.meal_label or 'Meal' }}</b>
+            <button data-correct="{{ loop.index0 }}" aria-label="Correct {{ entry.meal_label or 'meal' }}">Edit</button>
+          </div>
+          <small>{{ entry.time }} · {{ entry.source|replace('_',' ')|capitalize }} · {{ entry.confidence }} confidence</small>
+          <p>{{ '%g'|format(entry.calories_est) }} kcal · {{ '%g'|format(entry.protein_g) }} g protein · {{ '%g'|format(entry.carbs_g) }} g carbs · {{ '%g'|format(entry.fat_g) }} g fat</p>
+          {% if entry.notes and entry.source in ['text_estimate','photo_estimate'] %}<p>Assumptions · {{ entry.notes }}</p>{% endif %}
+          {% if entry.ingredients %}<details><summary>Portions</summary>
+          {% for item in entry.ingredients %}<p>{{ item.name }} · {{ '%g'|format(item.quantity) }} {{ item.unit }}</p>{% endfor %}
+          </details>{% endif %}
+        </article>
+        {% else %}<p>No meals logged {{ "yet" if today else "on this day" }}.</p>{% endfor %}
+        {% if totals.meals_logged > food.entries|length %}<p>Showing the latest {{ food.entries|length }} entries.</p>{% endif %}
+        <a href="/console/nutrition">Nutrition details {{ ui.icon('arrow') }}</a>
+      </section>
+    </div>
+    <template id="food-state">{{ food|tojson }}</template>
+  </div>
+  <dialog id="food-editor" aria-labelledby="editor-title">
+    <form id="food-form" method="post" autocomplete="off">
+      <div class="food-row"><h2 id="editor-title"></h2><button type="button" data-close>Cancel</button></div>
+      <label>Meal name<input name="meal_label" required maxlength="80" placeholder="e.g. Porridge with berries" autocomplete="off"></label>
+      <div class="food-row"><h3>Portions</h3><button type="button" id="half-portion">Halve meal</button></div>
+      <div id="portions"></div>
+      <button type="button" id="add-portion">＋ Add ingredient</button>
+      {% if food.estimation %}
+      <button type="button" id="estimate-portions">Estimate totals from ingredients</button>
+      <p id="estimate-notes">Sends the ingredient list to OpenAI. You can override the estimate.</p>
+      {% endif %}
+      <h3>Nutrition for the whole meal</h3>
+      <p>Enter totals from labels or your own estimate. Adjust the totals if you change ingredients.</p>
+      <div class="food-fields">
+        {% for key,label in [('protein_g','Protein'),('carbs_g','Carbs'),('fat_g','Fat'),('fiber_g','Fibre'),('alcohol_g','Alcohol'),('estimated_total_calories','Calories')] %}
+        <label>{{ label }} {{ '(kcal)' if loop.last else '(g)' }}
+          <input type="number" inputmode="decimal" min="0" max="{{ 5000 if loop.last else 500 }}" step="0.01" name="{{ key }}"
+             {% if loop.index <= 3 %}required{% else %}placeholder="{{ 'Auto' if loop.last else 'Optional' }}"{% endif %}>
+        </label>
+        {% endfor %}
+      </div>
+      <label>Confidence<select name="confidence"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+      <p role="alert" id="food-error"></p>
+      <button type="submit" id="food-save"></button>
+    </form>
+  </dialog>
+  <template id="ingredient">
+    <div class="ingredient">
+      <input placeholder="Ingredient" aria-label="Ingredient" maxlength="100" required>
+      <input placeholder="Qty" aria-label="Quantity" type="number" min="0.001" max="100000" step="any" inputmode="decimal" required>
+      <input placeholder="Unit" aria-label="Unit" maxlength="24" required>
+      <button type="button" aria-label="Remove ingredient">×</button>
+    </div>
+  </template>
+</section>
+{% endblock %}

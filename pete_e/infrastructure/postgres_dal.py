@@ -1739,6 +1739,17 @@ class PostgresDal(PlanRepository):
         self._require_profile_id(profile_id)
         return archived_sets(self.pool,profile_id,start,end,zone)
 
+    @staticmethod
+    def in_transaction(conn):
+        """Bind DAL operations to an existing transaction using nested savepoints."""
+        class TransactionPool:
+            @contextmanager
+            def connection(self):
+                with conn.transaction():
+                    yield conn
+
+        return PostgresDal(TransactionPool())
+
     @contextmanager
     def coach_snapshot(self):
         """Pin all report repositories to one MVCC snapshot, without changing the shared DAL."""
@@ -1750,14 +1761,7 @@ class PostgresDal(PlanRepository):
             # incompatible with READ ONLY. Always roll back the outer transaction.
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
 
-            class SnapshotPool:
-                @contextmanager
-                def connection(self):
-                    # Isolate failures in optional readers with a savepoint.
-                    with conn.transaction():
-                        yield conn
-
-            scoped = PostgresDal(SnapshotPool())
+            scoped = self.in_transaction(conn)
             scoped._in_coach_snapshot = True
             yield scoped
 

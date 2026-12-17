@@ -63,6 +63,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261227_coach_evidence",
     "20261228_training_retirement",
     "20261229_ai_usage",
+    "20261230_food",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -816,6 +817,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         "Native AI usage ledger and profile index",
         """SELECT to_regclass('public.ai_usage') IS NOT NULL
           AND to_regclass('public.ai_usage_profile_started') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261230_food",
+        "Native food receipts and saved meal versions",
+        """SELECT to_regclass('public.food_receipts') IS NOT NULL
+          AND to_regclass('public.food_saved_version') IS NOT NULL
+          AND to_regclass('public.food_daily_slot') IS NOT NULL
+          AND to_regclass('public.food_entry_revision') IS NOT NULL""",
     ),
 )
 

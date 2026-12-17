@@ -3,7 +3,7 @@
 Proposed AI1 decision, 17 December 2026. Baseline GitHub main
 `8e58bdbf` includes the training changes through R4C and the phone delivery
 fix. [R5](https://github.com/ricwheatley/Pete-Eebot/pull/206) remains independent.
-[Operator runbook](native_ai_server.md) · [Resume work](native_ai_handoffs/AI1.md)
+[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food and next steps](native_ai_handoffs/AI2.md)
 
 ## Decision
 
@@ -67,9 +67,9 @@ and model-specific capabilities before enabling. No paid or live API tests.
 
 ## Delivery order
 
-1. **AI1** · this branch. Configuration, service, protected probes, image
+1. **AI1** · foundation. Configuration, service, protected probes, image
    sanitisation, read-only daily totals, ledger and usage reporting.
-2. **AI2** · Food. Start with manual saved breakfast/lunch, extensible slots,
+2. **AI2** · [Food diary](native_ai_handoffs/AI2.md). Start with manual saved breakfast/lunch, extensible slots,
    one-tap immutable logs and receipt reconciliation without AI. Follow with
    opt-in photo/text estimates, catalogue matching, clarification, history
    and revision-safe corrections. Exercise duplicate taps and lost responses.

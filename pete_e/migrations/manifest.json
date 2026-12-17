@@ -349,6 +349,12 @@
       "filename": "20261229_ai_usage.sql",
       "sha256": "5aed796096e3256461de24037aff4e23a653b4135151cbbfaa7696886335947a",
       "transactional": true
+    },
+    {
+      "revision": "20261230_food",
+      "filename": "20261230_food.sql",
+      "sha256": "e13b25d921cb52bb4e5444ebe9806f072302103d394abef160dc75df6f37c732",
+      "transactional": true
     }
   ]
 }

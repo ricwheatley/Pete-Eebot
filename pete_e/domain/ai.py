@@ -75,6 +75,7 @@ class Route(Contract):
 
 class Policy(Contract):
     enabled: bool = False
+    native_food: bool = False
     profiles: tuple[Annotated[int, Field(gt=0, le=2**63 - 1)], ...] = Field(
         min_length=1
     )

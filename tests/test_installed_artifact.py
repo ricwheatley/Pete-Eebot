@@ -101,6 +101,9 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/static/apple-touch-icon.png",
         "pete_e/static/favicon-16.png",
         "pete_e/static/favicon-32.png",
+        "pete_e/static/food.css",
+        "pete_e/static/food.js",
+        "pete_e/templates/console/food.html",
         "pete_e/static/operator_console.css",
         "pete_e/static/operator_console.js",
         "pete_e/templates/auth/login.html",
@@ -146,6 +149,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20261227_coach_evidence.sql",
         "pete_e/migrations/20261228_training_retirement.sql",
         "pete_e/migrations/20261229_ai_usage.sql",
+        "pete_e/migrations/20261230_food.sql",
         "pete_e/templates/console/nutrition_reader.html",
         "pete_e/cli/ai.py",
         "pete_e/cli/jefit_daily.py",
@@ -394,7 +398,7 @@ assert 'pete profile-jobs scheduled daily' in build_crontab_from_csv()
 assert build_crontab_from_csv().count('-m pete_e.cli.jefit_schedule') == 3
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
-assert head_revision() == "20261229_ai_usage"
+assert head_revision() == "20261230_food"
 
 # Reproduce the service's restricted PATH outside the checkout. Parse the
 # real resend arguments with --help so no job or delivery can be started.
