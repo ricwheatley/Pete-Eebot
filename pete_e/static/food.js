@@ -74,12 +74,71 @@
     if (text) window.scrollTo(0, 0);
   }
 
+  function progress(message) {
+    notice.setAttribute("data-loading", "");
+    announce(message);
+  }
+
+  function photoReceipt(data) {
+    const meal = data.meal;
+    const verb = data.action === "add" ? "Logged" : "Updated";
+    const text = (tag, value) => {
+      const element = document.createElement(tag);
+      element.textContent = value;
+      return element;
+    };
+    // Use only the committed receipt. The provider cannot supply this status.
+    const title = text("div", "✓ " + verb + " · Photo estimate");
+    title.className = "receipt-title";
+    const grams = value => Number(value.toFixed(1)) + " g";
+    const macros = grams(meal.protein_g) + " protein · " + grams(meal.carbs_g)
+      + " carbs · " + grams(meal.fat_g) + " fat";
+    const details = document.createElement("details");
+    details.append(text("summary", "Estimated portions"));
+    for (const item of meal.ingredients) {
+      details.append(text("p", item.name + " · " + Number(item.quantity.toFixed(2)) + " g"));
+    }
+    notice.replaceChildren(title, text("strong", meal.meal_label + " · ≈" + Math.round(meal.calories_est) + " kcal"),
+      text("p", macros));
+    if (meal.estimate?.assumptions) notice.append(text("p", meal.estimate.assumptions));
+    notice.append(details);
+    const dismiss = text("button", "×");
+    dismiss.setAttribute("aria-label", "Dismiss receipt");
+    dismiss.type = "button";
+    dismiss.onclick = () => {
+      notice.replaceChildren();
+      find('[data-photo="camera"]')?.focus({preventScroll:true});
+    };
+    title.append(dismiss);
+    window.scrollTo(0, 0);
+  }
+
+  function showAdjustments(data) {
+    if (!notice.querySelector(".receipt-title")) return;
+    const controls = [...root.querySelectorAll("#food-view .photo-adjust")].find(row =>
+      row.dataset.logId === String(data.log_id) && row.dataset.revision === data.revision);
+    if (!controls) return;
+    const adjustments = controls.cloneNode(true);
+    const editButton = controls.closest("article").querySelector("[data-correct]");
+    const row = document.createElement("div");
+    row.className = "food-row";
+    const change = editButton.cloneNode(true);
+    change.onclick = () => { if (!busy && !pending) edit(editButton); };
+    change.removeAttribute("data-correct");
+    row.append(notice.querySelector("details"), change);
+    notice.append(row, adjustments);
+  }
+
   async function submit(command) {
     if (busy || (pending && command.action !== "check")) return;
     busy = true;
     const checking = command.action === "check";
     const product = command.action === "product";
     const estimating = command.action === "estimate";
+    const adjusting = command.action === "photo_portion";
+    const photo = Boolean(command.jpeg) || adjusting;
+    const expected = estimating ? "add" : adjusting ? "amend" : command.action;
+    let reconcile = false;
     const event = checking ? pending : crypto.randomUUID();
     remember(event);
     check.hidden = true;
@@ -87,7 +146,11 @@
     find("#food-view").inert = true;
     find(product ? "#label-error" : "#food-error").textContent = "Saving…";
     find("#label-form").inert = product;
-    notice.textContent = checking ? "Checking receipt…" : estimating ? "Estimating portions…" : "Saving…";
+    if (checking || photo) {
+      progress(checking ? "Checking receipt…" : adjusting ? "Updating portion…" : "Estimating your meal…");
+    } else {
+      notice.textContent = estimating ? "Estimating portions…" : "Saving…";
+    }
     try {
       const token = readCookie("peteeebot_csrf");
       const [status, data] = await timedResponse(estimating ? "/console/food/estimate" : "/console/food", {
@@ -119,12 +182,30 @@
         else announce("Saved product · " + data.label.name);
         return;
       }
-      if (status !== 200 || data.event_id !== event || (!checking && data.action !== (estimating ? "add" : command.action))
+      const photoResult = data.meal?.estimate?.source === "photo_estimate" || Boolean(data.meal?.photo_percent);
+      if (status !== 200 || data.event_id !== event || (!checking && data.action !== expected)
+          || (photo && !photoResult)
+          || (photoResult && (!["add","amend"].includes(data.action)
+              || ![data.meal.calories_est, data.meal.protein_g, data.meal.carbs_g, data.meal.fat_g].every(Number.isFinite)
+              || !Array.isArray(data.meal.ingredients) || !data.meal.ingredients.length
+              || !data.meal.ingredients.every(item => item.name && Number.isFinite(item.quantity))))
+          || (adjusting && (data.log_id !== command.log_id || data.meal?.photo_percent !== command.percent))
           || !data.meal?.meal_label || (data.action !== "save" && !(data.log_id && data.revision))) {
         throw new Error();
       }
       remember(null);
       editor.close();
+      notice.removeAttribute("data-loading");
+      if (photoResult) {
+        photoReceipt(data);
+        try {
+          await refresh();
+          showAdjustments(data);
+        } catch {
+          if (notice.firstChild) notice.append(" Reload to see the latest totals.");
+        }
+        return;
+      }
       const verb = data.action === "save" ? "Saved " : data.action === "amend" ? "Updated " : "Logged ";
       const estimate = data.meal.estimate;
       const details = estimate ? " · " + data.meal.protein_g + " g protein · " + data.meal.carbs_g + " g carbs · " + data.meal.fat_g + " g fat. Estimated " + data.meal.ingredients.map(i => i.quantity + " g " + i.name).join(", ")
@@ -137,13 +218,42 @@
       find("#label-editor").close();
       find("#catalogue").close();
       editor.close();
-      check.hidden = false;
-      announce("Couldn’t verify this action. Check its receipt before logging again.");
+      // One read after an uncertain photo action. Never resend the image or amendment.
+      reconcile = photo && Boolean(pending);
+      if (!reconcile) {
+        check.hidden = false;
+        announce("Couldn’t verify this action. Check its receipt before logging again.");
+      }
     } finally {
       busy = false;
+      notice.removeAttribute("data-loading");
       find("#food-save").disabled = false;
       find("#label-form").inert = false;
       find("#food-view").inert = Boolean(pending);
+    }
+    if (reconcile) return submit({action:"check"});
+  }
+
+  async function preparePhoto(file) {
+    if (!file.size || file.size > 16 * 1024 * 1024 || !file.type.startsWith("image/")) throw new Error();
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    try {
+      const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
+      if (!blob || blob.type !== "image/jpeg" || !blob.size || blob.size > 3 * 1024 * 1024) throw new Error();
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reader.onabort = reject;
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.readAsDataURL(blob);
+      });
+    } finally {
+      bitmap.close();
+      canvas.width = canvas.height = 0;
     }
   }
 
@@ -152,22 +262,22 @@
     input.value = "";
     if (!file || busy || pending) return;
     busy = true;
+    find("#food-view").inert = true;
+    progress("Preparing photo…");
+    let jpeg;
     try {
-      if (file.size > 16 * 1024 * 1024 || !file.type.startsWith("image/")) throw new Error();
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const jpeg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+      jpeg = await preparePhoto(file);
       if (!jpeg) throw new Error();
-      busy = false;
-      await submit({action:"estimate", jpeg, description:find("#meal-text").hidden ? "" : find("#description").value.trim()});
     } catch {
-      announce("Couldn’t read this photo. Choose a smaller JPEG or describe the meal.");
-    } finally { busy = false; }
+      announce("Couldn’t read this photo. Nothing sent. Try another photo or a JPEG under 16 MB.");
+      return;
+    } finally {
+      busy = false;
+      notice.removeAttribute("data-loading");
+      find("#food-view").inert = false;
+    }
+    // An unfinished text draft is a separate meal and must not accompany a photo.
+    return submit({action:"estimate", jpeg});
   }
 
   const suggest = find("#estimate-portions");
@@ -217,8 +327,13 @@
     }
   });
   root.addEventListener("click", event => {
-    const button = event.target.closest("#food-view button");
+    const button = event.target.closest("#food-view button, #food-status [data-percent]");
     if (!button || busy || pending) return;
+    if (button.dataset.percent) {
+      const {logId,revision} = button.closest(".photo-adjust").dataset;
+      return submit({action:"photo_portion", log_id:Number(logId), revision,
+        percent:Number(button.dataset.percent)});
+    }
     if (button.id === "open-products") return products.open(false);
     if (button.dataset.photo) return find("#" + button.dataset.photo).click();
     if (button.id === "show-description") {

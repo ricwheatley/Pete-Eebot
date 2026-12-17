@@ -128,3 +128,35 @@ def test_unclear_photo_invites_retake_and_never_logs(runtime, browser, food_ai):
     assert result.status_code == 400
     assert "another photo" in result.json()["error"]["message"]
     assert not engine.day()["entries"]
+
+
+def test_camera_first_only_today_and_with_consent(runtime, browser, food_ai):
+    from pete_e.application.composition import provide_ai_service
+
+    engine = food.service(runtime, runtime.a)
+    page = browser.get(PATH).text
+    assert (
+        page.index('data-photo="camera"')
+        < page.index('data-photo="library"')
+        < page.index('id="show-description"')
+        < page.index('class="food-total"')
+        < page.index('id="add-food"')
+    )
+    assert 'capture="environment"' in page
+    assert "data-photo=" not in browser.get(PATH + "?day=2020-01-01").text
+    assert "data-percent=" not in page
+    assert not food_ai.calls
+    receipt = browser.post(PATH + "/estimate", json=photo(engine)).json()
+    ai = provide_ai_service()
+    ai.policy = ai.policy.model_copy(update={"native_food": False})
+    disabled = browser.get(PATH).text
+    assert "data-photo=" not in disabled and 'id="camera"' not in disabled
+    assert "Photo logging is off" in disabled
+    assert (
+        'data-percent="50"' in disabled
+        and 'data-revision="' + receipt["revision"] + '"' in disabled
+    )
+    assert browser.post(PATH + "/estimate", json=photo(engine)).status_code == 403
+    assert browser.post(PATH, json=portion(engine, receipt, 50)).status_code == 200
+    assert engine.day()["summary"]["total_estimated_calories"] == 69
+    assert len(food_ai.calls) == 1
