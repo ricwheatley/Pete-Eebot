@@ -4,6 +4,8 @@ Pete-Eebot is a Python fitness coaching and health-data orchestration system. It
 
 The active runtime model is a native Python virtual environment with PostgreSQL running separately. Docker is used for PostgreSQL infrastructure only; the application itself is not currently packaged or deployed as a container image.
 
+[Native Pete AI decision and delivery plan](docs/native_ai.md) · [Server handoff](docs/native_ai_server.md)
+
 ## Architecture
 
 Pete-Eebot follows a layered architecture:

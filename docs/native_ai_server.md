@@ -1,0 +1,187 @@
+# AI1 server runbook
+
+**No server action while the feature is in draft.** After separate release
+approval, leave AI disabled until ready to run these checks. The existing
+service, scheduled jobs, ChatGPT integration and Telegram need no new key.
+
+## Delivered through the existing pipeline
+
+The normal GitHub main deployment installs the frozen wheel and Pillow,
+runs schema preflight, takes a local backup, applies transactional revision
+58 (`20261229_ai_usage`), verifies schema access, installs cron and restarts
+`peteeebot.service`. Check the deployed SHA in Release checks, matching
+schedule, zero pending migrations and a fresh backup. Check job history
+separately. Rehearse a private restore with the new table. A successful
+dump alone does not demonstrate recovery.
+
+## Interactive, after deployment
+
+On the server use Bash and an account with sudo. Run the following blocks
+in one shell. These checks do not make AI requests.
+
+```bash
+cd /opt/myapp/current
+pete_server_python() {
+  sudo -u deploy env PETEEEBOT_ENV_FILE=/opt/myapp/shared/.env \
+    /opt/myapp/shared/venv/bin/python -I "$@"
+}
+pete_ai_check() {
+  sudo -u deploy env PETEEEBOT_ENV_FILE=/opt/myapp/shared/.env \
+    PETEEEBOT_AI_CONFIG_FILE=/etc/pete-e/ai/policy.json \
+    /opt/myapp/shared/venv/bin/python -I -m pete_e.cli.ai "$@"
+}
+systemctl is-active peteeebot.service
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/readyz
+pete_server_python -m pete_e.cli.schema verify
+pete_server_python -m pete_e.cli.ai status
+pete_server_python - <<'PY'
+from pete_e.infrastructure.postgres_dal import get_pool
+with get_pool().connection() as conn:
+    for privilege in ("SELECT", "INSERT", "UPDATE"):
+        print(privilege, conn.execute(
+            "SELECT has_table_privilege(current_user,'public.ai_usage',%s)", (privilege,)
+        ).fetchone()[0])
+    print("Active profile IDs", conn.execute(
+        "SELECT id FROM user_profiles WHERE is_active ORDER BY id"
+    ).fetchall())
+PY
+```
+
+Expect live, healthy, compatible, disabled and all three privileges true.
+If grants differ, follow [schema role guidance](schema_management.md#roles-and-privileges)
+with the database owner. Verify your exact profile ID privately. Stop if
+ownership is unclear. Never substitute the first available profile.
+
+## Optional protected local configuration
+
+AI1 has no web consumer. Scope the typed policy path to the operator
+command above. No systemd edit, restart or shared `.env` change is needed.
+The existing settings model rejects undeclared dotenv fields. Never put
+an API key there. A required systemd LoadCredential on the primary unit
+could prevent unrelated functions starting if the file disappeared.
+A root-controlled directory and deploy-readable private files work for
+both CLI and the future service. Processes running as deploy can read
+the key. Protect this account, keep credentials outside Git and database
+dumps and rotate separately after recovery.
+
+Review project data controls, model support and current [pricing](https://openai.com/api/pricing/)
+first. Restrict the project credential to the required Responses capability.
+Use a model with fixed per-token pricing and strict JSON Schema support.
+Use an explicit dated model version where possible. Set project alerts.
+Do not enable models with unaccounted tools or pricing tiers.
+
+Create a disabled policy. These first-install commands refuse to overwrite
+an existing file. Rates are integer nano-USD per token. Multiply the USD
+price per million by 1,000 and round up. Enter only an incremental cache
+write premium, zero if none. Multiply each budget in USD by 1,000,000,000.
+Use the full published model context as the input bound, including images.
+A budget below one worst-case reservation safely blocks the probe.
+
+```bash
+read -rp 'Verified active profile ID: ' PROFILE
+sudo install -d -o root -g deploy -m 0750 /etc/pete-e/ai
+sudo python3 - "$PROFILE" <<'PY'
+import json, os, pwd, sys
+def ask(label):
+    with open("/dev/tty") as tty:
+        print(label, flush=True)
+        return tty.readline().strip()
+def number(label):
+    return int(ask(label))
+route = dict(model=ask("Model ID"), pricing_version=ask("Rate card version"),
+    max_input_tokens=number("Full context tokens"), max_output_tokens=512,
+    input_nusd=number("Input rate"), cached_nusd=number("Cached input rate"),
+    cache_write_extra_nusd=number("Cache write premium"), output_nusd=number("Output rate"))
+policy = dict(enabled=False, profiles=[int(sys.argv[1])], timeout_seconds=20,
+    daily_nusd=number("Daily budget"), monthly_nusd=number("Monthly budget"),
+    routes=dict(probe=route, nutrition=route))
+user = pwd.getpwnam("deploy")
+os.umask(0o077)
+with open("/etc/pete-e/ai/policy.json","x") as out:
+    json.dump(policy,out)
+    out.flush()
+    os.fchown(out.fileno(),user.pw_uid,user.pw_gid)
+    os.fchmod(out.fileno(),0o600)
+PY
+pete_ai_check status
+```
+
+Expect disabled. If invalid, correct the non-secret policy before proceeding.
+Provision through the hidden terminal prompt. Do not paste the credential
+in a command, chat, ticket or shell variable.
+
+```bash
+sudo python3 - <<'PY'
+import getpass, os, pwd
+with open("/dev/tty","r") as tty:
+    assert tty.isatty()
+key = getpass.getpass("Restricted project credential: ")
+assert key.isascii() and key.isprintable() and key and " " not in key
+user = pwd.getpwnam("deploy")
+os.umask(0o077)
+with open("/etc/pete-e/ai/openai.key","x") as out:
+    out.write(key)
+    out.flush()
+    os.fchown(out.fileno(),user.pw_uid,user.pw_gid)
+    os.fchmod(out.fileno(),0o400)
+PY
+sudo stat -c '%U:%G %a %n' /etc/pete-e/ai/{policy.json,openai.key}
+sudo -u deploy /opt/myapp/shared/venv/bin/python -I -c '
+from pathlib import Path
+from pete_e.domain.ai import Policy
+p = Path("/etc/pete-e/ai/policy.json")
+policy = Policy.model_validate_json(p.read_bytes())
+p.write_text(policy.model_copy(update={"enabled":True}).model_dump_json())
+'
+pete_ai_check status
+pete_ai_check usage --profile "$PROFILE"
+```
+
+Expect deploy:deploy 600 and 400 respectively. Configured means locally
+readable only. The CLI should list probe and nutrition. The API process
+still has no policy path.
+
+## Controlled paid tests only when authorised
+
+Each command below with the paid flag requests one synthetic result.
+Run the probe first. Inspect the request ID, status and usage before
+continuing. If delivery is uncertain, check the ledger and provider
+dashboard before deciding about another request.
+
+```bash
+pete_ai_check probe --profile "$PROFILE" --allow-paid-request
+pete_ai_check usage --profile "$PROFILE"
+```
+
+```bash
+pete_ai_check estimate --profile "$PROFILE" --allow-paid-request
+pete_ai_check usage --profile "$PROFILE"
+```
+
+Expect success and daily/monthly rows for the respective use case. This
+tests a structured banana estimate through provider and ledger only.
+No meal is saved. Full Food acceptance belongs to AI2 on a disposable
+profile. Check a single accepted entry, replay the same event, verify one
+receipt and one change in totals, amend the portion and check the revision
+and profile-local totals again. Do not run against personal history.
+
+## Disable and recover
+
+```bash
+sudo -u deploy /opt/myapp/shared/venv/bin/python -I -c '
+import json
+from pathlib import Path
+p = Path("/etc/pete-e/ai/policy.json")
+p.write_text(json.dumps(dict(json.loads(p.read_bytes()), enabled=False)))
+'
+pete_ai_check status
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+Expect disabled and healthy. End any active probe and reconcile outstanding
+holds. Revoke the key in the provider project if compromised. Keep the
+revision 58 binary and ledger for a forward repair. A pre-58 binary will
+reject the new schema. If full recovery is necessary, use the documented
+[matched release and backup procedure](schema_management.md#transactions-failure-and-recovery)
+and reconcile post-backup records before restoring access.
