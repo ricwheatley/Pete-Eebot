@@ -61,6 +61,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261225_nutrition_reader",
     "20261226_nutrition_write_access",
     "20261227_coach_evidence",
+    "20261228_training_retirement",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -801,6 +802,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         "Dated coaching evidence",
         """SELECT to_regclass('public.coach_prescriptions') IS NOT NULL
           AND to_regclass('public.coach_approvals') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20261228_training_retirement",
+        "Profile training retirement history and retention guard",
+        """SELECT EXISTS (SELECT FROM pg_trigger
+          WHERE tgrelid=to_regclass('public.training_retirements')
+            AND tgname='keep_training_retirement' AND tgenabled='O')""",
     ),
 )
 

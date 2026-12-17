@@ -337,6 +337,12 @@
       "filename": "20261227_coach_evidence.sql",
       "sha256": "e6e8f62aa0e7d398ffb0e6ece776a69fffe62ba603cb818a833ef0d2e4daf91e",
       "transactional": true
+    },
+    {
+      "revision": "20261228_training_retirement",
+      "filename": "20261228_training_retirement.sql",
+      "sha256": "f123b67dc7b464150088498a844d33542e6ed576c7bf190a793b9d142bd5d5fb",
+      "transactional": true
     }
   ]
 }
