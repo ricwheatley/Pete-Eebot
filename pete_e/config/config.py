@@ -104,6 +104,7 @@ class Settings(BaseSettings):
     PROJECT_ROOT: Path = Path(__file__).resolve().parents[3]
     PETEEEBOT_ENV_FILE: Path | None = None
     PETEEEBOT_PHRASES_FILE: Path | None = None
+    PETEEEBOT_AI_CONFIG_FILE: Path | None = None
     PETEEEBOT_CRON_SOURCE: Path | None = None
     PETEEEBOT_CRONTAB_OUTPUT: Path | None = None
     PETEEEBOT_MIGRATIONS_DIR: Path | None = None

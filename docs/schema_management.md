@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261228_training_retirement` (revision 57).
+The current head is `20261229_ai_usage` (revision 58). The transactional
+upgrade adds an empty, profile-owned usage ledger and two indexes even when
+AI is disabled. Include it in private whole-database backups and restore
+checks. A separate runtime role needs SELECT, INSERT and UPDATE on ai_usage.
+Roll back functionality by disabling AI on this manifest. A revision 57
+binary refuses a newer ledger. Never delete migration history.
+
+The preceding revision was `20261228_training_retirement` (revision 57).
 [Review R3](training_retirement_handoffs/R3.md) before release. The normal
 upgrade takes a one-time snapshot of verified JEFIT cutovers. It deactivates
 owned plans and cancels active strength episodes and stages, retaining their

@@ -343,6 +343,12 @@
       "filename": "20261228_training_retirement.sql",
       "sha256": "f123b67dc7b464150088498a844d33542e6ed576c7bf190a793b9d142bd5d5fb",
       "transactional": true
+    },
+    {
+      "revision": "20261229_ai_usage",
+      "filename": "20261229_ai_usage.sql",
+      "sha256": "5aed796096e3256461de24037aff4e23a653b4135151cbbfaa7696886335947a",
+      "transactional": true
     }
   ]
 }

@@ -260,3 +260,26 @@ def prepare_offline_jefit_import(*, registry, principal, profile_id, now, mode, 
         principal=principal, profile_id=source.profile_id, now=now,
         operation="jefit_evidence_offline", parameters=parameters,
     )
+
+
+def provide_ai_service():
+    """Optional lazy composition. Disabled instances do not need a database."""
+    from pete_e.application.ai_service import AIService
+    from pete_e.config import settings
+    from pete_e.infrastructure.ai_config import load_policy
+
+    status, policy, key = load_policy(settings.PETEEEBOT_AI_CONFIG_FILE)
+    if not policy or not key:
+        return AIService(status)
+
+    from pete_e.infrastructure.ai_image import clean_jpeg
+    from pete_e.infrastructure.ai_usage import UsageLedger
+    from pete_e.infrastructure.openai_responses import OpenAIResponses
+    from pete_e.infrastructure.postgres_dal import get_pool
+
+    try:
+        ledger = UsageLedger(get_pool())
+    except Exception:
+        return AIService("ledger_unavailable")
+    return AIService(status, policy=policy, provider=OpenAIResponses(key),
+                     ledger=ledger, clean_image=clean_jpeg)
