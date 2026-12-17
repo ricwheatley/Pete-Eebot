@@ -7,20 +7,16 @@ from __future__ import annotations
 from pete_e.domain.workout_switch import fenced, reporting_allowed, require_programming, switch_for
 from pete_e.domain.command_target import current_target, local_today
 
-from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Mapping, Sequence
+from typing import Any, Dict, Iterable, List, Sequence
 
-# --- NEW Clean Imports ---
 from pete_e.application.exceptions import (
     ApplicationError,
     DataAccessError,
-    PlanRolloverError,
 )
 from pete_e.application.composition import (
     provide_coach_voice_service,
-    provide_cycle_service,
     provide_metrics_service,
     provide_narrative_builder,
     provide_profile_service,
@@ -34,55 +30,36 @@ from pete_e.application.daily_summary import (
     append_summary_line,
 )
 from pete_e.application.collaborator_contracts import (
-    CycleContract,
     DataAccessContract,
     MessagingContract,
-    PlanGenerationContract,
     SyncContract,
     ValidationContract,
 )
-from pete_e.application.plan_generation import PlanGenerationService  # 🆕 added
-from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
-from pete_e.application.retired_programming import require_supported_operation
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.dated_training import describe, read_training
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_running import ProfileRunningReader
-from pete_e.application.services import PlanService
-from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
 from pete_e.application.weekly_plan_message import WeeklyPlanMessageBuilder
 from pete_e.config import settings
 from pete_e.application.workflows import (
-    CycleRolloverWorkflow,
     DailySyncWorkflow,
     TrainerMessageWorkflow,
     WeeklyCalibrationWorkflow,
 )
-from pete_e.application.workflows.cycle_rollover import CycleRolloverResult
 from pete_e.application.workflows.daily_sync import DailyAutomationResult
 from pete_e.application.workflows.weekly_calibration import WeeklyCalibrationResult
-from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import DailySyncService
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
 from pete_e.domain.profile import UserProfile, profile_from_settings
-from pete_e.domain.validation import ValidationDecision
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.di_container import Container, get_container
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.telegram_client import TelegramClient
 from pete_e.utils.coercion import coerce_decimal_to_float
-
-
-@dataclass(frozen=True)
-class WeeklyAutomationResult:
-    calibration: WeeklyCalibrationResult
-    rollover: CycleRolloverResult | None
-    rollover_triggered: bool
-    """Represent WeeklyAutomationResult."""
 
 
 @dataclass(frozen=True)
@@ -124,15 +101,12 @@ class Orchestrator:
         *,
         container: Container | None = None,
         validation_service: ValidationContract | None = None,
-        cycle_service: CycleContract | None = None,
         telegram_client: MessagingContract | None = None,
         narrative_builder: NarrativeBuilder | None = None,
         dal: DataAccessContract | None = None,
-        plan_service: PlanGenerationContract | None = None,
         daily_sync_service: SyncContract | None = None,
         voice_service: CoachVoiceService | None = None,
         weekly_plan_message_builder: WeeklyPlanMessageBuilder | None = None,
-        strength_programme_service: StrengthProgrammeEpisodeService | None = None,
         profile_service: ProfileService | None = None,
     ):
         """Initialize orchestrator dependencies."""
@@ -146,21 +120,8 @@ class Orchestrator:
             if dal is not None
             else self._resolve_profile_service(container)
         )
-        self.plan_service = plan_service or container.resolve(PlanService)
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
         self.validation_service = validation_service or self._resolve_validation_service(container)
-        self.cycle_service = cycle_service or self._resolve_cycle_service(container)
-        self.strength_programme_service = strength_programme_service
-        if not fenced() and self.strength_programme_service is None and isinstance(
-            self.dal, PostgresDal
-        ):
-            try:
-                self.strength_programme_service = container.resolve(
-                    StrengthProgrammeEpisodeService
-                )
-            except KeyError:
-                self.strength_programme_service = None
-
         try:
             self.telegram_client = telegram_client or container.resolve(TelegramClient)
         except KeyError:
@@ -186,11 +147,6 @@ class Orchestrator:
         )
 
         self.weekly_calibration_workflow = WeeklyCalibrationWorkflow(self.validation_service)
-        self.cycle_rollover_workflow = CycleRolloverWorkflow(
-            plan_service=self.plan_service,
-            hold_plan_generation_lock=self._hold_plan_generation_lock,
-            strength_programme_service=self.strength_programme_service,
-        )
         self.daily_sync_workflow = DailySyncWorkflow(
             daily_sync_service=self.daily_sync_service,
             send_message=self.send_telegram_message,
@@ -201,42 +157,17 @@ class Orchestrator:
             build_context=self._build_trainer_context,
         )
 
-        # 🧩 NEW – integrated PlanGenerationService following same DI style
-        try:
-            self.plan_generation_service = PlanGenerationService(
-                dal_factory=lambda: self.dal,
-            )
-            log_utils.info("PlanGenerationService initialized successfully.")
-        except Exception as exc:  # defensive guard
-            self.plan_generation_service = None
-            log_utils.error(f"Failed to initialize PlanGenerationService: {exc}")
-
-
     def _resolve_validation_service(self, container: Container) -> ValidationContract:
         try:
             return container.resolve(ValidationService)
         except KeyError:
             return provide_validation_service(dal=self.dal)
 
-    def _resolve_cycle_service(self, container: Container) -> CycleContract:
-        try:
-            return container.resolve(CycleService)
-        except KeyError:
-            return provide_cycle_service()
-
     def _resolve_profile_service(self, container: Container) -> ProfileService:
         try:
             return container.resolve(ProfileService)
         except KeyError:
             return provide_profile_service(dal=self.dal)
-
-    def _hold_plan_generation_lock(self):
-        holder = getattr(self.dal, "hold_plan_generation_lock", None)
-        if callable(holder):
-            return holder()
-        return nullcontext()
-        """Perform hold plan generation lock."""
-
 
     def run_weekly_calibration(
         self,
@@ -249,138 +180,6 @@ class Orchestrator:
         return self.weekly_calibration_workflow.run(
             reference_date,
             profile_id=profile_id,
-        )
-
-    def run_cycle_rollover(
-        self,
-        reference_date: date,
-        *,
-        validation_decision: ValidationDecision | None = None,
-        strength_episode_managed: bool = False,
-    ) -> CycleRolloverResult:
-        """Handles end-of-cycle logic by delegating to the workflow module."""
-        require_programming()
-        return self.cycle_rollover_workflow.run(
-            reference_date,
-            validation_decision=validation_decision,
-            strength_episode_managed=strength_episode_managed,
-        )
-
-    def run_end_to_end_week(self, reference_date: date | None = None) -> WeeklyAutomationResult:
-        """
-        The main entry point for the Sunday review.
-        """
-        if current_target() is not None:
-            require_supported_operation("sunday_review")
-        run_date = reference_date or local_today(date.today)
-        review_anchor = self._resolve_review_anchor(run_date)
-        if review_anchor != run_date:
-            log_utils.info(
-                f"Weekly automation invoked on {run_date.isoformat()} ({run_date.strftime('%A')}); "
-                f"anchoring cadence checks to Sunday {review_anchor.isoformat()}."
-            )
-
-        if fenced():
-            return WeeklyAutomationResult(
-                WeeklyCalibrationResult("Strength programming managed in JEFIT"),
-                None, False,
-            )
-
-        strength_state = None
-        if self.strength_programme_service is not None:
-            strength_state = self.strength_programme_service.get_active_state(
-                generation_date=review_anchor
-            )
-        strength_episode_managed = strength_state is not None
-        managed_profile_id = (
-            strength_state.episode.profile_id if strength_state is not None else None
-        )
-        try:
-            if managed_profile_id is None and current_target() is not None:
-                managed_profile_id = current_target().profile_id
-            if managed_profile_id is None:
-                active_plan = self.dal.get_active_plan()
-            else:
-                exact_reader = getattr(self.dal, "get_active_plan_for_profile", None)
-                if not callable(exact_reader):
-                    raise RuntimeError(
-                        "exact profile-owned active-plan selection is unavailable"
-                    )
-                active_plan = exact_reader(managed_profile_id)
-        except ApplicationError:
-            raise
-        except Exception as exc:  # pragma: no cover - defensive guard
-            message = f"Failed to load active plan before weekly run on {run_date.isoformat()}: {exc}"
-            log_utils.error(message, "ERROR")
-            raise DataAccessError(message) from exc
-
-        selected_profile_id = managed_profile_id
-        if selected_profile_id is None and isinstance(active_plan, Mapping):
-            raw_profile_id = active_plan.get("profile_id")
-            if raw_profile_id is not None:
-                if isinstance(raw_profile_id, bool):
-                    raise DataAccessError("Active plan ownership is invalid.")
-                try:
-                    selected_profile_id = int(raw_profile_id)
-                except (TypeError, ValueError) as exc:
-                    raise DataAccessError("Active plan ownership is invalid.") from exc
-
-        # Calibrate against the same ownership-explicit plan used for rollover
-        # and export decisions.
-        calibration_result = (
-            self.run_weekly_calibration(review_anchor)
-            if selected_profile_id is None
-            else self.run_weekly_calibration(
-                review_anchor,
-                profile_id=selected_profile_id,
-            )
-        )
-        validation_decision = calibration_result.validation
-
-        rollover_result = None
-
-        plan_snapshot = self._summarise_active_plan(active_plan, review_anchor)
-        log_utils.info(f"Cycle rollover checkpoint: {plan_snapshot}")
-
-        try:
-            if strength_episode_managed:
-                rollover_triggered = self.strength_programme_service.transition_required(
-                    active_plan=active_plan,
-                    reference_date=review_anchor,
-                )
-            else:
-                rollover_triggered = self.cycle_service.check_and_rollover(
-                    active_plan,
-                    review_anchor,
-                )
-        except ApplicationError:
-            raise
-        except Exception as exc:  # pragma: no cover - defensive guard
-            message = f"Failed to evaluate rollover for {review_anchor.isoformat()}: {exc}"
-            log_utils.error(message, "ERROR")
-            raise PlanRolloverError(message) from exc
-
-        log_utils.info(
-            f"Cycle rollover decision: triggered={rollover_triggered}, context={plan_snapshot}"
-        )
-
-        if rollover_triggered:
-            if strength_episode_managed:
-                rollover_result = self.run_cycle_rollover(
-                    review_anchor,
-                    validation_decision=validation_decision,
-                    strength_episode_managed=True,
-                )
-            else:
-                rollover_result = self.run_cycle_rollover(
-                    review_anchor,
-                    validation_decision=validation_decision,
-                )
-
-        return WeeklyAutomationResult(
-            calibration=calibration_result,
-            rollover=rollover_result,
-            rollover_triggered=rollover_triggered
         )
 
     def run_daily_sync(self, days: int):
@@ -404,70 +203,6 @@ class Orchestrator:
             summary_date=summary_date,
             orchestrator=self,
         )
-
-    def generate_and_deploy_next_plan(
-        self,
-        start_date: date,
-        weeks: int = DEFAULT_PLAN_WEEKS,
-    ) -> int:
-        """Create the next 4-week plan block."""
-
-        require_programming()
-        validate_plan_weeks(weeks)
-
-        log_utils.info(
-            f"Generating and deploying the next plan block starting {start_date.isoformat()}."
-        )
-
-        with self._hold_plan_generation_lock():
-            try:
-                if self.strength_programme_service is not None:
-                    self.strength_programme_service.ensure_legacy_generation_allowed(
-                        generation_date=start_date
-                    )
-                plan_id = self.plan_service.create_next_plan_for_cycle(start_date=start_date)
-            except ApplicationError:
-                raise
-            except Exception as exc:  # pragma: no cover - defensive guard
-                message = (
-                    f"Plan generation failed for start date {start_date.isoformat()}: {exc}"
-                )
-                log_utils.error(message, "ERROR")
-                raise PlanRolloverError(message) from exc
-
-        return plan_id
-
-    def generate_strength_test_week(self, start_date: date | None = None) -> bool:
-        """Create a one-week strength-test block."""
-
-        require_programming()
-        if start_date is None:
-            today = local_today(date.today)
-            days_until_monday = (0 - today.weekday()) % 7
-            start_date = today + timedelta(days=days_until_monday)
-
-        log_utils.info(f"Generating strength test week starting {start_date.isoformat()}.")
-
-        with self._hold_plan_generation_lock():
-            try:
-                if self.strength_programme_service is not None:
-                    self.strength_programme_service.start_episode(
-                        start_date=start_date
-                    )
-                else:
-                    self.plan_service.create_and_persist_strength_test_week(
-                        start_date
-                    )
-            except ApplicationError:
-                raise
-            except Exception as exc:  # pragma: no cover - defensive guard
-                message = (
-                    f"Strength test week generation failed for {start_date.isoformat()}: {exc}"
-                )
-                log_utils.error(message, "ERROR")
-                raise PlanRolloverError(message) from exc
-
-        return True
 
     def close(self):
         """Closes any open connections, like the database pool."""
@@ -698,7 +433,6 @@ class Orchestrator:
         except Exception as exc:  # pragma: no cover - context should not block fallback
             log_utils.warn(f"Failed to load structured coach state for voice context: {exc}")
             return {}
-
 
     def _resolve_daily_summary_profile(self, target_date: date) -> UserProfile | None:
         try:
@@ -1106,16 +840,6 @@ class Orchestrator:
             log_utils.warn(f"Failed to load plan for {target.isoformat()}: {exc}")
             return []
 
-    def _load_default_effective_active_plan(self) -> Mapping[str, Any] | None:
-        loader = getattr(
-            self.dal,
-            "get_effective_active_plan_for_default_profile",
-            None,
-        )
-        if callable(loader):
-            return loader()
-        return self.dal.get_active_plan()
-
     def _default_profile_id(self) -> int | None:
         getter = getattr(self.dal, "get_default_profile_id", None)
         if not callable(getter):
@@ -1183,61 +907,6 @@ class Orchestrator:
             return f"{seen[0]} & {seen[1]}"
         return f"{seen[0]}, {seen[1]} + more"
 
-    @staticmethod
-    def _resolve_review_anchor(reference_date: date) -> date:
-        """Normalize the weekly automation anchor to the most recent Sunday."""
-
-        if reference_date.weekday() == 6:
-            return reference_date
-
-        days_since_sunday = (reference_date.weekday() - 6) % 7
-        return reference_date - timedelta(days=days_since_sunday)
-
-    @staticmethod
-    def _next_week_start(reference_date: date) -> date:
-        """Return the Monday immediately after the supplied anchor date."""
-
-        days_until_monday = (0 - reference_date.weekday()) % 7
-        candidate = reference_date + timedelta(days=days_until_monday)
-        if candidate <= reference_date:
-            candidate += timedelta(days=7)
-        return candidate
-
-    @staticmethod
-    def _summarise_active_plan(active_plan: Dict[str, Any] | None, reference_date: date) -> Dict[str, Any]:
-        """Collect lightweight debugging info for the weekly rollover checkpoint."""
-
-        summary: Dict[str, Any] = {
-            "reference_date": reference_date.isoformat(),
-            "weekday": reference_date.strftime("%A"),
-        }
-
-        if not active_plan:
-            summary["status"] = "no-active-plan"
-            return summary
-
-        start_date = Orchestrator._coerce_date(active_plan.get("start_date"))
-        plan_weeks = Orchestrator._coerce_positive_int(active_plan.get("weeks"))
-        week_in_plan = Orchestrator._plan_week_index(start_date, reference_date)
-
-        summary.update(
-            {
-                "plan_id": active_plan.get("id"),
-                "plan_start": start_date.isoformat() if start_date else active_plan.get("start_date"),
-                "plan_weeks": plan_weeks,
-                "week_in_plan": week_in_plan,
-            }
-        )
-
-        if start_date:
-            summary["days_into_plan"] = (reference_date - start_date).days
-
-        if "is_test" in active_plan:
-            summary["is_test"] = active_plan.get("is_test")
-        if "plan_type" in active_plan:
-            summary["plan_type"] = active_plan.get("plan_type")
-
-        return summary
 
     @staticmethod
     def _plan_week_index(start_date: date | None, reference_date: date) -> int | None:

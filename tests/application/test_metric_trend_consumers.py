@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 
@@ -78,7 +77,6 @@ class _NarrativeBuilder:
 def _application_orchestrator(dal: _TrendDal) -> Orchestrator:
     container = build_stub_container(
         dal=dal,
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 1),
     )
     return Orchestrator(container=container, narrative_builder=_NarrativeBuilder())
 

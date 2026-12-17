@@ -1,6 +1,8 @@
 """Disposable PostgreSQL proof. Provider reads below are synthetic, never live."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
+from types import SimpleNamespace
+from psycopg.types.json import Jsonb
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -8,11 +10,6 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 
-from pete_e.application.exceptions import ConflictError
-from pete_e.application.strength_test import (
-    ManagedStrengthTestContext,
-    StrengthTestService,
-)
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.wger_workouts import (
     WgerWorkoutSet,
@@ -126,7 +123,7 @@ def assessment(runtime, owner):
             "INSERT INTO training_plan_workouts(week_id,day_of_week,exercise_id,sets,baseline_sets,reps,is_cardio) VALUES (%s,1,73,1,1,1,false)",
             (week,),
         )
-    return ManagedStrengthTestContext(owner, episode, stage, plan)
+    return SimpleNamespace(assessment_plan_id=plan)
 
 
 
@@ -277,95 +274,49 @@ def test_durable_omissions_and_partial_windows(runtime, reason, status):
 
 
 
-def test_managed_assessment_requires_owned_complete_evidence_and_atomic_idempotent_writes(
-    runtime,
-):
+def retained_maximum(runtime, binding, context, kg):
+    """Seed one already recorded assessment tied to a synthetic import revision."""
+    from pete_e.infrastructure.wger_evidence_repository import json_value
+
+    evidence = read(runtime, binding)
+    selected, = evidence.rows
+    identity = uuid4()
+    with runtime.pool.connection() as conn:
+        conn.execute("""INSERT INTO wger_strength_assessments
+            (id,connection_id,profile_id,plan_id,week_number,evidence,results)
+            VALUES (%s,%s,%s,%s,1,%s,%s)""",
+            (identity,binding.id,binding.profile_id,context.assessment_plan_id,
+             Jsonb(json_value(asdict(evidence))),Jsonb([{"lift_code":"bench","tm_kg":kg}])))
+        conn.execute("""INSERT INTO wger_strength_assessment_inputs
+            (assessment_id,connection_id,import_id,remote_id,lift_code)
+            VALUES (%s,%s,%s,%s,'bench')""",
+            (identity,binding.id,selected["import_id"],selected["remote_id"]))
+        conn.execute("""INSERT INTO training_max
+            (profile_id,lift_code,tm_kg,measured_at,source,source_assessment_id)
+            VALUES (%s,'bench',%s,%s,'AMRAP_EPLEY',%s)
+            ON CONFLICT (profile_id,lift_code,measured_at) WHERE profile_id IS NOT NULL
+            DO UPDATE SET tm_kg=EXCLUDED.tm_kg,source_assessment_id=EXCLUDED.source_assessment_id""",
+            (binding.profile_id,kg,END,identity))
+
+
+def test_retained_assessment_reads_are_scoped_and_cannot_refresh_maxima(runtime):
     a = source(runtime, runtime.a)
     b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
     context = assessment(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
-    query(
-        runtime,
-        "INSERT INTO wger_logs(date,exercise_id,set_number,reps,weight_kg) VALUES (%s,73,1,5,999) RETURNING id",
-        (START,),
-    )
     reconcile(runtime, b, [row(weight=900)])
-    with pytest.raises(ConflictError, match="unavailable"):
-        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    reconcile(runtime, a, [row(weight=100)])
-    first = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    second = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    assert (
-        first == second
-        and first.lifts_updated == 1
-        and first.evidence_status == "available"
-    )
-    assert dal.get_latest_training_maxes_for_profile(runtime.a) == {
-        "bench": Decimal(105)
-    }
-    assert dal.get_latest_training_maxes_for_profile(runtime.b) == {}
-    assert query(runtime, "SELECT count(*) FROM wger_strength_assessments") == [(1,)]
-    assert query(
-        runtime, "SELECT connection_id,remote_id FROM wger_strength_assessment_inputs"
-    ) == [(a.id, 1)]
-    assert query(runtime, "SELECT profile_id FROM strength_test_result") == [
-        (runtime.a,)
-    ]
-    with pytest.raises(ValueError):
-        dal.upsert_profile_training_max(
-            profile_id=runtime.a,
-            lift_code="bench",
-            tm_kg=999,
-            measured_at=END,
-            source="FAKE",
-        )
-    with pytest.raises(ConflictError):
-        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(
-            replace(context, profile_id=runtime.b)
-        )
-
-
-def test_managed_writer_rejects_forged_inputs_and_rolls_back_all_results(runtime):
-    a = source(runtime, runtime.a)
-    context = assessment(runtime, runtime.a)
     reconcile(runtime, a, [row()])
-    evidence = read(runtime, a)
-    selected = evidence.rows[0]
-    values = dict(
-        plan_id=context.assessment_plan_id,
-        week_number=1,
-        lift_code="bench",
-        test_date=START,
-        test_reps=5,
-        test_weight_kg=100,
-        e1rm_kg=116.7,
-        tm_kg=105,
-        input_import_id=selected["import_id"],
-        input_remote_id=1,
-    )
-    repo = PostgresWgerEvidenceRepository(runtime.pool)
-    with pytest.raises(ValueError, match="lacks an accepted"):
-        repo.save_assessment(
-            evidence,
-            plan_id=context.assessment_plan_id,
-            week_number=1,
-            results=[values, {**values, "input_remote_id": 999}],
-        )
-    for table in (
-        "wger_strength_assessments",
-        "wger_strength_assessment_inputs",
-        "strength_test_result",
-        "training_max",
-    ):
-        assert query(runtime, f"SELECT count(*) FROM {table}") == [(0,)]
-    repo.save_assessment(
-        evidence, plan_id=context.assessment_plan_id, week_number=1, results=[values]
-    )
-    assert query(runtime, "SELECT count(*) FROM training_max") == [(1,)]
-
-
-
-
+    assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
+    retained_maximum(runtime, a, context, 105)
+    for _ in range(2):
+        assert dal.get_latest_training_maxes_for_profile(runtime.a) == {"bench": Decimal(105)}
+        assert dal.get_latest_training_maxes_for_profile(runtime.b) == {}
+    assert query(runtime, "SELECT connection_id,remote_id FROM wger_strength_assessment_inputs") == [(a.id,1)]
+    reconcile(runtime, a, [row(weight=130)])
+    assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
+    assert query(runtime, "SELECT tm_kg FROM training_max") == [(105,)]
+    assert query(runtime, "SELECT count(*) FROM wger_strength_assessments") == [(1,)]
+    assert query(runtime, "SELECT count(*) FROM strength_test_result") == [(0,)]
 
 
 def test_fixed_import_retry_does_not_republish_superseded_window(runtime):
@@ -476,11 +427,10 @@ def test_calibration_uses_owned_observations_and_unknown_load_cannot_reduce_targ
 
 def test_empty_and_unsupported_assessment_do_not_write_zero_training_maxes(runtime):
     a = source(runtime, runtime.a)
-    context = assessment(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
     reconcile(runtime, a, [])
-    result = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    assert result.lifts_updated == 0 and result.evidence_status == "empty"
+    assert read(runtime,a).status == "empty"
+    assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
     omission = WgerWorkoutOmission(
         "2",
         73,
@@ -490,8 +440,8 @@ def test_empty_and_unsupported_assessment_do_not_write_zero_training_maxes(runti
         "2",
     )
     reconcile(runtime, a, omissions=[omission])
-    with pytest.raises(ConflictError, match="unsupported"):
-        StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
+    assert read(runtime,a).status == "unsupported"
+    assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
     assert query(runtime, "SELECT count(*) FROM training_max") == [(0,)]
 
 
@@ -510,15 +460,8 @@ def test_secondary_dal_writes_remain_disabled_even_with_known_owned_evidence(run
     a = source(runtime, runtime.a)
     b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
     reconcile(runtime, b, [row()])
-    context = assessment(runtime, runtime.b)
     dal = PostgresDal(runtime.pool)
-    with pytest.raises(ConnectionUnavailable, match="executable immutable"):
-        dal.persist_managed_strength_assessment(
-            read(runtime, b),
-            plan_id=context.assessment_plan_id,
-            week_number=1,
-            results=[],
-        )
+    assert not hasattr(dal, "persist_managed_strength_assessment")
     with pytest.raises(ConnectionUnavailable, match="executable immutable"):
         dal.record_wger_import_failure(binding=b, start_date=START, end_date=END)
     assert query(runtime, "SELECT count(*) FROM wger_strength_assessments") == [(0,)]

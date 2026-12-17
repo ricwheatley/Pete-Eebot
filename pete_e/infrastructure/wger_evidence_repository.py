@@ -9,12 +9,11 @@ from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
 import json
-from uuid import uuid4, uuid5, NAMESPACE_URL
+from uuid import uuid4
 
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from pete_e.domain import schedule_rules
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.wger_workouts import WgerLiftEvidence
 
@@ -409,7 +408,7 @@ class PostgresWgerEvidenceRepository:
 
         Historical assessments do not expire by age. Every revision and coverage
         pointer in their retained selection must still match; refetches require
-        explicit recomputation, even when normalized values happen to agree.
+        a matching retained assessment, even when normalized values agree.
         """
         from pete_e.infrastructure.connection_repository import (
             PostgresConnectionRepository,
@@ -499,138 +498,6 @@ class PostgresWgerEvidenceRepository:
                 end_date=end_date,
             )
 
-    def save_assessment(self, evidence, *, plan_id, week_number, results):
-        binding = evidence.binding
-        evidence_payload = json_value(asdict(evidence))
-        results_payload = json_value(results)
-        assessment_id = uuid5(
-            NAMESPACE_URL,
-            json.dumps(
-                [
-                    str(binding.id),
-                    plan_id,
-                    week_number,
-                    evidence_payload,
-                    results_payload,
-                ],
-                sort_keys=True,
-            ),
-        )
-        with self.cursor() as cur:
-            self._source(cur, binding)
-            current = self._read(
-                cur,
-                binding,
-                evidence.exercise_ids,
-                evidence.start_date,
-                evidence.end_date,
-            )
-            if current != evidence or evidence.status not in {"available", "empty"}:
-                raise ConnectionUnavailable(
-                    "Assessment input evidence changed or is unavailable"
-                )
-            current.lift_history()
-            cur.execute(
-                "SELECT profile_id FROM training_plans WHERE id=%s FOR SHARE",
-                (plan_id,),
-            )
-            owner = cur.fetchone()
-            if not owner or owner["profile_id"] != binding.profile_id:
-                raise ConnectionUnavailable("Assessment plan does not own the evidence")
-            cur.execute(
-                """INSERT INTO wger_strength_assessments
-                (id,connection_id,profile_id,plan_id,week_number,evidence,results)
-                VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                (
-                    assessment_id,
-                    binding.id,
-                    binding.profile_id,
-                    plan_id,
-                    week_number,
-                    Jsonb(evidence_payload),
-                    Jsonb(results_payload),
-                ),
-            )
-            for result in results:
-                if (result["plan_id"], result["week_number"]) != (plan_id, week_number):
-                    raise ValueError("Assessment target mismatch")
-                selected = next(
-                    (
-                        row
-                        for row in evidence.rows
-                        if (row["import_id"], row["remote_id"])
-                        == (result["input_import_id"], result["input_remote_id"])
-                    ),
-                    None,
-                )
-                if (
-                    selected is None
-                    or selected["omission_reason"]
-                    or selected["weight_kg"] is None
-                ):
-                    raise ValueError("Assessment result lacks an accepted source input")
-                weight, reps = float(selected["weight_kg"]), selected["reps"]
-                e1rm = weight * (1 + reps / 30.0)
-                if (
-                    schedule_rules.LIFT_CODE_BY_ID.get(selected["exercise_id"])
-                    != result["lift_code"]
-                    or not 1 <= reps <= 20
-                    or weight <= 0
-                    or (
-                        selected["date"],
-                        reps,
-                        weight,
-                        round(e1rm, 1),
-                        round(e1rm * 0.9 / 2.5) * 2.5,
-                    )
-                    != (
-                        result["test_date"],
-                        result["test_reps"],
-                        result["test_weight_kg"],
-                        result["e1rm_kg"],
-                        result["tm_kg"],
-                    )
-                ):
-                    raise ValueError("Assessment result differs from its source input")
-                cur.execute(
-                    """INSERT INTO wger_strength_assessment_inputs VALUES (%s,%s,%s,%s,%s)
-                               ON CONFLICT DO NOTHING""",
-                    (
-                        assessment_id,
-                        binding.id,
-                        selected["import_id"],
-                        selected["remote_id"],
-                        result["lift_code"],
-                    ),
-                )
-                params = {
-                    **result,
-                    "profile_id": binding.profile_id,
-                    "assessment_id": assessment_id,
-                    "measured_at": evidence.end_date,
-                }
-                cur.execute(
-                    """INSERT INTO strength_test_result
-                    (profile_id,plan_id,week_number,lift_code,test_date,test_reps,test_weight_kg,e1rm_kg,tm_kg,source_assessment_id)
-                    VALUES (%(profile_id)s,%(plan_id)s,%(week_number)s,%(lift_code)s,%(test_date)s,
-                      %(test_reps)s,%(test_weight_kg)s,%(e1rm_kg)s,%(tm_kg)s,%(assessment_id)s)
-                    ON CONFLICT (plan_id,week_number,lift_code) DO UPDATE SET
-                      test_date=EXCLUDED.test_date,test_reps=EXCLUDED.test_reps,test_weight_kg=EXCLUDED.test_weight_kg,
-                      e1rm_kg=EXCLUDED.e1rm_kg,tm_kg=EXCLUDED.tm_kg,source_assessment_id=EXCLUDED.source_assessment_id
-                    WHERE strength_test_result.profile_id=EXCLUDED.profile_id RETURNING id""",
-                    params,
-                )
-                if not cur.fetchone():
-                    raise ValueError("Assessment result ownership conflict")
-                cur.execute(
-                    """INSERT INTO training_max
-                    (profile_id,lift_code,tm_kg,source,measured_at,source_assessment_id)
-                    VALUES (%(profile_id)s,%(lift_code)s,%(tm_kg)s,'AMRAP_EPLEY',%(measured_at)s,%(assessment_id)s)
-                    ON CONFLICT (profile_id,lift_code,measured_at) WHERE profile_id IS NOT NULL
-                    DO UPDATE SET tm_kg=EXCLUDED.tm_kg,source=EXCLUDED.source,source_assessment_id=EXCLUDED.source_assessment_id""",
-                    params,
-                )
-        return assessment_id
 
     def save_calibration(self, evidence, *, plan_id, updates):
         """Recheck source inputs and every target owner before a scoped update."""

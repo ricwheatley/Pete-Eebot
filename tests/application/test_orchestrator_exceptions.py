@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 
-from pete_e.application.exceptions import DataAccessError, PlanRolloverError, ValidationError
+from pete_e.application.exceptions import ValidationError
 from pete_e.application.orchestrator import Orchestrator
 from tests.di_utils import build_stub_container
 
@@ -35,25 +34,13 @@ class ExplodingValidationService:
     """Represent ExplodingValidationService."""
 
 
-class ExplodingCycleService:
-    def check_and_rollover(self, active_plan, today: date):
-        raise RuntimeError("cycle boom")
-        """Perform check and rollover."""
-    """Represent ExplodingCycleService."""
-
-
 def _make_orchestrator(**overrides) -> Orchestrator:
     container = build_stub_container(
         dal=overrides.get("dal", StubDal()),
-        plan_service=overrides.get(
-            "plan_service",
-            SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 99),
-        ),
     )
     return Orchestrator(
         container=container,
         validation_service=overrides.get("validation_service"),
-        cycle_service=overrides.get("cycle_service"),
     )
     """Perform make orchestrator."""
 
@@ -73,53 +60,3 @@ def test_run_weekly_calibration_raises_validation_error(monkeypatch: pytest.Monk
     assert "validation boom" in str(excinfo.value)
     assert captured and "validation boom" in captured[0]
     """Perform test run weekly calibration raises validation error."""
-
-
-def test_run_end_to_end_week_raises_for_dal_failures(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: list[str] = []
-    monkeypatch.setattr(
-        "pete_e.application.orchestrator.log_utils.error",
-        lambda message, tag=None: captured.append(message),
-    )
-
-    orch = _make_orchestrator(
-        dal=StubDal(should_fail=True),
-        validation_service=SimpleNamespace(
-            validate_and_adjust_plan=lambda week_start: SimpleNamespace(
-                explanation="ok",
-                needs_backoff=False,
-            )
-        ),
-    )
-
-    with pytest.raises(DataAccessError) as excinfo:
-        orch.run_end_to_end_week(reference_date=date(2024, 5, 5))
-
-    assert "database down" in str(excinfo.value)
-    assert captured and "database down" in captured[0]
-    """Perform test run end to end week raises for dal failures."""
-
-
-def test_run_end_to_end_week_raises_for_cycle_failures(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: list[str] = []
-    monkeypatch.setattr(
-        "pete_e.application.orchestrator.log_utils.error",
-        lambda message, tag=None: captured.append(message),
-    )
-
-    orch = _make_orchestrator(
-        cycle_service=ExplodingCycleService(),
-        validation_service=SimpleNamespace(
-            validate_and_adjust_plan=lambda week_start: SimpleNamespace(
-                explanation="ok",
-                needs_backoff=False,
-            )
-        ),
-    )
-
-    with pytest.raises(PlanRolloverError) as excinfo:
-        orch.run_end_to_end_week(reference_date=date(2024, 5, 5))
-
-    assert "cycle boom" in str(excinfo.value)
-    assert captured and "cycle boom" in captured[0]
-    """Perform test run end to end week raises for cycle failures."""

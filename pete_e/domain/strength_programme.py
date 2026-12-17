@@ -159,28 +159,6 @@ class StrengthProgrammeState:
         return {assignment.slot_key: assignment for assignment in self.assignments}
 
 
-class CalendarStrengthStageTransitionPolicy:
-    """Stage 3's intentionally calendar-only transition rule."""
-
-    trigger_weekday = 6  # Sunday
-
-    def is_eligible(
-        self,
-        stage: StrengthEpisodeStage,
-        reference_date: date,
-    ) -> bool:
-        if stage.status is not StrengthStageStatus.ACTIVE:
-            return False
-        days_into_stage = (reference_date - stage.planned_start_date).days
-        if days_into_stage < 0:
-            return False
-        week_in_stage = (days_into_stage // 7) + 1
-        return (
-            week_in_stage >= stage.duration_weeks
-            and reference_date.weekday() == self.trigger_weekday
-        )
-
-
 def _slot_definitions() -> tuple[StrengthSlotDefinition, ...]:
     definitions: list[StrengthSlotDefinition] = []
     for lift_code in ("bench", "squat", "ohp", "deadlift"):
@@ -242,7 +220,6 @@ PETE_531_STRENGTH_TEMPLATE = StrengthProgrammeTemplate(
 
 
 __all__ = [
-    "CalendarStrengthStageTransitionPolicy",
     "PETE_531_STRENGTH_TEMPLATE",
     "StrengthEpisodeStage",
     "StrengthEpisodeStatus",

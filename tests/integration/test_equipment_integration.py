@@ -171,8 +171,8 @@ def test_upgrade_retention_constraints_and_transaction_rollback(
         assert read_inventory(conn, owner) == (1, {})
 
 
-def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
-    from pete_e.application.composition import provide_plan_service
+def test_retained_assessment_and_deadlift_wire(runtime):
+    from tests.routine_samples import save_sample
     from pete_e.domain import schedule_rules
     from pete_e.domain.prescription_validation import calculate_target_weight
     from pete_e.domain.command_target import target_scope
@@ -192,24 +192,17 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
     }
     put(runtime, runtime.a, 1, inventory)
 
-    # This isolated synthetic TM port still goes through both generation gates.
-    def maxima(owner):
-        return [
-            dict(
-                profile_id=owner,
-                ownership_source="profile",
-                source_assessment_id=uuid4(),
-                lift_code=code,
-                tm_kg=110 / 3 if code == "deadlift" else 35,
-            )
-            for code in schedule_rules.LIFT_CODE_BY_ID.values()
-        ]
-
-    monkeypatch.setattr(dal, "get_training_max_evidence_for_profile", maxima)
     command = commands.historical_target(runtime, profile=runtime.a)
-    service = provide_plan_service(dal=dal)
+    sample = {
+        "start_date": START, "weeks": 1,
+        "plan_weeks": [{"week_number": 1, "is_test": True, "workouts": [{
+            "day_of_week": 5, "exercise_id": schedule_rules.DEADLIFT_ID,
+            "slot": "main", "sets": 1, "reps": 1, "percent_1rm": 90,
+            "target_weight_kg": 33, "is_cardio": False, "comment": "AMRAP Test",
+        }]}],
+    }
     with target_scope(command):
-        pid = service.create_and_persist_strength_test_week(START)
+        pid = save_sample(dal, runtime.a, sample)
     rows = dal.get_plan_week_rows(pid, 1)
     deadlift = next(r for r in rows if r["exercise_id"] == schedule_rules.DEADLIFT_ID)
     assert deadlift["target_weight_kg"] == 32.5

@@ -54,13 +54,6 @@ class ValidationError(BadRequestError):
         super().__init__(message=message, code=code)
 
 
-class PlanRolloverError(ConflictError):
-    """Raised when cycle rollover or related planning operations fail."""
-
-    def __init__(self, message: str, code: str = "plan_rollover_failed"):
-        super().__init__(message=message, code=code)
-
-
 class DataAccessError(ServiceUnavailableError):
     """Raised when persistence layer calls fail during orchestration."""
 
@@ -77,6 +70,5 @@ __all__ = [
     "ConflictError",
     "ServiceUnavailableError",
     "ValidationError",
-    "PlanRolloverError",
     "DataAccessError",
 ]

@@ -522,7 +522,6 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
 
 def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runtime):
     from pete_e.application.composition import provide_plan_generation_context_assembler
-    from pete_e.application.services import PlanService
     from tests.integration.test_readiness_adjustment_integration import _apply_args
 
     with runtime.pool.connection() as conn:
@@ -552,8 +551,8 @@ def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runti
     )
     assert not snapshot.training_maxes and snapshot.observed_history.evidence is None
     assert snapshot.diagnostics()["version"] == 2
-    with pytest.raises(ValueError, match="disabled"):
-        PlanService(dal).create_and_persist_531_block(history.END, context=snapshot)
+    with pytest.raises(ConflictError, match="retired"):
+        target(runtime, profile=runtime.a, operation="plan")
     assert history.query(
         runtime,
         "SELECT sets FROM training_plan_workouts WHERE week_id=%s ORDER BY id",

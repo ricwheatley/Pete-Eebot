@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from pete_e.application.strength_test import StrengthTestService
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.strength_facts import repetition_facts
 from pete_e.domain.wger_workouts import WgerWorkoutOmission, WgerOutcomeOmissionReason
@@ -52,15 +51,14 @@ def test_null_and_unverified_maxima_never_enter_any_profile(runtime):
     assert query(runtime, "SELECT count(*) FROM training_max") == [(2,)]
 
 
-def test_tm_current_revision_retry_recompute_and_lifecycle(runtime):
+def test_retained_maxima_require_matching_revision_and_current_owner(runtime):
     a = source(runtime, runtime.a)
     b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
     context = assessment(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
-    service = StrengthTestService(dal)
     identity = uuid4()
     reconcile(runtime, a, [row()], import_id=identity)
-    service.evaluate_managed_test_week_and_update_tms(context)
+    evidence_support.retained_maximum(runtime, a, context, 105)
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {
         "bench": Decimal(105)
     }
@@ -84,7 +82,7 @@ def test_tm_current_revision_retry_recompute_and_lifecycle(runtime):
     reconcile(runtime, a, [row(weight=110)])
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
     assert not snapshot().training_maxes
-    service.evaluate_managed_test_week_and_update_tms(context)
+    evidence_support.retained_maximum(runtime, a, context, 115)
     assert dal.get_latest_training_maxes_for_profile(runtime.a)["bench"] == 115
     assert query(runtime, "SELECT count(*) FROM wger_strength_assessments") == [(2,)]
     runtime.repository.disconnect(a)
@@ -109,15 +107,14 @@ def test_identical_new_fetch_requires_reassessment_and_empty_keeps_history(runti
     context = assessment(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
     reconcile(runtime, a, [row()])
-    StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
+    evidence_support.retained_maximum(runtime, a, context, 105)
     reconcile(runtime, a, [row()])
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
-    StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
+    evidence_support.retained_maximum(runtime, a, context, 105)
     assert dal.get_latest_training_maxes_for_profile(runtime.a)
     reconcile(runtime, a)
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {}
-    result = StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-    assert result.lifts_updated == 0
+    assert dal.get_latest_training_max_sources_for_profile(runtime.a) == {}
     assert query(runtime, "SELECT count(*) FROM training_max") == [(1,)]
     assert query(runtime, "SELECT count(*) FROM wger_strength_assessments")[0][0] >= 2
 

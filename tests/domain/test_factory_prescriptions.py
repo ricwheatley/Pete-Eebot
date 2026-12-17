@@ -6,6 +6,7 @@ import pytest
 
 from pete_e.domain import schedule_rules as rules
 from pete_e.domain.plan_factory import PlanFactory
+from tests.routine_samples import sample_weeks
 from pete_e.domain.unified_load_coordinator import (
     GlobalTrainingContext,
     SessionConstraintSet,
@@ -25,9 +26,7 @@ def test_factory_projects_real_quality_and_assistance_without_reusing_trace():
     runs = [
         dict(date=START - timedelta(days=i), distance_km=15) for i in range(1, 90, 3)
     ]
-    plan = factory.create_unified_531_block_plan(
-        START, TRAINING_MAXES, recent_runs=runs
-    )
+    plan = sample_weeks(factory, START, TRAINING_MAXES, recent_runs=runs)
     for week in plan["plan_weeks"]:
         number = week["week_number"]
         rows = week["workouts"]
@@ -82,7 +81,7 @@ def test_factory_projects_real_quality_and_assistance_without_reusing_trace():
                 "session_type": "steady",
             } in changes
 
-    sparse = factory.create_unified_531_block_plan(START, TRAINING_MAXES)
+    sparse = sample_weeks(factory, START, TRAINING_MAXES)
     trace = sparse["metadata"]["plan_decision_trace"]["1"]
     assert [t["stage"] for t in trace].count("assemble_context") == 1
     assert trace[-1]["payload"]["prescription_changes"] == []
@@ -144,7 +143,7 @@ def test_reserve_required_sessions_before_early_optional_and_spacing():
         )
 
 
-def test_retained_cutoff_anchors_running_durability_for_both_generators():
+def test_retained_cutoff_anchors_running_durability_for_week_routines():
     from dataclasses import replace
     from tests.application.test_plan_generation_context import _test_context
 
@@ -163,29 +162,24 @@ def test_retained_cutoff_anchors_running_durability_for_both_generators():
         command_id="retained",
         recent_running_observations=tuple(runs),
     )
-    block = factory.create_unified_531_block_plan(
+    block = sample_weeks(
+        factory,
         ctx.generation_date,
         ctx.copy_training_maxes(),
         snapshot=ctx,
         profile_id=ctx.athlete_ref.profile_id,
     )
-    assessment = factory.create_strength_test_plan(
-        ctx.generation_date,
-        ctx.copy_training_maxes(),
-        recent_runs=runs,
-        observation_cutoff=cutoff,
-    )
-    for plan, expected in [(block, "steady"), (assessment, "intervals")]:
-        rows = plan["plan_weeks"][0]["workouts"]
-        assert any(r.get("details", {}).get("session_type") == expected for r in rows)
-        assert plan["start_date"] == ctx.generation_date
+    rows = block["plan_weeks"][0]["workouts"]
+    assert any(r.get("details", {}).get("session_type") == "steady" for r in rows)
+    assert block["start_date"] == ctx.generation_date
 
 
 @pytest.mark.parametrize("check", ["sets", "intensity"])
 def test_week_one_effective_prescription(check):
     """Runs unchanged on 17a so failures expose the actual nested prescription."""
     dal = CharacterizationDal()
-    plan = PlanFactory(dal).create_unified_531_block_plan(
+    plan = sample_weeks(
+        PlanFactory(dal),
         START,
         TRAINING_MAXES,
         recent_runs=[

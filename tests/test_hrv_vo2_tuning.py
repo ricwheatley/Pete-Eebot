@@ -5,6 +5,7 @@ import pytest
 
 # Import the new classes and modules that are now used
 from pete_e.domain.plan_factory import PlanFactory
+from tests.routine_samples import sample_weeks
 from pete_e.domain.repositories import PlanRepository
 from pete_e.domain.validation import assess_recovery_and_backoff
 
@@ -101,7 +102,7 @@ def test_high_vo2_increases_conditioning_volume() -> None:
     training_maxes = repo.get_latest_training_maxes()
 
     # Create the plan using the factory
-    plan_dict = plan_factory.create_531_block_plan(start_date, training_maxes)
+    plan_dict = sample_weeks(plan_factory,start_date, training_maxes)
 
     # Now, save it through the repository to simulate the full flow
     plan_id = repo.save_full_plan(plan_dict)

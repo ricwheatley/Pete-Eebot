@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
-from pete_e.application.exceptions import ValidationError
 from pete_e.application.orchestrator import Orchestrator
 from pete_e.domain.daily_sync import DailySyncResult
 from tests.di_utils import build_stub_container
@@ -47,7 +45,6 @@ def _make_orchestrator(
 ):
     container = build_stub_container(
         dal=dal or StubDal(),
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 5),
     )
     return Orchestrator(container=container, validation_service=validation_service)
     """Perform make orchestrator."""
@@ -64,33 +61,6 @@ def test_run_weekly_calibration_reports_message():
     assert result.validation is result_obj
     assert validation_service.calls == [date(2024, 5, 6)]
     """Perform test run weekly calibration reports message."""
-
-
-def test_run_end_to_end_week_triggers_rollover(monkeypatch: pytest.MonkeyPatch):
-    plan_service_calls = []
-
-    plan_service = SimpleNamespace(
-        create_next_plan_for_cycle=lambda start_date: plan_service_calls.append(start_date) or 11
-    )
-    dal = StubDal(active_plan={"start_date": date(2024, 4, 1), "weeks": 4})
-    container = build_stub_container(
-        dal=dal,
-        plan_service=plan_service,
-    )
-    orch = Orchestrator(container=container)
-
-    monkeypatch.setattr(
-        Orchestrator,
-        "run_weekly_calibration",
-        lambda self, reference_date: SimpleNamespace(message="ok", validation=None),
-        raising=False,
-    )
-
-    result = orch.run_end_to_end_week(reference_date=date(2024, 4, 28))
-
-    assert result.rollover_triggered is True
-    assert plan_service_calls == [date(2024, 4, 29)]
-    """Perform test run end to end week triggers rollover."""
 
 
 def test_default_profile_plan_drives_daily_plan_and_day_context() -> None:
@@ -137,58 +107,6 @@ def test_default_profile_plan_drives_daily_plan_and_day_context() -> None:
     assert dal.day_reads == [(41, date(2026, 8, 25))]
 
 
-def test_run_end_to_end_week_runs_when_rollover_skipped(monkeypatch: pytest.MonkeyPatch):
-    dal = StubDal(active_plan={"id": 13, "start_date": date(2024, 4, 22), "weeks": 4})
-    container = build_stub_container(
-        dal=dal,
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 99),
-    )
-    orch = Orchestrator(container=container)
-
-    monkeypatch.setattr(
-        Orchestrator,
-        "run_weekly_calibration",
-        lambda self, reference_date: SimpleNamespace(message="ok", validation=None),
-        raising=False,
-    )
-
-    result = orch.run_end_to_end_week(reference_date=date(2024, 4, 28))
-
-    assert result.rollover_triggered is False
-    """Perform test run end to end week exports when rollover skipped."""
-
-
-def test_run_end_to_end_week_repeats_prior_week_when_adherence_is_low(monkeypatch: pytest.MonkeyPatch):
-    dal = StubDal(active_plan={"id": 13, "start_date": date(2024, 4, 22), "weeks": 4})
-    container = build_stub_container(
-        dal=dal,
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 99),
-    )
-    orch = Orchestrator(container=container)
-
-    low_adherence_validation = SimpleNamespace(
-        recommendation=SimpleNamespace(
-            metrics={
-                "adherence": {
-                    "available": True,
-                    "ratio": 0.0,
-                }
-            }
-        )
-    )
-    monkeypatch.setattr(
-        Orchestrator,
-        "run_weekly_calibration",
-        lambda self, reference_date: SimpleNamespace(message="ok", validation=low_adherence_validation),
-        raising=False,
-    )
-
-    result = orch.run_end_to_end_week(reference_date=date(2024, 4, 28))
-
-    assert result.rollover_triggered is False
-    """Perform test run end to end week repeats prior week when adherence is low."""
-
-
 def test_run_end_to_end_day_sends_summary(monkeypatch: pytest.MonkeyPatch):
     sent_messages: list[str] = []
 
@@ -206,7 +124,6 @@ def test_run_end_to_end_day_sends_summary(monkeypatch: pytest.MonkeyPatch):
 
     container = build_stub_container(
         dal=StubDal(),
-        plan_service=SimpleNamespace(),
         daily_sync_service=StubDailySyncService(),
     )
     orch = Orchestrator(
@@ -232,98 +149,3 @@ def test_run_end_to_end_day_sends_summary(monkeypatch: pytest.MonkeyPatch):
     assert result.undelivered_alerts == ["Alert A"]
     assert sent_messages == ["Daily summary ready"]
     """Perform test run end to end day sends summary."""
-
-
-def test_generate_strength_test_week_creates_local_plan():
-    calls: list[tuple[str, object]] = []
-
-    plan_service = SimpleNamespace(
-        create_and_persist_strength_test_week=lambda start_date: calls.append(("create", start_date)) or 77
-    )
-    container = build_stub_container(
-        dal=StubDal(),
-        plan_service=plan_service,
-    )
-    orch = Orchestrator(container=container)
-
-    result = orch.generate_strength_test_week(start_date=date(2024, 5, 6))
-
-    assert result is True
-    assert calls == [
-        ("create", date(2024, 5, 6)),
-    ]
-    """Perform test generate strength test week creates and exports."""
-
-
-def test_generate_and_deploy_next_plan_uses_cycle_creation():
-    calls: list[tuple[str, object]] = []
-
-    plan_service = SimpleNamespace(
-        create_next_plan_for_cycle=lambda start_date: calls.append(("cycle", start_date)) or 88,
-        create_and_persist_531_block=lambda start_date: calls.append(("block", start_date)) or 99,
-    )
-    container = build_stub_container(
-        dal=StubDal(),
-        plan_service=plan_service,
-    )
-    orch = Orchestrator(container=container)
-
-    plan_id = orch.generate_and_deploy_next_plan(start_date=date(2024, 5, 6))
-
-    assert plan_id == 88
-    assert calls == [
-        ("cycle", date(2024, 5, 6)),
-    ]
-    """Perform test generate and deploy next plan uses cycle creation."""
-
-
-def test_generate_and_deploy_next_plan_rejects_unsupported_duration_before_generation():
-    calls: list[tuple[str, object]] = []
-    plan_service = SimpleNamespace(
-        create_next_plan_for_cycle=lambda start_date: calls.append(("cycle", start_date)) or 88
-    )
-    container = build_stub_container(
-        dal=StubDal(),
-        plan_service=plan_service,
-    )
-    orch = Orchestrator(container=container)
-
-    with pytest.raises(ValidationError) as exc_info:
-        orch.generate_and_deploy_next_plan(start_date=date(2024, 5, 6), weeks=1)
-
-    assert exc_info.value.code == "unsupported_plan_duration"
-    assert calls == []
-
-
-def test_generate_strength_test_week_serializes_plan_generation():
-    calls: list[tuple[str, object]] = []
-
-    class LockingDal(StubDal):
-        @contextmanager
-        def hold_plan_generation_lock(self):
-            calls.append(("lock_enter", None))
-            try:
-                yield
-            finally:
-                calls.append(("lock_exit", None))
-            """Perform hold plan generation lock."""
-        """Represent LockingDal."""
-
-    plan_service = SimpleNamespace(
-        create_and_persist_strength_test_week=lambda start_date: calls.append(("create", start_date)) or 77
-    )
-    container = build_stub_container(
-        dal=LockingDal(),
-        plan_service=plan_service,
-    )
-    orch = Orchestrator(container=container)
-
-    result = orch.generate_strength_test_week(start_date=date(2024, 5, 6))
-
-    assert result is True
-    assert calls == [
-        ("lock_enter", None),
-        ("create", date(2024, 5, 6)),
-        ("lock_exit", None),
-    ]
-    """Perform test generate strength test week serializes plan generation."""

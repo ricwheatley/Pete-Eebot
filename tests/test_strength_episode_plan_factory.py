@@ -7,6 +7,7 @@ import pytest
 
 from pete_e.domain import schedule_rules
 from pete_e.domain.plan_factory import PlanFactory
+from tests.routine_samples import sample_weeks
 from pete_e.domain.repositories import PlanRepository
 from pete_e.domain.strength_programme import PETE_531_STRENGTH_TEMPLATE
 
@@ -139,7 +140,8 @@ def test_episode_assignments_are_stable_without_generation_randomness(
         ),
     )
     plans = [
-        factory.create_unified_531_block_plan(
+        sample_weeks(
+            factory,
             date(2026, 9, 14),
             dict(TRAINING_MAXES),
             slot_assignments=assignment_map,
@@ -167,11 +169,13 @@ def test_episode_layer_preserves_main_strength_and_running_output(
         PETE_531_STRENGTH_TEMPLATE,
         as_of_date=date(2026, 9, 7),
     )
-    legacy = factory.create_unified_531_block_plan(
+    legacy = sample_weeks(
+        factory,
         date(2026, 9, 14),
         dict(TRAINING_MAXES),
     )
-    episode = factory.create_unified_531_block_plan(
+    episode = sample_weeks(
+        factory,
         date(2026, 9, 14),
         dict(TRAINING_MAXES),
         slot_assignments={item.slot_key: item for item in assignments},
@@ -195,7 +199,8 @@ def test_legacy_unassigned_generation_still_resamples_each_week(
         return rotated[:k]
 
     monkeypatch.setattr("random.sample", rotating_sample)
-    plan = PlanFactory(CandidateRepository()).create_unified_531_block_plan(
+    plan = sample_weeks(
+        PlanFactory(CandidateRepository()),
         date(2026, 9, 14),
         dict(TRAINING_MAXES),
     )
@@ -216,7 +221,8 @@ def test_episode_generation_rejects_missing_semantic_assignment() -> None:
     assignment_map.pop("bench.core")
 
     with pytest.raises(ValueError, match="exactly fill"):
-        factory.create_unified_531_block_plan(
+        sample_weeks(
+            factory,
             date(2026, 9, 14),
             dict(TRAINING_MAXES),
             slot_assignments=assignment_map,
@@ -251,8 +257,8 @@ def test_scoped_earned_cap_reaches_factory_and_new_episode_assignments():
         PETE_531_STRENGTH_TEMPLATE, as_of_date=date(2026, 9, 7), profile_id=41
     )
     assert all(a.difficulty_cap_used == 4 for a in assignments)
-    generated = factory.create_unified_531_block_plan(
-        date(2026, 9, 7), TRAINING_MAXES, profile_id=41
+    generated = factory.assemble_week(
+        date(2026, 9, 7), TRAINING_MAXES, week_num=1, profile_id=41
     )
     assert generated["metadata"]["exercise_difficulty"]["current_cap"] == 4
     assert calls == [41, 41]

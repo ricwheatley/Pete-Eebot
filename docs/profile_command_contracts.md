@@ -135,7 +135,7 @@ remain authoritative. Only the immutable legacy Wger slot executes.
 | Provider and token operations | Source row NO KEY UPDATE serializes fetch, credential refresh, ingestion, disconnect and source-owned decisions. Existing plan leases, per-intent state and identity-registration locks protect shared accounts and external writes. |
 | Shared analytics | 1600160018 serializes shared daily-summary, body-age and materialized-view refreshes. These retained tables cannot supply command personal facts. |
 | Telegram updates | 1600160019 serializes polling the shared bot in addition to the local file lock. The durable update identity also protects against offset replay. |
-| Schema and compatibility | The authoritative runner retains its schema advisory lock. Legacy unscoped plan code keeps its existing generation lock. Drain old workers before switching versions. |
+| Schema and compatibility | The authoritative runner retains its schema advisory lock. R4A removes the standalone generation lock with its only callers. Drain old workers before switching versions. |
 
 Install revision `20260910_explicit_profile_commands` via the [runner](schema_management.md).
 Existing jobs and plans remain unassigned to commands. No connection, grant,

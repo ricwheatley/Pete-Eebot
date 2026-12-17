@@ -89,7 +89,6 @@ from pete_e.application.exceptions import (
     ConflictError,
     DataAccessError,
     NotFoundError,
-    PlanRolloverError,
     ValidationError,
 )
 from pete_e.application.weekly_plan_context import (
@@ -132,7 +131,6 @@ console = Console()
 
 _APPLICATION_EXIT_CODES: dict[type[ApplicationError], int] = {
     ValidationError: 2,
-    PlanRolloverError: 3,
     BadRequestError: 2,
     ConflictError: 2,
     NotFoundError: 2,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from types import SimpleNamespace
 
 from pete_e.application.orchestrator import Orchestrator
 from pete_e.cli import messenger
@@ -53,7 +52,6 @@ class _NarrativeBuilder:
 def _application_orchestrator(dal: _BodyAgeDal) -> Orchestrator:
     container = build_stub_container(
         dal=dal,
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 1),
     )
     return Orchestrator(container=container, narrative_builder=_NarrativeBuilder())
 
