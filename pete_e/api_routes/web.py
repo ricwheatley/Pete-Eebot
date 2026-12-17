@@ -18,6 +18,7 @@ from pete_e.api_routes import dependencies
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError
+from pete_e.application import release_diagnostics
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
     MessagePreviewResult,
@@ -134,6 +135,7 @@ PRIMARY_NAV: tuple[NavItem, ...] = (
 )
 
 ACCOUNT_TOOLS: tuple[NavItem, ...] = (
+    NavItem("release", "Release checks", "/console/release", ROLE_OWNER),
     NavItem("status", "Status", "/console/status", ROLE_OWNER),
     NavItem("logs", "Logs", "/console/logs", ROLE_OWNER),
     NavItem("alerts", "Alerts", "/console/alerts", ROLE_OWNER),
@@ -149,6 +151,7 @@ ACCOUNT_TOOLS: tuple[NavItem, ...] = (
 PAGE_CONTENT: dict[str, dict[str, object]] = {
     "dashboard": {"title": "Today"},
     "account": {"title": "Account"},
+    "release": {"title": "Release checks"},
     "status": {
         "title": "System Status",
         "eyebrow": "Health",
@@ -924,6 +927,25 @@ def console_account(request: Request):
             "connections": _console_read_model().connections(AuthenticatedPrincipal.for_user(user)),
         },
     )
+
+
+@router.get("/console/release", include_in_schema=False)
+def console_release(request: Request):
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Owner browser session required")
+
+    def context(user: AuthUser):
+        dependencies.enforce_command_rate_limit(request, "release_checks")
+        return {"release": release_diagnostics.overview(
+            AuthenticatedPrincipal.for_user(user), lambda: dependencies.get_dal().pool
+        )}
+
+    response = _render_console(
+        request, "release", min_role=ROLE_OWNER,
+        template_name="console/release.html", context_loader=context,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.get("/console/status")

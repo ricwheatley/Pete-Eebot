@@ -118,6 +118,7 @@ def test_deploy_telegram_and_backup_barrier(tmp_path, case, monkeypatch):
         app / ".git",
         app / "scripts",
         app / "pete_e/infrastructure",
+        app / "pete_e/resources",
         bin_dir,
     ):
         directory.mkdir(parents=True)
@@ -144,7 +145,13 @@ esac""",
     executable(
         bin_dir / "python3",
         """case "$1" in
--I) if [[ "${3:-}" == --ready ]]; then exit 0; fi; exec "$REAL_PYTHON" "$@";;
+-I) if [[ "${3:-}" == --ready ]]; then exit 0; fi
+    if [[ "${3:-}" == pete_e.cli.release_check ]]; then
+        echo "compare $4" >> "$TRACE"
+        [[ "$CASE" != disabled ]]
+        exit
+    fi
+    exec "$REAL_PYTHON" "$@";;
 -m) echo "$*" >> "$TRACE";;
 */upload_backup_to_dropbox.py)
     echo upload >> "$TRACE"
@@ -213,7 +220,10 @@ echo encrypted > "$2"
     message = messages.read_text()
     assert "private-value" not in message
     actions = trace.read_text()
+    sha, stamped = (app / "pete_e/resources/build.txt").read_text().split()
+    assert sha == env["GITHUB_COMMIT_SHA"] and stamped.isdigit()
     if case in {"dump", "empty", "invalid", "encryption"}:
+        assert "compare" not in actions
         assert result.returncode != 0
         assert "No migration or restart" in message
         assert all(step not in actions for step in ("upgrade", "restart", "upload"))
@@ -224,6 +234,8 @@ echo encrypted > "$2"
     assert (root / "postgres/latest.dump").read_text().strip() == "archive"
     assert "readiness passed" in message and "Local backup completed" in message
     assert "upgrade" in actions and "restart" in actions
+    assert actions.index("cron_manager") < actions.index(f"compare {sha}") < actions.index("restart")
+    assert ("schedule comparison unconfirmed" in result.stdout) == (case == "disabled")
     assert ("upload" in actions) == (case != "disabled")
     status = backup_report.upload_status()
     if case == "quota":

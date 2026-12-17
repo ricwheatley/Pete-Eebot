@@ -149,3 +149,18 @@ def archived_sets(pool, profile_id, start, end, zone):
         """,
             (profile_id, zone, start, end),
         ).fetchall()
+
+
+def release_counts(cursor):
+    """Use the normal status gates without returning any member or exercise details."""
+    return cursor.execute(
+        f"""
+        SELECT count(*) AS connections,
+               count(*) FILTER (WHERE state='current') AS sessions_current,
+               count(*) FILTER (WHERE routine_state='current'
+                   AND jsonb_typeof(routine->'days')='array'
+                   AND routine->'days' <> '[]'::jsonb) AS routines_current,
+               min(synced) AS oldest_sync, min(routine_synced) AS oldest_refresh
+        FROM ({_STATUS}) AS feeds
+        """
+    ).fetchone()

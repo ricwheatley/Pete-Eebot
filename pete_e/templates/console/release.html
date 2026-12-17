@@ -1,0 +1,116 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block content %}
+{% set db = release.database %}
+{% set schedule = release.schedule %}
+{% set schema = release.schema %}
+<section class="page-header" aria-labelledby="page-title">
+  <p class="eyebrow">Owner · Read only</p>
+  <h1 id="page-title">{{ page.title }}</h1>
+  <p class="page-summary">{{ release.generated | display_datetime }} UTC · All times in UTC</p>
+</section>
+<section class="panel-grid release-grid" aria-label="Release evidence">
+  <article class="panel">
+    <div class="panel-heading"><h2>Running build</h2>
+      {{ ui.badge(release.sha[:8] if release.sha else "Unknown") }}
+    </div>
+    {% if release.sha %}
+      <code>{{ release.sha }}</code>
+      <p>Compare this process with the merged commit on GitHub.</p>
+    {% else %}
+      {{ ui.empty_state("No valid build stamp. Check the deployment receipt.") }}
+    {% endif %}
+    <h2>Database readiness</h2>
+    {% if schema %}
+      {{ ui.badge("Compatible" if schema.compatible else "Check migrations", "ok" if schema.compatible else "danger") }}
+      <dl class="stat-list">
+        <div><dt>Current</dt><dd>{{ schema.current }}</dd></div>
+        <div><dt>Required</dt><dd>{{ schema.required }}</dd></div>
+        <div><dt>Pending</dt><dd>{{ schema.pending }}</dd></div>
+      </dl>
+    {% else %}{{ ui.empty_state("Schema check unavailable.") }}{% endif %}
+    <a href="/readyz">Check readiness</a>
+  </article>
+  <article class="panel">
+    <div class="panel-heading"><h2>Installed schedule</h2>
+      {{ ui.badge(schedule.state, "danger" if schedule.state == "Mismatch" else "neutral" if schedule.stale or schedule.state != "Matched" else "ok") }}
+    </div>
+    {% if schedule.checked %}
+      <p>{{ schedule.checked | display_datetime }} UTC</p>
+      {% if schedule.stale %}{{ ui.badge("Stale · 24h or older", "danger") }}{% endif %}
+    {% endif %}
+    <p>The installer compares cron with the generated schedule. Later edits and daemon health require separate checks.</p>
+    <a href="/console/scheduler">Expected schedule</a>
+  </article>
+  <article class="panel">
+    <h2>Backup and recovery</h2>
+    <p>{{ release.storage or "Local backup status unavailable" }}</p>
+    <p>{{ release.upload or "Upload status unavailable" }}</p>
+    <p>Restore unverified. A completed backup still needs a restore rehearsal.</p>
+    <a href="/console/maintenance/backups">Backup details</a>
+  </article>
+  <article class="panel">
+    <h2>JEFIT freshness</h2>
+    {% if db and db.feeds and db.feeds.connections %}
+      {% set f = db.feeds %}
+      <dl class="stat-list">
+        <div><dt>Current session feeds</dt><dd>{{ f.sessions_current }} / {{ f.connections }}</dd></div>
+        <div><dt>Current routines</dt><dd>{{ f.routines_current }} / {{ f.connections }}</dd></div>
+        <div><dt>Oldest recorded sync</dt><dd>{{ f.oldest_sync | display_datetime("Unknown") }}</dd></div>
+        <div><dt>Oldest routine refresh</dt><dd>{{ f.oldest_refresh | display_datetime("Unknown") }}</dd></div>
+      </dl>
+      <p>Across active profiles with a JEFIT connection. Missing timestamps are excluded from dates.</p>
+    {% elif db and db.feeds %}{{ ui.empty_state("No connections on active profiles.") }}
+    {% else %}{{ ui.empty_state("Feed checks unavailable.") }}{% endif %}
+    <a href="/console/status">System status</a>
+  </article>
+  <article class="panel">
+    <h2>Training sources</h2>
+    {% if db %}
+      {% set d = db.dependencies %}
+      <dl class="stat-list">
+        <div><dt>Active profiles</dt><dd>{{ d.profiles }}</dd></div>
+        <div><dt>JEFIT selected</dt><dd>{{ d.jefit }}</dd></div>
+        <div><dt>Offline or zone mismatch</dt><dd>{{ d.offline }}</dd></div>
+        <div><dt>Rolled back</dt><dd>{{ d.rollback }}</dd></div>
+        <div><dt>Local programming available</dt><dd>{{ d.unfenced }}</dd></div>
+        <div><dt>Of those, with an active plan</dt><dd>{{ d.relying }}</dd></div>
+      </dl>
+      <p>Source selection alone cannot establish sync health or actual use.</p>
+    {% else %}{{ ui.empty_state("Profile counts unavailable.") }}{% endif %}
+  </article>
+  <article class="panel">
+    <h2>Retirement dependencies</h2>
+    {% if db %}
+      <dl class="stat-list">
+        <div><dt>Active plans behind a source fence</dt><dd>{{ d.retained }}</dd></div>
+        <div><dt>Unowned active plans</dt><dd>{{ d.unowned }}</dd></div>
+        <div><dt>Active plans on inactive profiles</dt><dd>{{ d.inactive }}</dd></div>
+        <div><dt>Active strength episodes</dt><dd>{{ d.episodes }}</dd></div>
+        <div><dt>Plan-dependent targets without success</dt><dd>{{ d.unresolved }}</dd></div>
+        <div><dt>Pending delivery chunks</dt><dd>{{ d.pending_chunks }}</dd></div>
+        <div><dt>Unfinished legacy exports</dt><dd>{{ d.exports }}</dd></div>
+        <div><dt>Pending export operations</dt><dd>{{ d.export_operations }}</dd></div>
+        <div><dt>Operation locks</dt><dd>{{ d.locks }}</dd></div>
+        <div><dt>Open jobs</dt><dd>{{ d.open_jobs }}</dd></div>
+      </dl>
+      <p>Targets include historical failures and unattempted work. Check the delivery record before any retry.</p>
+    {% else %}{{ ui.empty_state("Dependency counts unavailable.") }}{% endif %}
+  </article>
+  <article class="panel panel-wide">
+    <div class="panel-heading"><h2>Latest jobs</h2><a href="/console/jobs">All jobs</a></div>
+    {% if db %}
+      <p>Latest deployment and scheduled attempts across profiles. Job success alone cannot confirm delivery.</p>
+      {% for key, label in release.job_labels.items() %}
+        {% set job = db.jobs.get(key) %}
+        <div class="release-job">
+          <div><strong>{{ label }}</strong>
+            {% if job %}<small>Updated {{ job.updated_at | display_datetime }} · {{ job.failures }} failed, timed out or abandoned in 7 days</small>{% endif %}
+          </div>
+          {{ ui.badge(job.status if job else "No record", "ok" if job and job.status == "succeeded" else "danger" if job and job.status in ("failed","timeout","abandoned") else "neutral") }}
+        </div>
+      {% endfor %}
+    {% else %}{{ ui.empty_state("Job history unavailable.") }}{% endif %}
+  </article>
+</section>
+{% endblock %}
