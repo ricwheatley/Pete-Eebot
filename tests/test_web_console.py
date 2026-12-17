@@ -3,6 +3,7 @@ from __future__ import annotations
 from tests.profile_command_support import isolated_command_targets  # noqa: F401
 
 import json
+import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -1588,6 +1589,7 @@ def test_console_rejects_plan_and_preserves_message_resend(monkeypatch: pytest.M
             request, payload={"confirmation": "GENERATE PLAN", "start_date": "2026-05-18"},
         )
     assert exc.value.code == "programming_retired" and not job_service.enqueued
+    monkeypatch.setenv("PETEEEBOT_CLI_BIN", "/opt/installed cli/pete")
     message_payload = web.console_resend_message(
         request,
         payload={"confirmation": "RESEND MESSAGE", "message_type": "trainer"},
@@ -1604,7 +1606,7 @@ def test_console_rejects_plan_and_preserves_message_resend(monkeypatch: pytest.M
     assert len(job_service.enqueued) == 1
     assert job_service.enqueued[0]["requester"].username == "pete"
     assert job_service.enqueued[0]["request_id"] == "req-plan-1"
-    assert job_service.enqueued[0]["command"] == ["pete", "message", "--trainer", "--send"]
+    assert job_service.enqueued[0]["command"] == ["/opt/installed cli/pete", "message", "--trainer", "--send"]
     assert job_service.enqueued[0]["operation"] == "message_resend"
 
 
@@ -1913,6 +1915,8 @@ def test_console_message_resend_send_paths_are_confirmed_job_tracked_and_audited
     monkeypatch: pytest.MonkeyPatch,
     message_type: str,
 ) -> None:
+    monkeypatch.delenv("PETEEEBOT_CLI_BIN", raising=False)
+    monkeypatch.setattr(dependencies.settings, "PETEEEBOT_CLI_BIN", None)
     service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
@@ -1949,7 +1953,9 @@ def test_console_message_resend_send_paths_are_confirmed_job_tracked_and_audited
         "message_type": message_type,
     }
     assert job_service.enqueued[0]["operation"] == "message_resend"
-    assert job_service.enqueued[0]["command"] == ["pete", "message", f"--{message_type}", "--send"]
+    assert job_service.enqueued[0]["command"] == [
+        sys.executable, "-I", "-m", "pete_e.cli.messenger", "message", f"--{message_type}", "--send",
+    ]
     assert job_service.enqueued[0]["request_summary"] == {"message_type": message_type}
     assert job_service.enqueued[0]["requester"].username == "pete"
     assert job_service.enqueued[0]["request_id"] == f"req-{message_type}-send"

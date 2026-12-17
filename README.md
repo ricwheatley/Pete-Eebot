@@ -432,6 +432,10 @@ The Telegram listener is intentionally short-lived and is designed to be called 
 pete telegram --listen-once --limit 5 --timeout 25
 ```
 
+Owners can set up the first private recipient for a profile under
+**Account → Telegram delivery**. This requires control of the configured
+private Telegram chat. See [verification and recovery](docs/profile_command_contracts.md#delivery-and-clocks).
+
 Use `/summary slug`, `/sync slug` from a bound private
 chat. [Explicit command setup](docs/profile_command_contracts.md) covers recipient
 binding, profile-local schedules, worker authority and failure recovery.
@@ -634,7 +638,7 @@ Settings representations and must not be logged.
 
 ### Telegram
 
-Profile delivery requires explicit authorized recipient bindings. The global chat is reserved for host notifications.
+Profile delivery requires explicit authorized recipient bindings. The global chat receives host notifications and can receive an owner-requested setup code. Reports never fall back to it.
 
 | Variable | Purpose |
 | --- | --- |
@@ -651,7 +655,7 @@ Profile delivery requires explicit authorized recipient bindings. The global cha
 | `PETEEEBOT_COMMAND_RATE_LIMIT_MAX_REQUESTS`, `PETEEEBOT_COMMAND_RATE_LIMIT_WINDOW_SECONDS` | Command endpoint rate limits. |
 | `PETEEEBOT_SYNC_TIMEOUT_SECONDS`, `PETEEEBOT_PROCESS_TIMEOUT_SECONDS` | Long-running command timeouts. |
 | `PETEEEBOT_JOB_LEASE_SECONDS`, `PETEEEBOT_JOB_HEARTBEAT_SECONDS`, `PETEEEBOT_JOB_RECOVERY_SECONDS` | Fenced job lease, heartbeat cadence (less than half the lease), and periodic recovery cadence. |
-| `GITHUB_WEBHOOK_SECRET`, `DEPLOY_SCRIPT_PATH`, `PETEEEBOT_DEPLOY_UNIT_TEMPLATE`, `PETEEEBOT_DEPLOY_DISPATCH_BIN`, `PETEEEBOT_DEPLOY_DISPATCH_TIMEOUT_SECONDS`, `PETEEEBOT_CLI_BIN` | GitHub webhook deployment, independent systemd dispatch, and absolute `pete` CLI path. |
+| `GITHUB_WEBHOOK_SECRET`, `DEPLOY_SCRIPT_PATH`, `PETEEEBOT_DEPLOY_UNIT_TEMPLATE`, `PETEEEBOT_DEPLOY_DISPATCH_BIN`, `PETEEEBOT_DEPLOY_DISPATCH_TIMEOUT_SECONDS`, `PETEEEBOT_CLI_BIN` | GitHub webhook deployment, independent systemd dispatch, and optional absolute `pete` CLI override for console resends. |
 
 ### Runtime package data
 

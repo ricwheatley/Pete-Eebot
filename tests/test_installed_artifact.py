@@ -40,6 +40,7 @@ def _artifact_environment(tmp_path: Path) -> dict[str, str]:
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
     for name in (
+        "PETEEEBOT_CLI_BIN",
         "PETEEEBOT_CRON_SOURCE",
         "PETEEBOT_MIGRATIONS_DIR",
         "PETEEBOT_PHRASES_FILE",
@@ -105,6 +106,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/templates/auth/login.html",
         "pete_e/templates/console/base.html",
         "pete_e/templates/console/release.html",
+        "pete_e/templates/console/telegram_delivery.html",
         "pete_e/cli/release_check.py",
         "pete_e/infrastructure/release_evidence.py",
         "pete_e/migrations/manifest.json",
@@ -354,6 +356,8 @@ def test_built_wheel_cli_api_and_resources_outside_checkout(tmp_path: Path) -> N
 
     smoke_script = f"""
 import asyncio
+import os
+import subprocess
 from importlib.resources import files
 from pathlib import Path
 
@@ -382,6 +386,18 @@ assert build_crontab_from_csv().count('-m pete_e.cli.jefit_schedule') == 3
 assert Path({str(ROOT)!r}) not in Path(CRON_TXT).resolve().parents
 assert Path({str(ROOT)!r}) not in Path(str(migrations_directory())).resolve().parents
 assert head_revision() == "20261228_training_retirement"
+
+# Reproduce the service's restricted PATH outside the checkout. Parse the
+# real resend arguments with --help so no job or delivery can be started.
+from pete_e.api_routes.dependencies import pete_cli_command
+os.environ["PATH"] = str(Path.cwd() / "no-cli")
+for override in (None, "pete"):
+    if override:
+        os.environ["PETEEEBOT_CLI_BIN"] = override
+    cmd = pete_cli_command("message", "--plan", "--send", "--help")
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert "Usage" in result.stdout and "plan" in result.stdout
 
 schema = app.openapi()
 assert schema['info']['title'] == 'Pete-Eebot API'

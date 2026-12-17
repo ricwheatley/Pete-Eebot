@@ -137,6 +137,24 @@ class TelegramClient:
             raise RuntimeError("Telegram bot identity unavailable")
         return str(identity)
 
+    def private_setup_destination(self) -> tuple[str, str]:
+        """Verify the configured installation chat before an owner requests a code."""
+        chat = self._resolve_chat_id()
+        if not chat or not chat.isascii() or not chat.isdecimal() or chat.startswith("0"):
+            raise ValueError("A private Telegram chat is required")
+        bot = self.get_identity()
+        response = self._http.post(
+            f"https://api.telegram.org/bot{self._resolve_token()}/getChat",
+            json={"chat_id": chat}, timeout=self._request_timeout, allow_redirects=False,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        result = payload.get("result") or {}
+        if (payload.get("ok") is not True or result.get("type") != "private"
+                or type(result.get("id")) is not int or str(result["id"]) != chat):
+            raise ValueError("Private chat could not be verified")
+        return bot, chat
+
     def send_message(self, message: str, *, chat_id: str | None = None) -> bool:
         from pete_e.domain.command_target import current_target, current_delivery_slot
         target = current_target()
