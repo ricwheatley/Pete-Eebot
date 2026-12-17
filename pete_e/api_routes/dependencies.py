@@ -6,6 +6,7 @@ import re
 import secrets
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -297,15 +298,14 @@ def configured_deploy_dispatch_command(job_id: str) -> list[str]:
     ]
 
 
-def configured_cli_bin() -> str:
-    raw_path = get_env("PETEEEBOT_CLI_BIN", None)
-    if raw_path:
-        return str(Path(str(raw_path)).expanduser())
-    return "pete"
-
-
 def pete_cli_command(*args: str) -> list[str]:
-    return [configured_cli_bin(), *args]
+    """Run the installed CLI with the API interpreter, even under systemd."""
+    raw_path = get_env("PETEEEBOT_CLI_BIN", None)
+    if raw_path and str(raw_path) != "pete":
+        return [str(Path(str(raw_path)).expanduser()), *args]
+    # Starting uvicorn by absolute path does not activate its venv on PATH.
+    # Keep the venv interpreter path intact and isolate imports from the cwd.
+    return [sys.executable, "-I", "-m", "pete_e.cli.messenger", *args]
 
 
 def get_dal() -> PostgresDal:
