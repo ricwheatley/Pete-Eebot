@@ -239,15 +239,25 @@ systemctl is-active peteeebot.service
 curl -fsS http://127.0.0.1:8000/readyz
 ```
 
-Check the name on Food before testing. On an isolated profile only, enter
-a synthetic meal description and choose **Estimate and log** once. This
-can incur cost. Verify one receipt, an estimated source, portions,
-assumptions, macros, local date and one change to totals. Reload and
-confirm no duplicate. Edit, halve and save. The entry should keep its
-identity and show adjusted totals. Check `pete_ai_check usage --profile
-"$PROFILE"` for one estimate. Repeat with a non-personal food photograph
-only if separately authorised. A failed response calls for a receipt
-check first. Avoid personal data in diagnostics.
+### AI2C photo acceptance
+
+AI2C stays on revision 60. No new settings, credentials, dependencies or
+service changes are required beyond the provisioning above. Without
+explicit enablement the camera is hidden. Saved meals and adjustments
+of existing photo receipts still work. A code rollback to AI2B keeps
+the committed nutrition entries and their ordinary Edit controls.
+
+Only after authorising a paid check on an isolated profile, check the
+name on Food and record the current usage and totals. Tap **Take photo**
+once for an identifiable meal. Keep people, documents and personal details
+out of the shot. Accept the image in the phone's camera. Pete should show
+an estimate without a caption, catalogue or second confirmation. Check one
+receipt, portions, assumptions, macros, local date and one diary entry.
+Reload, tap **½**, then **1**. Check the same entry and restored totals.
+Check `pete_ai_check usage --profile "$PROFILE"` for one estimate across
+these steps. If verification fails, use **Check receipt** before any
+further action. Avoid personal data in diagnostics. Test library uploads
+or descriptions separately only if additional paid calls are authorised.
 
 To disable browser estimates, run `pete_food_policy off` and reload Food.
 Wait for any in-flight request and reconcile its receipt. To remove the
