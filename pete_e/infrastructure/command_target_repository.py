@@ -273,19 +273,7 @@ class CommandTargetRepository:
                 (profile_id,),
             )
             connections = {r["provider"]: str(r["id"]) for r in cur.fetchall()}
-            cur.execute(
-                "SELECT id,user_id FROM profile_delivery_recipients WHERE profile_id=%s AND active ORDER BY id FOR SHARE",
-                (profile_id,),
-            )
-            recipients = []
-            for row in cur.fetchall():
-                try:
-                    self._authorize(
-                        cur, {"user_id": row["user_id"]}, profile_id, operate=False
-                    )
-                except NotFoundError:
-                    continue
-                recipients.append(str(row["id"]))
+            recipients = self._eligible_recipients(cur, profile_id)
             if parameters.get("reply_recipient"):
                 self._authorize_sender(
                     cur, profile_id, actor, parameters["reply_recipient"]
@@ -395,8 +383,41 @@ class CommandTargetRepository:
             )
         return target
 
+    def _eligible_recipients(self, cur, profile_id):
+        cur.execute(
+            "SELECT id,user_id FROM profile_delivery_recipients WHERE profile_id=%s AND active ORDER BY id FOR SHARE",
+            (profile_id,),
+        )
+        recipients = []
+        for row in cur.fetchall():
+            try:
+                self._authorize(
+                    cur, {"user_id": row["user_id"]}, profile_id, operate=False
+                )
+            except NotFoundError:
+                continue
+            recipients.append(str(row["id"]))
+        return recipients
+
+    def delivery_setup(self, principal):
+        """Use the same selection rules as new requests. Expose counts only."""
+        if not principal.is_owner:
+            raise ForbiddenError()
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """SELECT p.id, p.slug, count(r.id) AS history
+                   FROM user_profiles p
+                   LEFT JOIN profile_delivery_recipients r ON r.profile_id=p.id
+                   WHERE p.is_active GROUP BY p.id ORDER BY p.slug"""
+            )
+            profiles = cur.fetchall()
+            for profile in profiles:
+                profile["eligible"] = len(self._eligible_recipients(cur, profile["id"]))
+            return profiles
+
     def bind_recipient(
-        self, *, principal, profile_id, user_id, bot_id, telegram_user_id, chat_id
+        self, *, principal, profile_id, user_id, bot_id, telegram_user_id, chat_id,
+        first_only=False,
     ):
         if not principal.can_manage_profiles:
             raise ForbiddenError(
@@ -407,6 +428,15 @@ class CommandTargetRepository:
         if str(chat_id) != str(telegram_user_id) or not str(chat_id).isdigit():
             raise ValueError("An explicit Telegram private user/chat pair is required")
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            if first_only:
+                if not principal.is_owner or principal.user.id != user_id:
+                    raise ForbiddenError()
+                # Serialise first-time setup with other bindings. Even a revoked
+                # row consumes the setup opportunity and prevents proof replay.
+                cur.execute("SELECT id FROM user_profiles WHERE id=%s FOR UPDATE", (profile_id,))
+                cur.execute("SELECT 1 FROM profile_delivery_recipients WHERE profile_id=%s", (profile_id,))
+                if cur.fetchone():
+                    raise ConflictError("Recipient history exists. Review delivery settings on the server.")
             if principal.user is not None:
                 self._authorize(cur, self.actor(principal), profile_id)
                 cur.execute(
@@ -463,7 +493,8 @@ class CommandTargetRepository:
         target = self.authorize_execution(target.id)
         if not target.recipients:
             raise ConflictError(
-                "No authorized delivery recipient was selected",
+                "No authorized delivery recipient was selected. An owner can check "
+                "Account → Telegram delivery. A new binding applies only to new requests.",
                 code="recipient_unavailable",
             )
         with self.pool.connection() as conn:

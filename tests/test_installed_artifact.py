@@ -106,6 +106,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/templates/auth/login.html",
         "pete_e/templates/console/base.html",
         "pete_e/templates/console/release.html",
+        "pete_e/templates/console/telegram_delivery.html",
         "pete_e/cli/release_check.py",
         "pete_e/infrastructure/release_evidence.py",
         "pete_e/migrations/manifest.json",

@@ -1,0 +1,43 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block content %}
+<section class="page-header" aria-labelledby="page-title">
+  <p class="eyebrow">Owner · Account</p>
+  <h1 id="page-title">{{ page.title }}</h1>
+  <p class="page-summary">Reports need a private recipient for each profile. Deployment notifications are separate.</p>
+</section>
+<section class="panel-grid" aria-label="Profile delivery">
+  {% for p in profiles %}
+  <article class="panel command-panel">
+    <div class="panel-heading">
+      <h2>{{ p.slug }}</h2>
+      {{ ui.badge("Recipient selected" if p.eligible else "Setup needed", "ok" if p.eligible else "warning") }}
+    </div>
+    {% if p.eligible %}
+    <p>Eligible recipients for new reports · {{ p.eligible }}. Pete checks the bot and permissions again before delivery.</p>
+    <p>Old jobs keep their original recipients. Check delivery history before requesting another report.</p>
+    {% elif p.history %}
+    <p>No eligible recipients remain. Review previous assignments and revocations on the server before linking another chat.</p>
+    {% else %}
+    <p>Only continue if you control the private Telegram chat used for server notifications. Pete will send a code there without any health data.</p>
+    <form method="post" class="command-form" data-command-form data-endpoint="/console/telegram-delivery/code">
+      <input type="hidden" name="profile_id" value="{{ p.id }}">
+      <button class="primary-button" type="submit" data-command-submit>Send verification code</button>
+      <p class="command-result" hidden data-command-result></p>
+    </form>
+    <form method="post" class="command-form" data-command-form data-endpoint="/console/telegram-delivery/link"
+          data-confirmation="LINK TELEGRAM" data-requires-confirmation="true" data-refresh-on-success="true">
+      <p>Linking lets this chat receive personal reports for {{ p.slug }} and use Pete’s supported Telegram commands as your account.</p>
+      <input type="hidden" name="profile_id" value="{{ p.id }}">
+      <label>Telegram code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{10}" maxlength="10" required></label>
+      <label>Type LINK TELEGRAM to confirm<input name="confirmation" autocomplete="off" data-confirmation-input required></label>
+      <button class="primary-button" type="submit" data-command-submit disabled>Link my private chat</button>
+      <p class="command-result" hidden data-command-result></p>
+    </form>
+    {% endif %}
+  </article>
+  {% else %}
+  <article class="panel"><p>No active profiles are available.</p></article>
+  {% endfor %}
+</section>
+{% endblock %}

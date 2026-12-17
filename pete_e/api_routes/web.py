@@ -18,7 +18,7 @@ from pete_e.api_routes import dependencies
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError
-from pete_e.application import release_diagnostics
+from pete_e.application import release_diagnostics, telegram_setup
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
     MessagePreviewResult,
@@ -44,6 +44,7 @@ router = fastapi.APIRouter()
 TEMPLATE_DIR = package_resource("templates")
 STATIC_DIR = package_resource_directory("static")
 COMMAND_CONFIRMATIONS = {
+    "telegram_link": "LINK TELEGRAM",
     "sync": "RUN SYNC",
     "jefit_sync": "SYNC JEFIT",
     "withings_sync": "RUN WITHINGS SYNC",
@@ -135,6 +136,7 @@ PRIMARY_NAV: tuple[NavItem, ...] = (
 )
 
 ACCOUNT_TOOLS: tuple[NavItem, ...] = (
+    NavItem("telegram", "Telegram delivery", "/console/telegram-delivery", ROLE_OWNER),
     NavItem("release", "Release checks", "/console/release", ROLE_OWNER),
     NavItem("status", "Status", "/console/status", ROLE_OWNER),
     NavItem("logs", "Logs", "/console/logs", ROLE_OWNER),
@@ -151,6 +153,7 @@ ACCOUNT_TOOLS: tuple[NavItem, ...] = (
 PAGE_CONTENT: dict[str, dict[str, object]] = {
     "dashboard": {"title": "Today"},
     "account": {"title": "Account"},
+    "telegram": {"title": "Telegram delivery"},
     "release": {"title": "Release checks"},
     "status": {
         "title": "System Status",
@@ -878,6 +881,67 @@ def console_account(request: Request):
             "connections": _console_read_model().connections(AuthenticatedPrincipal.for_user(user)),
         },
     )
+
+
+def _telegram_browser_only(request: Request) -> None:
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Owner browser session required")
+
+
+@router.get("/console/telegram-delivery", include_in_schema=False)
+def console_telegram_delivery(request: Request):
+    _telegram_browser_only(request)
+
+    def context(user: AuthUser):
+        dependencies.enforce_command_rate_limit(request, "telegram_delivery")
+        return {"profiles": telegram_setup.overview(
+            AuthenticatedPrincipal.for_user(user), dependencies.get_dal().pool
+        )}
+
+    response = _render_console(
+        request, "telegram", min_role=ROLE_OWNER,
+        template_name="console/telegram_delivery.html", context_loader=context,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@router.post("/console/telegram-delivery/{action}", include_in_schema=False)
+def console_telegram_setup(request: Request, action: str, payload: dict[str, Any]):
+    _telegram_browser_only(request)
+    if action not in {"code", "link"}:
+        raise HTTPException(404, "Unknown setup action")
+    command = f"telegram_{action}"
+    owner = _require_owner_command_user(request, command)
+    dependencies.enforce_command_rate_limit(
+        request, command, max_requests=3 if action == "code" else 5, window_seconds=600,
+    )
+    expected = {"profile_id"} if action == "code" else {"profile_id", "code", "confirmation"}
+    if set(payload) != expected or not re.fullmatch(r"[1-9][0-9]{0,18}", str(payload.get("profile_id"))):
+        raise HTTPException(400, "Choose a profile in Telegram delivery")
+    code = None
+    if action == "link":
+        _require_command_confirmation(request, command, payload)
+        if not isinstance(payload["code"], str):
+            raise HTTPException(400, "Enter the Telegram code")
+        code = payload["code"].strip()
+    profile_id = int(payload["profile_id"])
+    audit = {"profile_id": profile_id}
+    _audit_command_start(request, command, audit)
+    try:
+        summary = telegram_setup.verify(
+            AuthenticatedPrincipal.for_user(owner), dependencies.get_dal().pool,
+            dependencies.session_token_from_request(request), profile_id, code=code,
+        )
+    except ApplicationError as exc:
+        _audit_command_failure(request, command, exc)
+        raise HTTPException(exc.http_status, {"code": exc.code, "message": exc.message}) from exc
+    except Exception:
+        # Database exceptions can contain recipient identifiers.
+        dependencies.audit_command_event(request, command=command, outcome="failed", summary=audit, level="ERROR")
+        raise HTTPException(503, "Setup unavailable. Check Telegram delivery before retrying.") from None
+    _audit_command_success(request, command, audit)
+    return JSONResponse({"success": True, "summary": summary}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/console/release", include_in_schema=False)
