@@ -279,3 +279,176 @@ def test_standard_and_read_only_view_cannot_write_food(monkeypatch, role):
         assert client.get("/console/food").status_code == (
             303 if role == "owner" else 403
         )
+
+
+@pytest.fixture
+def food_ai(runtime, monkeypatch):
+    from pete_e.application import composition
+    from pete_e.application.ai_service import AIService, Ingredient, MealEstimate
+    from pete_e.domain.ai import Policy, Reply, Usage, UseCase
+    from pete_e.infrastructure.ai_image import clean_jpeg
+    from pete_e.infrastructure.ai_usage import UsageLedger
+    from tests.integration.test_ai_usage import ROUTE
+
+    class Synthetic:
+        def __init__(self):
+            self.calls = []
+            self.value = MealEstimate(
+                confidence="medium",
+                assumptions="One portion, no butter.",
+                ingredients=[
+                    Ingredient(
+                        name="Bread",
+                        grams=50,
+                        kcal=800,
+                        protein_g=5,
+                        carbs_g=25,
+                        fat_g=2,
+                    )
+                ],
+            )
+
+        def respond(self, request):
+            self.calls.append(request)
+            return Reply(
+                "success",
+                usage=Usage(input_tokens=20, cached_tokens=2, output_tokens=10),
+                value=self.value,
+            )
+
+    provider = Synthetic()
+    ai = AIService(
+        "configured",
+        provider=provider,
+        ledger=UsageLedger(runtime.pool),
+        clean_image=clean_jpeg,
+        policy=Policy(
+            enabled=True,
+            native_food=True,
+            profiles=(runtime.a,),
+            daily_nusd=100000,
+            monthly_nusd=200000,
+            routes={UseCase.NUTRITION: ROUTE},
+        ),
+    )
+    monkeypatch.setattr(composition, "provide_ai_service", lambda: ai)
+    return provider
+
+
+def test_estimation_requires_separate_opt_in(runtime, browser, food_ai, monkeypatch):
+    from pete_e.application.composition import provide_ai_service
+
+    ai = provide_ai_service()
+    command = dict(
+        event_id=str(uuid4()),
+        scope=service(runtime, runtime.a).scope,
+        action="estimate",
+        description="Toast",
+    )
+    ai.policy = ai.policy.model_copy(update={"native_food": False})
+    assert "Take photo" not in browser.get("/console/food").text
+    assert browser.post("/console/food/estimate", json=command).status_code == 403
+    assert not food_ai.calls
+
+
+def test_mocked_photo_and_text_logging(runtime, browser, food_ai):
+    import base64
+    from tests.application.test_native_ai import picture
+    from pete_e.infrastructure.ai_usage import UsageLedger
+
+    page = browser.get("/console/food")
+    assert 'capture="environment"' in page.text
+    engine = service(runtime, runtime.a)
+    path = "/console/food/estimate"
+    command = dict(
+        event_id=str(uuid4()),
+        scope=engine.scope,
+        action="estimate",
+        description="Toast",
+    )
+    assert (
+        browser.post(path, json=command | {"jpeg": "not an image!"}).status_code == 400
+    )
+    assert (
+        browser.post(
+            path, json=command | {"scope": service(runtime, runtime.b).scope}
+        ).status_code
+        == 403
+    )
+    assert not food_ai.calls
+    suggestion = browser.post(
+        path, json=command | {"action": "suggest", "event_id": str(uuid4())}
+    )
+    assert suggestion.json()["meal"]["protein_g"] == 5
+    assert not engine.day()["entries"]
+    receipt = browser.post(path, json=command)
+    assert receipt.status_code == 200, receipt.text
+    assert browser.post(path, json=command).json() == receipt.json()
+    assert (
+        browser.post(path, json=command | {"description": "Something else"}).status_code
+        == 409
+    )
+    assert len(food_ai.calls) == 2
+    jpeg = base64.b64encode(picture()).decode()
+    photo = browser.post(
+        path, json=command | {"event_id": str(uuid4()), "description": "", "jpeg": jpeg}
+    )
+    assert photo.status_code == 200
+    assert b"private metadata" not in food_ai.calls[-1].jpeg
+    assert len(food_ai.calls) == 3
+    day = engine.day()
+    assert day["summary"]["total_estimated_calories"] == 276
+    assert {e["source"] for e in day["entries"]} == {"text_estimate", "photo_estimate"}
+    assert day["entries"][0]["ingredients"][0]["quantity"] == 50
+    with runtime.pool.connection() as conn:
+        for table in ("food_receipts", "nutrition_log", "ai_usage"):
+            rows = conn.execute(f"SELECT to_jsonb(t)::text FROM {table} t").fetchall()
+            assert rows and all(jpeg not in row[0] for row in rows)
+    assert UsageLedger(runtime.pool).summary(runtime.a)[0]["requests"] == 3
+    food_ai.value = food_ai.value.model_copy(update={"confidence": "low"})
+    assert (
+        browser.post(path, json=command | {"event_id": str(uuid4())}).status_code == 400
+    )
+    assert engine.day()["summary"]["meals_logged"] == 2
+    engine.execute(save(engine))
+    engine.execute(log(engine))
+    assert len(food_ai.calls) == 4
+
+
+def test_lost_analysis_response_is_fenced_while_in_flight(runtime, browser, food_ai):
+    from threading import Event
+
+    engine = service(runtime, runtime.a)
+    command = dict(
+        event_id=str(uuid4()),
+        scope=engine.scope,
+        action="estimate",
+        description="Toast",
+    )
+    started, release = Event(), Event()
+    respond = food_ai.respond
+
+    def slow(request):
+        started.set()
+        assert release.wait(8)
+        return respond(request)
+
+    food_ai.respond = slow
+    path = "/console/food/estimate"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        request = pool.submit(browser.post, path, json=command)
+        try:
+            assert started.wait(4)
+            assert browser.post(path, json=command).status_code == 503
+            assert (
+                browser.post(
+                    "/console/food",
+                    json={key: command[key] for key in ("scope", "event_id")}
+                    | {"action": "check"},
+                ).status_code
+                == 503
+            )
+        finally:
+            release.set()
+        assert request.result().status_code == 200
+    assert len(food_ai.calls) == 1 and engine.day()["summary"]["meals_logged"] == 1

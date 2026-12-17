@@ -14,7 +14,7 @@
   <noscript>Enable JavaScript for one-tap logging or use <a href="/console/nutrition">Nutrition</a>.</noscript>
   <div id="food-view" data-scope="{{ food.scope }}">
     <div class="food-title">
-      <h1>Food</h1>
+      <div><h1>Food</h1><small>{{ food.profile_name }}</small></div>
       <nav aria-label="Diary date">
         <a aria-label="Previous day" href="?day={{ previous }}">‹</a>
         <label>{{ "Today" if today else selected.strftime('%d %b') }} {{ ui.icon('calendar') }}
@@ -39,6 +39,23 @@
           </dl>
         </section>
         {% if today %}
+        {% if food.estimation %}
+        <section class="food-analysis">
+
+          <div class="photo-actions">
+            <button data-photo="camera">{{ ui.icon("camera") }}Take photo</button>
+            <button data-photo="library">{{ ui.icon("photo") }}Choose photo</button>
+            <button id="show-description" aria-expanded="false" aria-controls="meal-text">{{ ui.icon("describe") }}Describe</button>
+          </div>
+          <input type="file" hidden id="camera" accept="image/*" capture="environment">
+          <input type="file" hidden id="library" accept="image/*">
+          <p>OpenAI estimates meals from photos and descriptions. Pete logs identifiable meals immediately.</p>
+          <div id="meal-text" hidden>
+          <textarea id="description" aria-label="Describe your meal" rows="2" placeholder="Two slices of toast and 20 g of butter" maxlength="4096"></textarea>
+          <button id="describe-meal">Estimate and log</button>
+          </div>
+        </section>
+        {% endif %}
         <h2>Quick log</h2>
         <div class="quick-log">
           {% for slot in ['breakfast','lunch'] %}
@@ -68,7 +85,7 @@
             </div>
             <h3>{{ slot|capitalize }}</h3>
             {% if saved %}
-            <p>{{ saved.meal.meal_label }} · {{ saved.meal.calories_est|round|int }} kcal</p>
+            <p>{{ saved.meal.meal_label }} · {{ saved.meal.calories_est|round|int }}&nbsp;kcal</p>
             <button class="slot-button" data-log="{{ slot }}" data-version="{{ saved.version }}" {{ 'disabled' if saved.logged }}>
               {{ "✓ Logged" if saved.logged else "Log " ~ slot }}
             </button>
@@ -94,6 +111,7 @@
           </div>
           <small>{{ entry.time }} · {{ entry.source|replace('_',' ')|capitalize }} · {{ entry.confidence }} confidence</small>
           <p>{{ '%g'|format(entry.calories_est) }} kcal · {{ '%g'|format(entry.protein_g) }} g protein · {{ '%g'|format(entry.carbs_g) }} g carbs · {{ '%g'|format(entry.fat_g) }} g fat</p>
+          {% if entry.notes and entry.source in ['text_estimate','photo_estimate'] %}<p>Assumptions · {{ entry.notes }}</p>{% endif %}
           {% if entry.ingredients %}<details><summary>Portions</summary>
           {% for item in entry.ingredients %}<p>{{ item.name }} · {{ '%g'|format(item.quantity) }} {{ item.unit }}</p>{% endfor %}
           </details>{% endif %}
@@ -106,12 +124,16 @@
     <template id="food-state">{{ food|tojson }}</template>
   </div>
   <dialog id="food-editor" aria-labelledby="editor-title">
-    <form id="food-form">
+    <form id="food-form" method="post" autocomplete="off">
       <div class="food-row"><h2 id="editor-title"></h2><button type="button" data-close>Cancel</button></div>
-      <label>Meal name<input name="meal_label" required maxlength="80" placeholder="e.g. Porridge with berries"></label>
+      <label>Meal name<input name="meal_label" required maxlength="80" placeholder="e.g. Porridge with berries" autocomplete="off"></label>
       <div class="food-row"><h3>Portions</h3><button type="button" id="half-portion">Halve meal</button></div>
       <div id="portions"></div>
       <button type="button" id="add-portion">＋ Add ingredient</button>
+      {% if food.estimation %}
+      <button type="button" id="estimate-portions">Estimate totals from ingredients</button>
+      <p id="estimate-notes">Sends the ingredient list to OpenAI. You can override the estimate.</p>
+      {% endif %}
       <h3>Nutrition for the whole meal</h3>
       <p>Enter totals from labels or your own estimate. Adjust the totals if you change ingredients.</p>
       <div class="food-fields">

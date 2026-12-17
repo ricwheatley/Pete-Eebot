@@ -71,3 +71,12 @@
   .food-diary h2 { margin-top: 0; }
   .quick-log article { padding: 18px; }
 }
+.photo-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 15px auto 8px; }
+.photo-actions button { flex-direction: column; padding: 10px 0; gap: 5px; font-size: .8rem; }
+.food-analysis p { font-size: .8rem; }
+#meal-text { margin-top: 10px; }
+.food-title h1 { line-height: 1.12; }
+.food-title small { display: block; max-width: 40vw; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.food-analysis button { background: var(--tint); width: 100%; }
+.food-analysis textarea { resize: vertical; width: 100%; border: 1px solid var(--border); color: var(--text); background: var(--surface); border-radius: 14px; padding: 12px; font: inherit; font-size: 16px; }
+#estimate-portions { display: flex; }

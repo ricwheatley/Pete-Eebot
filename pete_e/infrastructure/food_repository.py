@@ -67,6 +67,16 @@ class FoodSession:
             for row in self.cur.fetchall()
         }
 
+    def analysis(self, request_id):
+        self.cur.execute(
+            """
+            SELECT outcome, started_at, started_at > clock_timestamp() - interval '2 minutes' AS current
+            FROM ai_usage WHERE profile_id=%s AND request_id=%s AND use_case='nutrition'
+        """,
+            (self.profile_id, request_id),
+        )
+        return self.cur.fetchone()
+
     def receipt(self, event_id):
         self.cur.execute(
             """

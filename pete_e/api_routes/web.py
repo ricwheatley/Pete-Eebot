@@ -1034,7 +1034,11 @@ def console_food(request: Request, day: date | None = None):
         raise HTTPException(403, "Browser session required.")
 
     def context(user: AuthUser):
-        view = _food_service(user).day(day)
+        from pete_e.application.composition import provide_ai_service
+
+        service = _food_service(user)
+        view = service.day(day)
+        view["estimation"] = provide_ai_service().allows_food(service.profile_id)
         selected = date.fromisoformat(view["date"])
         if selected > date.fromisoformat(view["today"]) or selected == date.min:
             raise HTTPException(400, "Select today or an earlier date.")
@@ -1059,16 +1063,23 @@ def _food_authorize(request: Request):
     return user
 
 
-def _food_submit(request: Request, user: AuthUser, body: bytes):
+def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool):
     from pydantic import ValidationError
     from pete_e.application.food import COMMAND
+    from pete_e.application.food_estimates import Analyse, analyse
+    from pete_e.application.composition import provide_ai_service
 
     try:
-        command = COMMAND.validate_json(body)
+        command = Analyse.model_validate_json(body) if estimation else COMMAND.validate_json(body)
     except ValidationError:
         raise HTTPException(400, "Check the meal name, quantities, units and nutrition values.") from None
     try:
-        receipt = _food_service(user).execute(command)
+        if isinstance(command, Analyse):
+            def resolve():
+                return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True))
+            receipt = analyse(command, provide_ai_service(), resolve)
+        else:
+            receipt = _food_service(user).execute(command)
     except ApplicationError as exc:
         dependencies.audit_command_event(
             request, command="food", outcome="failed", level="WARNING",
@@ -1083,17 +1094,27 @@ def _food_submit(request: Request, user: AuthUser, body: bytes):
 
 @router.post("/console/food", include_in_schema=False)
 async def console_food_command(request: Request):
+    return await _food_body(request, estimation=False)
+
+
+@router.post("/console/food/estimate", include_in_schema=False)
+async def console_food_estimate(request: Request):
+    return await _food_body(request, estimation=True)
+
+
+async def _food_body(request: Request, *, estimation: bool):
     from starlette.concurrency import run_in_threadpool
 
     user = await run_in_threadpool(_food_authorize, request)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "JSON required.")
+    limit = 65536 + (4 * 1024 * 1024 if estimation else 0)
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
+        if len(body) + len(chunk) > limit:
             raise HTTPException(413, "Meal too large.")
         body.extend(chunk)
-    return await run_in_threadpool(_food_submit, request, user, bytes(body))
+    return await run_in_threadpool(_food_submit, request, user, bytes(body), estimation)
 
 
 @router.get("/console/nutrition")

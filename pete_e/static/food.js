@@ -46,6 +46,7 @@
     find("#half-portion").hidden = !entry;
     find("#food-error").textContent = "";
     form.reset();
+    if (find("#estimate-notes")) find("#estimate-notes").textContent = "Sends the ingredient list to OpenAI. You can override the estimate.";
     portions.replaceChildren();
     for (const input of form.querySelectorAll("[name]")) {
       if (meal[input.name] != null) input.value = meal[input.name];
@@ -87,20 +88,21 @@
     if (busy || (pending && command.action !== "check")) return;
     busy = true;
     const checking = command.action === "check";
+    const estimating = command.action === "estimate";
     const event = checking ? pending : crypto.randomUUID();
     remember(event);
     check.hidden = true;
     find("#food-save").disabled = true;
     find("#food-view").inert = true;
     find("#food-error").textContent = "Saving…";
-    notice.textContent = checking ? "Checking receipt…" : "Saving…";
+    notice.textContent = checking ? "Checking receipt…" : estimating ? "Estimating portions…" : "Saving…";
     try {
       const token = readCookie("peteeebot_csrf");
-      const [status, data] = await timedResponse("/console/food", {
+      const [status, data] = await timedResponse(estimating ? "/console/food/estimate" : "/console/food", {
         method: "POST", redirect: "error", credentials: "same-origin",
         headers: {"Content-Type":"application/json", "X-CSRF-Token": token || ""},
         body: JSON.stringify({...command, event_id: event, scope})
-      }, async response => [response.status, await response.json()]);
+      }, async response => [response.status, await response.json()], estimating ? 75000 : 15000);
 
       if (status >= 400 && status < 500 && data.error) {
         if (checking && status !== 404) throw new Error();
@@ -114,14 +116,17 @@
         if (checking || status === 409) await refresh().catch(() => {});
         return;
       }
-      if (status !== 200 || data.event_id !== event || (!checking && data.action !== command.action)
+      if (status !== 200 || data.event_id !== event || (!checking && data.action !== (estimating ? "add" : command.action))
           || !data.meal?.meal_label || (data.action !== "save" && !(data.log_id && data.revision))) {
         throw new Error();
       }
       remember(null);
       editor.close();
       const verb = data.action === "save" ? "Saved " : data.action === "amend" ? "Updated " : "Logged ";
-      const text = verb + data.meal.meal_label + " · " + data.meal.calories_est + " kcal";
+      const estimate = data.meal.estimate;
+      const details = estimate ? " · " + data.meal.protein_g + " g protein · " + data.meal.carbs_g + " g carbs · " + data.meal.fat_g + " g fat. Estimated " + data.meal.ingredients.map(i => i.quantity + " g " + i.name).join(", ")
+        + ". " + estimate.assumptions : "";
+      const text = verb + data.meal.meal_label + " · " + data.meal.calories_est + " kcal" + details;
       announce(text);
       try { await refresh(); }
       catch { announce(text + ". Reload to see the latest totals."); }
@@ -136,6 +141,58 @@
     }
   }
 
+  async function analysePhoto(input) {
+    const file = input.files[0];
+    input.value = "";
+    if (!file || busy || pending) return;
+    busy = true;
+    try {
+      if (file.size > 16 * 1024 * 1024 || !file.type.startsWith("image/")) throw new Error();
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const jpeg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+      if (!jpeg) throw new Error();
+      busy = false;
+      await submit({action:"estimate", jpeg, description:find("#meal-text").hidden ? "" : find("#description").value.trim()});
+    } catch {
+      announce("Couldn’t read this photo. Choose a smaller JPEG or describe the meal.");
+    } finally { busy = false; }
+  }
+
+  const suggest = find("#estimate-portions");
+  if (suggest) suggest.onclick = async () => {
+    if (busy || !portions.children.length) {
+      find("#food-error").textContent = "Add your ingredients first.";
+      return;
+    }
+    for (const field of portions.querySelectorAll("input")) if (!field.reportValidity()) return;
+    const description = readMeal().ingredients.map(i => i.quantity + " " + i.unit + " " + i.name).join(", ");
+    busy = true;
+    form.inert = true;
+    find("#estimate-notes").textContent = "Estimating…";
+    try {
+      const data = await timedResponse("/console/food/estimate", {
+        method: "POST", redirect: "error", credentials: "same-origin",
+        headers: {"Content-Type":"application/json", "X-CSRF-Token": readCookie("peteeebot_csrf") || ""},
+        body: JSON.stringify({description, scope, action:"suggest", event_id:crypto.randomUUID()})
+      }, response => response.json(), 75000);
+      if (!data.meal) throw new Error();
+      for (const field of ["protein_g","carbs_g","fat_g","confidence"]) form.elements[field].value = data.meal[field];
+      form.elements.estimated_total_calories.value = "";
+      find("#estimate-notes").textContent = "Estimated · " + data.assumptions;
+    } catch {
+      find("#estimate-notes").textContent = "Estimate unavailable. Enter the totals manually.";
+    } finally {
+      form.inert = false;
+      busy = false;
+    }
+  };
+
   check.onclick = () => submit({action:"check"});
   find("#add-portion").onclick = () => portion().focus();
   find("[data-close]").onclick = () => editor.close();
@@ -145,6 +202,7 @@
     }
   };
   root.addEventListener("change", event => {
+    if (event.target.type === "file") return analysePhoto(event.target);
     if (event.target.type === "date" && event.target.value && event.target.validity.valid) {
       location.assign("?day=" + encodeURIComponent(event.target.value));
     }
@@ -152,6 +210,19 @@
   root.addEventListener("click", event => {
     const button = event.target.closest("#food-view button");
     if (!button || busy || pending) return;
+    if (button.dataset.photo) return find("#" + button.dataset.photo).click();
+    if (button.id === "show-description") {
+      const panel = find("#meal-text");
+      panel.hidden = !panel.hidden;
+      button.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) find("#description").focus();
+      return;
+    }
+    if (button.id === "describe-meal") {
+      const description = find("#description").value.trim();
+      if (!description) return find("#description").focus();
+      return submit({action:"estimate", description});
+    }
     if (button.dataset.log) {
       submit({action:"log", slot:button.dataset.log, version:Number(button.dataset.version)});
     } else edit(button);

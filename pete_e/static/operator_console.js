@@ -37,9 +37,9 @@ function scrubCredentialQuery() {
   }
 }
 
-async function timedResponse(url, options, read) {
+async function timedResponse(url, options, read, timeout = 15000) {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 15000);
+  const timer = window.setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, { ...options, cache: "no-store", signal: controller.signal });
     return await read(response);

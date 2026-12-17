@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid5, NAMESPACE_URL
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -99,6 +99,7 @@ class FoodService:
             raise NotFoundError("An active profile is required.")
         self.repository = repository
         self.profile_id = profile.id
+        self.profile_name = profile.display_name
         self.zone = ZoneInfo(profile.timezone)
         # Concurrency guard for a tab left open during an account/profile change.
         self.scope = sha256(
@@ -124,6 +125,7 @@ class FoodService:
                 )
             return dict(
                 scope=self.scope,
+                profile_name=self.profile_name,
                 today=today.isoformat(),
                 date=day,
                 saved=session.saved(today),
@@ -131,10 +133,18 @@ class FoodService:
                 entries=entries,
             )
 
+    def analysis_id(self, event_id: UUID) -> UUID:
+        # A server-derived key for PostgreSQL admission. Only the winning
+        # reservation reaches the external provider, even across workers.
+        return uuid5(NAMESPACE_URL, f"pete:food:{self.profile_id}:{event_id}")
+
     def execute(self, command: Save | Log | Add | Amend | Check, *, now=None):
         if self.scope != command.scope:
             raise ConflictError("Your active profile changed. Reload Food.")
         digest = sha256(command.model_dump_json().encode()).hexdigest()
+        return self._persist(command, digest, now=now)
+
+    def _persist(self, command, digest, *, now=None, estimate=None):
         with self.repository.session(self.profile_id, write=True) as session:
             receipt = session.receipt(command.event_id)
             if receipt:
@@ -142,10 +152,35 @@ class FoodService:
                     raise ConflictError(
                         "This request ID was used for a different meal."
                     )
-            elif isinstance(command, Check):
-                raise NotFoundError("No matching receipt.")
             else:
-                self._apply(session, command, digest, now or datetime.now(timezone.utc))
+                analysis = session.analysis(self.analysis_id(command.event_id))
+                if estimate is not None:
+                    if (
+                        not analysis
+                        or not analysis["current"]
+                        or analysis["outcome"] != "success"
+                    ):
+                        raise ConflictError(
+                            "Expired or unverified estimate. No meal logged."
+                        )
+                    now = analysis["started_at"]
+                elif (
+                    analysis
+                    and analysis["current"]
+                    and analysis["outcome"] in ("pending", "success")
+                ):
+                    raise DataAccessError("Still checking this meal.")
+                elif isinstance(command, Check):
+                    raise NotFoundError("No matching receipt.")
+                elif analysis:
+                    raise ConflictError("This request ID is reserved.")
+                self._apply(
+                    session,
+                    command,
+                    digest,
+                    now or datetime.now(timezone.utc),
+                    estimate,
+                )
                 receipt = session.receipt(command.event_id)
                 if not receipt or receipt["request_hash"] != digest:
                     raise DataAccessError("Could not verify the receipt.")
@@ -153,7 +188,7 @@ class FoodService:
         # Return only after PostgreSQL has committed the receipt and, if applicable, the entry.
         return receipt
 
-    def _apply(self, session, command, digest, now):
+    def _apply(self, session, command, digest, now, estimate):
         today = now.astimezone(self.zone).date()
         slot = version = previous = None
         entry = {}
@@ -181,6 +216,8 @@ class FoodService:
             raise BadRequestError(str(exc)) from exc
         snapshot = meal.model_dump()
         snapshot["calories_est"] = float(record.calories_est)
+        if estimate:
+            snapshot["estimate"] = estimate
         nutrition = NutritionService(session.dal, timezone_name=str(self.zone))
         if isinstance(command, Save):
             if not meal.ingredients:
@@ -209,7 +246,10 @@ class FoodService:
                     **meal.nutrition(),
                     client_event_id=client_id,
                     context=slot,
-                    source="saved_meal" if slot else "manual",
+                    source=estimate["source"]
+                    if estimate
+                    else ("saved_meal" if slot else "manual"),
+                    notes=estimate["assumptions"][:500] if estimate else None,
                 )
                 entry = nutrition.log_macros_for_profile(
                     self.profile_id, payload, now=now, strict_replay=True
