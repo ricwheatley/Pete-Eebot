@@ -10,11 +10,11 @@ from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.api_routes import web  # noqa: F401  # Initialize route dependencies.
 from pete_e.application.web_console import _aggregate_plan_preview_rows
 from pete_e.domain import schedule_rules
-from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+from pete_e.domain.command_target import target_scope
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.equipment_repository import update_inventory
 from tests.integration import test_wger_evidence_integration as support
-from tests.integration.test_profile_commands_integration import target
+from tests.integration.test_profile_commands_integration import historical_target
 
 runtime = support.runtime
 pytestmark = pytest.mark.integration
@@ -26,7 +26,7 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
     dal = PostgresDal(runtime.pool)
     source = support.source(runtime, runtime.a)
     commands = [
-        target(runtime, profile=p, operation="plan") for p in (runtime.a, runtime.b)
+        historical_target(runtime, profile=p) for p in (runtime.a, runtime.b)
     ]
     end = commands[0].local_date - timedelta(days=1)
     support.reconcile(
@@ -112,7 +112,7 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
             expected_revision=0,
             inventory=inventory,
         )
-        with CommandTargetRepository(runtime.pool).execution(command.id):
+        with target_scope(command):
             plan = service.create_and_persist_531_block(START)
             assert service.create_and_persist_531_block(START) == plan
         difficulty.assert_called_with(as_of_date=command.local_date, profile_id=owner)

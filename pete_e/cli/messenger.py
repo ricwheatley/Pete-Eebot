@@ -92,12 +92,6 @@ from pete_e.application.exceptions import (
     PlanRolloverError,
     ValidationError,
 )
-from pete_e.application.plan_duration import (
-    DEFAULT_PLAN_WEEKS,
-    PLAN_DURATION_HELP,
-    SUPPORTED_PLAN_WEEKS,
-    validate_plan_weeks,
-)
 from pete_e.application.weekly_plan_context import (
     select_compatible_weekly_plan_message_builder,
 )
@@ -611,127 +605,11 @@ def ingest_apple() -> None:
 
 
 @app.command()
-def plan(
-    weeks: Annotated[
-        int,
-        Option(
-            help=PLAN_DURATION_HELP,
-            min=min(SUPPORTED_PLAN_WEEKS),
-            max=max(SUPPORTED_PLAN_WEEKS),
-        ),
-    ] = DEFAULT_PLAN_WEEKS,
-    start_date_str: Annotated[str, Option("--start-date", help="Start date in YYYY-MM-DD format. Defaults to next Monday.")] = None,
-) -> None:
-    """Generate and deploy the next 4-week training plan block."""
-    if start_date_str:
-        start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
-    else:
-        today = local_today(date.today)
-        start_date = today + timedelta(days=-today.weekday(), weeks=1)
-
-    try:
-        weeks = validate_plan_weeks(weeks)
-    except ApplicationError as exc:
-        _exit_for_application_error(exc, context="Plan deployment")
-
-    log_utils.log_message("Invoking plan generator...", "INFO")
-    orchestrator = _build_orchestrator()
-
-    previous_mode = os.environ.get("PETE_CLI_MODE")
-    os.environ["PETE_CLI_MODE"] = "plan"
-    plan_id = -1
-    try:
-        try:
-            plan_id = orchestrator.generate_and_deploy_next_plan(start_date=start_date, weeks=weeks)
-        except ApplicationError as exc:
-            _exit_for_application_error(exc, context="Plan deployment")
-    finally:
-        if previous_mode is None:
-            os.environ.pop("PETE_CLI_MODE", None)
-        else:
-            os.environ["PETE_CLI_MODE"] = previous_mode
-        closer = getattr(orchestrator, "close", None)
-        if callable(closer):
-            try:
-                closer()
-            except Exception as exc:  # pragma: no cover - defensive logging
-                log_utils.log_message(f"Failed to close plan orchestrator cleanly: {exc}", "WARN")
-
-    if plan_id > 0:
-        log_utils.log_message(f"New plan (ID: {plan_id}) deployed successfully!", "INFO")
-        raise typer.Exit(code=0)
-    log_utils.log_message("Failed to deploy new plan.", "ERROR")
-    raise typer.Exit(code=1)
-
-
-@app.command("lets-begin")
-def lets_begin(
-    start_date: Annotated[
-        Optional[str],
-        Option(
-            "--start-date",
-            help="Override the macrocycle start date (YYYY-MM-DD).",
-        ),
-    ] = None,
-) -> None:
-    """
-    Start a new 13-week 5/3/1 macrocycle and seed the strength test week.
-    Uses the Orchestrator’s PlanGenerationService to build a local plan.
-    """
-    from pete_e.application.orchestrator import Orchestrator
-    from pete_e.infrastructure import log_utils
-
-    # 🧠 Build orchestrator instance
-    orchestrator = Orchestrator()
-
-    # 🗓️ Determine start date
-    if start_date:
-        try:
-            resolved_start = date.fromisoformat(start_date)
-        except ValueError:
-            typer.echo("❌ Invalid start date format. Please use YYYY-MM-DD.", err=True)
-            raise typer.Exit(code=1)
-    else:
-        today = local_today(date.today)
-        days_until_monday = (0 - today.weekday()) % 7
-        resolved_start = today + timedelta(days=days_until_monday)
-
-    typer.echo(f"🚀 Starting new 13-week 5/3/1 macrocycle on {resolved_start:%Y-%m-%d}...")
-    log_utils.log_message(
-        f"Starting new 13-week 5/3/1 macrocycle on {resolved_start.isoformat()}...",
-        "PLAN",
-    )
-
-    # 🏗️ Use orchestrator’s PlanGenerationService
-    if not callable(getattr(orchestrator, "generate_strength_test_week", None)):
-        typer.echo("❌ PlanGenerationService unavailable. Check orchestrator wiring.", err=True)
-        raise typer.Exit(code=1)
-
-    try:
-        orchestrator.generate_strength_test_week(start_date=resolved_start)
-        typer.echo("✅ Strength test week created locally!")
-        log_utils.log_message(
-            f"Strength test week created successfully via lets-begin at {resolved_start}",
-            "PLAN",
-        )
-    except Exception as exc:
-        log_utils.log_message(f"Failed to build plan: {exc}", "ERROR")
-        typer.echo(f"❌ Failed to build plan: {exc}", err=True)
-        raise typer.Exit(code=1)
-    finally:
-        orchestrator.close()
-
-    typer.echo("🎉 New macrocycle initialized successfully — allez, champion!")
-    raise typer.Exit(code=0)
-
-
-
-@app.command()
 def message(
     send: Annotated[bool, Option("--send", help="Send the generated message via Telegram.")] = False,
     summary: Annotated[bool, Option("--summary", help="Generate and send the daily summary.")] = False,
     trainer: Annotated[bool, Option("--trainer", help="Generate Pierre's trainer check-in.")] = False,
-    plan: Annotated[bool, Option("--plan", help="Generate and send the weekly training plan.")] = False,
+    plan: Annotated[bool, Option("--plan", help="Show the weekly schedule and optionally send it.")] = False,
 ) -> None:
     """
     Generate and optionally send messages (daily summary, trainer check-in, or weekly plan).

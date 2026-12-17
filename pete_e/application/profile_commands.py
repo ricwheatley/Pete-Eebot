@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
+from pete_e.application.retired_programming import retired
 from pete_e.domain.auth import (
     AuthenticatedPrincipal,
     GLOBAL_COMMAND_SCOPE,
@@ -18,19 +19,14 @@ PROFILE_OPERATIONS = frozenset(
         "jefit_sync",
         "withings_sync",
         "apple_ingest",
-        "plan",
-        "lets_begin",
-        "sunday_review",
         "message_preview",
         "message_resend",
         "morning_report_preview",
         "morning_report_send",
-        "generate_plan",
         "refresh-withings",
         "daily",
         "message",
         "morning-report",
-        "lets-begin",
         "withings-sync",
         "ingest-apple",
     }
@@ -53,7 +49,9 @@ def prepare_command(
     request_key=None,
     repository=None,
 ):
-    if operation not in PROFILE_OPERATIONS:
+    # Recognise legacy callers only so the repository can check the original
+    # profile authority before denying admission. Never persist these requests.
+    if operation not in PROFILE_OPERATIONS and not retired(operation):
         raise ValueError("Unsupported profile operation")
     from pete_e.application.exceptions import BadRequestError
     from uuid import UUID

@@ -8,28 +8,11 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from pete_e.application.retired_programming import require_supported_operation
 from pete_e.application.exceptions import ConflictError, ForbiddenError, NotFoundError
 from pete_e.domain.auth import GLOBAL_COMMAND_SCOPE
 from pete_e.domain.command_target import CommandTarget, date_in_zone, target_scope
 from pete_e.infrastructure.workout_switch import command_phase
-
-
-PLAN_OPERATIONS = frozenset(
-    {
-        "plan",
-        "generate_plan",
-        "lets_begin",
-        "lets-begin",
-        "sunday_review",
-        "message",
-        "daily",
-        "message_preview",
-        "message_resend",
-        "morning_report_send",
-        "morning_report_preview",
-        "morning-report",
-    }
-)
 
 
 def retained_wger_import(pool, binding, import_id, start_date, end_date):
@@ -274,6 +257,7 @@ class CommandTargetRepository:
                     profile_id = candidate["id"]
                     break
             profile = self._authorize(cur, actor, profile_id)
+            require_supported_operation(operation)
             phase = command_phase(cur, profile_id, profile["timezone"], operation, parameters)
             if phase:
                 actor["workout_phase"] = phase
@@ -311,18 +295,10 @@ class CommandTargetRepository:
                         "Reply recipient unavailable", code="recipient_unavailable"
                     )
                 recipients = [parameters["reply_recipient"]]
-            initial_plan_id = None
-            if operation in PLAN_OPERATIONS:
-                cur.execute(
-                    "SELECT id FROM training_plans WHERE profile_id=%s AND is_active FOR SHARE",
-                    (profile_id,),
-                )
-                active = cur.fetchone()
-                initial_plan_id = active["id"] if active else None
             cur.execute(
                 """INSERT INTO profile_command_targets
-                (id,profile_id,actor_key,actor,operation,parameters,timezone_name,local_date,connections,recipients,initial_plan_id)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                (id,profile_id,actor_key,actor,operation,parameters,timezone_name,local_date,connections,recipients)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
                 (
                     target_id,
                     profile_id,
@@ -334,7 +310,6 @@ class CommandTargetRepository:
                     date_in_zone(profile["timezone"], now),
                     Jsonb(connections),
                     Jsonb(recipients),
-                    initial_plan_id,
                 ),
             )
             return self._target(cur.fetchone())
@@ -351,6 +326,7 @@ class CommandTargetRepository:
 
     def _authorize_request(self, cur, target):
         profile = self._authorize(cur, target.actor, target.profile_id)
+        require_supported_operation(target.operation)
         phase = command_phase(cur, target.profile_id, profile["timezone"], target.operation, target.parameters)
         if phase != target.actor.get("workout_phase"):
             raise ConflictError("Workout source changed", code="workout_phase_changed")
@@ -407,19 +383,6 @@ class CommandTargetRepository:
                 "SELECT pg_advisory_xact_lock(160016, %s)", (target.profile_id,)
             )
             profile = self._authorize_request(cur, target)
-            if target.operation in PLAN_OPERATIONS:
-                cur.execute(
-                    "SELECT id,command_target_id FROM training_plans WHERE profile_id=%s AND is_active",
-                    (target.profile_id,),
-                )
-                active = cur.fetchone()
-                if (active["id"] if active else None) != target.initial_plan_id and (
-                    not active or str(active["command_target_id"]) != target.id
-                ):
-                    raise ConflictError(
-                        "Active plan changed since command selection",
-                        code="command_plan_changed",
-                    )
             # The stored timezone/date is execution identity; lifecycle is live authority.
             with target_scope(target):
                 yield replace(target), profile

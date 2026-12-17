@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 from pete_e import api
 from pete_e.api_routes import dependencies, logs_webhooks, status_sync
-from pete_e.application.exceptions import DataAccessError, ValidationError
+from pete_e.application.exceptions import DataAccessError
 from pete_e.application.sync import SyncResult
 from pete_e.cli import messenger as cli
 from pete_e.cli.status import CheckResult
@@ -355,19 +355,8 @@ def test_sync_command_handles_data_access_error(monkeypatch: pytest.MonkeyPatch)
     assert "Manual sync failed: database offline" in result.output
 
 
-def test_plan_command_handles_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = CliRunner()
-
-    class _ExplodingOrchestrator:
-        def generate_and_deploy_next_plan(self, start_date, weeks):  # noqa: ARG002
-            raise ValidationError("plan validation failed")
-
-        def close(self):
-            return None
-
-    monkeypatch.setattr(cli, "_build_orchestrator", lambda: _ExplodingOrchestrator())
-
-    result = runner.invoke(cli.app, ["plan"])
-
+def test_plan_command_rejected_before_construction(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_build_orchestrator", lambda: pytest.fail("programming started"))
+    result = CliRunner().invoke(cli.app, ["plan"])
     assert result.exit_code == 2
-    assert "Plan deployment failed: plan validation failed" in result.output
+    assert "retired" in result.output

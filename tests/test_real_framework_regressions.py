@@ -24,13 +24,8 @@ def test_normal_workflow_regressions_use_real_frameworks() -> None:
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
     payload = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert payload["plan_http_job"] == {
-        "api_default_terminal": "succeeded",
-        "api_explicit_terminal": "succeeded",
-        "serialized_weeks": [4, 4, 4],
-        "web_default_terminal": "succeeded",
-    }
-    assert payload["cli"] == {"default_weeks": 4, "invalid_exit_code": 2}
+    assert payload["plan_http_job"] == {"jobs": 0, "status": 409}
+    assert payload["cli"] == {"retired_exit_code": 2}
     assert payload["sync_retry"] == {
         "exception_exhausted_attempts": 3,
         "exception_job_terminal": "failed",

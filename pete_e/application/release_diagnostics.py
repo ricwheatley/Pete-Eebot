@@ -12,7 +12,6 @@ JOB_LABELS = {
     "deploy": "Deployment",
     "sync": "Startup sync",
     "daily": "Weekday daily",
-    "sunday_review": "Sunday review",
     "message_resend": "Weekly plan",
 }
 

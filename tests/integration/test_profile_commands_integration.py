@@ -12,7 +12,7 @@ from pete_e.application.exceptions import ConflictError, NotFoundError, Forbidde
 from pete_e.application.jobs import ApplicationJobService
 from pete_e.application.profile_commands import local_principal, run_target
 from pete_e.domain.auth import AuthenticatedPrincipal
-from pete_e.domain.command_target import current_target, local_today
+from pete_e.domain.command_target import current_target, local_today, target_scope
 from pete_e.infrastructure.command_target_repository import CommandTargetRepository
 from pete_e.infrastructure.job_repository import PostgresApplicationJobRepository
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
@@ -61,6 +61,27 @@ def target(
         profile_id=profile,
         now=NOW,
     )
+
+
+def historical_target(runtime, *, profile, operation="plan", initial_plan_id=None, principal=None, parameters=None):
+    """Seed an immutable pre-retirement request without reopening a production command.
+
+    The old engine's storage tests can use target_scope directly. Real dispatch
+    must refuse the historical request even if its owner and plan still match.
+    """
+    template = target(runtime, profile=profile, principal=principal, operation="sync", parameters=parameters)
+    identity = uuid4()
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            """INSERT INTO profile_command_targets
+               (id,profile_id,initial_plan_id,actor_key,actor,operation,parameters,
+                timezone_name,local_date,connections,recipients)
+               SELECT %s,profile_id,%s,actor_key,actor,%s,parameters,
+                      timezone_name,local_date,connections,recipients
+               FROM profile_command_targets WHERE id=%s""",
+            (identity, initial_plan_id, operation, template.id),
+        )
+    return CommandTargetRepository(runtime.pool).get(identity)
 
 
 def recipient(runtime, principal, profile):
@@ -708,14 +729,16 @@ def test_listener_replay_uses_durable_identity_after_offset_loss(
 def test_owned_plan_receipt_is_atomic_and_cannot_reactivate_old_plan(runtime):
     from pete_e.application.services import PlanService
 
-    saved = target(runtime, profile=runtime.a, operation="plan")
+    saved = historical_target(runtime, profile=runtime.a)
+    with pytest.raises(ConflictError, match="retired"):
+        CommandTargetRepository(runtime.pool).authorize_execution(saved.id)
     dal = support.PostgresDal(runtime.pool)
     payload = {
         "start_date": date(2026, 9, 7),
         "weeks": 4,
         "plan_weeks": [{"week_number": 1, "workouts": []}],
     }
-    with CommandTargetRepository(runtime.pool).execution(saved.id):
+    with target_scope(saved):
         plan_id = dal.save_full_plan_for_profile(runtime.a, payload)
         # Simulated lost post-commit response. Recovery must not regenerate or
         # rewrite episode prescriptions (nor access legacy training maxes).
@@ -728,7 +751,7 @@ def test_owned_plan_receipt_is_atomic_and_cannot_reactivate_old_plan(runtime):
         conn.execute(
             "UPDATE training_plans SET is_active=false WHERE id=%s", (plan_id,)
         )
-    with CommandTargetRepository(runtime.pool).execution(saved.id), pytest.raises(
+    with target_scope(saved), pytest.raises(
         ConflictError
     ):
         PlanService(dal)._retained_command_plan()
@@ -766,7 +789,7 @@ def test_subprocess_holds_its_own_barrier_and_inherits_exact_target(
     code = """
 import time
 from pete_e.application.profile_commands import inherited_target_scope
-from pete_e.domain.command_target import current_target, local_today
+from pete_e.domain.command_target import current_target, local_today, target_scope
 from pete_e.infrastructure.postgres_dal import get_pool
 with inherited_target_scope():
     with get_pool().connection() as conn:
@@ -921,15 +944,15 @@ def test_generation_rejects_a_new_same_date_plan(runtime):
         "plan_weeks": [{"week_number": 1, "workouts": []}],
     }
     original = dal.save_full_plan_for_profile(runtime.a, payload)
-    saved = target(
-        runtime,
+    saved = historical_target(
+        runtime, initial_plan_id=original,
         operation="generate_plan",
         profile=runtime.a,
         parameters={"week_start": "2026-09-07"},
     )
     assert saved.initial_plan_id == original
     assert dal.save_full_plan_for_profile(runtime.a, payload) != original
-    with pytest.raises(ConflictError, match="Active plan changed"), repo.execution(
+    with pytest.raises(ConflictError, match="retired"), repo.execution(
         saved.id
     ):
         pytest.fail("Generation redirected to new plan")

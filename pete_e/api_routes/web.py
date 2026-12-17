@@ -19,6 +19,7 @@ from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError
 from pete_e.application import release_diagnostics
+from pete_e.application.retired_programming import retired, retired_error
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
     MessagePreviewResult,
@@ -27,8 +28,6 @@ from pete_e.application.message_preview import (
 from pete_e.application.morning_report import MorningReportResult
 from pete_e.application.plan_duration import (
     DEFAULT_PLAN_WEEKS,
-    PLAN_DURATION_HELP,
-    SUPPORTED_PLAN_WEEKS,
     validate_plan_weeks,
 )
 from pete_e.application.sync import run_sync_with_retries, run_withings_only_with_retries
@@ -240,7 +239,6 @@ PAGE_CONTENT: dict[str, dict[str, object]] = {
         "summary": "Confirmed workflow commands.",
         "panels": [
             {"title": "Sync", "body": "No sync command selected."},
-            {"title": "Plan Generation", "body": "No plan command selected."},
         ],
     },
     "admin": {
@@ -380,58 +378,6 @@ def _command_cards() -> list[dict[str, object]]:
             "body": "Ingest only Apple Health exports from Dropbox.",
             "endpoint": "/console/operations/ingest-apple",
             "confirmation": COMMAND_CONFIRMATIONS["apple_ingest"],
-        },
-        {
-            "key": "plan",
-            "title": "Generate Plan",
-            "body": "Create the local next fixed 4-week 5/3/1 block.",
-            "endpoint": "/console/operations/generate-plan",
-            "confirmation": COMMAND_CONFIRMATIONS["plan"],
-            "fields": [
-                {"name": "start_date", "label": "Start date", "type": "date", "value": ""},
-                {
-                    "name": "weeks",
-                    "label": "Plan length (weeks)",
-                    "type": "number",
-                    "value": DEFAULT_PLAN_WEEKS,
-                    "min": min(SUPPORTED_PLAN_WEEKS),
-                    "max": max(SUPPORTED_PLAN_WEEKS),
-                    "readonly": True,
-                    "help": PLAN_DURATION_HELP,
-                },
-            ],
-        },
-        {
-            "key": "sunday_review",
-            "title": "Run Sunday Review",
-            "body": "Run the weekly review automation.",
-            "endpoint": "/console/operations/run-sunday-review",
-            "confirmation": COMMAND_CONFIRMATIONS["sunday_review"],
-        },
-        {
-            "key": "lets_begin",
-            "title": "Start Strength Test Week",
-            "body": "Create the local one-week strength-test plan.",
-            "endpoint": "/console/operations/lets-begin",
-            "confirmation": COMMAND_CONFIRMATIONS["lets_begin"],
-            "fields": [
-                {
-                    "name": "start_date",
-                    "label": "Start date",
-                    "type": "date",
-                    "value": "",
-                    "required": True,
-                },
-                {
-                    "name": "start_date_confirmation",
-                    "label": "Confirm start date",
-                    "type": "text",
-                    "value": "",
-                    "placeholder": "YYYY-MM-DD",
-                    "required": True,
-                    "help": "Type the same YYYY-MM-DD date before starting the strength-test week.",
-                },
-            ],
         },
         {
             "key": "message_preview",
@@ -617,8 +563,10 @@ def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
         user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True)
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
-        # Profile commands authorize their exact target before enqueueing.
-        if command not in PROFILE_OPERATIONS | {"nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"}:
+        # Retired profile routes still check the original assignment before denial.
+        if not retired(command) and command not in PROFILE_OPERATIONS | {
+            "nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"
+        }:
             dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
         return user
     except (HTTPException, ApplicationError) as exc:
@@ -698,7 +646,7 @@ def _audit_command_success(request: Request, command: str, summary: dict[str, An
 
 
 def _audit_command_failure(request: Request, command: str, exc: Exception) -> None:
-    status_code = getattr(exc, "status_code", 500)
+    status_code = getattr(exc, "http_status", getattr(exc, "status_code", 500))
     dependencies.audit_command_event(
         request,
         command=command,
@@ -1725,10 +1673,21 @@ def console_ingest_apple(request: Request, payload: dict[str, Any] | None = None
     return payload_out
 
 
-@router.post("/console/operations/generate-plan")
+def _deny_programming_request(request, command, summary, payload):
+    _audit_command_start(request, command, summary)
+    try:
+        dependencies.enforce_command_rate_limit(request, command)
+        dependencies.prepare_profile_command(request, command, summary, payload)
+        raise retired_error()
+    except Exception as exc:
+        _audit_command_failure(request, command, exc)
+        raise
+
+
+@router.post("/console/operations/generate-plan", include_in_schema=False)
 def console_generate_plan(request: Request, payload: dict[str, Any] | None = None):
     command = "plan"
-    user = _require_operator_command_user(request, command)
+    _require_operator_command_user(request, command)
     _require_command_confirmation(request, command, payload)
     raw_weeks = _payload_value(payload, "weeks", DEFAULT_PLAN_WEEKS)
     try:
@@ -1746,87 +1705,23 @@ def console_generate_plan(request: Request, payload: dict[str, Any] | None = Non
         raise HTTPException(status_code=400, detail="start_date must use YYYY-MM-DD") from exc
 
     summary = {"weeks": weeks, "start_date": start_date}
-    job_id = dependencies.prepare_job_context(request, command)
-    correlation_id = get_or_create_correlation_id(request)
-    _audit_command_start(request, command, summary)
-    try:
-        dependencies.enforce_command_rate_limit(request, command)
-        target = dependencies.prepare_profile_command(request, command, summary, payload)
-        start_date = start_date or target.local_date.isoformat()
-        summary = {**summary, "start_date": start_date}
-        dependencies.get_job_service().enqueue_subprocess(
-            command_target=target,
-            job_id=job_id,
-            operation=command,
-            command=dependencies.pete_cli_command("plan", "--weeks", str(weeks), "--start-date", start_date),
-            requester=user,
-            request_id=correlation_id,
-            correlation_id=correlation_id,
-            request_summary=summary,
-            timeout_seconds=dependencies.DEFAULT_PROCESS_TIMEOUT_SECONDS,
-            auth_scheme=getattr(getattr(request, "state", None), "auth_scheme", None),
-        )
-    except Exception as exc:
-        _audit_command_failure(request, command, exc)
-        raise
-
-    response = {
-        "status": "queued",
-        "command": command,
-        "job_id": job_id,
-        "status_url": f"/console/jobs/{job_id}",
-        "status_api_url": f"/console/jobs/{job_id}/status",
-        **summary,
-    }
-    _audit_command_success(request, command, response)
-    return response
+    _deny_programming_request(request, command, summary, payload)
 
 
-@router.post("/console/operations/run-sunday-review")
+@router.post("/console/operations/run-sunday-review", include_in_schema=False)
 def console_run_sunday_review(request: Request, payload: dict[str, Any] | None = None):
     command = "sunday_review"
-    user = _require_operator_command_user(request, command)
+    _require_operator_command_user(request, command)
     _require_command_confirmation(request, command, payload)
 
     summary = {"workflow": "scripts.run_sunday_review"}
-    job_id = dependencies.prepare_job_context(request, command)
-    correlation_id = get_or_create_correlation_id(request)
-    _audit_command_start(request, command, summary)
-    try:
-        dependencies.enforce_command_rate_limit(request, command)
-        target = dependencies.prepare_profile_command(request, command, summary, payload)
-        dependencies.get_job_service().enqueue_subprocess(
-            command_target=target,
-            job_id=job_id,
-            operation=command,
-            command=[sys.executable, "-m", "scripts.run_sunday_review"],
-            requester=user,
-            request_id=correlation_id,
-            correlation_id=correlation_id,
-            request_summary=summary,
-            timeout_seconds=dependencies.DEFAULT_PROCESS_TIMEOUT_SECONDS,
-            auth_scheme=getattr(getattr(request, "state", None), "auth_scheme", None),
-        )
-    except Exception as exc:
-        _audit_command_failure(request, command, exc)
-        raise
-
-    response = {
-        "status": "queued",
-        "command": command,
-        "job_id": job_id,
-        "status_url": f"/console/jobs/{job_id}",
-        "status_api_url": f"/console/jobs/{job_id}/status",
-        **summary,
-    }
-    _audit_command_success(request, command, response)
-    return response
+    _deny_programming_request(request, command, summary, payload)
 
 
-@router.post("/console/operations/lets-begin")
+@router.post("/console/operations/lets-begin", include_in_schema=False)
 def console_lets_begin(request: Request, payload: dict[str, Any] | None = None):
     command = "lets_begin"
-    user = _require_operator_command_user(request, command)
+    _require_operator_command_user(request, command)
     _require_command_confirmation(request, command, payload)
     job_id = dependencies.prepare_job_context(request, command)
     correlation_id = get_or_create_correlation_id(request)
@@ -1847,36 +1742,7 @@ def console_lets_begin(request: Request, payload: dict[str, Any] | None = None):
 
     start_date_text = start_date.isoformat()
     summary = {"workflow": "pete lets-begin", "start_date": start_date_text}
-    _audit_command_start(request, command, summary)
-    try:
-        dependencies.enforce_command_rate_limit(request, command)
-        target = dependencies.prepare_profile_command(request, command, summary, payload)
-        dependencies.get_job_service().enqueue_subprocess(
-            command_target=target,
-            job_id=job_id,
-            operation=command,
-            command=dependencies.pete_cli_command("lets-begin", "--start-date", start_date_text),
-            requester=user,
-            request_id=correlation_id,
-            correlation_id=correlation_id,
-            request_summary=summary,
-            timeout_seconds=dependencies.DEFAULT_PROCESS_TIMEOUT_SECONDS,
-            auth_scheme=getattr(getattr(request, "state", None), "auth_scheme", None),
-        )
-    except Exception as exc:
-        _audit_command_failure(request, command, exc)
-        raise
-
-    response = {
-        "status": "queued",
-        "command": command,
-        "job_id": job_id,
-        "status_url": f"/console/jobs/{job_id}",
-        "status_api_url": f"/console/jobs/{job_id}/status",
-        **summary,
-    }
-    _audit_command_success(request, command, response)
-    return response
+    _deny_programming_request(request, command, summary, payload)
 
 
 @router.get("/console/security")

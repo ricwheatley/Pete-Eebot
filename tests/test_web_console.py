@@ -11,7 +11,7 @@ import pytest
 
 from pete_e import api
 from pete_e.api_routes import dependencies, web
-from pete_e.application.exceptions import ValidationError
+from pete_e.application.exceptions import ConflictError, ValidationError
 from pete_e.application.message_preview import MessagePreviewResult, MessageType
 from pete_e.application.morning_report import MorningReportResult
 from pete_e.application.sync import SyncResult
@@ -1156,15 +1156,11 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert "Withings Sync" in html
     assert "Apple Ingest" in html
     assert "Delete and Resend wger Week" not in html
-    assert "Generate Plan" in html
-    assert "fixed 4-week 5/3/1 block" in html
-    assert 'name="weeks"' in html
-    assert 'value="4"' in html
-    assert 'min="4"' in html
-    assert 'max="4"' in html
-    assert "readonly" in html
-    assert "Run Sunday Review" in html
-    assert "Start Strength Test Week" in html
+    assert "Generate Plan" not in html and 'name="weeks"' not in html
+    assert "fixed 4-week 5/3/1 block" not in html
+    assert "Run Sunday Review" not in html
+    assert "Start Strength Test Week" not in html
+    assert 'data-endpoint="/console/operations/generate-plan"' not in html
     assert "Preview Message" in html
     assert "Resend Message" in html
     assert "Preview Morning Report" in html
@@ -1173,10 +1169,10 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert "RUN WITHINGS SYNC" in html
     assert "RUN APPLE INGEST" in html
     assert "REPLACE WGER WEEK" not in html
-    assert "GENERATE PLAN" in html
-    assert "RUN SUNDAY REVIEW" in html
-    assert "BEGIN STRENGTH TEST" in html
-    assert "Confirm start date" in html
+    assert "GENERATE PLAN" not in html
+    assert "RUN SUNDAY REVIEW" not in html
+    assert "BEGIN STRENGTH TEST" not in html
+    assert "Confirm start date" not in html
     assert "RESEND MESSAGE" in html
     assert "SEND MORNING REPORT" in html
     assert "Break-Glass References" in html
@@ -1189,8 +1185,8 @@ def test_operations_page_renders_confirmed_command_controls(monkeypatch: pytest.
     assert 'data-endpoint="/console/operations/run-withings-sync"' in html
     assert 'data-endpoint="/console/operations/ingest-apple"' in html
     assert 'data-endpoint="/console/operations/replace-wger-week"' not in html
-    assert 'data-endpoint="/console/operations/run-sunday-review"' in html
-    assert 'data-endpoint="/console/operations/lets-begin"' in html
+    assert 'data-endpoint="/console/operations/run-sunday-review"' not in html
+    assert 'data-endpoint="/console/operations/lets-begin"' not in html
     assert 'data-endpoint="/console/operations/preview-message"' in html
     assert 'data-endpoint="/console/operations/morning-report-preview"' in html
     assert 'data-endpoint="/console/operations/morning-report-send"' in html
@@ -1568,7 +1564,7 @@ def test_apple_ingest_partial_result_exposes_safe_failure_details() -> None:
 
 
 
-def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_console_rejects_plan_and_preserves_message_resend(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
@@ -1587,24 +1583,16 @@ def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: 
         },
     )
 
-    plan_payload = web.console_generate_plan(
-        request,
-        payload={"confirmation": "GENERATE PLAN", "start_date": "2026-05-18"},
-    )
+    with pytest.raises(ConflictError) as exc:
+        web.console_generate_plan(
+            request, payload={"confirmation": "GENERATE PLAN", "start_date": "2026-05-18"},
+        )
+    assert exc.value.code == "programming_retired" and not job_service.enqueued
     message_payload = web.console_resend_message(
         request,
         payload={"confirmation": "RESEND MESSAGE", "message_type": "trainer"},
     )
 
-    assert plan_payload == {
-        "status": "queued",
-        "command": "plan",
-        "job_id": "plan-job-test",
-        "status_url": "/console/jobs/plan-job-test",
-        "status_api_url": "/console/jobs/plan-job-test/status",
-        "weeks": 4,
-        "start_date": "2026-05-18",
-    }
     assert message_payload == {
         "status": "queued",
         "command": "message_resend",
@@ -1613,11 +1601,11 @@ def test_console_plan_and_resend_commands_start_expected_processes(monkeypatch: 
         "status_api_url": "/console/jobs/plan-job-test/status",
         "message_type": "trainer",
     }
-    assert job_service.enqueued[0]["command"] == ["pete", "plan", "--weeks", "4", "--start-date", "2026-05-18"]
+    assert len(job_service.enqueued) == 1
     assert job_service.enqueued[0]["requester"].username == "pete"
     assert job_service.enqueued[0]["request_id"] == "req-plan-1"
-    assert job_service.enqueued[1]["command"] == ["pete", "message", "--trainer", "--send"]
-    assert job_service.enqueued[1]["operation"] == "message_resend"
+    assert job_service.enqueued[0]["command"] == ["pete", "message", "--trainer", "--send"]
+    assert job_service.enqueued[0]["operation"] == "message_resend"
 
 
 def test_console_plan_rejects_unsupported_duration_before_job_creation(
@@ -1654,7 +1642,7 @@ def test_console_plan_rejects_unsupported_duration_before_job_creation(
     assert exc_info.value.code == "unsupported_plan_duration"
 
 
-def test_console_weekly_review_and_lets_begin_start_guarded_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_console_weekly_review_and_lets_begin_denied_and_audited(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _UserService(_user(ROLE_OWNER))
     csrf_token = dependencies.generate_csrf_token(service.token)
     job_service = _JobService()
@@ -1675,46 +1663,16 @@ def test_console_weekly_review_and_lets_begin_start_guarded_jobs(monkeypatch: py
         },
     )
 
-    review_payload = web.console_run_sunday_review(
-        request,
-        payload={"confirmation": "RUN SUNDAY REVIEW"},
-    )
-    lets_begin_payload = web.console_lets_begin(
-        request,
-        payload={
-            "confirmation": "BEGIN STRENGTH TEST",
-            "start_date": "2026-05-18",
-            "start_date_confirmation": "2026-05-18",
-        },
-    )
-
-    assert review_payload == {
-        "status": "queued",
-        "command": "sunday_review",
-        "job_id": "review-job-test",
-        "status_url": "/console/jobs/review-job-test",
-        "status_api_url": "/console/jobs/review-job-test/status",
-        "workflow": "scripts.run_sunday_review",
-    }
-    assert lets_begin_payload == {
-        "status": "queued",
-        "command": "lets_begin",
-        "job_id": "lets-begin-job-test",
-        "status_url": "/console/jobs/lets-begin-job-test",
-        "status_api_url": "/console/jobs/lets-begin-job-test/status",
-        "workflow": "pete lets-begin",
-        "start_date": "2026-05-18",
-    }
-    assert job_service.enqueued[0]["operation"] == "sunday_review"
-    assert job_service.enqueued[0]["command"][-2:] == ["-m", "scripts.run_sunday_review"]
-    assert job_service.enqueued[0]["request_summary"] == {"workflow": "scripts.run_sunday_review"}
-    assert job_service.enqueued[1]["operation"] == "lets_begin"
-    assert job_service.enqueued[1]["command"] == ["pete", "lets-begin", "--start-date", "2026-05-18"]
-    assert job_service.enqueued[1]["request_summary"] == {
-        "workflow": "pete lets-begin",
-        "start_date": "2026-05-18",
-    }
-    assert [event["outcome"] for event in audit_events] == ["started", "succeeded", "started", "succeeded"]
+    for handler, payload in (
+        (web.console_run_sunday_review, {"confirmation": "RUN SUNDAY REVIEW"}),
+        (web.console_lets_begin, {"confirmation": "BEGIN STRENGTH TEST", "start_date": "2026-05-18",
+                                  "start_date_confirmation": "2026-05-18"}),
+    ):
+        with pytest.raises(ConflictError) as exc:
+            handler(request, payload=payload)
+        assert exc.value.code == "programming_retired"
+    assert not job_service.enqueued
+    assert [event["outcome"] for event in audit_events] == ["started", "failed", "started", "failed"]
 
 
 def test_console_lets_begin_requires_start_date_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2188,8 +2146,11 @@ def test_web_routes_are_mounted_once_outside_api_v1_namespace() -> None:
     assert ("POST", "/console/operations/run-withings-sync") in mounted_routes
     assert ("POST", "/console/operations/ingest-apple") in mounted_routes
     assert ("POST", "/console/operations/replace-wger-week") not in mounted_routes
-    assert ("POST", "/console/operations/run-sunday-review") in mounted_routes
-    assert ("POST", "/console/operations/lets-begin") in mounted_routes
+    assert ("POST", "/console/operations/run-sunday-review") not in mounted_routes
+    assert ("POST", "/console/operations/lets-begin") not in mounted_routes
+    assert ("POST", "/console/operations/generate-plan") not in mounted_routes
+    assert ("POST", "/run_pete_plan_async") not in mounted_routes
+    assert ("POST", "/api/v1/run_pete_plan_async") not in mounted_routes
     assert ("POST", "/console/operations/preview-message") in mounted_routes
     assert ("POST", "/console/operations/morning-report-preview") in mounted_routes
     assert ("POST", "/console/operations/morning-report-send") in mounted_routes

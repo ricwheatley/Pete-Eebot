@@ -2,18 +2,14 @@
 
 from datetime import date
 
+from pete_e.application.retired_programming import require_supported_operation
 from pete_e.domain.workout_switch import reporting_allowed
 
 
 def execute_saved(target):
     """Reconstruct only supported commands from retained inputs; never accept shell text."""
+    require_supported_operation(target.operation)
     p = target.parameters
-    if target.operation == "generate_plan":
-        from pete_e.application.plan_generation import PlanGenerationService
-
-        return PlanGenerationService().run(
-            date.fromisoformat(p["start_date"]), dry_run=p["dry_run"]
-        )
     from pete_e.application.orchestrator import Orchestrator
     from pete_e.application.sync import (
         run_sync_with_retries,
@@ -35,8 +31,6 @@ def execute_saved(target):
         return run_apple_health_ingest()
     orchestrator = Orchestrator()
     try:
-        if target.operation == "sunday_review":
-            return orchestrator.run_end_to_end_week(reference_date=target.local_date)
         if target.operation == "daily" and p.get("reply_recipient"):
             result = orchestrator.run_end_to_end_day(days=p["days"])
             if not result.ingest_success or (
@@ -45,28 +39,6 @@ def execute_saved(target):
                 raise RuntimeError(
                     "Daily command failed; inspect scoped source/delivery results"
                 )
-            return result
-        if target.operation == "plan":
-            return orchestrator.generate_and_deploy_next_plan(
-                start_date=date.fromisoformat(p["start_date"])
-                if p.get("start_date")
-                else target.local_date,
-                weeks=p.get("weeks", 4),
-            )
-        if target.operation == "lets_begin":
-            result = orchestrator.generate_strength_test_week(
-                start_date=date.fromisoformat(p["start_date"])
-                if p.get("start_date")
-                else None
-            )
-            if (
-                result
-                and p.get("reply_recipient")
-                and not orchestrator.send_telegram_message(
-                    "Strength test week scheduled"
-                )
-            ):
-                raise RuntimeError("Confirmation was not delivered")
             return result
         if target.operation in {
             "morning_report_preview",

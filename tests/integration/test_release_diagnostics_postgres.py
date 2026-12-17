@@ -33,6 +33,8 @@ def test_owner_overview_counts_dependencies_without_identifying_profiles(
     repo = CommandTargetRepository(db.pool)
     now = datetime(2026, 10, 5, 11, tzinfo=timezone.utc)
     a, b = list(scheduled_targets("daily", repository=repo, now=now))
+    assert summary(db.pool)["dependencies"]["unresolved"] == 0
+    audit.historical_target(db, profile=db.b, operation="sunday_review")
     with db.pool.connection() as conn:
         for row, outcome in ((a, "failed"), (b, "succeeded")):
             conn.execute(

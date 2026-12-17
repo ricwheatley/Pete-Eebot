@@ -5,15 +5,12 @@ from pete_e.api_routes.dependencies import (
     DEFAULT_PROCESS_TIMEOUT_SECONDS,
     audit_command_event,
     enforce_command_rate_limit,
-    get_job_service,
     prepare_profile_command,
     get_plan_service,
     get_profile_service,
-    pete_cli_command,
-    prepare_job_context,
     validate_api_key,
 )
-from pete_e.api_errors import get_or_create_correlation_id
+from pete_e.application.retired_programming import retired_error
 from pete_e.application.exceptions import ApplicationError
 from pete_e.application.plan_duration import (
     DEFAULT_PLAN_WEEKS,
@@ -91,7 +88,7 @@ def plan_decision_trace(
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 
-@router.post("/run_pete_plan_async")
+@router.post("/run_pete_plan_async", include_in_schema=False)
 async def run_pete_plan_async(
     request: Request,
     profile: str | None = Query(None, description="Explicit coached profile slug"),
@@ -108,40 +105,16 @@ async def run_pete_plan_async(
     validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
     enforce_command_rate_limit(request, "plan")
     weeks = validate_plan_weeks(weeks)
-    job_id = prepare_job_context(request, "plan")
     summary = {"weeks": weeks, "start_date": start_date}
     audit_command_event(request, command="plan", outcome="started", summary=summary)
     try:
-        correlation_id = get_or_create_correlation_id(request)
-        requester = getattr(getattr(request, "state", None), "auth_user", None)
-        target = prepare_profile_command(request, "plan", summary)
-        get_job_service().enqueue_subprocess(
-            command_target=target,
-            job_id=job_id,
-            operation="plan",
-            command=pete_cli_command("plan", "--weeks", str(weeks), "--start-date", start_date),
-            requester=requester,
-            request_id=correlation_id,
-            correlation_id=correlation_id,
-            request_summary=summary,
-            timeout_seconds=timeout,
-            auth_scheme=getattr(getattr(request, "state", None), "auth_scheme", None),
-        )
+        # Preserve profile authorisation and exact-request checks before denial.
+        prepare_profile_command(request, "plan", summary)
+        raise retired_error()
     except Exception as exc:
         audit_command_event(
-            request,
-            command="plan",
-            outcome="failed",
-            summary={"status_code": getattr(exc, "status_code", 500), "error": str(getattr(exc, "detail", exc))},
+            request, command="plan", outcome="failed",
+            summary={"status_code": getattr(exc, "http_status", 500), "error": getattr(exc, "code", "command_failed")},
             level="ERROR",
         )
         raise
-
-    response = {
-        "status": "queued",
-        "job_id": job_id,
-        "status_url": f"/console/jobs/{job_id}",
-        **summary,
-    }
-    audit_command_event(request, command="plan", outcome="succeeded", summary=response)
-    return response

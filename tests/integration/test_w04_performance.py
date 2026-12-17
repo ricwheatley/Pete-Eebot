@@ -50,7 +50,7 @@ def test_upgrade_preserves_reps_and_rolls_back_invalid_dimension(
 def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch):
     from pete_e.application.composition import provide_plan_service
     from pete_e.domain import schedule_rules
-    from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+    from pete_e.domain.command_target import target_scope
     from pete_e.application.plan_read_model import PlanReadModel
     from pete_e.api_routes import web  # noqa: F401
     from pete_e.application.web_console import _aggregate_plan_preview_rows
@@ -137,8 +137,8 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
             groups={"core": seconds + 1, "assistance": 88},
             overrides={},
         )
-        target = equipment.commands.target(runtime, profile=owner, operation="plan")
-        with CommandTargetRepository(runtime.pool).execution(target.id):
+        target = equipment.commands.historical_target(runtime, profile=owner)
+        with target_scope(target):
             pid = service.create_and_persist_531_block(START)
             assert service.create_and_persist_531_block(START) == pid
             preview = _aggregate_plan_preview_rows(
@@ -180,7 +180,7 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
             groups={"warmup": 0, "core": 120},
             overrides={},
         )
-        with CommandTargetRepository(runtime.pool).execution(target.id):
+        with target_scope(target):
             assert service.create_and_persist_531_block(START) == pid
             retained = dal.get_plan_week_rows(pid, 2)
             assert {
