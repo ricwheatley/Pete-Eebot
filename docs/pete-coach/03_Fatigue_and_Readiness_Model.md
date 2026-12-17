@@ -160,6 +160,9 @@ Examples:
 
 ## Deload Rules
 
+**Legacy Pete programming only.** For [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority)
+skip all deload and return-to-progression rules. Preserve safety stops and report concerns.
+
 Trigger or recommend deload if:
 
 - `deload_due = true`

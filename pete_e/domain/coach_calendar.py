@@ -2,12 +2,15 @@
 
 from collections import Counter
 from datetime import date, timedelta
+from typing import Any
 from uuid import NAMESPACE_URL, uuid5
+
+Record = dict[str, Any]
 
 WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 
-def exercises(day):
+def exercises(day: Record) -> list[Record]:
     result = []
     for exercise in day["exercises"]:
         targets = Counter(t for t in exercise["targets"] if t)
@@ -21,19 +24,21 @@ def exercises(day):
     return result
 
 
-def selected_days(revision, mapping, day):
+def selected_days(revision: Record, mapping: Record | None, day: date) -> list[Record]:
     days = revision["routine"].get("days", [])
     if not days or len({str(d["id"]) for d in days}) != len(days):
         return []
     if mapping:
-        offset = (day - date.fromisoformat(mapping["anchor"])).days % (7 * mapping["weeks"])
+        offset = (day - date.fromisoformat(mapping["anchor"])).days % (
+            7 * mapping["weeks"]
+        )
         return [d for d in days if mapping["offsets"].get(str(d["id"])) == offset]
     if len({d.get("week") for d in days}) > 1:
         return []
     return [d for d in days if str(d.get("weekday")).lower() == WEEKDAYS[day.weekday()]]
 
 
-def cycle_identity(revision):
+def cycle_identity(revision: Record) -> tuple[Any, ...]:
     routine = revision["routine"]
     return (
         revision["grant_id"],
@@ -47,19 +52,30 @@ def cycle_identity(revision):
 
 
 class Calendar:
-    def __init__(self, revisions, events, today, current):
+    def __init__(
+        self,
+        revisions: list[Record],
+        events: list[Record],
+        today: date,
+        current: bool,
+        *,
+        first_day: date | None = None,
+    ) -> None:
+        self.first_day = first_day
         self.revisions = revisions
         self.today = today
         self.current = current
         self.maps = [e for e in events if e["kind"] == "schedule"]
-        self.links = {}
+        self.links: dict[tuple[str, str], list[Record]] = {}
         for event in events:
             if "session_id" in event:
                 key = (event["original"], event["session_id"])
                 self.links.setdefault(key, []).append(event)
 
-    def original(self, day):
-        revision = next((r for r in reversed(self.revisions) if r["effective"] <= day), None)
+    def original(self, day: date) -> tuple[Record | None, bool, list[Record]]:
+        revision = next(
+            (r for r in reversed(self.revisions) if r["effective"] <= day), None
+        )
         if not revision:
             return None, False, []
         # Keep the approved anchor across target edits, but never revive an
@@ -83,7 +99,9 @@ class Calendar:
         selected = selected_days(revision, mapping, day)
         sessions = []
         if mapping and not selected:
-            offset = (day - date.fromisoformat(mapping["anchor"])).days % (7 * mapping["weeks"])
+            offset = (day - date.fromisoformat(mapping["anchor"])).days % (
+                7 * mapping["weeks"]
+            )
             return revision, offset in mapping.get("rest_offsets", []), []
         rest = bool(selected) and all(
             d.get("rest") is True and not d["exercises"] for d in selected
@@ -112,17 +130,35 @@ class Calendar:
             )
         return revision, rest, sessions
 
-    def day(self, day):
+    @staticmethod
+    def unknown(day: date) -> Record:
+        return dict(
+            date=day,
+            status="unknown",
+            revision=None,
+            effective=None,
+            sessions=[],
+            moved_out=[],
+        )
+
+    def day(self, day: date) -> Record:
+        if (self.first_day and day < self.first_day) or (
+            day >= self.today and not self.current
+        ):
+            return self.unknown(day)
         revision, rest, base = self.original(day)
         slots = {s["session_id"]: s for s in base}
         moved_out = []
         for (original, ref), chain in self.links.items():
+            if self.first_day and date.fromisoformat(original) < self.first_day:
+                continue
             if original != day.isoformat() and not any(
                 e.get("to") == day.isoformat() for e in chain
             ):
                 continue
             pinned = next(
-                (r for r in self.revisions if r["revision"] == chain[0]["revision"]), None
+                (r for r in self.revisions if r["revision"] == chain[0]["revision"]),
+                None,
             )
             if not pinned:
                 continue
@@ -141,7 +177,9 @@ class Calendar:
                 elif kind == "substitute":
                     session["substitution"] = event["replacement"]
                 else:
-                    session.update(outcome=event["outcome"], performed_on=event.get("performed_on"))
+                    session.update(
+                        outcome=event["outcome"], performed_on=event.get("performed_on")
+                    )
                 session["changes"].append(
                     dict(
                         kind=kind,
@@ -156,16 +194,15 @@ class Calendar:
                 slots[ref] = session
             else:
                 moved_out.append(session)
-        known = day < self.today or self.current
         state = "scheduled" if slots else ("rest" if rest else "unknown")
         return dict(
             date=day,
-            status=state if known else "unknown",
+            status=state,
             revision=revision["revision"] if revision else None,
             effective=revision["effective"] if revision else None,
             sessions=list(slots.values()),
             moved_out=moved_out,
         )
 
-    def week(self, start):
+    def week(self, start: date) -> list[Record]:
         return [self.day(start + timedelta(days=i)) for i in range(7)]

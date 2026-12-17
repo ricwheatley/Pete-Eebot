@@ -1,5 +1,7 @@
 # Adaptive Running Pace Model
 
+**Legacy Pete programming only.** Skip these rules for [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority).
+
 ## Purpose
 
 The coach must prescribe running using current fitness, not goal fitness.

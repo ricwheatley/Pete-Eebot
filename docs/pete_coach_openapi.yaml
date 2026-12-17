@@ -344,7 +344,7 @@ paths:
   /plan_context:
     get:
       operationId: get_plan_context
-      summary: Get current plan phase and deload context
+      summary: Read training evidence for the requested local date
       parameters:
         - name: date
           in: query
@@ -676,6 +676,7 @@ components:
               type: boolean
             deload_due:
               type: boolean
+              description: Legacy compatibility field. Ignore for JEFIT-managed training.
         derived:
           type: object
           properties:
@@ -993,6 +994,18 @@ components:
           type: string
         deload_due:
           type: boolean
+          description: Legacy compatibility field. Ignore for JEFIT-managed training.
+        jefit_schedule:
+          type: array
+          description: Dated evidence for switched profiles. Unknown grants no prescription.
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              status: { type: string, enum: [scheduled, rest, unknown] }
+              provisional: { type: boolean }
+              sessions: { type: array, items: { type: object } }
+              moved_out: { type: array, items: { type: object } }
         data_quality:
           type: string
     PlanDecisionTrace:

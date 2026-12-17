@@ -30,7 +30,7 @@ from pete_e.application.nutrition_service import _window_summary
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.domain.morning_coach import build_morning_training_adjustment
 from pete_e.domain.workout_switch import switch_for
-from pete_e.domain.coach_calendar import Calendar
+from pete_e.application.dated_training import training_calendar
 from pete_e.application.coach_quality import (
     confidence,
     inputs,
@@ -275,13 +275,17 @@ def weekly(dal, profile, today, status, switched, rows, runs, meals, events, sch
         counts = comparison(calendar, actual)
         if switched:
             runs_planned = sum(len(dated_runs(d)) for d in dated)
-            total = sum(len(d["sessions"]) for d in dated)
-            complete = all(d["status"] != "unknown" for d in dated)
+            # An approved free-text replacement does not identify a discipline.
+            sessions = [s for d in dated for s in d["sessions"]]
+            classified = [s for s in sessions if not s["substitution"]]
+            complete = len(classified) == len(sessions) and all(
+                d["status"] != "unknown" for d in dated
+            )
             for row in counts:
                 if row["discipline"] == "running":
                     row["planned_slots"] = runs_planned if complete or runs_planned else None
                 elif row["discipline"] == "strength":
-                    lifts = total - runs_planned
+                    lifts = len(classified) - runs_planned
                     row["planned_slots"] = lifts if complete or lifts else None
         return dict(
             jefit=dated,
@@ -327,18 +331,15 @@ def build_report(dal, profile, goal, kind, derive, *, now=None):
 def _compose(dal, profile, goal, kind, derive, now):
     local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(profile.timezone))
     today = local.date()
-    switched = switch_for(dal, profile.id) is not None
-    status = dal.jefit_status(profile.id)
+    switch = switch_for(dal, profile.id)
+    switched = switch is not None
+    status, schedule, events = training_calendar(dal, profile, switch, local)
     start = today - ((90 if switched else 180) if kind == "morning" else 63) * DAY
     reader = ProfileHealthReader(dal, profile, target_date=today, include_sleep_times=True)
     rows = sorted(reader.get_historical_data(start, today), key=lambda r: r["date"])
     runs = local_runs(dal, profile, local, 91 if kind == "morning" else 21)
     meals = dal.coach_nutrition_days(profile.id, today - 21 * DAY, today)
     latest = meals[-1] if meals else None
-    revisions, events = dal.coach_evidence(profile, status, local)
-    schedule = Calendar(
-        revisions, events, today, switched and status.get("routine_state") == "current"
-    )
     check, restrictions, benchmarks = inputs(events, today)
     next_seven = []
     calendars = {}

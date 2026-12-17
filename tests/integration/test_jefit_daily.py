@@ -579,3 +579,11 @@ def test_routine_revisions_are_scoped_and_append_only(daily):
     assert not cal.day(today)["sessions"]
     moved = cal.day(tomorrow)["sessions"][0]
     assert moved["session_id"] == slot["session_id"] and len(moved["changes"]) == 1
+
+    from pete_e.application.api_services import PlanService
+
+    preview = PlanService(dal).for_week(today.isoformat(), profile_id=s.run.a)
+    first, second, *rest = preview["jefit_schedule"]
+    assert not first["sessions"] and first["moved_out"][0]["scheduled"] == tomorrow
+    assert second["sessions"] == [moved] and second["provisional"]
+    assert all(day["status"] == "unknown" for day in rest)

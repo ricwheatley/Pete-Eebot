@@ -521,7 +521,7 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
         service.close(wait=True)
 
 
-def test_existing_plan_is_retained_and_only_running_is_presented(runtime):
+def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runtime):
     from pete_e.application.composition import provide_plan_generation_context_assembler
     from pete_e.application.services import PlanService
     from tests.integration.test_readiness_adjustment_integration import _apply_args
@@ -540,10 +540,12 @@ def test_existing_plan_is_retained_and_only_running_is_presented(runtime):
            VALUES (%s,1,5,5,5,2,2,false,'Lift'),(%s,1,1,1,1,2,2,true,'Run')""",
             (week, week),
         )
-    stage(runtime)
     dal = PostgresDal(runtime.pool)
     columns, rows = dal.get_plan_for_week_for_profile(runtime.a, history.START)
-    assert [row[columns.index("exercise_name")] for row in rows] == ["Run"]
+    assert sorted(row[columns.index("exercise_name")] for row in rows) == ["Lift", "Run"]
+    stage(runtime)
+    assert not dal.get_plan_for_week_for_profile(runtime.a, history.START)[1]
+    assert not dal.get_plan_for_day_for_profile(runtime.a, history.START)[1]
     with pytest.raises(ValueError):
         dal.apply_plan_adjustment(**_apply_args(plan))
     snapshot = provide_plan_generation_context_assembler(dal=dal).assemble_for_profile(

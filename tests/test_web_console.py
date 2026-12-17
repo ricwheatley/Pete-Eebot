@@ -2346,3 +2346,31 @@ def test_home_screen_launch_does_not_wait_for_health_reads(monkeypatch):
     assert 'data-today-loading' in html
     assert 'href="/console/account"' in html
     assert 'href="/console?view=full"' in html
+
+
+def test_console_displays_dated_jefit_separately_from_saved_sessions(monkeypatch):
+    from tests.test_coach_reports import TODAY, NOW, PROFILE, RunMorning
+    from pete_e.application.dated_training import read_training
+
+    service = _UserService(_user(ROLE_READ_ONLY))
+    _install_console_services(monkeypatch, service)
+    schedule = read_training(RunMorning(), PROFILE.id, now=NOW).days(TODAY)
+    schedule[0]["sessions"][0]["name"] = "Long Run <script>external()</script>"
+    schedule[2]["status"] = "rest"
+    monkeypatch.setattr(_MetricsService, "training_dashboard", lambda *args, **kw: dict(
+        today=TODAY, week=schedule, next_seven=schedule, state="current",
+        routine=dict(name="Base", days=[]),
+        sessions=[dict(date=TODAY, name="Saved lift", sets=2, reps=6)],
+    ))
+    monkeypatch.setattr(web, "_operator_today", lambda: date(2026, 6, 14))
+    cookies = {dependencies.session_cookie_name(): service.token}
+    page = _Request(path="/console", cookies=cookies)
+    page.query_params["view"] = "full"
+    today = _body(web.console_index(page))
+    plan = _body(web.console_plan(_Request(path="/console/plan", cookies=cookies)))
+    assert "Monday 15, today" in today and "Saved · Saved lift" in today
+    assert "Next seven days" in plan and "Session targets" in plan
+    for html in (today, plan):
+        assert "JEFIT · Long Run &lt;script&gt;" in html
+        assert "JEFIT · Rest" in html and "JEFIT · Schedule unknown" in html
+        assert "<script>external()" not in html

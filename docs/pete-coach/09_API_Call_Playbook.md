@@ -3,7 +3,7 @@
 ## Default Daily Sequence
 
 1. `get_coach_state(date)`
-2. If plan phase needed: `get_plan_context(date)`
+2. For dated training evidence use `get_plan_context(date)`
 3. If session detail needed: `get_recent_workouts(days=14, end_date=date)`
 4. If raw health metric detail needed: `get_daily_summary(date)`
 5. If exact logged nutrition totals needed: `get_nutrition_daily_summary(date)`
@@ -26,7 +26,7 @@ This is enough if the payload includes:
 - HRV delta
 - run load
 - strength load
-- deload flag
+- Ignore `deload_due` for JEFIT. Use [dated evidence](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority) for training questions.
 - nutrition trend context
 - missing subjective inputs
 
@@ -78,7 +78,7 @@ Call `get_recent_workouts` when:
 - identifying recent hard sessions
 - checking run frequency
 - evaluating long-run progression
-- deciding whether to progress or deload
+- reviewing changes in recorded performance
 
 ## When to Call Daily Summary
 

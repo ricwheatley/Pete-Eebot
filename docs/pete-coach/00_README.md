@@ -1,5 +1,7 @@
 # Pete-Eebot Coach - Decision Engine
 
+Read [JEFIT authority](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority) first. Exclude the legacy programming modules for JEFIT profiles.
+
 This package defines how the private Custom GPT should use the Pete-Eebot API for coaching and low-friction nutrition logging.
 
 Pete-Eebot is not an image analysis system. The Custom GPT interprets meal photos or user descriptions, estimates approximate macros, and sends only structured macro data to Pete-Eebot. Pete-Eebot persists those estimates in Postgres and exposes them back as coaching context.

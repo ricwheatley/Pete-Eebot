@@ -505,6 +505,9 @@ def test_reschedule_across_clock_and_week_preserves_snapshot(sunday):
     assert moved["session_id"] == first["session_id"] and moved["outcome"] == "completed"
     assert moved["scheduled"] == monday.isoformat() and moved["substitution"] == "Bike"
     assert len(moved["changes"]) == 3 and moved["name"] == "Lower"
+    # The replacement is unclassified. Only the next Sunday contributes a lift.
+    counts = {item["discipline"]: item["planned_slots"] for item in weekly["completed"]["by_discipline"]}
+    assert counts["strength"] == 1 and counts["running"] is None
 
 
 def test_mapping_and_revision_boundaries_and_unknown_history():

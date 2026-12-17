@@ -11,6 +11,7 @@ import time
 from typing import Any, Dict, Mapping
 
 from pete_e.domain.workout_switch import switch_for
+from pete_e.application.dated_training import read_training
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
@@ -224,8 +225,9 @@ class MetricsService(_DateParserMixin):
         from zoneinfo import ZoneInfo
 
         profile = self._profile_service.resolve_profile(None, principal=principal)
-        status = self._dal.jefit_status(profile.id)
-        view = {
+        training = read_training(self._dal, profile.id) if include_plan else None
+        status = training.status if training else self._dal.jefit_status(profile.id)
+        view: dict[str, Any] = {
             k: status.get(k)
             for k in (
                 "state",
@@ -246,6 +248,14 @@ class MetricsService(_DateParserMixin):
         if include_plan:
             # Keep observations out of the stored prescription.
             plan = status.get("routine")
+            if training:
+                target_date = training.calendar.today
+                view["today"] = target_date
+                monday = target_date - timedelta(days=target_date.weekday())
+                view["week"] = training.days(monday)
+                view["next_seven"] = training.days(target_date)
+                if not training.calendar.current:
+                    plan = None
             if plan:
                 plan = {
                     **plan,
@@ -704,19 +714,19 @@ class MetricsService(_DateParserMixin):
         profile_id: int | None = None,
     ) -> Dict[str, Any]:
         target_date = self._parse_iso_date(iso_date, "date")
+        training = read_training(self._dal, profile_id)
+        if training:
+            return {
+                **_jefit_plan_context(target_date, training.status),
+                "active_plan": None,
+                "jefit_schedule": _json_safe(training.days(target_date, 1)),
+            }
         if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
             try:
                 status = self._dal.jefit_status(profile_id)
             except Exception:
                 status = {"state": "unavailable"}
             return _jefit_plan_context(target_date, status)
-        if switch_for(self._dal, profile_id):
-            return {
-                "date": target_date.isoformat(),
-                "active_plan": None,
-                "deload_due": False,
-                "data_quality": "strength_disabled",
-            }
         active_plan_fn = getattr(
             self._dal,
             (
@@ -936,6 +946,17 @@ class PlanService(_DateParserMixin):
         self._read_model = PlanReadModel(dal)
         """Initialize this object."""
 
+    def _with_routine(self, payload: Dict[str, Any], profile_id: int | None) -> Dict[str, Any]:
+        # Fenced previews already have their routine and dates from one snapshot.
+        if "jefit_schedule" in payload or profile_id is None:
+            return payload
+        if callable(getattr(type(self._dal), "jefit_status", None)):
+            status = self._dal.jefit_status(profile_id)
+            payload["current_routine"] = status.get("routine")
+            payload["jefit_status"] = status["state"]
+            payload["routine_state"] = status.get("routine_state")
+        return payload
+
     def for_day(
         self,
         iso_date: str,
@@ -945,12 +966,7 @@ class PlanService(_DateParserMixin):
         target_date = self._parse_iso_date(iso_date, "date")
         try:
             payload = self._read_model.plan_for_day(target_date, profile_id=profile_id)
-            if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
-                status = self._dal.jefit_status(profile_id)
-                payload["current_routine"] = status.get("routine")
-                payload["jefit_status"] = status["state"]
-                payload["routine_state"] = status.get("routine_state")
-            return payload
+            return self._with_routine(payload, profile_id)
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested day.") from exc
         """Perform for day."""
@@ -964,12 +980,7 @@ class PlanService(_DateParserMixin):
         target_date = self._parse_iso_date(iso_start_date, "start_date")
         try:
             payload = self._read_model.plan_for_week(target_date, profile_id=profile_id)
-            if profile_id and callable(getattr(type(self._dal), "jefit_status", None)):
-                status = self._dal.jefit_status(profile_id)
-                payload["current_routine"] = status.get("routine")
-                payload["jefit_status"] = status["state"]
-                payload["routine_state"] = status.get("routine_state")
-            return payload
+            return self._with_routine(payload, profile_id)
         except Exception as exc:
             raise DataAccessError("Failed to load plan for requested week.") from exc
         """Perform for week."""

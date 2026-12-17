@@ -915,7 +915,7 @@ def build_cycle_narrative(metrics: Dict[str, Any]) -> str:
         insights.append(f"Average sleep was {compare_text(avg_sleep, prev_avg, 'h', 'per night')}.")
 
     if not insights:
-        return f"{greeting}\n\nCycle was light on data — maybe deload phase?"
+        return f"{greeting}\n\nToo little data to assess this cycle."
 
     phrase = phrase_for(tags=["#Motivation"])
     sprinkles = [phrase_for(tags=["#Humour"]) for _ in range(random.randint(1, 3))]

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pete_e.domain.command_target import local_today
+from pete_e.domain.command_target import current_target, local_today
+from pete_e.domain.workout_switch import fenced, reporting_allowed
+from pete_e.application.dated_training import describe, read_training
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -440,23 +442,48 @@ __all__ = [
 ]
 
 
+@dataclass
 class RoutineMessageBuilder:
-    def __init__(self, source: Any, profile_id: int):
-        self.source = source
-        self.profile_id = profile_id
+    """Select at delivery time, including for unbound operator previews."""
+
+    source: Any
+    profile_id: int | None = None
+    legacy: WeeklyPlanMessageBuilder | None = None
 
     def build_message(
         self, *, target_date: date | None = None, current_date: date | None = None
     ) -> str:
-        status = self.source.jefit_status(self.profile_id)
-        plan = status.get("routine")
-        if not plan or status.get("routine_state") != "current":
-            return "JEFIT current routine unavailable."
-        lines = [f"JEFIT · {plan['name']}"]
-        for day in plan["days"]:
-            label = f"Week {day['week']} · " if day.get("week") else ""
-            lines.append(label + str(day["name"]))
-            lines.extend(
-                f"  {e['name']} · {len(e['targets'])} sets" for e in day["exercises"]
+        unavailable = "JEFIT current routine unavailable."
+        if not reporting_allowed():
+            return unavailable
+        command = current_target()
+        owner = command.profile_id if command else self.profile_id
+        if owner is None:
+            default = getattr(self.source, "get_default_profile_id", None)
+            if callable(default):
+                owner = default()
+        training = read_training(self.source, owner)
+        if training is None:
+            if fenced() or self.legacy is None:
+                return unavailable
+            return self.legacy.build_message(
+                target_date=target_date, current_date=current_date
             )
+        target = resolve_weekly_plan_target(
+            target_date=target_date,
+            current_date=current_date or local_today(lambda: training.calendar.today),
+        )
+        start = target - timedelta(days=target.weekday())
+        lines = [f"JEFIT · Week of {start}"]
+        if not training.calendar.current:
+            lines.append(unavailable)
+        else:
+            lines.append("Future sessions are provisional.")
+        for day in training.days(start):
+            lines.append(f"{day['date']:%a %d %b} · {describe(day)}")
+            for session in day["sessions"]:
+                for exercise in session["exercises"]:
+                    label = exercise["name"] or "Exercise"
+                    sets = exercise["sets"]
+                    lines.append(f"  {label} · {sets} {'set' if sets == 1 else 'sets'}")
         return "\n".join(lines)

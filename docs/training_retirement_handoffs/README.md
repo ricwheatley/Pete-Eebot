@@ -2,14 +2,14 @@
 
 **Start here on mobile** · [Copy the next prompt](next_prompt.md) · [Delivery plan](../training_programming_retirement.md)
 
-[R0](R0.md) is open. Review the [inventory](R0_inventory.md) and [phone checks](R0_release.md).
-[Audit #198](https://github.com/ricwheatley/Pete-Eebot/pull/198) merged at `f53cf9b`. Deployment remains unverified.
+[R0](R0.md) implementation is complete. Review the [inventory](R0_inventory.md) and [phone checks](R0_release.md).
+[Audit #198](https://github.com/ricwheatley/Pete-Eebot/pull/198) merged at `f53cf9b`. The owner reviewed Release checks after #199.
 The earlier JEFIT handoffs describe provider integration and remain historical.
 
 | Sprint | Outcome | Status |
 | --- | --- | --- |
-| [R0](R0.md) | Trace dependencies and establish remote checks | [Owner checks #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) in review, live evidence pending |
-| R1 | All live training views use dated JEFIT evidence after cutover | Planned |
+| [R0](R0.md) | Trace dependencies and establish remote checks | [Owner checks #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) merged at `0a03e9cf`, owner checks matched except failed jobs under review |
+| [R1](R1.md) | All live training views use dated JEFIT evidence after cutover | [Draft #200](https://github.com/ricwheatley/Pete-Eebot/pull/200) · awaiting review |
 | R2 | Retire commands, scheduling and active-plan coupling | Planned |
 | R3 | Deactivate legacy state while retaining history | Planned |
 | R4A | Remove strength programme orchestration | Planned |

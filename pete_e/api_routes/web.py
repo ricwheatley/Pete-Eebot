@@ -891,9 +891,11 @@ def login_page(request: Request):
 def console_index(request: Request):
     def today_context(user: AuthUser) -> dict[str, object]:
         model = _console_read_model()
-        today = _operator_today()
-        monday = today - timedelta(days=today.weekday())
         principal = AuthenticatedPrincipal.for_user(user)
+        today = _operator_today()
+        plan = model.plan(target_date=today, principal=principal)
+        today = plan.get("today", today)
+        monday = today - timedelta(days=today.weekday())
         try:
             nutrition = model.nutrition(target_date=today, principal=principal, include_logs=False)
         except ApplicationError:
@@ -901,7 +903,7 @@ def console_index(request: Request):
         return {
             "today": today,
             "week": [monday + timedelta(days=i) for i in range(7)],
-            "plan_view": model.plan(target_date=today, principal=principal),
+            "plan_view": plan,
             "nutrition_view": nutrition,
             "trends_view": model.snapshots(target_date=today, principal=principal),
         }

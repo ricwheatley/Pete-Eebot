@@ -1,5 +1,7 @@
 # Strength Progression and Interference Model
 
+**Legacy Pete programming only.** Skip these rules for [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority).
+
 ## Purpose
 
 The coach must develop strength while protecting running progression and fat-loss recovery.
