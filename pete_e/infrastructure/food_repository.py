@@ -41,6 +41,54 @@ class FoodSession:
         self.profile_id = profile_id
         self.dal = dal
 
+    def catalogue(self):
+        self.cur.execute(
+            """
+            SELECT DISTINCT ON (product_id) product_id::text AS product_id, revision, label
+            FROM food_product_labels WHERE profile_id=%s ORDER BY product_id, revision DESC
+        """,
+            (self.profile_id,),
+        )
+        return self.cur.fetchall()
+
+    def labels(self, keys):
+        if not keys:
+            return {}
+        ids, versions = zip(*keys)
+        self.cur.execute(
+            """
+            SELECT p.product_id::text AS product_id,p.revision,p.label
+            FROM food_product_labels p
+            JOIN unnest(%s::uuid[],%s::integer[]) AS wanted(product_id,revision)
+              USING (product_id, revision)
+            WHERE p.profile_id=%s
+        """,
+            (list(ids), list(versions), self.profile_id),
+        )
+        return {
+            (row["product_id"], row["revision"]): row["label"]
+            for row in self.cur.fetchall()
+        }
+
+    def insert_label(self, *, product_id, revision, event_id, digest, label, user_id):
+        self.cur.execute(
+            """
+            INSERT INTO food_product_labels
+                (profile_id,product_id,revision,event_id,request_hash,gtin,label,checked_by)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+        """,
+            (
+                self.profile_id,
+                product_id,
+                revision,
+                event_id,
+                digest,
+                label.gtin,
+                Jsonb(label.model_dump(mode="json")),
+                user_id,
+            ),
+        )
+
     def saved(self, today):
         self.cur.execute(
             """
@@ -54,7 +102,7 @@ class FoodSession:
         )
         return {row["slot"]: row for row in self.cur.fetchall()}
 
-    def portions(self, log_ids):
+    def snapshots(self, log_ids):
         self.cur.execute(
             """
             SELECT log_id,revision,meal FROM food_receipts
@@ -63,8 +111,7 @@ class FoodSession:
             (self.profile_id, log_ids),
         )
         return {
-            (row["log_id"], row["revision"]): row["meal"]["ingredients"]
-            for row in self.cur.fetchall()
+            (row["log_id"], row["revision"]): row["meal"] for row in self.cur.fetchall()
         }
 
     def analysis(self, request_id):
@@ -82,6 +129,16 @@ class FoodSession:
             """
             SELECT action, request_hash, event_id, slot, version, log_id, revision, local_date, meal
             FROM food_receipts WHERE profile_id=%s AND event_id=%s
+        """,
+            (self.profile_id, event_id),
+        )
+        receipt = self.cur.fetchone()
+        if receipt:
+            return receipt
+        self.cur.execute(
+            """
+            SELECT 'product' AS action, event_id, request_hash, product_id::text AS product_id, revision, label
+            FROM food_product_labels WHERE profile_id=%s AND event_id=%s
         """,
             (self.profile_id, event_id),
         )

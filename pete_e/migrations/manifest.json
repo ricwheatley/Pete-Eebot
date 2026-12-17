@@ -355,6 +355,12 @@
       "filename": "20261230_food.sql",
       "sha256": "e13b25d921cb52bb4e5444ebe9806f072302103d394abef160dc75df6f37c732",
       "transactional": true
+    },
+    {
+      "revision": "20261231_product_labels",
+      "filename": "20261231_product_labels.sql",
+      "sha256": "b6142ef7d7763148b615e8fbb90f30c5b31f995cc9a600b8a898b068b320580a",
+      "transactional": true
     }
   ]
 }

@@ -57,7 +57,7 @@ def log(engine):
 
 @pytest.mark.parametrize("runtime", ["20261229_ai_usage"], indirect=True)
 def test_immutable_versions_replay_and_amendment(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20261230_food"
+    assert upgrade_database(runtime.dsn).current_revision == "20261231_product_labels"
     engine = service(runtime, runtime.a)
     initial = save(engine)
     saved = engine.execute(initial)
