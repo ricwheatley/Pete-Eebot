@@ -367,6 +367,12 @@
       "filename": "20270101_native_talk.sql",
       "sha256": "07262ed5eaed85abcd2139d7637e430337b9417e16460de7885e97967af327e1",
       "transactional": true
+    },
+    {
+      "revision": "20270102_coaching_focus",
+      "filename": "20270102_coaching_focus.sql",
+      "sha256": "7b215b77ad43511dfdc3d12d31e81d0010919a9ed1f7d2c0aa43a8bb9df45aed",
+      "transactional": true
     }
   ]
 }

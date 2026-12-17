@@ -33,27 +33,37 @@ class TalkRepository:
                 raise ForbiddenError()
             yield cur
 
-    def _detail(self, cur):
+    def _settings(self, cur):
         cur.execute(
-            "SELECT detail FROM talk_preferences WHERE profile_id=%s AND user_id=%s",
+            "SELECT detail,focus FROM talk_preferences WHERE profile_id=%s AND user_id=%s",
             self.owner,
         )
-        return (cur.fetchone() or {}).get("detail")
+        return cur.fetchone() or dict(detail=None, focus=None)
 
-    def preference(self, detail):
+    def preference(self, value, *, field="detail"):
+        if field not in ("detail", "focus"):
+            raise ValueError("Unknown preference")
+        # The owner lock serialises independent edits from different devices.
         with self._session(write=True) as cur:
-            if detail is None:
+            settings = self._settings(cur)
+            settings[field] = value
+            if all(v is None for v in settings.values()):
                 cur.execute(
                     "DELETE FROM talk_preferences WHERE profile_id=%s AND user_id=%s",
                     self.owner,
                 )
             else:
                 cur.execute(
-                    """INSERT INTO talk_preferences(profile_id,user_id,detail) VALUES (%s,%s,%s)
-                            ON CONFLICT(profile_id,user_id) DO UPDATE SET detail=excluded.detail""",
-                    (*self.owner, detail),
+                    """INSERT INTO talk_preferences(profile_id,user_id,detail,focus)
+                       VALUES (%s,%s,%s,%s) ON CONFLICT(profile_id,user_id)
+                       DO UPDATE SET detail=excluded.detail, focus=excluded.focus""",
+                    (*self.owner, settings["detail"], settings["focus"]),
                 )
-            return self._detail(cur)
+            return self._settings(cur)[field]
+
+    def focus(self):
+        with self._session() as cur:
+            return self._settings(cur)["focus"]
 
     def _recent(self, cur, thread_id, limit, before=None):
         cur.execute(
@@ -87,7 +97,7 @@ class TalkRepository:
                 threads=threads,
                 thread_id=thread_id,
                 version=version or 0,
-                detail=self._detail(cur),
+                **self._settings(cur),
                 turns=self._recent(cur, thread_id, 40, before) if thread_id else [],
             )
 
@@ -145,7 +155,7 @@ class TalkRepository:
                     question,
                 ),
             )
-            return None, recent, self._detail(cur)
+            return None, recent, self._settings(cur)["detail"]
 
     def finish(self, event_id, answer):
         with self._session(write=True) as cur:

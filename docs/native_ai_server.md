@@ -395,3 +395,43 @@ available to review and clear. Removing the shared policy path also
 disables browser Food estimates. Keep the revision 61 manifest and fix
 forward. Older policy readers may reject the new field. Never downgrade
 the schema ledger or restore individual conversations into a live diary.
+
+## AI4 Coaching
+
+After separate merge approval the normal deployment applies revision
+62 (`20270102_coaching_focus`) to `talk_preferences`. Existing settings
+carry forward. AI3's policy, credential, privileges and service override
+are sufficient. No new secret, model, dependency or job is needed.
+Talk remains off by default. An already enabled profile gets the new
+coaching replies and report buttons on upgrade.
+
+Confirm the approved build, schema 62, zero pending migrations, schedule,
+backup and job status in Release checks. With interactive access, run
+the following using the helpers above.
+
+```bash
+systemctl is-active peteeebot.service
+curl -fsS http://127.0.0.1:8000/readyz
+pete_server_python -m pete_e.cli.schema verify
+pete_server_python - <<'PY'
+from pete_e.infrastructure.postgres_dal import get_pool
+with get_pool().connection() as conn:
+    print(conn.execute("""
+        SELECT column_name, is_nullable FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='talk_preferences'
+          AND column_name IN ('detail','focus') ORDER BY column_name
+    """).fetchall())
+PY
+```
+
+Expect healthy readiness, compatible schema and YES for both columns.
+Rehearse restoring both settings with their owners in a private full
+restore. Without a policy, confirm Talk remains off and Food works.
+On an already enabled test profile, choose a focus in Talk → History.
+Tap Morning report, then open a new conversation and tap a training
+question and Explain that. Check the schedule, dates and evidence against
+the source. Remove the focus from History on another signed-in device,
+reload and check a new Weekly report. These shortcuts require no paid
+AI request. Review usage with the AI3 helper. To disable Talk use
+`pete_talk_policy off`, reload and verify readiness. Repair forward on
+revision 62. The previous binary rejects a newer ledger.

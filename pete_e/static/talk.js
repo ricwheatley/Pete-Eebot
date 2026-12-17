@@ -97,20 +97,26 @@
   root.querySelectorAll("[data-dismiss]").forEach(button => {
     button.onclick = () => button.closest("dialog").close();
   });
-  find("#detail").onchange = async event => {
+  async function saveSetting(event) {
     const select = event.target;
-    const detail = select.value || null;
+    const value = select.value || null;
+    const key = select.id;
+    const action = key === "detail" ? "preference" : "focus";
     select.disabled = true;
     const result = find("#pref-result");
     result.textContent = "Saving…";
     try {
-      const [status,data] = await post({action:"preference",detail});
-      if (status!==200 || data.detail!==detail) throw new Error();
-      result.textContent = detail ? "Preference saved." : "Preference removed.";
+      const [status,data] = await post({action,[key]:value});
+      if (status!==200 || data[key]!==value) throw new Error();
+      select.dataset.confirmed = select.value;
+      result.textContent = value ? "Preference saved." : "Preference removed.";
     } catch {
+      select.value = select.dataset.confirmed ?? select.querySelector("option[selected]")?.value ?? "";
       result.textContent = "Preference unverified. Reload to check.";
     } finally { select.disabled = false; }
-  };
+  }
+  find("#detail").onchange = saveSetting;
+  find("#focus").onchange = saveSetting;
   if (find("#remove")) {
     find("#remove").onclick = () => confirmClear.showModal();
     find("#clear").onclick = async () => {

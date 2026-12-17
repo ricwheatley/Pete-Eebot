@@ -66,6 +66,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261230_food",
     "20261231_product_labels",
     "20270101_native_talk",
+    "20270102_coaching_focus",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -840,6 +841,14 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT to_regclass('public.talk_turns') IS NOT NULL
           AND to_regclass('public.talk_recent') IS NOT NULL
           AND to_regclass('public.talk_preferences') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20270102_coaching_focus",
+        "Independent Talk focus and detail preferences",
+        """SELECT EXISTS (SELECT FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='talk_preferences' AND column_name='focus')
+          AND EXISTS (SELECT FROM pg_constraint WHERE conname='talk_preference_present'
+            AND conrelid=to_regclass('public.talk_preferences'))""",
     ),
 )
 

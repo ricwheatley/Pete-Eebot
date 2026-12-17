@@ -372,3 +372,47 @@ def test_replace_only_exact_estimated_ingredient(runtime, browser, enabled, food
     assert missing["answer"]["topic"] == "clarify"
     assert len(food_ai.calls) == 2
     assert engine.day() == view
+
+
+def test_focus_and_explanation_remain_local(runtime, browser, enabled, food_ai):
+    request = message(runtime, "Morning report")
+    pref = dict(scope=request["scope"], action="focus", focus="protein")
+    assert (
+        browser.post(PATH, json=pref | {"focus": "change my programme"}).status_code
+        == 400
+    )
+    assert browser.post(PATH, json=pref | {"profile_id": runtime.b}).status_code == 400
+    assert browser.post(PATH, json=pref).json() == {"focus": "protein"}
+    page = browser.get(PATH + "?new=1").text
+    assert 'data-ask="Morning report"' in page and 'data-ask="Weekly report"' in page
+    assert 'value="protein" selected' in page
+    first = send(browser, request)
+    assert "Your focus · Protein" in first["answer"]["text"]
+    follow = send(browser, message(runtime, "Why?", first))
+    assert follow["answer"]["topic"] == "morning" and follow["answer"]["explain"]
+    assert "28-day baseline" in follow["answer"]["text"]
+    assert not food_ai.calls
+    food_ai.value = intent("weekly")
+    other = send(browser, message(runtime, "How was last week?"))
+    assert "Your focus · Protein" in other["answer"]["text"]
+    assert "protein" not in food_ai.calls[-1].text
+    assert browser.post(PATH, json=pref | {"focus": None}).json() == {"focus": None}
+    assert (
+        "Your focus"
+        not in send(browser, message(runtime, "Morning report"))["answer"]["text"]
+    )
+    orphan = send(browser, message(runtime, "Why?"))
+    assert orphan["answer"]["topic"] == "clarify"
+
+
+def test_safety_precedes_actions_and_follow_ups(runtime, browser, enabled, food_ai):
+    first = send(browser, message(runtime, "Log a banana. I have chest pain"))
+    assert first["answer"]["topic"] == "safety" and "999" in first["answer"]["text"]
+    second = send(browser, message(runtime, "What training should I do today?", first))
+    assert second["answer"]["topic"] == "safety"
+    assert not food_ai.calls
+    assert not food.service(runtime, runtime.a).day()["entries"]
+    food_ai.value = intent("safety")
+    detected = send(browser, message(runtime, "Is it safe to continue?"))
+    assert detected["answer"]["topic"] == "safety"
+    assert len(food_ai.calls) == 1

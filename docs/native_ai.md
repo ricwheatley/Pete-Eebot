@@ -3,7 +3,7 @@
 Proposed AI1 decision, 17 December 2026. Baseline GitHub main
 `8e58bdbf` includes the training changes through R4C and the phone delivery
 fix. [R5](https://github.com/ricwheatley/Pete-Eebot/pull/206) remains independent.
-[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md) · [AI2C Photo first](native_ai_handoffs/AI2C.md) · [AI3 Talk](native_ai_handoffs/AI3.md)
+[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md) · [AI2C Photo first](native_ai_handoffs/AI2C.md) · [AI3 Talk](native_ai_handoffs/AI3.md) · [AI4 Coaching](native_ai_handoffs/AI4.md)
 
 ## Decision
 
@@ -29,7 +29,7 @@ does not prove an estimate, an assertion of success or a coaching claim.
 | Nutrition | `NutritionService` and PostgresDal support profile reads, strict event replay, receipts, timezone, source, confidence, revision checks and amendments. Existing pairing and MCP confirmations remain separate. | Persist ingredient snapshots, template versions and request identities. Reconcile uncertain writes by stable event ID before any retry. Never confirm from provider prose. |
 | Food quality | AI1 returns unverified ingredient estimates only. No evidence here of an authorised Tesco feed. | Prefer a profile catalogue keyed by barcode, brand, pack size and revision. Capture per-100 g or per-serving basis, label source and verification date. Reuse an exact verified match, retain consumed snapshots and recheck changed packs. Keep manual overrides separate from estimates. No autonomous searches. |
 | Training and coaching | [Retirement boundary](training_programming_retirement.md), `coach_reports`, `coach_quality`, `api_services`, dated JEFIT routines and historical workouts. `get_coach_state` and `get_coach_report` are existing evidence contracts. | JEFIT owns the fixed four-week cycle, prescriptions and periodisation. Never prescribe a deload or assume one in week four. Missing or stale schedule stays unknown. Keep observations, calculations, decisions and interpretation visibly distinct. No replacement planner. |
-| Voice and integration | `coach_voice` optionally uses local Ollama under `PETEEEBOT_LLM_*`. [Existing GPT instructions](pete-coach/01_Custom_GPT_Decision_Engine_Instructions.md) include channel-specific identity, goals and legacy examples. `integrations/chatgpt` enforces its own tool contract. | Leave Ollama and ChatGPT behaviour intact. Native instructions live in `application/ai_service.py`. Extract shared behavioural fixtures in AI4. Never copy an entire channel prompt or another person's goals into native context. |
+| Voice and integration | `coach_voice` optionally uses local Ollama under `PETEEEBOT_LLM_*`. [Existing GPT instructions](pete-coach/01_Custom_GPT_Decision_Engine_Instructions.md) include channel-specific identity, goals and legacy examples. `integrations/chatgpt` enforces its own tool contract. | Leave Ollama and ChatGPT behaviour intact. Native instructions live in `application/pete_voice.py`. Exercise the same report fixtures in native and integration tests. Never copy an entire channel prompt or another person's goals into native context. |
 | Operations | Profile command targets bind scheduled cron, Telegram recipients and jobs. Release checks, logs, metrics and health endpoints have independent scope. The signed GitHub deployment path invokes `resources/deploy.sh` with a locked install, preflight, dump, migration, verification, schedule and restart. | Keep availability independent of AI. Use private CLI summaries and correlation IDs first. Verify ledger restore and role grants before activation. Keep keys outside dumps and source. |
 
 ## Provider contract and limits
@@ -81,7 +81,7 @@ and model-specific capabilities before enabling. No paid or live API tests.
 3. **AI3** · [Talk](native_ai_handoffs/AI3.md). Add persistent profile threads, bounded recent context,
    selective retrieval, deletion and typed reads/writes. Require explicit
    user intent for writes. Never display a model assertion as a receipt.
-4. **AI4** · Coaching. Reuse deterministic state and reports, dated goals,
+4. **AI4** · [Coaching](native_ai_handoffs/AI4.md). Reuse deterministic state and reports, dated goals,
    recent workouts, historical comparisons and freshness. Keep user-managed
    preferences separate from inferred summaries. Test unsupported claims.
 5. **AI5** · Mobile and operations. Finish everyday navigation, cost views,

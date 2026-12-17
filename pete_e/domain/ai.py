@@ -102,6 +102,7 @@ class TalkIntent(Contract):
         "entries",
         "saved",
         "follow_up",
+        "safety",
         "greeting",
         "thanks",
         "help",

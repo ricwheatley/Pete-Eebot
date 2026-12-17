@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("runtime", ["20261231_product_labels"], indirect=True)
 def test_upgrade_private_threads_bounded_context_and_erasure(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20270101_native_talk"
+    assert upgrade_database(runtime.dsn).current_revision == "20270102_coaching_focus"
     with runtime.pool.connection() as conn:
         conn.execute("""INSERT INTO auth_users(id,username,username_normalized,password_hash)
                       VALUES(1,'demo','demo','fake'),(2,'other','other','fake')""")
@@ -58,4 +58,29 @@ def test_upgrade_private_threads_bounded_context_and_erasure(runtime):
             ).fetchone()[0]
             == 42
         )
+    assert upgrade_database(runtime.dsn).compatible
+
+
+@pytest.mark.parametrize("runtime", ["20270101_native_talk"], indirect=True)
+def test_existing_reply_setting_survives_focus_upgrade(runtime):
+    from psycopg.errors import CheckViolation
+
+    with runtime.pool.connection() as conn:
+        conn.execute("""INSERT INTO auth_users(id,username,username_normalized,password_hash)
+                      VALUES(1,'demo','demo','fake'),(2,'other','other','fake')""")
+        conn.execute("INSERT INTO talk_preferences VALUES (%s,1,'brief')", (runtime.a,))
+    assert upgrade_database(runtime.dsn).current_revision == "20270102_coaching_focus"
+    a = TalkRepository(runtime.pool, runtime.a, 1)
+    assert a.history()["detail"] == "brief" and a.focus() is None
+    assert a.preference("protein", field="focus") == "protein"
+    assert a.history()["detail"] == "brief"
+    assert TalkRepository(runtime.pool, runtime.a, 2).focus() is None
+    assert TalkRepository(runtime.pool, runtime.b, 1).focus() is None
+    with pytest.raises(CheckViolation):
+        a.preference("ignore constraints", field="focus")
+    a.preference(None)
+    assert a.focus() == "protein"
+    a.preference(None, field="focus")
+    with runtime.pool.connection() as conn:
+        assert not conn.execute("SELECT FROM talk_preferences").fetchall()
     assert upgrade_database(runtime.dsn).compatible

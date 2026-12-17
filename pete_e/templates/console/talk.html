@@ -28,6 +28,9 @@
           {% if answer.topic in ['logged','amended'] %}<span class="verified">✓ Food receipt</span>{% endif %}
           <p>{{ answer.text }}</p>
           {% if answer.source %}<small>{{ answer.source }} · {{ answer.day }}</small>{% endif %}
+          {% if loop.last and not older and talk.enabled and answer.topic in ['recovery','training','compare','workouts'] and not answer.explain %}
+          <button class="explain" data-ask="Explain that">Explain that {{ ui.icon('arrow') }}</button>
+          {% endif %}
           {% if answer.topic in ['logged','amended'] %}
           <a class="link" href="/console/food?day={{ answer.local_date }}">View in Food {{ ui.icon('arrow') }}</a>
           {% endif %}
@@ -43,6 +46,10 @@
       {% if talk.enabled %}
       <h2>What’s on your mind?</h2>
       <p>Ask about your training, recovery or food.</p>
+      <div class="reports">
+        <button data-ask="Morning report">Morning report</button>
+        <button data-ask="Weekly report">Weekly report</button>
+      </div>
       <div class="questions">
         {% for icon, prompt in [('HRV','How recovered am I?'),('plan','What training should I do today?'),('nutrition','How much protein today?'),('trends','Compare the last two weeks')] %}
           <button data-ask="{{ prompt }}">{{ ui.icon(icon) }}<span>{{ prompt }}</span>{{ ui.icon('arrow') }}</button>
@@ -85,6 +92,13 @@
         <option value="{{ value }}" {{ 'selected' if talk.detail == value }}>{{ title }}</option>
       {% endfor %}
     </select>
+    <label for="focus">Coaching focus</label>
+    <select id="focus" aria-describedby="focus-help">
+      {% for value, title in [('','No saved focus'), ('running','Running distance'), ('strength','Strength sets'), ('protein','Protein intake'), ('sleep','Sleep duration')] %}
+        <option value="{{ value }}" {{ 'selected' if talk.focus == value }}>{{ title }}</option>
+      {% endfor %}
+    </select>
+    <small id="focus-help">Pete will highlight this in your morning and weekly reports here. Your goals and programme stay the same.</small>
     <p id="pref-result" role="status"></p>
     {% for item in talk.threads %}
     <a href="?thread={{ item.thread_id }}" class="thread-link" {{ 'aria-current=page' if item.thread_id == talk.thread_id }}>
