@@ -1,5 +1,10 @@
 # Strength programme episode lifecycle
 
+> Historical design record. [R3](training_retirement_handoffs/R3.md)
+> preserves the former state at cutover. [R4A](training_retirement_handoffs/R4A.md)
+> removes episode creation, transitions and training-max updates.
+> Use JEFIT for all programme changes.
+
 [Snapshot v1](plan_generation_context.md) supplies both loaded generators.
 Assessment generation checks the episode owner and command calendar.
 Blocks assemble again after assessment evaluation to pick up verified maxima.

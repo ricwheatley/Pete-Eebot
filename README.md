@@ -30,6 +30,7 @@ tests/               Unit, application, integration, and CLI coverage
 The domain layer owns policy. The application layer coordinates workflows. Infrastructure isolates IO and external services. CLI and API surfaces call into the application layer.
 
 The [profile and coaching refactor](docs/refactor_delivery_plan.md) closed at W06.
+Follow the [training retirement handoffs](docs/training_retirement_handoffs/README.md) for release checks and recovery. JEFIT manages the programme. Pete retains training history and coaching evidence.
 See the [JEFIT operator guide](docs/jefit_read_operator.md) for account custody, activation, scheduled reads and recovery.
 
 ## Current Deployment Model

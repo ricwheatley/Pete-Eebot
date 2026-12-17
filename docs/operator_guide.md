@@ -1,6 +1,11 @@
 # Pete Eebot Operator Guide
 
-**[R2 programming retirement](training_retirement_handoffs/R2.md)**
+**[Training retirement](training_retirement_handoffs/README.md)**
+
+R3 records the former state of retired programmes. Review the counts in
+Account → Release checks. R4A removes the internal strength writers.
+Historical maxima can become unavailable when the source revision changes.
+Do not recompute them or edit retained assessments.
 
 Use JEFIT for training changes. Local plan generation, calibration and rollover
 are retired across profiles. Sections 2.6 and 5–10 describe legacy internals.
