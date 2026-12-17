@@ -9,8 +9,8 @@ The earlier JEFIT handoffs describe provider integration and remain historical.
 | Sprint | Outcome | Status |
 | --- | --- | --- |
 | [R0](R0.md) | Trace dependencies and establish remote checks | [Owner checks #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) merged at `0a03e9cf`, owner checks matched except failed jobs under review |
-| [R1](R1.md) | All live training views use dated JEFIT evidence after cutover | [Draft #200](https://github.com/ricwheatley/Pete-Eebot/pull/200) · awaiting review |
-| R2 | Retire commands, scheduling and active-plan coupling | Planned |
+| [R1](R1.md) | All live training views use dated JEFIT evidence after cutover | [#200](https://github.com/ricwheatley/Pete-Eebot/pull/200) merged at `750e2447` · phone checks pending |
+| [R2](R2.md) | Retire commands, scheduling and active-plan coupling | [Draft #201](https://github.com/ricwheatley/Pete-Eebot/pull/201) · confirm no profile depends on programming |
 | R3 | Deactivate legacy state while retaining history | Planned |
 | R4A | Remove strength programme orchestration | Planned |
 | R4B | Remove routine generation and automatic adjustments | Planned |
