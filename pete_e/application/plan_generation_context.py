@@ -1,4 +1,4 @@
-"""Read-only assembly boundary for current plan-generation inputs."""
+"""Read-only reconstruction of versioned historical coaching evidence."""
 
 from __future__ import annotations
 
@@ -12,17 +12,19 @@ from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_workouts import ProfileWorkoutReader
 from pete_e.application.profile_running import ProfileRunningReader
 from pete_e.application.running_goal import RunningGoalResolver
+from pete_e.domain.evidence_provenance import (
+    AthleteReference,
+    InputProvenance,
+    EvidenceSource,
+)
 from pete_e.domain.plan_generation_context import (
     HISTORY_DAYS,
     LOAD_DAYS,
     Selection,
     StrengthWindow,
     observation_end,
-    AthleteReference,
     PlanGenerationContext,
     PlanGenerationContextProvenance,
-    PlanGenerationInputProvenance,
-    PlanGenerationSource,
 )
 from pete_e.domain.command_target import current_target
 from pete_e.domain.profile import UserProfile, profile_from_settings
@@ -111,11 +113,11 @@ class LegacyPlanGenerationContextAssembler:
         switch = switch_for(self._data_source, profile.id)
         if switch:
             training_maxes, lift_sources, assessments = {}, {}, {}
-            tm_source = PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            tm_source = EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
             detail = "strength programming disabled"
         elif profile.id is None:
             training_maxes = dict(self._data_source.get_latest_training_maxes())
-            tm_source = PlanGenerationSource.PERSISTED_TRAINING_MAXES
+            tm_source = EvidenceSource.PERSISTED_TRAINING_MAXES
             lift_sources = dict.fromkeys(training_maxes, tm_source)
             assessments = {}
             detail = "latest null-owned training max by lift"
@@ -123,7 +125,7 @@ class LegacyPlanGenerationContextAssembler:
             training_maxes, lift_sources, assessments = (
                 self._load_profile_training_maxes(profile.id)
             )
-            tm_source = PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+            tm_source = EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
             detail = f"effective per-lift training maxes: {len(training_maxes)} profile-owned, 0 legacy fallback"
 
         health, health_provenance = self._load_health_observations(
@@ -150,21 +152,21 @@ class LegacyPlanGenerationContextAssembler:
             recent_health_observations=tuple(health),
             recent_running_observations=tuple(running),
             provenance=PlanGenerationContextProvenance(
-                athlete_ref=PlanGenerationInputProvenance(
-                    source=PlanGenerationSource.PERSISTED_PROFILE
+                athlete_ref=InputProvenance(
+                    source=EvidenceSource.PERSISTED_PROFILE
                     if profile.id is not None
-                    else PlanGenerationSource.LEGACY_SETTINGS,
+                    else EvidenceSource.LEGACY_SETTINGS,
                     available=True,
                     detail=selection,
                     record_count=1,
                 ),
-                generation_date=PlanGenerationInputProvenance(
-                    source=PlanGenerationSource.REQUEST_ARGUMENT,
+                generation_date=InputProvenance(
+                    source=EvidenceSource.REQUEST_ARGUMENT,
                     available=True,
                     detail="plan start date supplied to context assembly",
                 ),
                 running_goal=goal.provenance,
-                training_maxes=PlanGenerationInputProvenance(
+                training_maxes=InputProvenance(
                     source=tm_source,
                     revision_verified=bool(assessments),
                     available=True,
@@ -186,7 +188,7 @@ class LegacyPlanGenerationContextAssembler:
         self,
         profile_id: int,
     ) -> tuple[
-        dict[str, float | None], dict[str, PlanGenerationSource], dict[str, str]
+        dict[str, float | None], dict[str, EvidenceSource], dict[str, str]
     ]:
         # Production returns values and assessment identities under one source lease.
         rows_for = getattr(
@@ -205,7 +207,7 @@ class LegacyPlanGenerationContextAssembler:
             return (
                 values,
                 dict.fromkeys(
-                    values, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+                    values, EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
                 ),
                 {row["lift_code"]: str(row["source_assessment_id"]) for row in rows},
             )
@@ -233,7 +235,7 @@ class LegacyPlanGenerationContextAssembler:
         return (
             training_maxes,
             dict.fromkeys(
-                training_maxes, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+                training_maxes, EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
             ),
             {},
         )
@@ -268,7 +270,7 @@ class LegacyPlanGenerationContextAssembler:
         profile: UserProfile,
         *,
         end_date: date,
-    ) -> tuple[list[dict[str, Any]], PlanGenerationInputProvenance]:
+    ) -> tuple[list[dict[str, Any]], InputProvenance]:
         if not callable(
             getattr(self._data_source, "get_health_history_for_profile", None)
         ):
@@ -290,8 +292,8 @@ class LegacyPlanGenerationContextAssembler:
             return [], self._missing_provenance(
                 f"health observation read failed: {type(exc).__name__}"
             )
-        return observations, PlanGenerationInputProvenance(
-            source=PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
+        return observations, InputProvenance(
+            source=EvidenceSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
             available=bool(observations),
             detail=(
                 f"authorized source-level health rows from the {HISTORY_DAYS}-day "
@@ -306,7 +308,7 @@ class LegacyPlanGenerationContextAssembler:
         profile: UserProfile,
         *,
         end_date: date,
-    ) -> tuple[list[dict[str, Any]], PlanGenerationInputProvenance]:
+    ) -> tuple[list[dict[str, Any]], InputProvenance]:
         if not callable(
             getattr(
                 self._data_source,
@@ -339,9 +341,9 @@ class LegacyPlanGenerationContextAssembler:
             return [], self._missing_provenance(
                 f"running observation read failed: {type(exc).__name__}"
             )
-        return observations, PlanGenerationInputProvenance(
+        return observations, InputProvenance(
             source=(
-                PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS
+                EvidenceSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS
             ),
             available=bool(observations),
             detail=(
@@ -402,9 +404,9 @@ class LegacyPlanGenerationContextAssembler:
     @staticmethod
     def _missing_provenance(
         detail: str, *, supported: bool = True
-    ) -> PlanGenerationInputProvenance:
-        return PlanGenerationInputProvenance(
-            source=PlanGenerationSource.MISSING_UNAVAILABLE,
+    ) -> InputProvenance:
+        return InputProvenance(
+            source=EvidenceSource.MISSING_UNAVAILABLE,
             available=False,
             supported=supported,
             detail=detail,

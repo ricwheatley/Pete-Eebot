@@ -74,7 +74,7 @@ def test_retained_maxima_require_matching_revision_and_current_owner(runtime):
     initial = snapshot()
     assert initial.training_maxes == {"bench": Decimal(105)}
     assert set(initial.provenance.training_max_assessments) == {"bench"}
-    assert not initial.can_generate_loaded_plan
+    assert not initial.has_valid_training_maxes
     reconcile(runtime, a, [row()], import_id=identity)
     assert snapshot().snapshot_id == initial.snapshot_id
     reconcile(runtime, b, [row(weight=900)])

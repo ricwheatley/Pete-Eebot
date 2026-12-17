@@ -4,7 +4,9 @@ from pete_e.application.composition import (
     provide_running_goal_repository,
     provide_running_goal_resolver,
 )
-from pete_e.application.plan_generation_context import LegacyPlanGenerationContextAssembler
+from pete_e.application.plan_generation_context import (
+    LegacyPlanGenerationContextAssembler,
+)
 from pete_e.config import settings
 from pete_e.infrastructure import log_utils
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository

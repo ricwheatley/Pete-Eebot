@@ -222,15 +222,22 @@ def historical_grant(runtime, binding):
 
 def test_reports_never_create_or_repoint_historical_grants(runtime):
     s = setup(runtime)
-    assert support.query(runtime, "SELECT count(*) FROM strength_difficulty_grants") == [(0,)]
-    assert support.query(runtime, "SELECT count(*) FROM strength_difficulty_current") == [(0,)]
+    assert support.query(
+        runtime, "SELECT count(*) FROM strength_difficulty_grants"
+    ) == [(0,)]
+    assert support.query(
+        runtime, "SELECT count(*) FROM strength_difficulty_current"
+    ) == [(0,)]
     grant = historical_grant(runtime, s.binding)
     report(s.repo, runtime.a, s.ids[0], status="unknown")
     report(s.repo, runtime.a, s.ids[0])
     fetch(runtime, s.binding, [replace(r, weight_kg=None) for r in s.rows], s.uuids)
-    assert support.query(runtime, "SELECT id,cap FROM strength_difficulty_grants") == [(grant, 3)]
+    assert support.query(runtime, "SELECT id,cap FROM strength_difficulty_grants") == [
+        (grant, 3)
+    ]
     assert support.query(
-        runtime, "SELECT profile_id,connection_id,grant_id FROM strength_difficulty_current"
+        runtime,
+        "SELECT profile_id,connection_id,grant_id FROM strength_difficulty_current",
     ) == [(runtime.a, s.binding.id, grant)]
 
 

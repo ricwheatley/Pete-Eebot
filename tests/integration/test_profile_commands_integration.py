@@ -872,7 +872,7 @@ def test_profile_commands_exclude_retained_global_personal_readers(runtime):
             [],
         )
         from pete_e.application.running_goal import RunningGoalResolver
-        from pete_e.domain.plan_generation_context import AthleteReference
+        from pete_e.domain.evidence_provenance import AthleteReference
 
         for outside in (None, runtime.a):
             with pytest.raises(ValueError, match="outside the command target"):

@@ -142,11 +142,13 @@ def test_sanitized_documented_sample_loads_hermetically(tmp_path: Path) -> None:
     assert conninfo_to_dict(_database_url(settings_value))["host"] == "127.0.0.1"
 
 
-def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path) -> None:
+@pytest.mark.parametrize("extra", ["", "\nPETEEEBOT_PLANNER_FEATURE_FLAGS=obsolete\n"])
+def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path, extra: str) -> None:
     env_file = tmp_path / "sanitized-startup.env"
-    env_file.write_text(_sanitized_sample_text(), encoding="utf-8")
+    env_file.write_text(_sanitized_sample_text() + extra, encoding="utf-8")
     script = """
 import asyncio
+import sys
 from pete_e.api import app
 
 async def smoke():
@@ -154,6 +156,8 @@ async def smoke():
         assert app.openapi()["info"]["title"] == "Pete-Eebot API"
 
 asyncio.run(smoke())
+assert "pete_e.application.plan_generation_context" not in sys.modules
+assert "pete_e.domain.plan_generation_context" not in sys.modules
 """
 
     result = subprocess.run(

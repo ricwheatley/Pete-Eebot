@@ -14,12 +14,14 @@ from pete_e.application.plan_generation_context import (
     PlanGenerationContextAssembler,
 )
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.domain.plan_generation_context import (
+from pete_e.domain.evidence_provenance import (
     AthleteReference,
+    InputProvenance,
+    EvidenceSource,
+)
+from pete_e.domain.plan_generation_context import (
     PlanGenerationContext,
     PlanGenerationContextProvenance,
-    PlanGenerationInputProvenance,
-    PlanGenerationSource,
 )
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.running_planner import RunningGoal
@@ -175,17 +177,17 @@ def test_default_snapshot_collects_only_owned_inputs_with_explicit_provenance() 
     assert profile_source.calls == 1
 
     provenance = context.provenance
-    assert provenance.athlete_ref.source is PlanGenerationSource.PERSISTED_PROFILE
-    assert provenance.generation_date.source is PlanGenerationSource.REQUEST_ARGUMENT
-    assert provenance.running_goal.source is PlanGenerationSource.MISSING_UNAVAILABLE
+    assert provenance.athlete_ref.source is EvidenceSource.PERSISTED_PROFILE
+    assert provenance.generation_date.source is EvidenceSource.REQUEST_ARGUMENT
+    assert provenance.running_goal.source is EvidenceSource.MISSING_UNAVAILABLE
     assert (
         provenance.training_maxes.source
-        is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+        is EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
     )
     assert provenance.training_maxes.record_count == 4
     assert (
         provenance.recent_health_observations.source
-        is PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
+        is EvidenceSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
     )
     assert provenance.recent_health_observations.record_count == 1
     assert provenance.recent_running_observations.record_count == 1
@@ -224,7 +226,7 @@ def test_assembler_resolves_profile_before_reading_its_persisted_goal() -> None:
     assert context.running_goal == RunningGoal(target_time="00:40:00")
     assert (
         context.provenance.running_goal.source
-        is PlanGenerationSource.PERSISTED_RUNNING_GOAL
+        is EvidenceSource.PERSISTED_RUNNING_GOAL
     )
 
 
@@ -277,19 +279,19 @@ def test_profile_assembly_excludes_legacy_tms_with_lift_provenance() -> None:
     ]
     assert context.copy_training_maxes() == {"bench": 130.0, "ohp": 70.0}
     assert context.provenance.training_max_lift_sources == {
-        "bench": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
-        "ohp": PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX,
+        "bench": EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX,
+        "ohp": EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX,
     }
     assert (
         context.provenance.training_maxes.source
-        is PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+        is EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
     )
     assert (
         "2 profile-owned, 0 legacy fallback" in context.provenance.training_maxes.detail
     )
     with pytest.raises(TypeError):
         context.provenance.training_max_lift_sources["bench"] = (  # type: ignore[index]
-            PlanGenerationSource.PERSISTED_TRAINING_MAXES
+            EvidenceSource.PERSISTED_TRAINING_MAXES
         )
 
 
@@ -388,7 +390,7 @@ def test_settings_only_assembly_reads_only_the_null_owned_health_lane() -> None:
     assert context.athlete_ref.profile_id is None
     assert (
         context.provenance.recent_health_observations.source
-        is PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
+        is EvidenceSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS
     )
 
 
@@ -408,7 +410,7 @@ def test_optional_scoped_health_failure_never_uses_global_summary_history() -> N
     assert context.copy_health_observations() == []
     assert (
         context.provenance.recent_health_observations.source
-        is PlanGenerationSource.MISSING_UNAVAILABLE
+        is EvidenceSource.MISSING_UNAVAILABLE
     )
     assert warnings and "profile-scoped health" in warnings[0]
 
@@ -432,7 +434,7 @@ def test_optional_scoped_running_failure_never_uses_global_workout_history() -> 
     assert context.copy_running_observations() == []
     assert (
         context.provenance.recent_running_observations.source
-        is PlanGenerationSource.MISSING_UNAVAILABLE
+        is EvidenceSource.MISSING_UNAVAILABLE
     )
     assert warnings and "profile-scoped run workouts" in warnings[0]
 
@@ -519,30 +521,30 @@ def test_assembler_preserves_legacy_fallbacks_and_marks_missing_inputs() -> None
     assert context.copy_training_maxes() == {}
     assert context.copy_health_observations() == []
     assert context.copy_running_observations() == []
-    assert context.provenance.athlete_ref.source is PlanGenerationSource.LEGACY_SETTINGS
+    assert context.provenance.athlete_ref.source is EvidenceSource.LEGACY_SETTINGS
     assert (
         context.provenance.training_maxes.source
-        is PlanGenerationSource.MISSING_UNAVAILABLE
+        is EvidenceSource.MISSING_UNAVAILABLE
     )
     assert (
         context.provenance.recent_health_observations.source
-        is PlanGenerationSource.MISSING_UNAVAILABLE
+        is EvidenceSource.MISSING_UNAVAILABLE
     )
     assert (
         context.provenance.recent_running_observations.source
-        is PlanGenerationSource.MISSING_UNAVAILABLE
+        is EvidenceSource.MISSING_UNAVAILABLE
     )
 
 
 def _test_context() -> PlanGenerationContext:
-    present = PlanGenerationInputProvenance(
-        source=(PlanGenerationSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS),
+    present = InputProvenance(
+        source=(EvidenceSource.PROFILE_SCOPED_STRUCTURED_RUNNING_OBSERVATIONS),
         available=True,
         detail="test",
         record_count=1,
     )
-    health = PlanGenerationInputProvenance(
-        source=PlanGenerationSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
+    health = InputProvenance(
+        source=EvidenceSource.PROFILE_SCOPED_HEALTH_OBSERVATIONS,
         available=True,
         detail="authorized source rows",
         record_count=1,
@@ -560,11 +562,11 @@ def _test_context() -> PlanGenerationContext:
             athlete_ref=present,
             generation_date=present,
             running_goal=present,
-            training_maxes=PlanGenerationInputProvenance(
-                PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX, True, "owned"
+            training_maxes=InputProvenance(
+                EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX, True, "owned"
             ),
             training_max_lift_sources=dict.fromkeys(
-                TRAINING_MAXES, PlanGenerationSource.PERSISTED_PROFILE_TRAINING_MAX
+                TRAINING_MAXES, EvidenceSource.PERSISTED_PROFILE_TRAINING_MAX
             ),
             recent_health_observations=health,
             recent_running_observations=present,
@@ -643,11 +645,13 @@ def test_versioned_snapshot_is_canonical_sensitive_and_content_addressed():
         assembler.assemble(generation_date=GENERATION_DATE).snapshot_id
         != context.snapshot_id
     )
+    assert context.has_valid_training_maxes
+    assert document["capabilities"]["loaded_plan"] is True
     summary = context.diagnostics()
     assert summary["observation_scope"] == "null_only"
     assert summary["sources"]["running_goal"]["compatibility"]
     assert summary["capabilities"] == {
-        "loaded_plan": True,
+        "loaded_plan": False,
         "coordinator_evidence": True,
     }
     assert "avg_hr" not in json.dumps(summary)
