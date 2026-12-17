@@ -44,3 +44,26 @@
   </div>
 </div>
 {% endmacro %}
+
+{% macro dated_session(day, details=false) %}
+  {% for session in day.sessions %}
+  <p><strong>JEFIT · {{ session.name or "Scheduled session" }}</strong>
+    {% if session.substitution %} · Substitution{% endif %}
+    {% if session.original != session.scheduled %} · Moved from {{ session.original.strftime("%a %d %b") }}{% endif %}
+    {% if day.provisional %} · Provisional{% endif %}
+  </p>
+  {% if details and session.exercises %}
+  <details>
+    <summary>Session targets</summary>
+    <ul>{% for exercise in session.exercises %}
+      <li>{{ exercise.name or "Exercise" }} · {{ exercise.targets|join(", ") or "Targets unavailable" }}</li>
+    {% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% else %}
+  <p>JEFIT · {{ "Rest" if day.status == "rest" else "Schedule unknown" }}</p>
+  {% endfor %}
+  {% for move in day.moved_out %}
+  <p>Moved to {{ move.scheduled.strftime("%a %d %b") }}</p>
+  {% endfor %}
+{% endmacro %}

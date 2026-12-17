@@ -31,7 +31,7 @@
       <button type="button" data-day="{{ loop.index }}" aria-controls="sessions-{{ loop.index }}"
               aria-pressed="{{ 'true' if day == today else 'false' }}" aria-label="{{ name }} {{ day.day }}{{ ', today' if day == today }}">
         {{ name[:3] }}<strong>{{ day.day }}</strong>
-        <i class="{{ 'planned' if plan_view.sessions|selectattr('date','equalto',day)|list }}"></i>
+        <i class="{{ 'planned' if (plan_view.week and plan_view.week[loop.index0].status == 'scheduled') or plan_view.sessions|selectattr('date','equalto',day)|list }}"></i>
       </button>
       {% endfor %}
     </div>
@@ -41,10 +41,11 @@
         {% if plan_view.error %}
         <p>Couldn’t load saved sessions.</p>
         {% else %}
+        {% if plan_view.week %}{{ ui.dated_session(plan_view.week[loop.index0]) }}{% endif %}
         {% for row in plan_view.sessions if row.date == day %}
-        <div class="exercise">{{ ui.icon('plan') }}<b>{{ row.name or "Saved session" }}</b><span>{{ row.sets or "–" }} sets · {{ row.reps or "–" }} reps</span></div>
+        <div class="exercise">{{ ui.icon('plan') }}<b>{{ "Saved · " if row.name }}{{ row.name or "Saved session" }}</b><span>{{ row.sets or "–" }} sets · {{ row.reps or "–" }} reps</span></div>
         {% else %}
-        <p>{% if day > today %}See your <a href="/console/plan">JEFIT routine</a> for upcoming training.{% else %}No saved sessions for {{ day.strftime('%A') }}.{% endif %}</p>
+        {% if day <= today or not plan_view.week %}<p>{% if day > today %}See your <a href="/console/plan">JEFIT routine</a> for upcoming training.{% else %}No saved sessions for {{ day.strftime('%A') }}.{% endif %}</p>{% endif %}
         {% endfor %}
         {% endif %}
       </div>

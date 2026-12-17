@@ -12,9 +12,27 @@
   <p>{% if plan_view.routine_synced %}Imported {{ plan_view.routine_synced | display_datetime("Unknown") }} {{ plan_view.zone or "" }}{% endif %}{% if plan.updated %}{% if plan_view.routine_synced %} · {% endif %}Routine updated {{ plan.updated | display_datetime("Unknown") }} UTC{% endif %}</p>
   {% endif %}
 </section>
+{% if plan_view.next_seven %}
+<section class="panel" aria-label="Dated JEFIT schedule">
+  <h2>Next seven days</h2>
+  <p>Future sessions can change in JEFIT. An unknown date doesn’t mean rest.</p>
+  {% for slot in plan_view.next_seven %}
+  <div class="routine-exercise">
+    <p class="eyebrow">{{ "Today · " if loop.first }}{{ slot.date.strftime("%a %d %b") }}</p>
+    {{ ui.dated_session(slot, details=true) }}
+  </div>
+  {% endfor %}
+</section>
+{% if plan %}
+<h2>Routine snapshot</h2>
+<p>This shows the imported cycle. Use the dates above for approved moves and substitutions.</p>
+{% endif %}
+{% endif %}
 <section class="panel-grid routine-grid" aria-label="Training plan">
   {% if plan_view.error %}
   <article class="panel panel-wide" role="alert">{{ ui.empty_state(plan_view.error) }}</article>
+  {% elif plan_view.next_seven and not plan %}
+  <article class="panel panel-wide"><p role="status">JEFIT routine {{ plan_view.routine_state or "unavailable" }}. Targets withheld.</p></article>
   {% elif not plan or not plan.days %}
   <article class="panel panel-wide">{{ ui.empty_state("No active routine in the latest import." if plan_view.routine_synced else "JEFIT routine unavailable. No current routine has been imported.") }}</article>
   {% else %}
