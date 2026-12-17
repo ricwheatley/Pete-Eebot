@@ -77,13 +77,53 @@ contract separate.
 | `get_coach_report` → `/api/v1/coach_report?report=morning` | Bearer only. Profile and goal resolved before the evidence snapshot. Local today, sleep delivery, recent observations, nutrition, trends, readiness reasons, restrictions, next seven days and confidence. Health lookback is 90 days switched or 180 otherwise, freshness stays at 35. | Keep recovery and data-quality gates. A switched profile has no Pete adaptive suggestion. Run guidance needs a dated, unsubstituted running session. Test C, `coach_reports`, `coach_reports_postgres` and worker. |
 | Same tool with `report=weekly` | Compares two completed local calendar weeks, matching approved exercise identities. Upcoming calendar week differs from rolling `next_seven`. Observed, scheduled and owner-reported outcomes have separate provenance. | Context only, intensity withheld and run guidance inapplicable. Same tests including cross-week moves. |
 
-**Compatibility finding.** `_jefit_plan_context` sets `deload_due=False` even
-when unavailable. Derivation coerces to boolean. This also reaches morning
-`pete.summary`. The worker validates closed shapes and requires a boolean.
-Treat false as insufficient evidence for an assertion about deload. In R1
-coordinate a versioned availability/unknown representation across both payloads,
-the worker and its consumers before changing the wire format. Test old and new
-consumers and reject mismatched dates, kinds, confidence and day counts.
+### JEFIT Adaptive Plan handoff
+
+**JEFIT decides when and how to change the work.** The owner confirmed a
+fixed four-week cycle for this programme. Keep that separate from Pete's
+old four-week 5/3/1 template. Do not assume that all JEFIT plans have the
+same length or that week four has a particular purpose.
+
+| Evidence | Implication for Pete |
+| --- | --- |
+| JEFIT’s `get_current_routine` description distinguishes days by week. The connector documents that later Adaptive Plan weeks are rewritten when they start. | Label future targets as the latest snapshot. Recheck the effective revision at the week boundary. Preserve prior prescriptions and completed work. |
+| JEFIT's `get_training_goal` and `set_training_goal` descriptions distinguish a pending rebuild, a change that restarts at week one and a level change affecting future effort. | A four-week duration alone cannot establish today's phase. Never switch plans, change goals or trigger regeneration. Revalidate dates when an anchor becomes uncertain. |
+| The supplied [Open Training API guide](../jefit-mcp.md#9-endpoint-reference) says the app sets weight and reps from the phase when periodisation is enabled. Pete's [routine reader](../../pete_e/domain/jefit_routine.py) preserves week and set targets. The [transport](../../pete_e/infrastructure/jefit_operations.py) does not request the progressive-overload setting. | A target is evidence of what was supplied. Pete lacks verified phase, regeneration status and the reason for the change. Keep the read-only grant. Do not infer JEFIT's algorithm or claim it used Pete's recovery score. |
+
+These are connector descriptions and the repository's API guide. No live
+account was read. The public JEFIT website was unavailable from this workspace.
+Connector capabilities do not establish Pete's REST response shape.
+
+**Pete owns interpretation and safety.** Explain a verified change in
+prescription separately from observed performance, sleep, recovery, fuelling
+and load. Flag concerns and preserve existing safety stops and conservative
+run guidance. Never recommend a deload, prescribe replacement sets, weights
+or weeks, or present a local approval as a change in JEFIT. Only describe a
+deload if JEFIT explicitly identifies it. A drop in volume alone cannot establish the phase.
+
+**R1 compatibility.** In `get_coach_state` and the morning branch of
+`get_coach_report`, `_jefit_plan_context` supplies `deload_due=False`,
+including during outages. This is a legacy boolean required by the closed
+worker schema. Ignore it for JEFIT coaching. Retire it in a coordinated
+contract change across API, worker and consumers. A Pete deload decision
+is inapplicable even when provider data is fresh. No nullable replacement
+decision is needed. Weekly reports should explain verified changes only.
+
+**Conflicting instructions to review in R1.** The older
+[Custom GPT setup](../pete-coach/00_README.md) references
+[fatigue triggers](../pete-coach/03_Fatigue_and_Readiness_Model.md#deload-rules),
+[week-four prescriptions](../pete-coach/05_Strength_Programming.md) and
+[weekly output instructions](../pete-coach/01_Custom_GPT_Decision_Engine_Instructions.md).
+These can prompt a recommendation independently of the boolean. Scope them
+out of JEFIT guidance. Verify deployed instructions separately. The repository
+cannot establish which files a private GPT has loaded.
+
+**Regression evidence.** C exercises both reports with four Mondays, an
+approved four-week anchor and a week-four target increase. Unmapped dates
+stay unknown. A target-only revision preserves session identity and the
+previous week's targets. R1 must also distinguish provisional future targets
+from confirmed current ones. The calendar presently repeats approved offsets
+by cycle length and cannot independently detect an in-place provider restart.
 
 **Reuse the calendar, keep separate projections.** `coach_reports._compose`
 uses a repeatable-read evidence snapshot. `infrastructure/coach_reads.evidence`

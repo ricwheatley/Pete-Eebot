@@ -1,11 +1,17 @@
 """Characterisation only. Replace temporary R1/R2 expectations in the fixing PR."""
 
+from copy import deepcopy
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from pete_e.application.coach_approvals import Move, Substitute, validate_event
+from pete_e.application.coach_approvals import (
+    Move,
+    Schedule,
+    Substitute,
+    validate_event,
+)
 from pete_e.application.coach_sessions import dated_runs
 from pete_e.domain.coach_calendar import Calendar
 from pete_e.domain.command_target import CommandTarget, target_scope
@@ -18,7 +24,7 @@ local_clock = reports.local_clock
 pytestmark = pytest.mark.contract
 
 
-def test_r1_replace_false_deload_for_unknown_routine(adapter):
+def test_legacy_deload_boolean_cannot_establish_jefit_phase(adapter):
     client, data = adapter
     data.jefit_status = lambda profile_id: {"state": "unavailable"}
     response = client.get(endpoint.READ)
@@ -28,6 +34,60 @@ def test_r1_replace_false_deload_for_unknown_routine(adapter):
     assert not {"plan_context", "next_seven", "readiness_reasons"} & state.keys()
     # Current worker requires boolean. Coordinate schema changes before changing this assertion.
     assert state["summary"]["deload_due"] is False
+
+
+@pytest.mark.parametrize("kind", ["morning", "weekly"])
+def test_four_week_cycle_uses_dated_jefit_revision_without_pete_progression(kind):
+    # Synthetic targets deliberately increase in week four. Week numbers
+    # establish neither a deload nor a calendar date.
+    source = reports.Source()
+    today = reports.TODAY
+    anchor = today - timedelta(weeks=3)
+    status = source.jefit_status(reports.PROFILE.id)
+    days = status["routine"]["days"]
+    days[:] = [
+        dict(deepcopy(days[0]), id=i, week=i, weekday="Monday") for i in range(1, 5)
+    ]
+    revisions, _ = source.coach_evidence(reports.PROFILE, status, reports.NOW)
+    revisions[0]["effective"] = anchor
+    events = []
+    source.jefit_status = lambda *_: status
+    source.coach_evidence = lambda *_: (revisions, events)
+    source.get_plan_week_reference_for_profile = lambda *_: pytest.fail(
+        "Pete plan read"
+    )
+    unmapped = reports.example(kind, source)
+    assert unmapped["next_seven"][0]["jefit"]["status"] == "unknown"
+
+    mapping = Schedule(
+        kind="schedule",
+        revision=1,
+        effective=anchor,
+        anchor=anchor,
+        weeks=4,
+        offsets={"1": 0, "2": 7, "3": 14, "4": 21},
+    )
+    events.append(validate_event(mapping, anchor, revisions, events, True))
+    original = reports.example(kind, source)["next_seven"][0]["jefit"]["sessions"][0]
+    updated = deepcopy(revisions[0])
+    updated.update(revision=2, effective=today)
+    updated["routine"]["days"][3]["exercises"][0]["targets"] = ["5 reps · 75 kg"] * 3
+    status["routine"] = updated["routine"]
+    revisions.append(updated)
+    result = reports.example(kind, source)
+    slot = result["next_seven"][0]
+    assert not slot["items"]
+    (session,) = slot["jefit"]["sessions"]
+    assert session["session_id"] == original["session_id"]
+    assert session["revision"] == 2
+    assert session["exercises"][0]["targets"] == ["3 × 5 reps · 75 kg"]
+    assert result["decision_confidence"]["run_guidance"] == "not_applicable"
+    if kind == "morning":
+        assert result["morning"]["adaptive_suggestion"] is None
+    else:
+        prior = result["weekly"]["completed"]["jefit"][0]["sessions"][0]
+        assert prior["revision"] == 1
+        assert prior["exercises"][0]["targets"] == ["3 × 5 reps · 70 kg"]
 
 
 @pytest.mark.parametrize("kind", ["morning", "weekly"])

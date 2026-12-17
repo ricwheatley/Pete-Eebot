@@ -10,7 +10,12 @@ current branch and merged PRs before starting.
 [R0 brief](training_retirement_handoffs/R0.md) ·
 [Copy the next cloud prompt](training_retirement_handoffs/next_prompt.md)
 
-JEFIT owns prescriptions and progression. Pete retains evidence, historical
+JEFIT owns prescriptions, periodisation, progression and any deload. The
+owner's programme follows a fixed four-week cycle. A future week's targets
+can change in JEFIT. Pete must never recommend a deload, interpret week four
+as one by default or change the programme for a JEFIT-managed profile.
+See the [R0 handoff boundary](training_retirement_handoffs/R0_inventory.md#jefit-adaptive-plan-handoff).
+Pete retains evidence, historical
 comparisons, load, readiness, nutrition and recovery analysis. Holly interprets
 that evidence. A stale or missing routine leaves the schedule unknown. Only
 explicit rest or a confirmed dated session can determine that day's plan.
@@ -61,7 +66,9 @@ Git revert restores database state or a stopped service.
   calendar as the reports, respecting moves, substitutions and effective dates.
 - Retain explicit, profile-scoped historical reads. Keep response contracts
   compatible. Coordinate any future schema change with the private Site worker.
-  Avoid representing an unknown deload decision as a verified negative.
+  Retire the legacy Pete deload decision from JEFIT coaching. Keep existing
+  clients compatible until the field can be removed. Do not recreate the
+  decision with a nullable flag or a prompt.
 - Exit when no current view can invent a Pete workout, pace, block or deload,
   including with JEFIT offline. Test all seven dates and both sides of cutover.
 
