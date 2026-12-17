@@ -1,0 +1,37 @@
+# Training retirement handoffs
+
+**Start here on mobile** · [Copy the next prompt](next_prompt.md) · [Delivery plan](../training_programming_retirement.md)
+
+The next task is [R0](R0.md). The planning PR changes documentation only.
+The baseline is [PR #196](https://github.com/ricwheatley/Pete-Eebot/pull/196).
+The earlier JEFIT handoffs describe provider integration and remain historical.
+
+| Sprint | Outcome | Status |
+| --- | --- | --- |
+| [R0](R0.md) | Trace dependencies and establish remote checks | Ready to start |
+| R1 | All live training views use dated JEFIT evidence after cutover | Planned |
+| R2 | Retire commands, scheduling and active-plan coupling | Planned |
+| R3 | Deactivate legacy state while retaining history | Planned |
+| R4A | Remove strength programme orchestration | Planned |
+| R4B | Remove routine generation and automatic adjustments | Planned |
+| R4C | Remove unused wiring, flags and controls | Planned |
+| R5 | Verify production and document retained history | Planned |
+
+## Close each work session
+
+Update the relevant sprint file and this table. Add a linked file for each new
+sprint as work begins. Keep the next prompt short enough to paste on a phone.
+If an existing PR is still open, give the next session its branch and remaining
+work. If it merged, confirm the merge commit from GitHub before moving on.
+
+| Evidence | Record |
+| --- | --- |
+| Change | Sprint, branch, PR, tested commit and behaviour |
+| Tests | Commands, results, CI links and untested cases |
+| Release | Merge SHA, running revision if known, backup and readiness evidence |
+| Verification | Remote observations, pending scheduled events and access gaps |
+| Recovery | Revert or repair procedure and any irreversible effects |
+| Next | Smallest unfinished task and any decision the owner needs to make |
+
+Do not mark deployment verified from GitHub CI or Pages alone. Summarise
+private evidence without copying personal data, raw notifications or secrets.
