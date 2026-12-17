@@ -139,3 +139,25 @@ def muscle_volume(rows, muscles, *, planned=False):
         )
         for muscle, v in sorted(values.items())
     ]
+
+
+def nondeclining_count(rows):
+    """Same first/last exercise-day comparison; unknown load is ineligible."""
+    days = defaultdict(lambda: [0, 0.0])
+    for row in rows:
+        if row["weight_kg"] is None:
+            raise ValueError("Unknown load cannot establish non-declining performance")
+        values = days[(row["exercise_id"], row["date"])]
+        values[0] += row["reps"]
+        values[1] += float(row["weight_kg"]) * row["reps"]
+    exercises = defaultdict(list)
+    for (exercise, day), values in sorted(days.items()):
+        exercises[exercise].append(values)
+    count = 0
+    for values in exercises.values():
+        if len(values) < 2:
+            continue
+        first, last = values[0], values[-1]
+        index = 1 if max(first[1], last[1]) > 0 else 0
+        count += last[index] >= first[index]
+    return count

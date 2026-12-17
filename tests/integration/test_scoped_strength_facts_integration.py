@@ -255,11 +255,8 @@ def test_comparison_unknown_target_timezone_change_and_legacy_state(runtime):
         runtime,
         "UPDATE exercise_difficulty_unlock_state SET current_cap=10 RETURNING current_cap",
     )
-    dal = PostgresDal(runtime.pool)
-    for owner in (runtime.a, runtime.b, None):
-        cap = dal.get_exercise_difficulty_cap(profile_id=owner)
-        assert cap["current_cap"] == 2 and not cap["evidence"]["available"]
-        assert cap["profile_id"] == owner
+    assert not hasattr(PostgresDal, "get_exercise_difficulty_cap")
+    assert repository.comparison(runtime.a, plan, START, END)["status"] == "unavailable"
     assert query(
         runtime, "SELECT current_cap FROM exercise_difficulty_unlock_state"
     ) == [(10,)]

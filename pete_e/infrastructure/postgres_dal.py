@@ -38,7 +38,6 @@ from pete_e.domain.repositories import PlanRepository
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
 
-_EXERCISE_DIFFICULTY_INITIAL_CAP = 2
 
 
 def _json_dumps_safe(value: Any) -> str:
@@ -180,30 +179,6 @@ class PostgresDal(PlanRepository):
         command = current_target()
         if command is not None and command.profile_id != profile_id:
             raise ValueError("Profile is outside the command target")
-
-    def get_exercise_difficulty_cap(
-        self, as_of_date: date | None = None, *, profile_id: int | None = None
-    ) -> Dict[str, Any]:
-        """Select reported-completion grants for the exact persisted profile."""
-        if profile_id is not None:
-            self._require_profile_id(profile_id)
-            from pete_e.infrastructure.strength_completion_repository import (
-                StrengthCompletionRepository,
-            )
-
-            return StrengthCompletionRepository(self.pool).difficulty(
-                profile_id, as_of_date=as_of_date
-            )
-        return {
-            "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
-            "profile_id": profile_id,
-            "source": "scoped_initial_cap",
-            "evidence": {
-                "available": False,
-                "status": "unavailable",
-                "reason": "prescription_completion_linkage_unavailable",
-            },
-        }
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
         """Return only the active null-profile legacy plan."""
@@ -2194,12 +2169,3 @@ class PostgresDal(PlanRepository):
             cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW plan_muscle_volume;")
         """Perform refresh plan view."""
-    
-    # --- Export & Validation Logging ---
-    # ----------------------------------------------
-    # Historical wger_export_log rows are retained by migration only. Operational
-    # exports use PostgresWgerExportRepository; unscoped skip/write ports are retired.
-    def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
-        # This was just a log message, so we'll keep it that way.
-        log_utils.info(f"[VALIDATION] {tag}: {adjustments}")
-        """Perform save validation log."""

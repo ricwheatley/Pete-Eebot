@@ -97,8 +97,3 @@ def switch_for(source: object, profile_id: int | None) -> WorkoutSwitch | None:
     ):
         raise ValueError("Invalid workout fence")
     return switch
-
-
-def require_programming(source: object = None, profile_id: int | None = None) -> None:
-    if fenced() or switch_for(source, profile_id):
-        raise ValueError("Local strength programming is disabled while JEFIT manages training")

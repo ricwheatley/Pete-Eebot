@@ -152,11 +152,6 @@ class DataAccessLayer(ABC):
     # Training plans
     # -------------------------------------------------------------------------
     @abstractmethod
-    def save_training_plan(self, plan: dict, start_date: date) -> int:
-        """Insert plan, weeks, workouts. Return plan_id."""
-        pass
-
-    @abstractmethod
     def get_plan(self, plan_id: int) -> Dict[str, Any]:
         pass
         """Perform get plan."""
@@ -165,11 +160,6 @@ class DataAccessLayer(ABC):
     def find_plan_by_start_date(self, start_date: date) -> Optional[Dict[str, Any]]:
         pass
         """Perform find plan by start date."""
-
-    @abstractmethod
-    def mark_plan_active(self, plan_id: int) -> None:
-        pass
-        """Perform mark plan active."""
 
     # -------------------------------------------------------------------------
     # Active plan and plan weeks
@@ -204,12 +194,3 @@ class DataAccessLayer(ABC):
     def refresh_plan_view(self) -> None:
         pass
         """Perform refresh plan view."""
-
-    # -------------------------------------------------------------------------
-    # -------------------------------------------------------------------------
-    # Validation logs
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
-        pass
-        """Perform save validation log."""

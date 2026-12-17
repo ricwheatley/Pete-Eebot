@@ -103,8 +103,8 @@ def credential_inventory(dsn, credentials):
 def populate(runtime):
     _, receipt, _, _ = evidence.populate_legacy(runtime)
     source = runtime.repository.select("wger", profile_id=runtime.a)
-    strength = completion.setup(runtime, binding=source)
-    assert strength.repo.difficulty(runtime.a, as_of_date=completion.CUTOFF)["grant_id"]
+    completion.setup(runtime, binding=source)
+    completion.historical_grant(runtime, source)
     actor = user(runtime, runtime.a)
     destination = recipient(runtime, actor, runtime.a)
     preview = target(runtime, profile=runtime.a, principal=actor, operation="daily")

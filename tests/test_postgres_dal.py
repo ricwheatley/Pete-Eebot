@@ -467,13 +467,6 @@ class TestPostgresDal(unittest.TestCase):
         """Perform test refresh daily summary refreshes inputs before body age."""
 
 
-    def test_unowned_difficulty_cannot_infer_completion_from_warehouse(self):
-        pool = MagicMock()
-        result = PostgresDal(pool=pool).get_exercise_difficulty_cap()
-        self.assertEqual(result["current_cap"], 2)
-        self.assertFalse(result["evidence"]["available"])
-        pool.connection.assert_not_called()
-
     @patch('pete_e.infrastructure.postgres_dal.get_pool')
     def test_get_plan_week_rows_includes_catalogue_exercise_name(self, mock_get_pool):
         mock_pool = MagicMock()
