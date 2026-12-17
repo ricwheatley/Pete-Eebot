@@ -2,23 +2,8 @@
   "next_seven": [
     {
       "date": "2026-06-15",
-      "plan_status": "partial",
-      "items": [
-        {
-          "date": "2026-06-15",
-          "time": null,
-          "discipline": "running",
-          "intent": "easy",
-          "name": "Easy run",
-          "targets": [
-            "30 min @ 9.0 km/h"
-          ],
-          "sets": null,
-          "reps": null,
-          "kg": null,
-          "optional": false
-        }
-      ],
+      "plan_status": "missing",
+      "items": [],
       "jefit": {
         "date": "2026-06-15",
         "status": "rest",
@@ -30,7 +15,7 @@
     },
     {
       "date": "2026-06-16",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-16",
@@ -43,7 +28,7 @@
     },
     {
       "date": "2026-06-17",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-17",
@@ -56,7 +41,7 @@
     },
     {
       "date": "2026-06-18",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-18",
@@ -69,7 +54,7 @@
     },
     {
       "date": "2026-06-19",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-19",
@@ -104,7 +89,7 @@
     },
     {
       "date": "2026-06-20",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-20",
@@ -117,7 +102,7 @@
     },
     {
       "date": "2026-06-21",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-21",
@@ -327,25 +312,10 @@
     "fixed_plan": {
       "start": "2026-06-15",
       "end": "2026-06-15",
-      "status": "partial",
-      "cycle_week": 1,
+      "status": "missing",
+      "cycle_week": null,
       "source": "active_plan",
-      "items": [
-        {
-          "date": "2026-06-15",
-          "time": null,
-          "discipline": "running",
-          "intent": "easy",
-          "name": "Easy run",
-          "targets": [
-            "30 min @ 9.0 km/h"
-          ],
-          "sets": null,
-          "reps": null,
-          "kg": null,
-          "optional": false
-        }
-      ]
+      "items": []
     },
     "adaptive_suggestion": null,
     "pete_trends": [
@@ -417,6 +387,7 @@
         "schedule_changes"
       ],
       "coaching_notes": [
+        "last_sync_at is the latest primary observation, not an upload timestamp. Latest observations: weight_kg=2026-06-15, sleep_asleep_minutes=2026-06-15, hr_resting=2026-06-15, hrv_sdnn_ms=2026-06-15",
         "JEFIT saved sessions may be partial. Never infer missed sessions or lifetime records from missing observations.",
         "Use wearable calories only as a relative trend, not as a direct calorie target.",
         "Treat body composition percentages, body age, VO2max, and sleep stages as secondary context.",
@@ -1190,15 +1161,11 @@
     "wear": "full"
   },
   "decision_confidence": {
-    "run_guidance": "ease_off",
+    "run_guidance": "not_applicable",
     "status": "limited",
     "withhold_intensity": true,
     "reasons": [
-      "strength_coverage_unverified",
-      "run_caution",
-      "Resting HR 55.1 exceeds baseline 50.0 by 10.3%",
-      "HRV 50.1 ms below baseline 57.0 ms by 12.0%",
-      "run load jumped to 10.0 km in 7 days vs 1.7 km/week baseline"
+      "strength_coverage_unverified"
     ]
   }
 }

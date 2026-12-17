@@ -15,6 +15,7 @@ from pete_e.application.api_services import (
 )
 from pete_e.application.coach_sessions import (
     comparison,
+    dated_runs,
     exercise_labels,
     local_runs,
     observed,
@@ -173,7 +174,7 @@ def nutrition(days, start, end, events):
     )
 
 
-def morning(dal, profile, now, status, switched, rows, runs, meals, derive, events):
+def morning(dal, profile, now, status, switched, rows, runs, meals, derive, events, day):
     today = now.date()
     yesterday = today - DAY
     calendar, prescriptions = plan(
@@ -181,11 +182,8 @@ def morning(dal, profile, now, status, switched, rows, runs, meals, derive, even
     )
     adjustment = None
     if switched:
-        prescriptions = [
-            row
-            for row, item in zip(prescriptions, calendar["items"], strict=True)
-            if item["discipline"] == "running"
-        ]
+        # Preserve recovery and load safeguards without importing Pete targets.
+        prescriptions = [dict(exercise_name="Running", is_cardio=True) for _ in dated_runs(day)]
     if prescriptions:
         advice = build_morning_training_adjustment(
             health_metrics=[r for r in rows if r["date"] < today],
@@ -276,11 +274,15 @@ def weekly(dal, profile, today, status, switched, rows, runs, meals, events, sch
         dated = schedule.week(start)
         counts = comparison(calendar, actual)
         if switched:
-            count = sum(len(d["sessions"]) for d in dated)
-            strength = next(c for c in counts if c["discipline"] == "strength")
-            strength["planned_slots"] = (
-                count if count or all(d["status"] == "rest" for d in dated) else None
-            )
+            runs_planned = sum(len(dated_runs(d)) for d in dated)
+            total = sum(len(d["sessions"]) for d in dated)
+            complete = all(d["status"] != "unknown" for d in dated)
+            for row in counts:
+                if row["discipline"] == "running":
+                    row["planned_slots"] = runs_planned if complete or runs_planned else None
+                elif row["discipline"] == "strength":
+                    lifts = total - runs_planned
+                    row["planned_slots"] = lifts if complete or lifts else None
         return dict(
             jefit=dated,
             start=start,
@@ -391,7 +393,17 @@ def _compose(dal, profile, goal, kind, derive, now):
     )
     if kind == "morning":
         result[kind] = morning(
-            dal, profile, local, status, switched, rows, runs, meals, derive, events
+            dal,
+            profile,
+            local,
+            status,
+            switched,
+            rows,
+            runs,
+            meals,
+            derive,
+            events,
+            next_seven[0]["jefit"],
         )
     elif kind == "weekly":
         result[kind] = weekly(

@@ -246,7 +246,7 @@ def local_clock(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["morning", "weekly"])
 def test_examples(kind):
-    assert example(kind) == json.loads((EXAMPLES / f"{kind}.json").read_text())
+    assert example(kind) == json.loads((EXAMPLES / f"{kind}.json").read_text(encoding="utf-8"))
 
 
 def test_morning_and_late_delivery():
@@ -262,7 +262,7 @@ def test_morning_and_late_delivery():
     assert result["overnight"]["classified_minutes"] == 420
     assert result["pete"]["summary"]["readiness_state"] == "red"
     assert result["pete"]["derived"]["sleep_debt_7d_minutes"] == 210
-    assert result["fixed_plan"]["items"][0]["intent"] == "easy"
+    assert result["fixed_plan"]["items"] == []
     assert result["adaptive_suggestion"] is None
     assert result["baseline"]["metrics"][0]["n"] == 28
     data.switched = False
@@ -599,7 +599,16 @@ def test_approval_rejects_unapproved_drafts_invalid_days_and_unrelated_links():
 
 
 class RunMorning(Source):
-    """No optional wear, check-in or completion event."""
+    """A dated JEFIT run, without optional wear, check-in or completion events."""
+
+    def jefit_status(self, profile_id):
+        status = super().jefit_status(profile_id)
+        status["routine"]["days"][1].update(
+            name="Long Run",
+            rest=False,
+            exercises=[dict(name="Running", exercise_id="running", targets=["1 set"])],
+        )
+        return status
 
     def get_recent_running_workouts_for_profile(self, *args, **kwargs):
         return super().get_recent_running_workouts_for_profile(*args, **kwargs)[:3]
@@ -658,7 +667,7 @@ def test_run_caution_and_incomplete_wear():
     data.get_health_history_for_profile = Source().get_health_history_for_profile
     result = example("morning", data)
     assert result["morning"]["pete"]["summary"]["readiness_state"] == "red"
-    assert result["next_seven"][0]["jefit"]["status"] == "rest"
+    assert result["next_seven"][0]["jefit"]["status"] == "scheduled"
     assert result["decision_confidence"]["run_guidance"] == "ease_off"
     for wear in ("partial", "unknown"):
         revisions, events = RunMorning().coach_evidence(PROFILE, data.jefit_status(20), NOW)
@@ -702,7 +711,7 @@ def test_missing_run_history_and_no_planned_run_are_distinct():
     decision = example("morning", data)["decision_confidence"]
     assert decision["run_guidance"] == "hold_for_evidence"
     assert "running_history_missing" in decision["reasons"]
-    data.get_plan_for_week_for_profile = lambda *_: ([], [])
+    data.jefit_status = Source().jefit_status
     assert example("morning", data)["decision_confidence"]["run_guidance"] == "not_applicable"
 
 
@@ -729,3 +738,33 @@ def test_correlated_decimal_sleep_stages_support_effort_only():
     assert (
         example("morning", data)["decision_confidence"]["run_guidance"] == "controlled_as_planned"
     )
+
+
+@pytest.mark.parametrize("kind", ["morning", "weekly"])
+def test_switched_never_consults_pete_plan(kind):
+    data = Source()
+    data.get_plan_week_reference_for_profile = lambda *_: pytest.fail("legacy plan read")
+    report = example(kind, data)
+    assert all(not day["items"] for day in report["next_seven"])
+    assert report["next_seven"][0]["jefit"]["status"] == "rest"
+    assert report["decision_confidence"]["run_guidance"] == "not_applicable"
+    assert "unknown_plan" not in report["decision_confidence"]["reasons"]
+    if kind == "weekly":
+        week = report["weekly"]
+        assert not week["upcoming"]["items"]
+        for period in ("prior", "completed"):
+            assert not week[period]["current_plan_view"]["items"]
+    else:
+        assert not report["morning"]["fixed_plan"]["items"]
+
+
+def test_recent_upload_does_not_refresh_old_observations():
+    data = RunMorning()
+    data.lag = 2
+    report = example("morning", data)
+    health = report["sources"]["apple_health"]
+    assert health["status"] == "current"
+    assert health["coverage"] == "stale"
+    assert health["observed_date"] == (TODAY - 2 * DAY).isoformat()
+    assert report["decision_confidence"]["run_guidance"] == "hold_for_evidence"
+    assert "sleep_asleep_minutes=" in report["morning"]["pete"]["coaching_notes"][0]

@@ -47,7 +47,34 @@ def prescription(row):
     )
 
 
+def dated_runs(day):
+    """Use only confirmed, unsubstituted running sessions, never routine order."""
+    if day["status"] != "scheduled":
+        return []
+    return [
+        session
+        for session in day["sessions"]
+        if not session["substitution"]
+        and session["exercises"]
+        and all(
+            (e["name"] or "").strip().casefold() in {"running", "treadmill running", "run"}
+            for e in session["exercises"]
+        )
+    ]
+
+
 def plan(dal, profile, monday, switched, *, only=None):
+    # This wire field represents Pete's plan only. The dated JEFIT field
+    # remains authoritative even if the routine is stale or unmapped.
+    if switched:
+        return dict(
+            start=only or monday,
+            end=only or monday + timedelta(days=6),
+            status="missing",
+            cycle_week=None,
+            source="active_plan",
+            items=[],
+        ), []
     # An absent plan/week is not evidence of rest. The preview applies Pete's
     # source cutover and includes only the exact profile's active plan.
     reference = dal.get_plan_week_reference_for_profile(profile.id, monday)
@@ -59,7 +86,7 @@ def plan(dal, profile, monday, switched, *, only=None):
     items = [prescription(row) for row in rows]
     status = "missing"
     if reference:
-        status = "partial" if switched else ("scheduled" if items else "rest")
+        status = "scheduled" if items else "rest"
     return dict(
         start=only or monday,
         end=only or monday + timedelta(days=6),
