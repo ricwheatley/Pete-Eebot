@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261229_ai_usage` (revision 58). The transactional
+The current head is `20261230_food` (revision 59). Adds the empty
+`food_receipts` table for saved meal versions and native nutrition receipts.
+The runtime role needs SELECT and INSERT. Keep this table and nutrition_log
+together in private database backups. Test their relationship on restore.
+Disable access or repair forward on the current manifest. The revision 58
+binary rejects the later ledger.
+
+Revision 58 was `20261229_ai_usage`. The transactional
 upgrade adds an empty, profile-owned usage ledger and two indexes even when
 AI is disabled. Include it in private whole-database backups and restore
 checks. A separate runtime role needs SELECT, INSERT and UPDATE on ai_usage.

@@ -27,7 +27,7 @@ ROUTE = Route(
 
 @pytest.mark.parametrize("runtime", ["20261228_training_retirement"], indirect=True)
 def test_upgrade_and_cross_worker_budget(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20261229_ai_usage"
+    assert upgrade_database(runtime.dsn).current_revision == "20261230_food"
     ledger = UsageLedger(runtime.pool)
     assert ROUTE.reservation == 1600
     policy = Policy(
