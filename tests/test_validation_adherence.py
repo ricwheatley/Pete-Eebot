@@ -8,7 +8,7 @@ import pytest
 from pete_e.domain.validation import (
     PlanContext,
     collect_adherence_snapshot,
-    validate_and_adjust_plan,
+    assess_plan_readiness,
 )
 
 
@@ -79,7 +79,7 @@ def plan_start() -> date:
     """Perform plan start."""
 
 
-def test_low_adherence_reduces_volume(plan_start: date) -> None:
+def test_lower_volume_is_observed_without_reducing_targets(plan_start: date) -> None:
     planned = {
         2: [
             {"muscle_id": 101, "target_volume_kg": 120.0},
@@ -103,21 +103,21 @@ def test_low_adherence_reduces_volume(plan_start: date) -> None:
         actual_by_week=actual,
     )
 
-    decision = validate_and_adjust_plan(
+    decision = assess_plan_readiness(
         history,
         week_start,
         plan_context=plan_context,
         adherence_snapshot=snapshot,
     )
 
-    assert decision.recommendation.set_multiplier == pytest.approx(0.90, rel=1e-3)
-    assert decision.should_apply is True
-    adherence_metrics = decision.recommendation.metrics.get("adherence")
-    assert adherence_metrics and adherence_metrics.get("applied_direction") == "reduce"
-    """Perform test low adherence reduces volume."""
+    assert not decision.should_apply and not decision.applied
+    assert decision.needs_backoff is False
+    comparison = decision.recommendation.metrics["adherence"]
+    assert comparison["ratio"] == pytest.approx(140 / 260)
+    assert "applied_direction" not in comparison
 
 
-def test_high_adherence_increases_volume_when_recovery_good(plan_start: date) -> None:
+def test_higher_volume_never_increases_targets(plan_start: date) -> None:
     planned = {
         2: [
             {"muscle_id": 201, "target_volume_kg": 100.0},
@@ -141,21 +141,21 @@ def test_high_adherence_increases_volume_when_recovery_good(plan_start: date) ->
         actual_by_week=actual,
     )
 
-    decision = validate_and_adjust_plan(
+    decision = assess_plan_readiness(
         history,
         week_start,
         plan_context=plan_context,
         adherence_snapshot=snapshot,
     )
 
-    assert decision.recommendation.set_multiplier == pytest.approx(1.05, rel=1e-3)
-    assert decision.should_apply is True
-    adherence_metrics = decision.recommendation.metrics.get("adherence")
-    assert adherence_metrics and adherence_metrics.get("applied_direction") == "increase"
-    """Perform test high adherence increases volume when recovery good."""
+    assert not decision.should_apply and not decision.applied
+    assert decision.needs_backoff is False
+    comparison = decision.recommendation.metrics["adherence"]
+    assert comparison["ratio"] == pytest.approx(225 / 180)
+    assert "applied_direction" not in comparison
 
 
-def test_high_adherence_blocked_when_recovery_flagged(plan_start: date) -> None:
+def test_higher_volume_cannot_suppress_recovery_warning(plan_start: date) -> None:
     planned = {
         2: [
             {"muscle_id": 301, "target_volume_kg": 110.0},
@@ -183,15 +183,15 @@ def test_high_adherence_blocked_when_recovery_flagged(plan_start: date) -> None:
         actual_by_week=actual,
     )
 
-    decision = validate_and_adjust_plan(
+    decision = assess_plan_readiness(
         history,
         week_start,
         plan_context=plan_context,
         adherence_snapshot=snapshot,
     )
 
-    assert decision.recommendation.set_multiplier == pytest.approx(0.90, rel=1e-3)
-    adherence_metrics = decision.recommendation.metrics.get("adherence")
-    assert adherence_metrics and adherence_metrics.get("gated_by_recovery") is True
-    assert adherence_metrics.get("applied_direction") != "increase"
-    """Perform test high adherence blocked when recovery flagged."""
+    assert not decision.should_apply and not decision.applied
+    assert decision.needs_backoff is True
+    comparison = decision.recommendation.metrics["adherence"]
+    assert comparison["ratio"] == pytest.approx(240 / 200)
+    assert "applied_direction" not in comparison

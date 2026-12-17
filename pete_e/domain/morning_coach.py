@@ -10,45 +10,25 @@ from pete_e.domain import schedule_rules
 from pete_e.domain.running_planner import summarise_running_load
 from pete_e.domain.validation import (
     BackoffRecommendation,
-    ReadinessSummary,
-    ValidationDecision,
     assess_recovery_and_backoff,
 )
 from pete_e.utils import converters
 
 
 _SEVERITY_RANK = {"none": 0, "mild": 1, "moderate": 2, "severe": 3}
-_WEIGHT_MULTIPLIER_BY_SEVERITY = {
-    "mild": 0.95,
-    "moderate": 0.90,
-    "severe": 0.85,
-}
 
 
 @dataclass(frozen=True)
-class DailyTrainingAdjustment:
-    """A scoped payload adjustment for today's session."""
+class TrainingGuidance:
+    """Read-only report evidence. The compatibility flag signals a safety caution."""
 
-    day_of_week: int
-    severity: str
-    weight_multiplier: float
-    set_multiplier: float
-    rir_increment: int
+    message: str
+    severity: str = "none"
     reasons: tuple[str, ...] = ()
-    adjust_strength: bool = False
-    adjust_runs: bool = False
 
-
-@dataclass(frozen=True)
-class MorningTrainingAdjustment:
-    """Coaching text plus optional training guidance."""
-
-    message: str | None
-    should_adjust: bool
-    severity: str
-    reasons: tuple[str, ...] = ()
-    training_adjustment: DailyTrainingAdjustment | None = None
-    validation_decision: ValidationDecision | None = None
+    @property
+    def should_adjust(self) -> bool:
+        return self.severity != "none"
 
 
 @dataclass(frozen=True)
@@ -64,73 +44,42 @@ class _PlanItem:
     details: Mapping[str, Any] | None = None
 
 
-def build_morning_training_adjustment(
+def morning_training_guidance(
     *,
     health_metrics: Sequence[dict[str, Any]] | None,
     recent_runs: Iterable[dict[str, Any]] | None,
     action_date: date,
     plan_rows: Iterable[Mapping[str, Any]] | None,
-) -> MorningTrainingAdjustment | None:
-    """Return session-specific morning coaching and any training adjustment."""
-
+) -> TrainingGuidance | None:
+    """Describe recorded sessions and flag risk without changing the programme."""
     items = _normalise_plan_items(plan_rows, default_day=action_date.isoweekday())
+    if not items:
+        return None
     recovery = _assess_recovery(health_metrics, action_date=action_date)
-    recovery_severity = _normalise_severity(recovery.severity if recovery else "none")
-    reasons: list[str] = list(recovery.reasons if recovery and recovery.needs_backoff else [])
-
-    run_load_backoff = _assess_run_load(recent_runs, action_date=action_date)
-    run_load_severity = "none"
-    if run_load_backoff is not None:
-        run_load_severity, run_load_reasons = run_load_backoff
-        reasons.extend(run_load_reasons)
-
-    runs = [item for item in items if _is_run(item)]
-    strength = [item for item in items if _is_strength(item)]
-    has_plan = bool(items)
-
-    adjust_strength = bool(strength and recovery and recovery.needs_backoff)
-    adjust_runs = bool(runs and (recovery_severity != "none" or run_load_backoff is not None))
-    severity = _max_severity(recovery_severity, run_load_severity)
-
-    if not adjust_strength and not adjust_runs:
-        if not has_plan:
-            return None
-        return MorningTrainingAdjustment(
-            message=_build_steady_session_message(items, strength=strength, runs=runs),
-            should_adjust=False,
-            severity="none",
+    reasons = list(recovery.reasons) if recovery and recovery.needs_backoff else []
+    severity = _normalise_severity(recovery.severity if recovery else "none")
+    if any(_is_run(item) for item in items):
+        load = _assess_run_load(recent_runs, action_date=action_date)
+        if load:
+            severity = _max_severity(severity, load[0])
+            reasons.extend(load[1])
+    session = _session_summary(items)
+    if severity != "none":
+        evidence = _readiness_reason_sentence(reasons)
+        caution = (
+            "Prioritise recovery and avoid intense effort."
+            if severity == "severe"
+            else "Watch for fatigue and stop if your form deteriorates."
         )
-
-    set_multiplier = float(recovery.set_multiplier if recovery else 1.0)
-    rir_increment = int(recovery.rir_increment if recovery else 0)
-    weight_multiplier = _WEIGHT_MULTIPLIER_BY_SEVERITY.get(severity, 1.0)
-    training_adjustment = DailyTrainingAdjustment(
-        day_of_week=action_date.isoweekday(),
-        severity=severity,
-        weight_multiplier=weight_multiplier,
-        set_multiplier=set_multiplier,
-        rir_increment=rir_increment,
-        reasons=tuple(reasons),
-        adjust_strength=adjust_strength,
-        adjust_runs=adjust_runs,
-    )
-
-    validation_decision = _validation_decision_from_adjustment(
-        training_adjustment,
-        recovery=recovery,
-    )
-    return MorningTrainingAdjustment(
-        message=_build_backoff_message(
-            items,
-            strength=strength,
-            runs=runs,
-            adjustment=training_adjustment,
-        ),
-        should_adjust=True,
-        severity=severity,
-        reasons=tuple(reasons),
-        training_adjustment=training_adjustment,
-        validation_decision=validation_decision,
+        return TrainingGuidance(
+            f"Readiness caution for {session} ({severity}). {evidence}. {caution}",
+            severity,
+            tuple(reasons),
+        )
+    targets = _target_summary([item for item in items if _is_strength(item)])
+    description = f"Recorded session: {session}."
+    return TrainingGuidance(
+        f"{description} Recorded targets: {targets}." if targets else description
     )
 
 
@@ -202,112 +151,19 @@ def _assess_run_load(
     return None
 
 
-def _build_steady_session_message(
-    items: Sequence[_PlanItem],
-    *,
-    strength: Sequence[_PlanItem],
-    runs: Sequence[_PlanItem],
-) -> str:
-    session = _session_summary(items)
-    if strength:
-        target_text = _target_summary(strength)
-        if target_text:
-            return f"Today's gym plan: {session}. Keep the programmed loads; key targets are {target_text}."
-        return f"Today's gym plan: {session}. Keep the programmed effort and stop sets before form drifts."
-    if runs:
-        return f"Today's run plan: {session}. Keep it controlled enough that the final third still feels tidy."
-    return f"Today's plan: {session}. Keep it clean and leave a little in reserve."
-
-
-def _build_backoff_message(
-    items: Sequence[_PlanItem],
-    *,
-    strength: Sequence[_PlanItem],
-    runs: Sequence[_PlanItem],
-    adjustment: DailyTrainingAdjustment,
-) -> str:
-    parts: list[str] = []
-
-    if strength and adjustment.adjust_strength:
-        effort = _effort_adjustment_text(adjustment)
-        readiness = _readiness_reason_sentence(adjustment.reasons)
-        session_name = _session_summary(strength)
-        if readiness:
-            parts.append(
-                f"{readiness} so we're going to adjust today's {session_name} session. We'll {effort}"
-            )
-        else:
-            parts.append(
-                f"We're going to adjust today's {session_name} session. We'll {effort}"
-            )
-
-    if runs and adjustment.adjust_runs:
-        run_names = _session_summary(runs)
-        if adjustment.severity == "severe":
-            instruction = "skip intensity; use rest, mobility, or an easy walk"
-        elif adjustment.severity == "moderate":
-            instruction = "replace the session with 20-30 minutes very easy"
-        else:
-            instruction = "keep it easy and cap it before fatigue changes your stride"
-        parts.append(f"Today's run adjustment for {run_names}: {instruction}")
-
-    if not parts:
-        parts.append(
-            "Readiness adjustment: no programmed session today, so keep it to easy walking or mobility"
-        )
-
-    return ". ".join(part.rstrip(".") for part in parts) + "."
-
-
-def _validation_decision_from_adjustment(
-    adjustment: DailyTrainingAdjustment,
-    *,
-    recovery: BackoffRecommendation | None,
-) -> ValidationDecision:
-    recommendation = BackoffRecommendation(
-        needs_backoff=True,
-        severity=adjustment.severity,
-        reasons=list(adjustment.reasons),
-        set_multiplier=adjustment.set_multiplier,
-        rir_increment=adjustment.rir_increment,
-        metrics=dict(recovery.metrics if recovery else {}),
-    )
-    readiness = ReadinessSummary(
-        state="backoff",
-        headline=f"{adjustment.severity.title()} readiness back-off",
-        tip="Use the adjusted prescription for today's session.",
-        severity=adjustment.severity,
-        breach_ratio=float((recovery.metrics or {}).get("severity_ratio", 0.0)) if recovery else 0.0,
-        reasons=list(adjustment.reasons),
-    )
-    return ValidationDecision(
-        needs_backoff=True,
-        should_apply=False,
-        explanation=(
-            f"Daily morning adjustment, severity={adjustment.severity}; "
-            "scoped to today's training advice."
-        ),
-        log_entries=[
-            f"severity={adjustment.severity}",
-            f"weight_multiplier={adjustment.weight_multiplier:.2f}",
-            f"set_multiplier={adjustment.set_multiplier:.2f}",
-            f"rir_increment={adjustment.rir_increment}",
-            *adjustment.reasons,
-        ],
-        readiness=readiness,
-        recommendation=recommendation,
-        applied=False,
-    )
-
-
 def _is_run(item: _PlanItem) -> bool:
     session_type = _session_type(item)
     if session_type in schedule_rules.RUN_SESSION_TYPES:
         return True
-    if item.exercise_id in {schedule_rules.TREADMILL_RUN_ID, schedule_rules.OUTDOOR_RUN_ID}:
+    if item.exercise_id in {
+        schedule_rules.TREADMILL_RUN_ID,
+        schedule_rules.OUTDOOR_RUN_ID,
+    }:
         return True
     lowered = item.name.lower()
-    return any(token in lowered for token in ("run", "jog", "interval", "tempo", "fartlek"))
+    return any(
+        token in lowered for token in ("run", "jog", "interval", "tempo", "fartlek")
+    )
 
 
 def _is_strength(item: _PlanItem) -> bool:
@@ -354,54 +210,29 @@ def _target_summary(items: Sequence[_PlanItem]) -> str | None:
         rest = rest_label(item.details)
         if item.details and "performance" in item.details:
             from pete_e.domain.performance_display import description
-            target = description(item.details,item.sets,item.reps)
+
+            target = description(item.details, item.sets, item.reps)
             if item.target_weight_kg:
                 target += " " + _format_weight(item.target_weight_kg)
             targets.append(f"{item.name} {target} {rest}".rstrip())
         elif item.target_weight_kg is not None:
-            targets.append(f"{item.name} {_format_weight(item.target_weight_kg)} {rest}".rstrip())
+            targets.append(
+                f"{item.name} {_format_weight(item.target_weight_kg)} {rest}".rstrip()
+            )
         elif rest:
             targets.append(f"{item.name} {rest}")
     return "; ".join(targets[:3]) or None
 
 
-def _load_change_summary(items: Sequence[_PlanItem], multiplier: float) -> str | None:
-    changes: list[str] = []
-    for item in items:
-        before = item.target_weight_kg
-        if before is None or (item.details and "performance" in item.details):
-            continue
-        after = _round_weight(before * multiplier)
-        if abs(after - before) < 0.01:
-            continue
-        changes.append(f"{item.name} {_format_weight(before)} -> {_format_weight(after)}")
-        if len(changes) == 2:
-            break
-    return "; ".join(changes) or None
-
-
-def _effort_adjustment_text(adjustment: DailyTrainingAdjustment) -> str:
-    clauses: list[str] = []
-    if adjustment.set_multiplier < 0.999:
-        clauses.append(f"cap sets at {int(round(adjustment.set_multiplier * 100))}%")
-    if adjustment.rir_increment:
-        clauses.append(f"add RIR +{adjustment.rir_increment}")
-    if not clauses:
-        return "keep every set comfortably submaximal"
-    return ", ".join(clauses) + " and keep reps crisp"
-
-
 def _readiness_reason_sentence(reasons: Sequence[str]) -> str:
-    cleaned = [reason.strip().rstrip(".") for reason in reasons if reason and reason.strip()]
+    cleaned = [
+        reason.strip().rstrip(".") for reason in reasons if reason and reason.strip()
+    ]
     if not cleaned:
         return ""
     if len(cleaned) == 1:
         return cleaned[0]
     return f"{cleaned[0]} and {cleaned[1]}"
-
-
-def _percent_drop(multiplier: float) -> str:
-    return f"{max(0, int(round((1.0 - multiplier) * 100)))}%"
 
 
 def _format_weight(weight_kg: float | None) -> str:
@@ -411,10 +242,6 @@ def _format_weight(weight_kg: float | None) -> str:
     if rounded.is_integer():
         return f"{int(rounded)} kg"
     return f"{rounded:.2f}".rstrip("0").rstrip(".") + " kg"
-
-
-def _round_weight(weight_kg: float) -> float:
-    return round(round(float(weight_kg) * 2) / 2, 2)
 
 
 def _max_severity(left: str, right: str) -> str:

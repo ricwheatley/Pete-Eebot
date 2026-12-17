@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 
 class PlanRepository(ABC):
@@ -29,14 +29,6 @@ class PlanRepository(ABC):
 
         raise NotImplementedError("profile-owned plan persistence is unavailable")
 
-    @abstractmethod
-    def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
-        """Return IDs of assistance lifts associated with the given main lift."""
-
-    @abstractmethod
-    def get_core_pool_ids(self) -> List[int]:
-        """Return IDs of available core exercises."""
-
     def get_exercise_difficulty_cap(
         self, as_of_date: date | None = None, *, profile_id: int | None = None
     ) -> Dict[str, Any]:
@@ -47,24 +39,3 @@ class PlanRepository(ABC):
             "source": "repository-default",
             "evidence": {"available": False},
         }
-
-    def get_assistance_candidates_for(
-        self,
-        main_lift_id: int,
-        *,
-        max_difficulty: int,
-    ) -> List[Dict[str, Any]]:
-        """Return assistance candidates with difficulty metadata."""
-
-        return [
-            {"exercise_id": exercise_id, "difficulty": None}
-            for exercise_id in self.get_assistance_pool_for(main_lift_id)
-        ]
-
-    def get_core_candidates(self, *, max_difficulty: int) -> List[Dict[str, Any]]:
-        """Return core candidates with difficulty metadata."""
-
-        return [
-            {"exercise_id": exercise_id, "difficulty": None}
-            for exercise_id in self.get_core_pool_ids()
-        ]

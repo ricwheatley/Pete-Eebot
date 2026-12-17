@@ -25,42 +25,14 @@ class StubDal:
     """Represent StubDal."""
 
 
-class StubValidationService:
-    def __init__(self, decision):
-        self.decision = decision
-        self.calls: list[date] = []
-        """Initialize this object."""
-
-    def validate_and_adjust_plan(self, week_start: date):
-        self.calls.append(week_start)
-        return self.decision
-        """Perform validate and adjust plan."""
-    """Represent StubValidationService."""
-
-
 def _make_orchestrator(
     dal: StubDal | None = None,
-    *,
-    validation_service: StubValidationService | None = None,
 ):
     container = build_stub_container(
         dal=dal or StubDal(),
     )
-    return Orchestrator(container=container, validation_service=validation_service)
+    return Orchestrator(container=container)
     """Perform make orchestrator."""
-
-
-def test_run_weekly_calibration_reports_message():
-    result_obj = SimpleNamespace(explanation="All clear", needs_backoff=False)
-    validation_service = StubValidationService(result_obj)
-
-    orch = _make_orchestrator(validation_service=validation_service)
-    result = orch.run_weekly_calibration(reference_date=date(2024, 5, 3))
-
-    assert result.message == "All clear"
-    assert result.validation is result_obj
-    assert validation_service.calls == [date(2024, 5, 6)]
-    """Perform test run weekly calibration reports message."""
 
 
 def test_default_profile_plan_drives_daily_plan_and_day_context() -> None:

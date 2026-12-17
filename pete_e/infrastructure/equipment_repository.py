@@ -188,12 +188,3 @@ def normalize_plan(conn, profile_id, plan, raw_plan):
                 trace[-1]["payload"]["performance_targets"] = targets
         weeks.append(replace(week, workouts=tuple(workouts)))
     return replace(plan, metadata=metadata, plan_weeks=tuple(weeks))
-
-
-def calibration_load(conn, profile_id, updates):
-    inventory = read_inventory(conn, profile_id)
-    identities = catalog(conn, {item.exercise_id for item in updates})
-    return [
-        resolve(inventory, identities.get(item.exercise_id), item.after)
-        for item in updates
-    ]

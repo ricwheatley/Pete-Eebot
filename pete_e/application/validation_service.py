@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date, timedelta
 import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
-from pete_e.domain.workout_switch import require_programming
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.config import settings
 from pete_e.domain.data_access import DataAccessLayer
@@ -14,9 +13,9 @@ from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.domain.validation import (
     MAX_BASELINE_WINDOW_DAYS,
     PlanContext,
-    READINESS_ADJUSTMENT_POLICY_VERSION,
+    READINESS_POLICY_VERSION,
     ValidationDecision,
-    assess_plan_adjustment as domain_assess_plan_adjustment,
+    assess_plan_readiness as domain_assess_plan_readiness,
     collect_adherence_snapshot,
     resolve_plan_context,
 )
@@ -35,7 +34,7 @@ class ValidationService:
         dal: DataAccessLayer,
         plan_service: Optional[ApplicationPlanService] = None,
         *,
-        policy_version: str = READINESS_ADJUSTMENT_POLICY_VERSION,
+        policy_version: str = READINESS_POLICY_VERSION,
         profile_source: object | None = None,
         settings_source: object = settings,
     ) -> None:
@@ -422,7 +421,7 @@ class ValidationService:
             adherence_snapshot["comparison_kind"] = "external_load_volume_proxy"
             adherence_snapshot["prescription_completion"] = "unavailable"
 
-        decision = domain_assess_plan_adjustment(
+        decision = domain_assess_plan_readiness(
             historical_rows,
             week_start,
             plan_context=plan_context,
@@ -457,6 +456,7 @@ class ValidationService:
         baseline_hash = self._identity_hash(baseline)
         return replace(
             decision,
+            should_apply=False,
             policy_version=self._policy_version,
             source_data_hash=source_data_hash,
             baseline_prescription_hash=baseline_hash,
@@ -467,88 +467,3 @@ class ValidationService:
             applied=False,
             adjustment_id=None,
         )
-
-    def apply_adjustment(
-        self,
-        decision: ValidationDecision,
-        *,
-        plan_id: Optional[int] = None,
-        week_number: Optional[int] = None,
-        week_start: Optional[date] = None,
-    ) -> ValidationDecision:
-        """Converge one plan week to a durable readiness decision."""
-
-        require_programming()
-        target_plan_id = plan_id if plan_id is not None else decision.plan_id
-        target_week_number = week_number if week_number is not None else decision.week_number
-        target_week_start = week_start or decision.week_start
-        if target_plan_id is not None and target_week_number is not None:
-            target_baseline = self._baseline_prescription(target_plan_id, target_week_number)
-            target_baseline_hash = self._identity_hash(target_baseline)
-            if (
-                target_baseline_hash != decision.baseline_prescription_hash
-                or target_plan_id != decision.plan_id
-                or target_week_number != decision.week_number
-            ):
-                decision = replace(
-                    decision,
-                    baseline_prescription_hash=target_baseline_hash,
-                    applied=False,
-                    adjustment_id=None,
-                )
-        if (
-            target_plan_id is None
-            or target_week_number is None
-            or target_week_start is None
-            or not decision.source_data_hash
-            or not decision.baseline_prescription_hash
-        ):
-            log_entries = [*decision.log_entries, "apply_skipped: missing durable adjustment identity"]
-            return replace(decision, log_entries=log_entries, applied=False)
-
-        audit_payload = self._json_safe(asdict(replace(decision, applied=False, adjustment_id=None)))
-        try:
-            result = self._dal.apply_plan_adjustment(
-                plan_id=target_plan_id,
-                week_number=target_week_number,
-                week_start_date=target_week_start,
-                policy_version=decision.policy_version,
-                source_data_hash=decision.source_data_hash,
-                baseline_prescription_hash=decision.baseline_prescription_hash,
-                set_multiplier=decision.recommendation.set_multiplier,
-                rir_increment=decision.recommendation.rir_increment,
-                source_summary=decision.source_summary,
-                decision_payload=audit_payload,
-            )
-        except Exception as exc:  # pragma: no cover - DB failures are environment-specific
-            log_utils.log_message(f"Failed to apply readiness adjustment: {exc}", "ERROR")
-            log_entries = [*decision.log_entries, f"apply_failed: {exc}"]
-            return replace(decision, log_entries=log_entries, applied=False)
-
-        adjustment_id = result.get("adjustment_id") if isinstance(result, dict) else None
-        log_utils.log_message(
-            f"Applied readiness decision to plan {target_plan_id}, week {target_week_number}.",
-            "INFO",
-        )
-        return replace(
-            decision,
-            applied=True,
-            plan_id=target_plan_id,
-            week_number=target_week_number,
-            week_start=target_week_start,
-            adjustment_id=adjustment_id,
-        )
-
-    def validate_and_adjust_plan(
-        self,
-        week_start: date,
-        *,
-        apply_adjustment: bool = True,
-    ) -> ValidationDecision:
-        """Compatibility composition of pure assessment and explicit application."""
-
-        decision = self.assess_plan(week_start)
-        if not apply_adjustment:
-            return decision
-        return self.apply_adjustment(decision)
-        """Perform validate and adjust plan."""

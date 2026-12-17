@@ -578,7 +578,6 @@ class MetricsService(_DateParserMixin):
         run_load_7d = self._run_load(workouts.get("running", []), target_date=target_date, days=7)
         strength_load_7d = _sum_field(last_7, "strength_volume_kg")
 
-        deload_due = bool(plan_context.get("deload_due"))
         data_quality = self._coach_data_quality(
             rows=rows, last_7=last_7, target_date=target_date, emit_alerts=emit_alerts,
         )
@@ -609,7 +608,8 @@ class MetricsService(_DateParserMixin):
                 "readiness_state": readiness,
                 "data_reliability_flag": data_quality["reliability_flag"],
                 "possible_underfueling_flag": possible_underfueling,
-                "deload_due": deload_due,
+                # Compatibility only. A saved context cannot revive a Pete deload.
+                "deload_due": False,
             },
             "derived": {
                 "weight_rate_pct_bw_per_week": _json_safe(weight_rate),
@@ -756,7 +756,6 @@ class MetricsService(_DateParserMixin):
         current_week = ((target_date - start).days // 7) + 1 if start else None
         if isinstance(current_week, int) and current_week < 1:
             current_week = 1
-        deload_due = bool(current_week and current_week % 4 == 0)
         public_plan = dict(plan)
         public_plan.pop("profile_id", None)
         public_plan.pop("command_target_id", None)
@@ -765,10 +764,12 @@ class MetricsService(_DateParserMixin):
             "active_plan": _json_safe(public_plan),
             "current_week_number": current_week,
             "total_weeks": weeks,
-            "mesocycle": "5/3/1 strength plus running redevelopment",
-            "strength_phase": "deload" if deload_due else "build",
-            "deload_due": deload_due,
-            "next_deload_week_number": self._next_deload_week(current_week, weeks),
+            # Preserve the legacy response shape without inferring a programme
+            # or phase from the calendar. Only the stored week is observed.
+            "mesocycle": None,
+            "strength_phase": None,
+            "deload_due": False,
+            "next_deload_week_number": None,
             "data_quality": "observed",
         }
         """Perform plan context."""
@@ -924,18 +925,6 @@ class MetricsService(_DateParserMixin):
         getter = getattr(self._dal, "get_latest_training_max_date", None)
         return getter() if callable(getter) else None
         """Perform latest training max date."""
-
-    @staticmethod
-    def _next_deload_week(current_week: int | None, total_weeks: int) -> int | None:
-        if current_week is None or total_weeks <= 0:
-            return None
-        week = current_week
-        while week <= total_weeks:
-            if week % 4 == 0:
-                return week
-            week += 1
-        return None
-        """Perform next deload week."""
 
 
 class PlanService(_DateParserMixin):

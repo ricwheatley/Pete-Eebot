@@ -252,10 +252,6 @@ class MockableDal(DataAccessLayer):
         return []
         """Perform get plan week."""
 
-    def update_workout_targets(self, updates: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform update workout targets."""
-
     def refresh_plan_view(self) -> None:
         pass
         """Perform refresh plan view."""
@@ -263,33 +259,6 @@ class MockableDal(DataAccessLayer):
     def refresh_actual_view(self) -> None:
         pass
         """Perform refresh actual view."""
-
-    def apply_plan_backoff(
-        self,
-        week_start_date: date,
-        *,
-        set_multiplier: float,
-        rir_increment: int,
-    ) -> None:
-        pass
-        """Perform apply plan backoff."""
-
-    def apply_plan_adjustment(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        week_start_date: date,
-        policy_version: str,
-        source_data_hash: str,
-        baseline_prescription_hash: str,
-        set_multiplier: float,
-        rir_increment: int,
-        source_summary: Dict[str, Any],
-        decision_payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        return {"adjustment_id": None, "created": True}
-        """Perform apply plan adjustment."""
 
     # ------------------------------------------------------------------
     # ------------------------------------------------------------------

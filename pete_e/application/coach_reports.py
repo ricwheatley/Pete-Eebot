@@ -28,7 +28,7 @@ from pete_e.application.daily_summary import (
 )
 from pete_e.application.nutrition_service import _window_summary
 from pete_e.application.profile_health import ProfileHealthReader
-from pete_e.domain.morning_coach import build_morning_training_adjustment
+from pete_e.domain.morning_coach import morning_training_guidance
 from pete_e.domain.workout_switch import switch_for
 from pete_e.application.dated_training import training_calendar
 from pete_e.application.coach_quality import (
@@ -185,7 +185,7 @@ def morning(dal, profile, now, status, switched, rows, runs, meals, derive, even
         # Preserve recovery and load safeguards without importing Pete targets.
         prescriptions = [dict(exercise_name="Running", is_cardio=True) for _ in dated_runs(day)]
     if prescriptions:
-        advice = build_morning_training_adjustment(
+        advice = morning_training_guidance(
             health_metrics=[r for r in rows if r["date"] < today],
             recent_runs=[r for r in runs if r["workout_date"] < today],
             action_date=today,

@@ -6,7 +6,9 @@ from uuid import uuid4
 import pytest
 
 from tests.routine_samples import seed_routines
-from pete_e.domain.plan_factory import PlanFactory
+from pete_e.application.composition import provide_plan_generation_context_assembler
+from pete_e.domain.coordinator_evidence import project
+from pete_e.domain.unified_load_coordinator import UnifiedLoadCoordinator
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.api_routes import web  # noqa: F401  # Initialize route dependencies.
 from pete_e.application.web_console import _aggregate_plan_preview_rows
@@ -87,11 +89,6 @@ def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkey
         ]
 
     monkeypatch.setattr(dal, "get_training_max_evidence_for_profile", maxima)
-    factory = PlanFactory(dal)
-    from unittest.mock import Mock
-
-    difficulty = Mock(wraps=dal.get_exercise_difficulty_cap)
-    monkeypatch.setattr(dal, "get_exercise_difficulty_cap", difficulty)
     for command in commands:
         owner = command.profile_id
         inventory = {
@@ -114,9 +111,19 @@ def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkey
             inventory=inventory,
         )
         with target_scope(command):
-            plan = seed_routines(factory, dal, owner, START)
+            snapshot = provide_plan_generation_context_assembler(dal=dal).assemble(
+                generation_date=START
+            )
+            assert snapshot.athlete_ref.profile_id == owner
+            coordinator = UnifiedLoadCoordinator()
+            coordinator.assemble_context(
+                plan_start_date=START, week_number=1, evidence=project(snapshot)
+            )
+            plan = seed_routines(
+                dal, owner, START, trace=coordinator.decision_trace[0].to_dict(),
+                bench=85 if owner == runtime.a else 127.5,
+            )
             assert dal.get_active_plan_for_profile(owner)["id"] == plan
-        difficulty.assert_called_with(as_of_date=command.local_date, profile_id=owner)
         rows = dal.get_plan_week_rows(plan, 1)
         assert {r["plan_profile_id"] for r in rows} == {owner}
         trace = dal.get_plan_decision_trace(plan, 1)
@@ -127,8 +134,6 @@ def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkey
             == evidence["snapshot_id"]
             for n in range(2, 5)
         )
-        changes = trace[-1]["payload"]["prescription_changes"]
-        assert len(changes) == (5 if owner == runtime.a else 0)
         assert any(
             r["exercise_id"] == 73
             and r["target_weight_kg"] == (85 if owner == runtime.a else 127.5)
@@ -151,3 +156,4 @@ def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkey
             PlanReadModel(dal).plan_for_week(START, profile_id=owner)["rows"]
         )
         assert preview
+    assert reads == [runtime.a, runtime.b]

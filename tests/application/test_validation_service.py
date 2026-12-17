@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -15,8 +14,7 @@ from pete_e.domain.validation import (
     PlanContext,
     ReadinessSummary,
     ValidationDecision,
-    assess_plan_adjustment,
-    calculate_effective_prescription,
+    assess_plan_readiness,
 )
 from tests.mock_dal import MockableDal
 
@@ -98,8 +96,6 @@ def _make_decision(should_apply: bool) -> ValidationDecision:
         needs_backoff=False,
         severity="none",
         reasons=[],
-        set_multiplier=1.05,
-        rir_increment=1,
         metrics={"adherence": {"available": True}},
     )
     readiness = ReadinessSummary(
@@ -122,7 +118,7 @@ def _make_decision(should_apply: bool) -> ValidationDecision:
     """Perform make decision."""
 
 
-def test_validation_service_applies_adjustment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_validation_service_assesses_without_applying(monkeypatch: pytest.MonkeyPatch) -> None:
     week_start = date(2024, 6, 10)
     hist = [
         {"date": week_start - timedelta(days=idx + 1), "hr_resting": 50.0, "sleep_total_minutes": 420.0}
@@ -160,17 +156,16 @@ def test_validation_service_applies_adjustment(monkeypatch: pytest.MonkeyPatch) 
         """Perform fake validate."""
 
     monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        "pete_e.application.validation_service.domain_assess_plan_readiness",
         fake_validate,
     )
 
     service = ValidationService(dal)
     assessed = service.assess_plan(week_start)
 
-    assert assessed.applied is False
+    assert not assessed.should_apply and not assessed.applied
     assert not dal.adjustment_calls
 
-    decision = service.apply_adjustment(assessed)
 
     assert [r["date"] for r in captured["rows"]] == sorted(r["date"] for r in hist)
     assert all(r["hr_resting"] == 50.0 for r in captured["rows"])
@@ -178,13 +173,9 @@ def test_validation_service_applies_adjustment(monkeypatch: pytest.MonkeyPatch) 
     assert isinstance(captured["plan_context"], PlanContext)
     assert captured["plan_context"].plan_id == 5
     assert captured["snapshot"] and captured["snapshot"]["plan_id"] == 5
-    assert dal.adjustment_calls and dal.adjustment_calls[0]["set_multiplier"] == pytest.approx(1.05)
-    assert dal.adjustment_calls[0]["plan_id"] == 5
-    assert dal.adjustment_calls[0]["week_number"] == 3
+    assert assessed.plan_id == 5 and assessed.week_number == 3
     assert len(dal.validation_calls) == 1
-    assert decision.applied is True
-    assert decision.should_apply is True
-    """Perform test validation service applies adjustment."""
+    assert not hasattr(service, "apply_adjustment")
 
 
 def test_validation_service_handles_no_application(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,12 +183,12 @@ def test_validation_service_handles_no_application(monkeypatch: pytest.MonkeyPat
     dal = StubDal(hist, plan=None, planned_volume=[], actual_volume=[])
 
     monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        "pete_e.application.validation_service.domain_assess_plan_readiness",
         lambda *args, **kwargs: _make_decision(should_apply=False),
     )
 
     service = ValidationService(dal)
-    decision = service.validate_and_adjust_plan(date(2024, 6, 10))
+    decision = service.assess_plan(date(2024, 6, 10))
 
     assert decision.applied is False
     assert not dal.adjustment_calls
@@ -223,21 +214,20 @@ def test_profile_validation_selects_only_the_requested_plan_context(
         return _make_decision(should_apply=True)
 
     monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        "pete_e.application.validation_service.domain_assess_plan_readiness",
         fake_validate,
     )
 
     service = ValidationService(dal)
     decision = service.assess_plan_for_profile(41, week_start)
-    applied = service.apply_adjustment(decision)
 
     assert dal.profile_validation_calls == [
         {"profile_id": 41, "week_start": week_start}
     ]
     assert dal.validation_calls == []
     assert captured["plan_context"].plan_id == 41_005
-    assert decision.plan_id == applied.plan_id == 41_005
-    assert dal.adjustment_calls[0]["plan_id"] == 41_005
+    assert decision.plan_id == 41_005
+    assert not dal.adjustment_calls and not decision.applied
 
 
 class ScopedPlanValidationDal:
@@ -343,10 +333,10 @@ def test_explicit_plan_readiness_reuses_owner_and_scoped_health(
     def capture_assessment(historical_rows, target_week, **kwargs):
         captured["historical_rows"] = historical_rows
         captured.update(kwargs)
-        return assess_plan_adjustment(historical_rows, target_week, **kwargs)
+        return assess_plan_readiness(historical_rows, target_week, **kwargs)
 
     monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
+        "pete_e.application.validation_service.domain_assess_plan_readiness",
         capture_assessment,
     )
 
@@ -465,122 +455,3 @@ def test_mock_dal_get_data_for_validation_compiles_expected_payload() -> None:
     assert dal.calls["planned"] == [(dal.plan_record["id"], 2)]
     assert dal.calls["actual"] == (week_start - timedelta(days=7), week_start - timedelta(days=1))
     """Perform test mock dal get data for validation compiles expected payload."""
-
-
-class IdempotentAdjustmentDal(StubDal):
-    def __init__(self, historical_rows: List[Dict[str, Any]]) -> None:
-        super().__init__(
-            historical_rows,
-            plan={"id": 5, "start_date": date(2024, 6, 10)},
-            planned_volume=[],
-            actual_volume=[],
-        )
-        self.baseline_sets = 5
-        self.baseline_rir = 2.0
-        self.effective_sets = self.baseline_sets
-        self.effective_rir = self.baseline_rir
-        self.ledger: Dict[tuple[Any, ...], int] = {}
-
-    def get_plan_week_rows(self, plan_id: int, week_number: int) -> List[Dict[str, Any]]:
-        return [
-            {
-                "id": 99,
-                "day_of_week": 1,
-                "exercise_id": 73,
-                "baseline_sets": self.baseline_sets,
-                "sets": self.effective_sets,
-                "baseline_rir": self.baseline_rir,
-                "rir": self.effective_rir,
-            }
-        ]
-
-    def apply_plan_adjustment(self, **kwargs: Any) -> Dict[str, Any]:
-        self.adjustment_calls.append(dict(kwargs))
-        key = (
-            kwargs["plan_id"],
-            kwargs["week_number"],
-            kwargs["policy_version"],
-            kwargs["source_data_hash"],
-            kwargs["baseline_prescription_hash"],
-        )
-        created = key not in self.ledger
-        self.ledger.setdefault(key, len(self.ledger) + 1)
-        effective = calculate_effective_prescription(
-            baseline_sets=self.baseline_sets,
-            baseline_rir=self.baseline_rir,
-            set_multiplier=kwargs["set_multiplier"],
-            rir_increment=kwargs["rir_increment"],
-        )
-        self.effective_sets = effective.sets
-        self.effective_rir = effective.rir
-        return {"adjustment_id": self.ledger[key], "created": created}
-
-
-def _decision_with_adjustment(set_multiplier: float, rir_increment: int) -> ValidationDecision:
-    decision = _make_decision(should_apply=True)
-    return replace(
-        decision,
-        recommendation=replace(
-            decision.recommendation,
-            set_multiplier=set_multiplier,
-            rir_increment=rir_increment,
-        ),
-    )
-
-
-def test_identical_assessment_applications_converge_to_one_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    week_start = date(2024, 6, 10)
-    dal = IdempotentAdjustmentDal(
-        [{"date": date(2024, 6, 9), "hr_resting": 55.0, "mode": "backoff"}]
-    )
-    monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
-        lambda *args, **kwargs: _decision_with_adjustment(0.8, 1),
-    )
-    service = ValidationService(dal)
-
-    first = service.apply_adjustment(service.assess_plan(week_start))
-    state_after_one = (dal.effective_sets, dal.effective_rir)
-    second = service.apply_adjustment(service.assess_plan(week_start))
-    state_after_two = (dal.effective_sets, dal.effective_rir)
-
-    assert first.adjustment_id == second.adjustment_id
-    assert state_after_one == state_after_two == (4, 3.0)
-    assert len(dal.ledger) == 1
-
-
-def test_changed_source_or_policy_creates_one_new_effective_decision(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    week_start = date(2024, 6, 10)
-    dal = IdempotentAdjustmentDal(
-        [{"date": date(2024, 6, 9), "hr_resting": 55.0, "mode": "mild"}]
-    )
-
-    def fake_assess(rows, *args, **kwargs):
-        mode = rows[-1]["mode"]
-        return _decision_with_adjustment(0.8 if mode == "mild" else 0.6, 1 if mode == "mild" else 2)
-
-    monkeypatch.setattr(
-        "pete_e.application.validation_service.domain_assess_plan_adjustment",
-        fake_assess,
-    )
-    service_v1 = ValidationService(dal, policy_version="policy-v1")
-    first = service_v1.apply_adjustment(service_v1.assess_plan(week_start))
-
-    dal._historical_rows[-1]["mode"] = "severe"
-    changed_source = service_v1.apply_adjustment(service_v1.assess_plan(week_start))
-    duplicate_source = service_v1.apply_adjustment(service_v1.assess_plan(week_start))
-
-    service_v2 = ValidationService(dal, policy_version="policy-v2")
-    changed_policy = service_v2.apply_adjustment(service_v2.assess_plan(week_start))
-    duplicate_policy = service_v2.apply_adjustment(service_v2.assess_plan(week_start))
-
-    assert first.adjustment_id != changed_source.adjustment_id
-    assert changed_source.adjustment_id == duplicate_source.adjustment_id
-    assert changed_policy.adjustment_id == duplicate_policy.adjustment_id
-    assert changed_policy.adjustment_id not in {first.adjustment_id, changed_source.adjustment_id}
-    assert (dal.effective_sets, dal.effective_rir) == (3, 4.0)
-    assert len(dal.ledger) == 3

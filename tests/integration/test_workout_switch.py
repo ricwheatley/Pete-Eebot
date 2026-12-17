@@ -522,7 +522,6 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
 
 def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runtime):
     from pete_e.application.composition import provide_plan_generation_context_assembler
-    from tests.integration.test_readiness_adjustment_integration import _apply_args
 
     with runtime.pool.connection() as conn:
         plan = conn.execute(
@@ -544,8 +543,7 @@ def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runti
     stage(runtime)
     assert not dal.get_plan_for_week_for_profile(runtime.a, history.START)[1]
     assert not dal.get_plan_for_day_for_profile(runtime.a, history.START)[1]
-    with pytest.raises(ValueError):
-        dal.apply_plan_adjustment(**_apply_args(plan))
+    assert not hasattr(dal, "apply_plan_adjustment")
     snapshot = provide_plan_generation_context_assembler(dal=dal).assemble_for_profile(
         profile_id=runtime.a, generation_date=history.END
     )

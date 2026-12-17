@@ -12,7 +12,6 @@ from pete_e.application.exceptions import ConflictError
 from pete_e.application.orchestrator import Orchestrator
 from pete_e.application.profile_command_dispatch import execute_saved
 from pete_e.domain.command_target import CommandTarget, target_scope
-from pete_e.domain.plan_factory import PlanFactory
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.strength_programme_repository import (
     PostgresStrengthProgrammeRepository,
@@ -59,6 +58,10 @@ def test_daily_and_weekly_messages_need_no_programme_services():
         "sunday_review",
         "cycle_rollover",
         "repair-plan-targets",
+        "adjust-plan",
+        "plan_adjustment",
+        "weekly-calibration",
+        "manual_calibration",
     ],
 )
 def test_historical_requests_are_denied_before_loading_any_collaborators(
@@ -96,14 +99,6 @@ def test_removed_writer_interfaces_and_retained_evidence():
         (
             PostgresStrengthProgrammeRepository,
             ("create_episode", "link_stage_plan", "complete_and_create_successor"),
-        ),
-        (
-            PlanFactory,
-            (
-                "create_531_block_plan",
-                "create_unified_531_block_plan",
-                "create_strength_test_plan",
-            ),
         ),
     ):
         assert set(names).isdisjoint(dir(service))

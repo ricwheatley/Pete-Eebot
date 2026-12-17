@@ -38,13 +38,6 @@ from pete_e.domain.repositories import PlanRepository
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
 
-_ASSISTANCE_METADATA_FLAG_BY_MAIN_LIFT = {
-    schedule_rules.BENCH_ID: "eligible_bench_assistance",
-    schedule_rules.SQUAT_ID: "eligible_squat_assistance",
-    schedule_rules.OHP_ID: "eligible_ohp_assistance",
-    schedule_rules.DEADLIFT_ID: "eligible_deadlift_assistance",
-}
-
 _EXERCISE_DIFFICULTY_INITIAL_CAP = 2
 
 
@@ -112,25 +105,6 @@ class PostgresDal(PlanRepository):
             self.pool.close()
             log_utils.info("Database connection pool closed.")
         """Perform close."""
-
-    @staticmethod
-    def _core_pool_table_exists(cur) -> bool:
-        cur.execute("SELECT to_regclass('public.core_pool');")
-        row = cur.fetchone()
-        if not row:
-            return False
-        return bool(row[0])
-        """Perform core pool table exists."""
-
-    @staticmethod
-    def _programming_metadata_table_exists(cur) -> bool:
-        cur.execute("SELECT to_regclass('public.exercise_programming_metadata');")
-        row = cur.fetchone()
-        if not row:
-            return False
-        return bool(row[0])
-        """Perform programming metadata table exists."""
-
 
     # ----------------------------------------------
     # --- Plan & Block Management ---
@@ -206,124 +180,6 @@ class PostgresDal(PlanRepository):
         command = current_target()
         if command is not None and command.profile_id != profile_id:
             raise ValueError("Profile is outside the command target")
-
-    def get_assistance_pool_for(self, main_lift_id: int) -> List[int]:
-        cap_state = self.get_exercise_difficulty_cap()
-        max_difficulty = int(cap_state.get("current_cap", _EXERCISE_DIFFICULTY_INITIAL_CAP))
-        return [
-            int(candidate["exercise_id"])
-            for candidate in self.get_assistance_candidates_for(
-                main_lift_id,
-                max_difficulty=max_difficulty,
-            )
-        ]
-        """Perform get assistance pool for."""
-
-    def get_assistance_candidates_for(
-        self,
-        main_lift_id: int,
-        *,
-        max_difficulty: int,
-    ) -> List[Dict[str, Any]]:
-        role_column = _ASSISTANCE_METADATA_FLAG_BY_MAIN_LIFT.get(main_lift_id)
-        if role_column is None:
-            return []
-        max_difficulty = max(1, min(10, int(max_difficulty)))
-        with self._get_cursor(use_dict_row=False) as cur:
-            if not self._programming_metadata_table_exists(cur):
-                return self._default_assistance_candidates(main_lift_id, max_difficulty)
-
-        query = (
-            sql.SQL(
-                """
-                SELECT exercise_id, difficulty
-                FROM exercise_programming_metadata
-                WHERE {role_column} = true
-                  AND difficulty BETWEEN 1 AND %s
-                ORDER BY difficulty, exercise_id
-                """
-            ).format(role_column=sql.Identifier(role_column))
-        )
-        with self._get_cursor(use_dict_row=True) as cur:
-            cur.execute(query, (max_difficulty,))
-            rows = cur.fetchall()
-        candidates = [
-            {"exercise_id": int(row["exercise_id"]), "difficulty": int(row["difficulty"])}
-            for row in rows
-        ]
-        if candidates:
-            return candidates
-        log_utils.warn(
-            "No metadata-rated assistance candidates for "
-            f"main_lift_id={main_lift_id} at difficulty cap {max_difficulty}; "
-            "falling back to curated defaults."
-        )
-        return self._default_assistance_candidates(main_lift_id, max_difficulty)
-        """Perform get assistance candidates for."""
-
-    def get_core_pool_ids(self) -> List[int]:
-        cap_state = self.get_exercise_difficulty_cap()
-        max_difficulty = int(cap_state.get("current_cap", _EXERCISE_DIFFICULTY_INITIAL_CAP))
-        return [
-            int(candidate["exercise_id"])
-            for candidate in self.get_core_candidates(max_difficulty=max_difficulty)
-        ]
-        """Perform get core pool ids."""
-
-    def get_core_candidates(self, *, max_difficulty: int) -> List[Dict[str, Any]]:
-        max_difficulty = max(1, min(10, int(max_difficulty)))
-        with self._get_cursor(use_dict_row=False) as cur:
-            if not self._programming_metadata_table_exists(cur):
-                return self._default_core_candidates(max_difficulty)
-
-        query = """
-            SELECT exercise_id, difficulty
-            FROM exercise_programming_metadata
-            WHERE eligible_core = true
-              AND difficulty BETWEEN 1 AND %s
-            ORDER BY difficulty, exercise_id
-        """
-        with self._get_cursor(use_dict_row=True) as cur:
-            cur.execute(query, (max_difficulty,))
-            rows = cur.fetchall()
-        candidates = [
-            {"exercise_id": int(row["exercise_id"]), "difficulty": int(row["difficulty"])}
-            for row in rows
-        ]
-        if candidates:
-            return candidates
-        log_utils.warn(
-            "No metadata-rated core candidates at difficulty cap "
-            f"{max_difficulty}; falling back to curated defaults."
-        )
-        return self._default_core_candidates(max_difficulty)
-        """Perform get core candidates."""
-
-    def _default_assistance_candidates(
-        self,
-        main_lift_id: int,
-        max_difficulty: int,
-    ) -> List[Dict[str, Any]]:
-        candidates = [
-            item
-            for item in schedule_rules.default_assistance_candidates_for(main_lift_id)
-            if item["difficulty"] <= max_difficulty
-        ]
-        if candidates:
-            return candidates
-        return schedule_rules.default_assistance_candidates_for(main_lift_id)
-        """Perform default assistance candidates."""
-
-    def _default_core_candidates(self, max_difficulty: int) -> List[Dict[str, Any]]:
-        candidates = [
-            item
-            for item in schedule_rules.default_core_candidates()
-            if item["difficulty"] <= max_difficulty
-        ]
-        if candidates:
-            return candidates
-        return schedule_rules.default_core_candidates()
-        """Perform default core candidates."""
 
     def get_exercise_difficulty_cap(
         self, as_of_date: date | None = None, *, profile_id: int | None = None
@@ -749,202 +605,6 @@ class PostgresDal(PlanRepository):
         with self._get_cursor() as cur:
             cur.execute(sql, (start_date, profile_id))
             return cur.fetchone()
-
-    def update_workout_targets(self, updates: List[Dict[str, Any]]) -> None:
-        self._check_command_profile(None)
-        if not updates:
-            return
-        payload = [
-            (item.get("target_weight_kg"), item.get("workout_id"))
-            for item in updates
-            if item.get("workout_id") is not None
-        ]
-        if not payload:
-            return
-        with self._get_cursor() as cur:
-            cur.executemany(
-                """
-                UPDATE training_plan_workouts AS workout SET target_weight_kg = %s
-                FROM training_plan_weeks AS week
-                JOIN training_plans AS plan ON plan.id = week.plan_id
-                WHERE workout.id = %s AND workout.week_id = week.id
-                  AND plan.profile_id IS NULL
-                """,
-                payload,
-            )
-            if cur.rowcount != len(payload):
-                raise ValueError("Not all workout targets belong to legacy plans")
-
-    def apply_plan_adjustment(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        week_start_date: date,
-        policy_version: str,
-        source_data_hash: str,
-        baseline_prescription_hash: str,
-        set_multiplier: float,
-        rir_increment: int,
-        source_summary: Dict[str, Any],
-        decision_payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Atomically apply a readiness decision from immutable workout baselines."""
-
-        target = current_target()
-        owner = target.profile_id if target else None
-
-        with self.pool.connection() as conn:
-            with conn.transaction():
-                with conn.cursor(row_factory=dict_row) as cur:
-                    cur.execute(
-                        """
-                        SELECT tw.id
-                        FROM training_plan_weeks tw
-                        JOIN training_plans tp ON tp.id = tw.plan_id
-                        WHERE tw.plan_id = %s AND tw.week_number = %s
-                          AND NOT EXISTS (SELECT FROM workout_source_fences f WHERE f.profile_id=tp.profile_id)
-                          AND (%s::bigint IS NULL OR tp.profile_id = %s)
-                        FOR UPDATE OF tw;
-                        """,
-                        (plan_id, week_number, owner, owner),
-                    )
-                    week = cur.fetchone()
-                    if not week:
-                        raise ValueError(
-                            f"plan {plan_id} does not contain week {week_number}"
-                        )
-                    week_id = int(week["id"])
-
-                    cur.execute(
-                        """
-                        INSERT INTO plan_readiness_adjustments (
-                            plan_id,
-                            week_id,
-                            week_number,
-                            week_start_date,
-                            policy_version,
-                            source_data_hash,
-                            baseline_prescription_hash,
-                            set_multiplier,
-                            rir_increment,
-                            source_summary,
-                            decision_json
-                        )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (
-                            plan_id,
-                            week_id,
-                            policy_version,
-                            source_data_hash,
-                            baseline_prescription_hash
-                        ) DO NOTHING
-                        RETURNING id;
-                        """,
-                        (
-                            plan_id,
-                            week_id,
-                            week_number,
-                            week_start_date,
-                            policy_version,
-                            source_data_hash,
-                            baseline_prescription_hash,
-                            set_multiplier,
-                            rir_increment,
-                            Json(source_summary, dumps=_json_dumps_safe),
-                            Json(decision_payload, dumps=_json_dumps_safe),
-                        ),
-                    )
-                    inserted = cur.fetchone()
-                    created = inserted is not None
-                    if inserted is None:
-                        cur.execute(
-                            """
-                            SELECT id
-                            FROM plan_readiness_adjustments
-                            WHERE plan_id = %s
-                              AND week_id = %s
-                              AND policy_version = %s
-                              AND source_data_hash = %s
-                              AND baseline_prescription_hash = %s;
-                            """,
-                            (
-                                plan_id,
-                                week_id,
-                                policy_version,
-                                source_data_hash,
-                                baseline_prescription_hash,
-                            ),
-                        )
-                        inserted = cur.fetchone()
-                    if inserted is None:  # pragma: no cover - protected by lock and constraint
-                        raise RuntimeError("failed to resolve readiness adjustment ledger row")
-                    adjustment_id = int(inserted["id"])
-
-                    cur.execute(
-                        """
-                        UPDATE training_plan_workouts
-                        SET
-                            sets = GREATEST(1, ROUND(baseline_sets * %s)::int),
-                            rir = CASE
-                                WHEN baseline_rir IS NULL AND %s = 0 THEN NULL
-                                WHEN baseline_rir IS NULL THEN %s
-                                ELSE baseline_rir + %s
-                            END
-                        WHERE week_id = %s
-                          AND is_cardio = false
-                          AND baseline_sets > 0;
-                        """,
-                        (
-                            set_multiplier,
-                            rir_increment,
-                            rir_increment,
-                            rir_increment,
-                            week_id,
-                        ),
-                    )
-                    cur.execute(
-                        """
-                        SELECT
-                            id AS workout_id,
-                            baseline_sets,
-                            sets AS effective_sets,
-                            baseline_rir,
-                            rir AS effective_rir
-                        FROM training_plan_workouts
-                        WHERE week_id = %s
-                          AND is_cardio = false
-                          AND baseline_sets > 0
-                        ORDER BY id;
-                        """,
-                        (week_id,),
-                    )
-                    result_snapshot = cur.fetchall()
-                    cur.execute(
-                        """
-                        UPDATE plan_readiness_adjustments
-                        SET result_snapshot = %s
-                        WHERE id = %s;
-                        """,
-                        (
-                            Json(result_snapshot, dumps=_json_dumps_safe),
-                            adjustment_id,
-                        ),
-                    )
-                    cur.execute(
-                        """
-                        UPDATE training_plan_weeks
-                        SET effective_readiness_adjustment_id = %s
-                        WHERE id = %s;
-                        """,
-                        (adjustment_id, week_id),
-                    )
-
-        log_utils.info(
-            f"Applied readiness adjustment {adjustment_id} to plan {plan_id}, week {week_number}."
-        )
-        return {"adjustment_id": adjustment_id, "created": created}
-
 
     def get_strength_assessment_plan_context(
         self,
@@ -1782,18 +1442,11 @@ class PostgresDal(PlanRepository):
         )
 
 
-    def persist_wger_calibration(self, evidence, *, plan_id, updates):
-        self._require_wger_evidence_source(evidence.binding)
-        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
-        return PostgresWgerEvidenceRepository(self.pool).save_calibration(
-            evidence, plan_id=plan_id, updates=updates,
-        )
-
     def load_lift_log(self, exercise_ids: List[int], start_date: Optional[date] = None, end_date: Optional[date] = None, *, profile_id: int | None = None) -> Dict[str, Any]:
         """Explicit profile reads use only scoped evidence; omitted/null is retained legacy history.
 
-        Managed decisions must use wger_evidence_for_plan to retain the lease and
-        availability through their writes. This compatibility reader never unions owners.
+        For historical plan evidence, wger_evidence_for_plan checks the persisted
+        owner under a source lease. This compatibility reader never unions owners.
         """
         if profile_id is not None:
             from pete_e.infrastructure.connection_repository import PostgresConnectionRepository
@@ -1863,11 +1516,6 @@ class PostgresDal(PlanRepository):
                 metadata.laterality.value, metadata.repetition_interpretation.value,
                 metadata.metadata_source,
             ))
-
-    def generation_equipment(self, profile_id):
-        from pete_e.infrastructure.equipment_repository import read_inventory
-        with self.pool.connection() as conn:
-            return read_inventory(conn,profile_id)
 
     def get_exercise_performance_metadata(
         self, exercise_ids: Sequence[int]

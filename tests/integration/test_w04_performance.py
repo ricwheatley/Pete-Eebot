@@ -1,6 +1,5 @@
 """Exercise real journal, plan, source lease and evidence with synthetic v2 responses."""
 
-from uuid import uuid4
 
 import psycopg
 import pytest
@@ -47,9 +46,8 @@ def test_upgrade_preserves_reps_and_rolls_back_invalid_dimension(
         ).fetchone() == (2, 8)
 
 
-def test_retained_routines_use_reviewed_targets_per_profile(runtime, monkeypatch):
+def test_retained_routines_use_reviewed_targets_per_profile(runtime):
     from tests.routine_samples import seed_routines
-    from pete_e.domain.plan_factory import PlanFactory
     from pete_e.domain import schedule_rules
     from pete_e.domain.command_target import target_scope
     from pete_e.application.plan_read_model import PlanReadModel
@@ -87,34 +85,6 @@ def test_retained_routines_use_reviewed_targets_per_profile(runtime, monkeypatch
             "operator",
         )
     )
-    factory = PlanFactory(dal)
-    monkeypatch.setattr(
-        factory,
-        "_get_core_candidates",
-        lambda *_: [dict(exercise_id=801, difficulty=1)],
-    )
-    monkeypatch.setattr(
-        factory,
-        "_get_assistance_candidates",
-        lambda *_: [
-            dict(exercise_id=802, difficulty=1),
-            dict(exercise_id=803, difficulty=1),
-        ],
-    )
-    monkeypatch.setattr(
-        dal,
-        "get_training_max_evidence_for_profile",
-        lambda owner: [
-            dict(
-                profile_id=owner,
-                ownership_source="profile",
-                source_assessment_id=uuid4(),
-                lift_code=code,
-                tm_kg=100,
-            )
-            for code in schedule_rules.LIFT_CODE_BY_ID.values()
-        ],
-    )
     for owner, revision, seconds, kg in [
         (runtime.a, 1, 30, 10),
         (runtime.b, 0, 60, 14),
@@ -140,7 +110,7 @@ def test_retained_routines_use_reviewed_targets_per_profile(runtime, monkeypatch
         )
         target = equipment.commands.historical_target(runtime, profile=owner)
         with target_scope(target):
-            pid = seed_routines(factory, dal, owner, START)
+            pid = seed_routines(dal, owner, START, seconds=seconds, kg=kg + 1)
             assert dal.get_active_plan_for_profile(owner)["id"] == pid
             preview = _aggregate_plan_preview_rows(
                 PlanReadModel(dal).plan_for_week(START, profile_id=owner)["rows"]

@@ -201,32 +201,9 @@ class DataAccessLayer(ABC):
         """Perform get plan week rows."""
 
     @abstractmethod
-    def update_workout_targets(self, updates: List[Dict[str, Any]]) -> None:
-        pass
-        """Perform update workout targets."""
-
-    @abstractmethod
     def refresh_plan_view(self) -> None:
         pass
         """Perform refresh plan view."""
-
-    @abstractmethod
-    def apply_plan_adjustment(
-        self,
-        *,
-        plan_id: int,
-        week_number: int,
-        week_start_date: date,
-        policy_version: str,
-        source_data_hash: str,
-        baseline_prescription_hash: str,
-        set_multiplier: float,
-        rir_increment: int,
-        source_summary: Dict[str, Any],
-        decision_payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Atomically converge effective values from baseline and record the decision."""
-        pass
 
     # -------------------------------------------------------------------------
     # -------------------------------------------------------------------------

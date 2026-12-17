@@ -984,26 +984,21 @@ def test_explicit_plan_readiness_uses_its_owner_after_default_changes(
             profile_source=PostgresProfileRepository(pool=pool),
         )
         decision = service.assess_plan_for_plan(int(plan_id), week_start)
-        applied = service.apply_adjustment(decision)
-
-        persisted = postgres_connection.execute(
-            """
-            SELECT tp.profile_id, pra.source_summary
-            FROM plan_readiness_adjustments AS pra
-            JOIN training_plans AS tp ON tp.id = pra.plan_id
-            WHERE pra.id = %s
-            """,
-            (applied.adjustment_id,),
-        ).fetchone()
+        assert not decision.applied and decision.adjustment_id is None
+        assert decision.plan_id == plan_id
+        assert postgres_connection.execute(
+            "SELECT profile_id FROM training_plans WHERE id = %s", (plan_id,)
+        ).fetchone()[0] == original_default_id
+        assert postgres_connection.execute(
+            "SELECT count(*) FROM plan_readiness_adjustments WHERE plan_id = %s",
+            (plan_id,),
+        ).fetchone()[0] == 0
 
         assert decision.recommendation.metrics["avg_rhr_7d"] == 50.0
         assert decision.recommendation.metrics["avg_sleep_7d"] == 480.0
         assert decision.source_summary["health_source"] == (
             "profile_scoped_health_sources"
         )
-        assert applied.plan_id == plan_id
-        assert persisted[0] == original_default_id
-        assert persisted[1]["health_source"] == "profile_scoped_health_sources"
 
 
 def test_apple_checkpoint_failure_rolls_back_health_write_in_real_postgres(

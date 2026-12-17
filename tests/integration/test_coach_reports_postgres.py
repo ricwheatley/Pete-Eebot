@@ -83,8 +83,8 @@ def test_profile_only_report_and_exact_outcome(runtime, monkeypatch):
 
     forbidden = Mock(side_effect=AssertionError("read triggered a command"))
     assert not hasattr(Orchestrator, "run_cycle_rollover")
+    assert not hasattr(Orchestrator, "run_weekly_calibration")
     for method in (
-        "run_weekly_calibration",
         "run_end_to_end_day",
         "run_daily_sync",
         "run_withings_only_sync",
