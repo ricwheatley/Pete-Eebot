@@ -65,3 +65,12 @@
   .photo-tools button { font-size: .79rem; }
   .talk header { gap: 3px; }
 }
+.reports { display: flex; gap: 8px; margin-bottom: 12px; width: min(100%,420px); }
+.reports button { background: var(--tint); flex: 1; }
+.talk button.explain { margin-top: 6px; padding-left: 0; }
+.talk button.explain svg { width: 16px; }
+.talk #focus-help { display: block; line-height: 1.45; }
+.talk #conversations label { display: block; margin-top: 10px; }
+@media(max-height:790px) {
+  .welcome .signal { display: none; }
+}

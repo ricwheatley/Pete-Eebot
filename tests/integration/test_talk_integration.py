@@ -383,10 +383,14 @@ def test_focus_and_explanation_remain_local(runtime, browser, enabled, food_ai):
     )
     assert browser.post(PATH, json=pref | {"profile_id": runtime.b}).status_code == 400
     assert browser.post(PATH, json=pref).json() == {"focus": "protein"}
+    page = browser.get(PATH + "?new=1").text
+    assert 'data-ask="Morning report"' in page and 'data-ask="Weekly report"' in page
+    assert 'value="protein" selected' in page
     first = send(browser, request)
     assert "Your focus · Protein" in first["answer"]["text"]
     follow = send(browser, message(runtime, "Why?", first))
     assert follow["answer"]["topic"] == "morning" and follow["answer"]["explain"]
+    assert "28-day baseline" in follow["answer"]["text"]
     assert not food_ai.calls
     food_ai.value = intent("weekly")
     other = send(browser, message(runtime, "How was last week?"))

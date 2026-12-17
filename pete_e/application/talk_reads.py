@@ -261,6 +261,30 @@ def plan(report, intent):
     return "\n".join(filter(None, lines))
 
 
+def basis(report):
+    brief = report["morning"]
+    lines = [
+        "I check sleep debt and compare the last seven days of heart data with your 28-day baseline."
+    ]
+    for row in brief["baseline"]["metrics"]:
+        name = {"hr_resting": "Resting heart rate", "hrv_sdnn_ms": "HRV"}.get(
+            row["metric"]
+        )
+        if name and row["n"]:
+            lines.append(
+                f"{name} · {number(row['mean'],row['unit'])} across {row['n']} days, latest {row['last_date']:%d %b} ({row['status']})."
+            )
+    if brief["pete"]["summary"]["data_reliability_flag"] == "low":
+        lines.append(
+            "Check when your health data last synced before relying on this rating."
+        )
+    elif report["decision_confidence"]["withhold_intensity"]:
+        lines.append(
+            "Readiness alone can’t tell me how hard to run. I also check the training history and how complete the data is."
+        )
+    return "\n".join(lines)
+
+
 def focus_note(report, focus):
     """Summarise the chosen observation from this snapshot, never set a target."""
     if not focus:
@@ -314,6 +338,12 @@ def coach(report, intent, detailed, focus=None):
         warning = pete_voice.caution(report)
         if warning:
             text = warning + "\n\n" + text
+    if (
+        intent.explain
+        and intent.period == "today"
+        and intent.topic in ("recovery", "morning")
+    ):
+        text += "\n\n" + basis(report)
     if intent.topic in ("morning", "weekly", "compare") and focus:
         note = focus_note(report, focus)
         if note:
