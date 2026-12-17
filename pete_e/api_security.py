@@ -34,6 +34,8 @@ async def security_headers_middleware(request, call_next):
     path = getattr(request, "scope", {}).get("path", "")
     if path in {"/api/v1/coach_state", "/api/v1/coach_report"} or path.startswith(("/api/v1/nutrition/", "/nutrition/")):
         response.headers["Cache-Control"] = "no-store"
+    if path in {"/console", "/login"} or path.startswith("/console/"):
+        response.headers["Cache-Control"] = "private, no-store"
     for header, value in SECURITY_HEADERS.items():
         if header not in response.headers:
             response.headers[header] = value

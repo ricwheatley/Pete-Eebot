@@ -131,6 +131,13 @@
 
   async function submit(command) {
     if (busy || (pending && command.action !== "check")) return;
+    if (navigator.onLine === false && command.action !== "check") {
+      const offline = "Offline. Nothing sent. Reconnect before saving.";
+      if (editor.open) find("#food-error").textContent = offline;
+      else if (find("#label-editor").open) find("#label-error").textContent = offline;
+      else announce(offline);
+      return;
+    }
     busy = true;
     const checking = command.action === "check";
     const product = command.action === "product";
@@ -238,6 +245,7 @@
     const file = input.files[0];
     input.value = "";
     if (!file || busy || pending) return;
+    if (navigator.onLine === false) return announce("Offline. Nothing sent. Choose the photo again when connected.");
     busy = true;
     find("#food-view").inert = true;
     progress("Preparing photo…");
@@ -253,6 +261,7 @@
       notice.removeAttribute("data-loading");
       find("#food-view").inert = false;
     }
+    notice.removeAttribute("data-loading");
     // An unfinished text draft is a separate meal and must not accompany a photo.
     return submit({action:"estimate", jpeg});
   }

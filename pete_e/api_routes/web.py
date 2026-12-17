@@ -133,9 +133,9 @@ class NavItem:
 PRIMARY_NAV: tuple[NavItem, ...] = (
     NavItem("dashboard", "Today", "/console", ROLE_READ_ONLY),
     NavItem("talk", "Talk", "/console/talk", ROLE_OPERATOR),
+    NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
-    NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
     NavItem("account", "Account", "/console/account", ROLE_READ_ONLY),
 )
 

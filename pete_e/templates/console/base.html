@@ -19,6 +19,7 @@
   </head>
   <body class="app-shell">
     {% import "console/components.html" as ui %}
+    <a class="skip-content" href="#main-content">Skip to content</a>
     <header class="topbar">
       <a class="brand" href="/console">
         <span class="brand-mark">{{ ui.icon("HRV") }}</span>Pete-Eebot
@@ -32,7 +33,8 @@
         {% endfor %}
       </nav>
     </header>
-    <main class="content" id="main-content">
+    <main class="content" id="main-content" tabindex="-1">
+      <div id="connection" role="status" hidden>Offline. Reconnect to refresh or save changes.</div>
       {% block content %}{% endblock %}
     </main>
   </body>
