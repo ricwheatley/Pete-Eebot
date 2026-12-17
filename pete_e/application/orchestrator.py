@@ -43,6 +43,7 @@ from pete_e.application.collaborator_contracts import (
 )
 from pete_e.application.plan_generation import PlanGenerationService  # 🆕 added
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
+from pete_e.application.retired_programming import require_supported_operation
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.dated_training import describe, read_training
 from pete_e.application.profile_service import ProfileService
@@ -269,6 +270,8 @@ class Orchestrator:
         """
         The main entry point for the Sunday review.
         """
+        if current_target() is not None:
+            require_supported_operation("sunday_review")
         run_date = reference_date or local_today(date.today)
         review_anchor = self._resolve_review_anchor(run_date)
         if review_anchor != run_date:

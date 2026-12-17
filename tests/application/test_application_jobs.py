@@ -161,8 +161,8 @@ def test_application_job_service_captures_safe_subprocess_output(monkeypatch) ->
 
     service.enqueue_subprocess(
         job_id="plan-job-safe-output",
-        operation="plan",
-        command=["pete", "plan"],
+        operation="sync",
+        command=["pete", "sync"],
         requester=AuthUser(
             id=1,
             username="pete",
@@ -259,8 +259,8 @@ def test_application_job_service_records_nonzero_exit(monkeypatch) -> None:
 
     service.enqueue_subprocess(
         job_id="plan-job-failed",
-        operation="plan",
-        command=["pete", "plan"],
+        operation="sync",
+        command=["pete", "sync"],
         requester=None,
         request_id="req-2",
         correlation_id="req-2",
@@ -389,3 +389,22 @@ def test_application_job_service_rejects_overlap_from_repository_lock(monkeypatc
     assert exc.value.detail["requested_operation"] == "sync"
     assert exc.value.detail["active_operation"] == "plan"
     assert repo.get("sync-job-conflict").status == "failed"
+
+
+def test_retired_jobs_never_acquire_a_claim_or_start_a_subprocess(monkeypatch):
+    from pete_e.application.exceptions import ConflictError
+
+    repo = _LockingRepo()
+    service = jobs.ApplicationJobService(repo, start_recovery=False)
+    monkeypatch.setattr(jobs.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("spawned"))
+    try:
+        for op in ("plan", "lets_begin", "sunday_review", "weekly_calibration"):
+            with pytest.raises(ConflictError) as rejected:
+                service.enqueue_subprocess(
+                    job_id=op, operation=op, command=["pete", op], requester=None,
+                    request_id=op, correlation_id=op, request_summary={}, timeout_seconds=30,
+                )
+            assert rejected.value.code == "programming_retired"
+            assert not repo.jobs and not repo.active_lock
+    finally:
+        service.close(wait=True)

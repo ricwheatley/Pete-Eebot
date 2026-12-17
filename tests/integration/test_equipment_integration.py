@@ -175,7 +175,7 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
     from pete_e.application.composition import provide_plan_service
     from pete_e.domain import schedule_rules
     from pete_e.domain.prescription_validation import calculate_target_weight
-    from pete_e.infrastructure.command_target_repository import CommandTargetRepository
+    from pete_e.domain.command_target import target_scope
 
     exports.configured(runtime, runtime.a)
     dal = PostgresDal(runtime.pool)
@@ -206,9 +206,9 @@ def test_generated_assessment_and_deadlift_wire(runtime, monkeypatch):
         ]
 
     monkeypatch.setattr(dal, "get_training_max_evidence_for_profile", maxima)
-    command = commands.target(runtime, profile=runtime.a, operation="plan")
+    command = commands.historical_target(runtime, profile=runtime.a)
     service = provide_plan_service(dal=dal)
-    with CommandTargetRepository(runtime.pool).execution(command.id):
+    with target_scope(command):
         pid = service.create_and_persist_strength_test_week(START)
     rows = dal.get_plan_week_rows(pid, 1)
     deadlift = next(r for r in rows if r["exercise_id"] == schedule_rules.DEADLIFT_ID)

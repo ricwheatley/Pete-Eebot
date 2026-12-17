@@ -13,6 +13,7 @@ from pete_e.application.profile_commands import (
     prepare_command,
     run_target,
 )
+from pete_e.application.retired_programming import RETIRED_MESSAGE, require_supported_operation, retired
 from pete_e.domain.command_target import current_target, date_in_zone
 from pete_e.infrastructure.command_target_repository import CommandTargetRepository
 
@@ -33,6 +34,8 @@ class CommandExit(RuntimeError):
 class ProfileCommandGroup(TyperGroup):
     def invoke(self, ctx):
         arguments = list(ctx._protected_args) + list(ctx.args)
+        if arguments and retired(arguments[0]):
+            raise typer.BadParameter(RETIRED_MESSAGE)
         if not arguments or arguments[0] not in PROFILE_OPERATIONS:
             return super().invoke(ctx)
         # Parse first so real help exits locally and malformed/unknown inputs
@@ -77,6 +80,8 @@ app = typer.Typer(
 def retry(ctx: typer.Context, target_id: str):
     repository = CommandTargetRepository()
     target = repository.get(target_id)
+    if retired(target.operation):
+        raise typer.BadParameter(RETIRED_MESSAGE)
     # Local operator may request recovery, but original actor authority still governs execution.
     callback = None
     if "cli_arguments" in target.parameters:
@@ -139,12 +144,12 @@ def recipient_revoke(recipient_id: str):
 
 
 def scheduled_targets(operation, *, repository=None, now=None, on_error=None):
+    require_supported_operation(operation)
     repository = repository or CommandTargetRepository()
     now = now or datetime.now(timezone.utc)
     slots = {
         "startup": ("00:00", set(range(7))),
         "daily": ("05:40", {0, 1, 2, 3, 4}),
-        "sunday_review": ("16:25", {6}),
         "message_resend": ("20:30", {6}),
     }
     slot, weekdays = slots[operation]
@@ -188,8 +193,10 @@ def scheduled_targets(operation, *, repository=None, now=None, on_error=None):
 
 @app.command("scheduled")
 def scheduled(operation: str):
-    if operation not in {"startup", "daily", "sunday_review", "message_resend"}:
-        raise typer.BadParameter("Use startup, daily, sunday_review or message_resend")
+    if retired(operation):
+        raise typer.BadParameter(RETIRED_MESSAGE)
+    if operation not in {"startup", "daily", "message_resend"}:
+        raise typer.BadParameter("Use startup, daily or message_resend")
     failed = False
     preparation_errors = []
     repository = CommandTargetRepository()

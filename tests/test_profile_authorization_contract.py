@@ -1151,7 +1151,6 @@ def test_unassigned_commands_deny_operator_before_creating_work(contract_context
     from types import SimpleNamespace
     jobs = SimpleNamespace(enqueue_subprocess=forbidden, enqueue_callback=forbidden, run_callback=forbidden)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
-    monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
     client = contract_context.alice_client
     from pete_e.api_routes.web import COMMAND_CONFIRMATIONS
     operation = {"generate-plan":"plan", "lets-begin":"lets_begin", "run-sync":"sync", "run-jefit-sync":"jefit_sync", "run-withings-sync":"withings_sync", "ingest-apple":"apple_ingest", "run-sunday-review":"sunday_review", "resend-message":"message_resend", "morning-report-send":"morning_report_send"}.get(path.rsplit("/",1)[-1])
@@ -1161,11 +1160,10 @@ def test_unassigned_commands_deny_operator_before_creating_work(contract_context
     assert response.json()["error"]["code"] == "profile_not_found"
 
 
-def test_plan_command_owner_and_machine_enqueue_selected_target(contract_context, monkeypatch):
+def test_plan_command_owner_and_machine_cannot_enqueue_retired_operation(contract_context, monkeypatch):
     from types import SimpleNamespace
     calls = []
     jobs = SimpleNamespace(enqueue_subprocess=lambda **kw: calls.append(kw))
-    monkeypatch.setattr(plan, "get_job_service", lambda: jobs)
     monkeypatch.setattr(dependencies, "get_job_service", lambda: jobs)
     monkeypatch.setattr(plan, "enforce_command_rate_limit", lambda *a: None)
     for client, headers in (
@@ -1175,10 +1173,9 @@ def test_plan_command_owner_and_machine_enqueue_selected_target(contract_context
         if not headers:
             headers = _csrf_headers(client)
         response = client.post("/api/v1/run_pete_plan_async?weeks=4&start_date=2026-09-07", headers=headers)
-        assert response.status_code == 200
-        assert response.json()["status"] == "queued"
-    assert len(calls) == 2
-    assert all(call["command"][-5:] == ["plan", "--weeks", "4", "--start-date", "2026-09-07"] for call in calls)
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "programming_retired"
+    assert not calls
 
 
 @pytest.mark.parametrize("method", ["overview_for_profile", "daily_summary_for_profile", "health_history_for_profile", "coach_state"])

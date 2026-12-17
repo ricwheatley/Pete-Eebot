@@ -15,6 +15,7 @@ from typing import Any, Mapping, Protocol
 
 from fastapi import HTTPException
 
+from pete_e.application.retired_programming import require_supported_operation
 from pete_e.application import alerts
 from pete_e.application.concurrency_guard import OperationInProgress, high_risk_operation_guard
 from pete_e import observability
@@ -394,6 +395,7 @@ class ApplicationJobService:
         auth_scheme: str | None = None,
     ) -> ApplicationJob:
         self._ensure_open()
+        require_supported_operation(operation)
         target = current_target()
         target_fields = {"command_target_id": target.id} if target else {}
         return self.repository.create(
@@ -962,6 +964,7 @@ class ApplicationJobService:
             or current.ownership_token is None
         ):
             return False
+        require_supported_operation(current.operation)
         claim = self.repository.handoff_claim(
             job_id,
             from_worker_id=current.worker_id,

@@ -229,7 +229,7 @@ class TelegramCommandListener:
                 if not isinstance(update_id, int):
                     continue
                 command = self._extract_command(words[0]) if words else None
-                if command not in {"/summary", "/sync", "/lets-begin"}:
+                if command not in {"/summary", "/sync"}:
                     self._persist_offset(update_id)
                     continue
                 try:
@@ -248,7 +248,6 @@ class TelegramCommandListener:
                     operation = {
                         "/summary": "message_resend",
                         "/sync": "daily",
-                        "/lets-begin": "lets_begin",
                     }[command]
                     parameters = {"reply_recipient": str(recipient["id"])}
                     if command == "/summary":

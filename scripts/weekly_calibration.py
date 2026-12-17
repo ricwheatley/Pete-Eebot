@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Backward-compatible weekly automation entry point."""
+"""Reject an obsolete entry point before loading configuration or opening a database."""
 
-from scripts.run_sunday_review import main
+
+def main() -> None:
+    raise SystemExit("Pete training programming is retired. Use JEFIT to manage training.")
 
 
 if __name__ == "__main__":

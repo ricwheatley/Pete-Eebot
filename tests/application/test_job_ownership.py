@@ -448,7 +448,7 @@ def test_two_workers_short_lease_long_callback_heartbeats_and_rejects_overlap(
         with pytest.raises(jobs.HTTPException) as conflict:
             second.run_callback(
                 job_id="overlap",
-                operation="plan",
+                operation="sync",
                 callback=lambda: None,
                 requester=None,
                 request_id="overlap",
@@ -552,7 +552,7 @@ def test_callback_and_subprocess_both_heartbeat_for_entire_execution(
     )
     process_service.enqueue_subprocess(
         job_id="subprocess-parity",
-        operation="plan",
+        operation="sync",
         command=["controlled-process"],
         requester=None,
         request_id="subprocess-parity",

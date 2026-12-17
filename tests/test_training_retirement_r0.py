@@ -1,4 +1,4 @@
-"""Characterisation only. Replace temporary R1/R2 expectations in the fixing PR."""
+"""Retained R0 evidence with the R1 and R2 safety contracts."""
 
 from copy import deepcopy
 from datetime import date, timedelta
@@ -12,6 +12,7 @@ from pete_e.application.coach_approvals import (
     Substitute,
     validate_event,
 )
+from pete_e.application.exceptions import ConflictError
 from pete_e.application.coach_sessions import dated_runs
 from pete_e.application.api_services import MetricsService, PlanService
 from pete_e.application.weekly_plan_message import RoutineMessageBuilder
@@ -184,10 +185,7 @@ def test_sunday_four_week_boundary(monkeypatch, phase):
         monkeypatch.setattr(
             orch, "send_telegram_message", lambda *_: pytest.fail("unexpected send")
         )
-        result = orch.run_end_to_end_week()
-    if phase:
-        assert attempts == [] and not result.rollover_triggered
-    else:
-        # Temporary R2 evidence for profiles without a source fence.
-        assert attempts == [("calibrate", sunday, 20), ("rollover", sunday)]
-        assert result.rollover_triggered
+        with pytest.raises(ConflictError) as rejected:
+            orch.run_end_to_end_week()
+        assert rejected.value.code == "programming_retired"
+    assert attempts == []

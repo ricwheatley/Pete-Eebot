@@ -1,5 +1,11 @@
 # Pete Eebot Operator Guide
 
+**[R2 programming retirement](training_retirement_handoffs/R2.md)**
+
+Use JEFIT for training changes. Local plan generation, calibration and rollover
+are retired across profiles. Sections 2.6 and 5–10 describe legacy internals.
+Never run their SQL edits or regeneration examples against retained history.
+
 This guide is for the person running Pete Eebot as an operator, not just as a developer. It covers:
 
 - first-time setup
@@ -99,13 +105,8 @@ collisions resolve to the existing row without reassignment; distinct UUIDs on
 the same date remain distinct, regardless of matching distance or activity
 name.
 
-Plan generation, strength-test generation, managed episode rollover, Sunday
-rollover, CLI `plan`/`lets-begin`, API/browser plan jobs, scheduled weekly
-automation, morning training guidance, and coach-state run-load reporting use
-the scoped running boundary after resolving their authoritative profile. An
-episode or persisted plan owner wins over a newly changed default. Scoped
-running failure uses empty/insufficient history and never falls back to the
-unrestricted workout query.
+Morning training guidance and coach-state run-load reporting use scoped
+running evidence. Missing history cannot justify a new prescription.
 
 The standalone `GET /recent_workouts` report requires profile authority.
 Only eligible scoped strength facts can be reported. Unknown load and empty
@@ -260,7 +261,7 @@ pete logs JOB 100
 
 Logs are JSON lines in production. Use `docs/logging_observability.md` for the field schema and request/job triage workflow.
 
-Current and recent command jobs are visible in the browser console at `/console/jobs`. Use it after running sync, plan generation, weekly review, strength-test start, message resend, or deploy-triggered workflows to confirm status, requester, auth scheme, timestamps, exit code, and redacted output summaries. Search `/console/history` when you need the durable audit trail for request ID, job ID, user, auth scheme, command, outcome, and safe summary; structured `AUDIT` logs remain a secondary timeline.
+Current and recent command jobs are visible in the browser console at `/console/jobs`. Use it after running sync, morning report, message resend, or deploy-triggered workflows to confirm status, requester, auth scheme, timestamps, exit code, and redacted output summaries. Search `/console/history` when you need the durable audit trail for request ID, job ID, user, auth scheme, command, outcome, and safe summary; structured `AUDIT` logs remain a secondary timeline.
 
 ### 3.2 Daily Operation
 
@@ -348,43 +349,9 @@ pete message --trainer --send
 
 ### 3.3 Weekly Operation
 
-Create and archived prescriptions the next 4-week block:
-
-```bash
-pete plan --start-date 2026-04-06
-```
-
-Start a new cycle with the strength-test week:
-
-```bash
-pete lets-begin --start-date 2026-04-06
-```
-
-Important:
-
-- `lets-begin` does not create a full 13-week cycle in one go
-- it creates the 13-week strength episode lifecycle and a 1-week strength-test compatibility plan, then exports week 1
-- the next Sunday review can then roll that into the following 4-week block
-
-Run the weekly review automation:
-
-```bash
-python -m scripts.run_sunday_review --profile-id 41
-```
-
-The browser console exposes the weekly/cycle workflows under
-`/console/operations`.
-
-- **Run Sunday Review** starts `python -m scripts.run_sunday_review` only after
-  an operator types `RUN SUNDAY REVIEW`.
-- **Start Strength Test Week** starts `pete lets-begin --start-date
-  YYYY-MM-DD` only after an operator enters a `YYYY-MM-DD` start date, types the
-  same date again in **Confirm start date**, and types `BEGIN STRENGTH TEST`.
-
-Both commands require a valid CSRF token, an owner or assigned operator,
-and an active target profile. Enter its slug. The console creates a durable job
-and records command audit history. Independent profiles can run concurrently.
-Inspect jobs with current profile access. Global audit history requires an owner.
+Check the dated schedule and observations in Plan. JEFIT controls the
+programme. Sunday 20:30 local delivery is independent of the retired 16:25
+calibration. Do not issue another send to verify a scheduled delivery.
 
 Build and optionally send the weekly plan message:
 
@@ -402,7 +369,7 @@ pete telegram --listen-once --limit 5 --timeout 25
 ```
 
 First [bind a private recipient](profile_command_contracts.md#delivery-and-clocks).
-Send `/summary slug`, `/sync slug` or `/lets-begin slug` with the exact profile slug.
+Send `/summary slug` or `/sync slug` with the exact profile slug.
 The application user must retain command authority. A Telegram chat alone
 cannot select or authorize a profile.
 
@@ -555,10 +522,7 @@ This affects:
 - new 4-week 5/3/1 blocks
 - new strength-test weeks
 
-After the code change:
-
-1. regenerate the next plan with `pete plan` or `pete lets-begin`
-2. if you changed only code and kept the existing active plan, nothing already in the DB will change
+These are historical generator settings only. Do not regenerate a plan.
 
 #### Remove Blaze from the current active plan only
 
@@ -924,7 +888,6 @@ Available endpoints include:
 - `GET /status`
 - `POST /sync?days=1&retries=3`
 - `GET /logs?lines=100`
-- `POST /run_pete_plan_async?weeks=4&start_date=YYYY-MM-DD`
 - `POST /webhook`
 
 For the full read/command/admin classification, see `docs/api_endpoint_inventory.md`.
@@ -963,7 +926,7 @@ workers/restarts):
 - command rate limit: `PETEEEBOT_COMMAND_RATE_LIMIT_MAX_REQUESTS=10` per `PETEEEBOT_COMMAND_RATE_LIMIT_WINDOW_SECONDS=60`
 - broader per-operation limit multiplier: `PETEEEBOT_COMMAND_RATE_LIMIT_GLOBAL_MULTIPLIER=5`
 - sync timeout: `PETEEEBOT_SYNC_TIMEOUT_SECONDS=300`, also overridable per request with `POST /sync?...&timeout=300`
-- plan/deploy subprocess timeout: `PETEEEBOT_PROCESS_TIMEOUT_SECONDS=900`, with plan overridable per request using `timeout=`
+- The deploy subprocess timeout uses `PETEEEBOT_PROCESS_TIMEOUT_SECONDS`.
 
 Webhook requirements:
 
@@ -978,60 +941,11 @@ Webhook requirements:
 
 ## 12. Troubleshooting
 
-### A plan generates but target weights are blank
+### A date shows no training
 
-Cause:
-
-- missing `training_max` rows for one or more `lift_code` values
-
-Fix:
-
-- inspect `training_max`
-- insert a fresh TM row for the missing lift code
-
-### `pete message --plan` says the active plan has finished
-
-Cause:
-
-- the active plan's `start_date` and `weeks` no longer cover today
-
-Fix:
-
-- generate the next block with `pete plan`
-- or run the Sunday review flow
-
-### You edited `exercise_programming_metadata` but the plan did not change
-
-Cause:
-
-- you changed metadata after the plan was already generated
-- or the exercise is rated above the current profile cap in `strength_difficulty_current`
-
-Fix:
-
-- regenerate a new plan
-- or directly edit `training_plan_workouts` for the current block
-
-### You removed Blaze in code but Blaze is still showing up
-
-Cause:
-
-- the active plan already contains persisted Blaze rows
-
-Fix:
-
-- delete the current Blaze rows from `training_plan_workouts`
-- future plan generations will reflect the code change
-
-### You changed the main lifts and metrics still show the old ones
-
-Cause:
-
-- `sp_metrics_overview` still references the old exercise IDs
-
-Fix:
-
-- update the SQL function and apply it to the live DB
+Check routine freshness, the source switch, and approved date mappings.
+An unknown date supplies no prescription. Use JEFIT for training changes.
+Keep legacy rows intact for historical analysis.
 
 ### Telegram commands do nothing
 
@@ -1073,11 +987,9 @@ DB tables you will most likely touch:
 
 ## 14. Practical Default Advice
 
-If you only remember three operating rules, use these:
-
-1. Change the DB for one-off plan edits. Change the code for generator behaviour.
-2. Verify current assessed maxima for the exact owner before generating loaded plans.
-3. When replacing the canonical lifts system-wide, update both `schedule_rules.py` and the SQL function surfaces that still encode the current big four.
+1. Check the current source, profile and dated evidence.
+2. Review any delivery uncertainty before taking action.
+3. Preserve historical plans, approvals and workout observations.
 
 ## JEFIT history availability
 

@@ -209,7 +209,7 @@ def command_port(monkeypatch):
 
 @pytest.mark.parametrize(
     ("command", "operation"),
-    [("/summary", "message_resend"), ("/sync", "daily"), ("/lets-begin", "lets_begin")],
+    [("/summary", "message_resend"), ("/sync", "daily")],
 )
 def test_listener_prepares_explicit_target_before_ack_and_execution(
     tmp_path, command_port, monkeypatch, command, operation
@@ -240,7 +240,7 @@ def test_listener_prepares_explicit_target_before_ack_and_execution(
 
 @pytest.mark.parametrize(
     "text,chat",
-    [("/summary", 42), ("/summary alice", 999), ("/sync bob", 42), ("hello", 42)],
+    [("/summary", 42), ("/summary alice", 999), ("/sync bob", 42), ("hello", 42), ("/lets-begin alice", 42), ("/lets-begin@pete alice", 42)],
 )
 def test_unbound_or_implicit_commands_advance_offset_without_work(
     tmp_path, command_port, text, chat

@@ -1,6 +1,6 @@
 # Pete-Eebot
 
-Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from direct HTTPS uploads or Dropbox, Withings measurements, and JEFIT workout data into PostgreSQL, then generates readiness summaries, training plans, coaching messages, and Telegram updates.
+Pete-Eebot is a Python fitness coaching and health-data orchestration system. It syncs Apple Health exports from direct HTTPS uploads or Dropbox, Withings measurements, and JEFIT workout data into PostgreSQL, then generates readiness summaries, dated JEFIT schedules, coaching messages, and Telegram updates.
 
 The active runtime model is a native Python virtual environment with PostgreSQL running separately. Docker is used for PostgreSQL infrastructure only; the application itself is not currently packaged or deployed as a container image.
 
@@ -418,8 +418,10 @@ pete message --plan --send
 
 Edit training in JEFIT. Check the latest routine and saved sessions on
 `/console/plan` and data health on `/console/status`. The day/week APIs include
-`current_routine` separately from calendar rows. A numbered day does not imply
-a particular weekday. Local strength generation and rollover stop at activation.
+`current_routine` as an undated overview. After cutover, use `jefit_schedule`
+for dated sessions, rest and unknown dates. Local programming commands and
+Sunday calibration are retired across profiles. The Sunday 20:30 local weekly
+message and read-only coaching reports remain available. See [R2](docs/training_retirement_handoffs/R2.md).
 
 ### Telegram listener
 
@@ -445,7 +447,7 @@ set +a
 /opt/myapp/shared/venv/bin/python -m pete_e.infrastructure.cron_manager --write --activate --summary
 ```
 
-Active jobs include daily sync and morning report, Sunday review, weekly plan message, Telegram polling, weekly backup, heartbeat check, and basic host resource logging. Disabled rows in the CSV reference historical scripts that are not present and should remain disabled until replaced.
+Active jobs include weekday sync and morning report, Sunday weekly plan message, Telegram polling, weekly backup, heartbeat check, and basic host resource logging. Disabled rows in the CSV reference historical scripts that are not present and should remain disabled until replaced.
 
 ### Health checks
 

@@ -17,7 +17,12 @@ from pete_e.infrastructure.command_target_repository import CommandTargetReposit
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from tests.di_utils import build_stub_container
 from tests.integration import test_jefit_daily as rehearsal
-from tests.integration.test_profile_commands_integration import recipient, target, user
+from tests.integration.test_profile_commands_integration import (
+    historical_target,
+    recipient,
+    target,
+    user,
+)
 from tests.integration.test_workout_switch import stage
 
 pytestmark = pytest.mark.integration
@@ -180,30 +185,74 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
             )
 
 
-def test_r2_replace_active_plan_dependency_on_switched_retry(daily):
+def test_r2_reports_survive_plan_change_including_pre_upgrade_requests(daily):
     db = switched(daily)
     repo = CommandTargetRepository(db.pool)
     plan_id = legacy_block(db, db.a, "Obsolete")
-    saved = [
-        target(db, profile=db.a, operation=op)
-        for op in ("daily", "morning_report_preview", "message_resend", "sunday_review")
-    ]
-    sync = target(db, profile=db.a, operation="sync")
-    for row in saved:
-        assert row.initial_plan_id == plan_id
-        with repo.execution(row.id):
-            pass
+    saved = []
+    for operation in (
+        "daily",
+        "sync",
+        "message",
+        "message_preview",
+        "message_resend",
+        "morning-report",
+        "morning_report_preview",
+        "morning_report_send",
+    ):
+        fresh = target(db, profile=db.a, operation=operation)
+        assert fresh.initial_plan_id is None
+        old = historical_target(
+            db, profile=db.a, operation=operation, initial_plan_id=plan_id
+        )
+        assert old.initial_plan_id == plan_id
+        saved.extend([fresh, old])
     with db.pool.connection() as conn:
         conn.execute(
             "UPDATE training_plans SET is_active=false WHERE id=%s", (plan_id,)
         )
     for row in saved:
-        with pytest.raises(ConflictError) as error, repo.execution(row.id):
-            pytest.fail("unexpected retry dispatch")
-        assert error.value.code == "command_plan_changed"
-    assert sync.initial_plan_id is None
-    with repo.execution(sync.id):
-        pass
+        assert repo.authorize_execution(row.id) == row
+        with repo.execution(row.id) as (actual, _):
+            assert actual == row
+    stage(db, rollback=True)
+    for row in saved:
+        with pytest.raises(ConflictError), repo.execution(row.id):
+            pytest.fail("Source authority was lost")
+
+
+def test_retired_requests_cannot_be_created_or_replayed(daily):
+    db = daily.run
+    repo = CommandTargetRepository(db.pool)
+    plan = legacy_block(db, db.b, "Historical")
+    for op in (
+        "plan",
+        "generate_plan",
+        "lets_begin",
+        "lets-begin",
+        "sunday_review",
+        "weekly_calibration",
+        "repair-plan-targets",
+        "wger_week_replace",
+        "strength_assessment",
+        "plan_adjustment",
+    ):
+        prior = historical_target(db, profile=db.b, operation=op, initial_plan_id=plan)
+        for attempt in (
+            lambda: target(db, profile=db.b, operation=op),
+            lambda: target(db, profile=db.b, operation=op, identity=prior.id),
+            lambda: repo.authorize_execution(prior.id),
+            lambda: execute_saved(prior),
+        ):
+            with pytest.raises(ConflictError) as exc:
+                attempt()
+            assert exc.value.code == "programming_retired"
+        with pytest.raises(ConflictError, match="retired"), repo.execution(prior.id):
+            pytest.fail("Retired command acquired execution")
+        assert repo.get(prior.id) == prior
+    with db.pool.connection() as conn:
+        assert conn.execute("SELECT id FROM training_plans").fetchall() == [(plan,)]
+        assert not conn.execute("SELECT FROM application_jobs").fetchall()
 
 
 def test_switched_saved_resend_journals_once(daily, monkeypatch):
@@ -224,12 +273,12 @@ def test_switched_saved_resend_journals_once(daily, monkeypatch):
             if row.profile_id == db.a
         ]
 
-    assert not due("sunday_review", 15, 24)
-    (review,) = due("sunday_review", 15, 25)
+    for minute in (24, 25):
+        with pytest.raises(ConflictError, match="retired"):
+            due("sunday_review", 15, minute)
     assert not due("message_resend", 19, 29)
     (saved,) = due("message_resend", 19, 30)
     assert saved.local_date == daily.today
-    assert review.id != saved.id
     assert saved.parameters == {"message_type": "plan"}
     assert due("message_resend", 19, 31) == [saved]
     sent = []
@@ -289,3 +338,73 @@ def test_switched_saved_resend_journals_once(daily, monkeypatch):
     assert body.startswith("JEFIT · Week of 2026-10-12")
     assert "Wed 14 Oct · Run" in body and "Running · 1 set" in body
     assert body.count("Schedule unknown") == 6
+
+
+def test_pre_upgrade_daily_retry_after_plan_retirement_sends_once(daily, monkeypatch):
+    from pete_e.application.jobs import ApplicationJobService
+    from pete_e.application.profile_commands import run_target
+    from pete_e.infrastructure.job_repository import PostgresApplicationJobRepository
+
+    db = switched(daily)
+    actor = user(db, db.a, suffix="morning")
+    recipient(db, actor, db.a)
+    plan_id = legacy_block(db, db.a, "Old plan")
+    saved = historical_target(
+        db,
+        profile=db.a,
+        operation="daily",
+        initial_plan_id=plan_id,
+        parameters={"days": 3, "retries": 3},
+    )
+    repo = CommandTargetRepository(db.pool)
+    syncs, sent = [], []
+
+    def sync(**params):
+        syncs.append(params)
+        if len(syncs) == 1:
+            raise RuntimeError("synthetic outage before sending")
+        return SimpleNamespace(success=True)
+
+    def deliver(body):
+        repo.deliver(
+            saved,
+            body,
+            message_key="morning",
+            sender=lambda text, **kw: sent.append(text) or True,
+            bot_identity=lambda: "99",
+        )
+        return True
+
+    monkeypatch.setattr("pete_e.application.sync.run_sync_with_retries", sync)
+    monkeypatch.setattr(
+        "pete_e.application.orchestrator.Orchestrator",
+        lambda: SimpleNamespace(
+            build_daily_summary_message=lambda **kw: "Morning report",
+            telegram_client=SimpleNamespace(send_message=deliver),
+            close=lambda: None,
+        ),
+    )
+    service = ApplicationJobService(
+        PostgresApplicationJobRepository(db.pool), start_recovery=False
+    )
+    try:
+        with pytest.raises(RuntimeError, match="synthetic outage"):
+            run_target(saved, job_service=service)
+        assert not sent
+        with db.pool.connection() as conn:
+            conn.execute(
+                "UPDATE training_plans SET is_active=false WHERE id=%s", (plan_id,)
+            )
+        assert run_target(saved, job_service=service).sent
+        assert run_target(saved, job_service=service).status == "succeeded"
+        assert syncs == [saved.parameters] * 2 and sent == ["Morning report"]
+        with db.pool.connection() as conn:
+            assert conn.execute(
+                "SELECT id,is_active FROM training_plans"
+            ).fetchall() == [(plan_id, False)]
+            assert conn.execute(
+                "SELECT status FROM profile_command_deliveries WHERE target_id=%s",
+                (saved.id,),
+            ).fetchall() == [("sent",)]
+    finally:
+        service.close(wait=True)

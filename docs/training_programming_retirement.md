@@ -2,7 +2,7 @@
 
 Delivery plan · audit baseline `439802f` · 17 December 2026
 
-**R1 is in development.** R0 merged in #198 and #199. The owner reported matching checks and outstanding job failures. PR #196 already removed
+**[R2](training_retirement_handoffs/R2.md) is under review in #201.** R1 merged in #200. Check the running release separately. R0 merged in #198 and #199. The owner reported matching checks and outstanding job failures. PR #196 already removed
 Pete prescriptions from Holly's JEFIT-managed coaching reports. Recheck the
 current branch and merged PRs before starting.
 

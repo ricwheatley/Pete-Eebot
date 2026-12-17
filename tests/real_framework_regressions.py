@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from importlib.metadata import version
 import json
@@ -53,7 +52,6 @@ from typer.testing import CliRunner  # noqa: E402
 from pete_e.api_errors import install_api_error_handlers  # noqa: E402
 from pete_e.api_routes import dependencies, plan, web  # noqa: E402
 from pete_e.application import jobs, sync  # noqa: E402
-from pete_e.application.orchestrator import Orchestrator  # noqa: E402
 from pete_e.cli import messenger as cli  # noqa: E402
 from pete_e.domain.auth import AuthUser, ROLE_OPERATOR  # noqa: E402
 from pete_e.domain.jobs import ApplicationJob  # noqa: E402
@@ -177,20 +175,6 @@ class _JobRepository:
             return self.active_lock
 
 
-def _wait_for_terminal(repository: _JobRepository, job_id: str) -> ApplicationJob:
-    completed = threading.Event()
-    for _ in range(400):
-        job = repository.get(job_id)
-        if (
-            job is not None
-            and job.is_terminal
-            and repository.get_active_high_risk_operation_lock() is None
-        ):
-            return job
-        completed.wait(0.005)
-    raise AssertionError(f"job {job_id} did not reach a terminal state")
-
-
 def _operator() -> AuthUser:
     return AuthUser(
         id=1,
@@ -205,62 +189,14 @@ def _operator() -> AuthUser:
 def _exercise_plan_http_and_job_path() -> dict[str, object]:
     repository = _JobRepository()
     job_service = jobs.ApplicationJobService(repository)
-    process_payloads: list[dict[str, object]] = []
-    generated: list[date] = []
-
-    class _PlanPort:
-        def create_next_plan_for_cycle(self, *, start_date: date) -> int:
-            generated.append(start_date)
-            return 84
-
-    class _Process:
-        def __init__(self, command: list[str], **kwargs) -> None:  # noqa: ARG002
-            self.command = command
-            self.returncode: int | None = None
-
-        def communicate(self, timeout=None):  # noqa: ARG002
-            weeks = int(self.command[self.command.index("--weeks") + 1])
-            start_date = date.fromisoformat(
-                self.command[self.command.index("--start-date") + 1]
-            )
-            process_payloads.append(
-                {"command": list(self.command), "weeks": weeks, "start_date": start_date.isoformat()}
-            )
-            orchestrator = Orchestrator.__new__(Orchestrator)
-            orchestrator.dal = SimpleNamespace(hold_plan_generation_lock=lambda: nullcontext())
-            orchestrator.plan_service = _PlanPort()
-            orchestrator.strength_programme_service = None
-            try:
-                plan_id = orchestrator.generate_and_deploy_next_plan(
-                    start_date=start_date,
-                    weeks=weeks,
-                )
-            except Exception as exc:  # pragma: no cover - assertion output for a regression.
-                self.returncode = 2
-                return "", f"{type(exc).__name__}: {exc}"
-            self.returncode = 0
-            return f"created plan {plan_id}", ""
-
-    jobs.subprocess.Popen = _Process
-    job_metrics: list[dict[str, object]] = []
-    job_alerts: list[dict[str, object]] = []
-    jobs.observability.record_job_completed = lambda **values: job_metrics.append(values)
-    jobs.alerts.record_operation_outcome = lambda **values: job_alerts.append(values) or True
-
-    job_ids = iter(("api-default", "api-explicit", "web-default"))
     plan.validate_api_key = lambda *args, **kwargs: None
     plan.enforce_command_rate_limit = lambda *args, **kwargs: None
     plan.audit_command_event = lambda *args, **kwargs: None
-    plan.prepare_job_context = lambda *args, **kwargs: next(job_ids)
-    plan.get_job_service = lambda: job_service
-    # This existing process/payload characterization replaces the new authority port.
-    # Real target persistence/execution is covered in the disposable PG suite.
     plan.prepare_profile_command = lambda *a, **kw: None
     dependencies.prepare_profile_command = lambda *a, **kw: None
 
     dependencies.enforce_command_rate_limit = lambda *args, **kwargs: None
     dependencies.audit_command_event = lambda *args, **kwargs: None
-    dependencies.prepare_job_context = lambda *args, **kwargs: next(job_ids)
     dependencies.get_job_service = lambda: job_service
     web.require_browser_user = lambda request: _operator()
     web.require_role = lambda *args, **kwargs: _operator()
@@ -273,32 +209,12 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
 
     with TestClient(app) as client:
         schema = app.openapi()
-        weeks_parameter = next(
-            item
-            for item in schema["paths"]["/run_pete_plan_async"]["post"]["parameters"]
-            if item["name"] == "weeks"
-        )
-        assert weeks_parameter["schema"]["default"] == 4
-        assert weeks_parameter["schema"]["enum"] == [4]
-
-        api_default_response = client.post(
-            "/run_pete_plan_async",
-            params={"start_date": "2026-08-24"},
-        )
-        assert api_default_response.status_code == 200
-        assert api_default_response.json()["weeks"] == 4
-        api_default_job = _wait_for_terminal(repository, "api-default")
-        assert api_default_job.status == "succeeded", api_default_job
-        assert api_default_job.request_summary["weeks"] == 4
-
-        api_explicit_response = client.post(
-            "/run_pete_plan_async",
-            params={"weeks": 4, "start_date": "2026-08-31"},
-        )
-        assert api_explicit_response.status_code == 200
-        api_explicit_job = _wait_for_terminal(repository, "api-explicit")
-        assert api_explicit_job.status == "succeeded"
-        assert api_explicit_job.request_summary["weeks"] == 4
+        assert "/run_pete_plan_async" not in schema["paths"]
+        for params in ({"start_date": "2026-08-24"}, {"weeks": 4, "start_date": "2026-08-31"}):
+            response = client.post("/run_pete_plan_async", params=params)
+            assert response.status_code == 409
+            assert response.json()["error"]["code"] == "programming_retired"
+            assert not repository.jobs
 
         jobs_before_invalid_api = len(repository.jobs)
         invalid_api_response = client.post(
@@ -312,22 +228,17 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
         operations_response = client.get("/console/operations")
         assert operations_response.status_code == 200
         operations_html = operations_response.text
-        assert "fixed 4-week 5/3/1 block" in operations_html
-        assert 'name="weeks"' in operations_html
-        assert 'value="4"' in operations_html
-        assert 'min="4"' in operations_html
-        assert 'max="4"' in operations_html
-        assert "readonly" in operations_html
+        assert "fixed 4-week 5/3/1 block" not in operations_html
+        assert 'name="weeks"' not in operations_html
+        assert "/console/operations/generate-plan" not in operations_html
 
         web_default_response = client.post(
             "/console/operations/generate-plan",
             json={"confirmation": "GENERATE PLAN", "start_date": "2026-09-14"},
         )
-        assert web_default_response.status_code == 200
-        assert web_default_response.json()["weeks"] == 4
-        web_default_job = _wait_for_terminal(repository, "web-default")
-        assert web_default_job.status == "succeeded"
-        assert web_default_job.request_summary["weeks"] == 4
+        assert web_default_response.status_code == 409
+        assert web_default_response.json()["error"]["code"] == "programming_retired"
+        assert not repository.jobs
 
         jobs_before_invalid_web = len(repository.jobs)
         invalid_web_response = client.post(
@@ -354,64 +265,25 @@ def _exercise_plan_http_and_job_path() -> dict[str, object]:
         assert fractional_web_response.json()["error"]["code"] == "bad_request"
         assert len(repository.jobs) == jobs_before_invalid_web
 
-    assert [payload["weeks"] for payload in process_payloads] == [4, 4, 4]
-    assert len(generated) == 3
-    assert [item["outcome"] for item in job_metrics] == ["succeeded"] * 3
-    assert [item["outcome"] for item in job_alerts] == ["succeeded"] * 3
-    return {
-        "api_default_terminal": api_default_job.status,
-        "api_explicit_terminal": api_explicit_job.status,
-        "web_default_terminal": web_default_job.status,
-        "serialized_weeks": [payload["weeks"] for payload in process_payloads],
-    }
+    job_service.close(wait=True)
+    return {"jobs": len(repository.jobs), "status": web_default_response.status_code}
 
 
 def _exercise_real_cli() -> dict[str, object]:
-    calls: list[dict[str, object]] = []
-    build_calls = 0
-
-    class _CliOrchestrator:
-        def generate_and_deploy_next_plan(self, *, start_date: date, weeks: int) -> int:
-            calls.append({"start_date": start_date.isoformat(), "weeks": weeks})
-            return 91
-
-        def close(self) -> None:
-            return None
-
-    def _build_cli_orchestrator() -> _CliOrchestrator:
-        nonlocal build_calls
-        build_calls += 1
-        return _CliOrchestrator()
-
-    cli._build_orchestrator = _build_cli_orchestrator
     from pete_e.cli import profile_jobs
-    profile_jobs.prepare_command = lambda **kw: SimpleNamespace(id="synthetic",profile_id=41,local_date=date(2026,8,24))
-    profile_jobs.report_target = lambda target: None
-    profile_jobs.run_target = lambda target,callback=None: callback()
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Retired CLI command reached command preparation")
+
+    profile_jobs.prepare_command = forbidden
+    cli._build_orchestrator = forbidden
     runner = CliRunner()
-    help_result = runner.invoke(cli.app, ["plan", "--help"], color=False)
-    assert help_result.exit_code == 0
-    assert "fixed 4-week" in help_result.stdout
-    assert "[default: 4]" in help_result.stdout
-    assert "4<=x<=4" in help_result.stdout
-
-    default_result = runner.invoke(
-        cli.app,
-        ["plan", "--start-date", "2026-08-24"],
-        color=False,
-    )
-    assert default_result.exit_code == 0, default_result.stdout
-    assert calls == [{"start_date": "2026-08-24", "weeks": 4}]
-
-    invalid_result = runner.invoke(
-        cli.app,
-        ["plan", "--weeks", "1", "--start-date", "2026-08-24"],
-        color=False,
-    )
-    assert invalid_result.exit_code == 2
-    assert "not in the range 4<=x<=4" in invalid_result.output
-    assert build_calls == 1
-    return {"default_weeks": calls[0]["weeks"], "invalid_exit_code": invalid_result.exit_code}
+    result = runner.invoke(cli.app, ["--help"], color=False)
+    assert result.exit_code == 0 and "lets-begin" not in result.output
+    for args in (["plan", "--start-date", "2026-08-24"], ["plan", "--weeks", "1"], ["lets-begin"]):
+        result = runner.invoke(cli.app, args, color=False)
+        assert result.exit_code == 2 and "retired" in result.output, result.output
+    return {"retired_exit_code": result.exit_code}
 
 
 def _exercise_real_tenacity() -> dict[str, object]:

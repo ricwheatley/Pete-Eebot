@@ -2,7 +2,7 @@
 
 from psycopg.rows import dict_row
 
-from pete_e.infrastructure.command_target_repository import PLAN_OPERATIONS
+from pete_e.application.retired_programming import RETIRED_OPERATIONS
 from pete_e.infrastructure import jefit_dashboard
 
 # Mirror command_phase's cutover/policy decision. Freshness is a separate
@@ -38,7 +38,7 @@ SELECT count(*) AS profiles,
  (SELECT count(*) FROM wger_export_intents WHERE phase NOT IN ('complete','aborted')) AS exports,
  (SELECT count(*) FROM wger_export_operations WHERE state='pending') AS export_operations,
  (SELECT count(*) FROM application_jobs WHERE status IN ('pending','queued','running')) AS open_jobs,
- (SELECT count(*) FROM profile_command_targets t WHERE t.operation=ANY(%s)
+ (SELECT count(*) FROM profile_command_targets t WHERE replace(t.operation,'-','_')=ANY(%s)
     AND NOT EXISTS (SELECT FROM application_jobs j
         WHERE j.command_target_id=t.id AND j.status='succeeded')) AS unresolved,
  (SELECT count(*) FROM profile_command_deliveries WHERE status='pending') AS pending_chunks
@@ -52,7 +52,7 @@ WITH activity AS (
             AND j.updated_at >= now()-interval '7 days') OVER (PARTITION BY j.operation) AS failures
  FROM application_jobs j LEFT JOIN profile_command_targets t ON t.id=j.command_target_id
  WHERE j.operation='deploy' OR (t.actor_key='machine:profile-scheduler'
-     AND j.operation IN ('sync','daily','sunday_review','message_resend'))
+     AND j.operation IN ('sync','daily','message_resend'))
 )
 SELECT DISTINCT ON (operation) operation, status, updated_at, failures
 FROM activity ORDER BY operation, created_at DESC, updated_at DESC, id DESC
@@ -66,7 +66,7 @@ def summary(pool):
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         cur.execute("SET LOCAL TIME ZONE 'UTC'")
         cur.execute("SET LOCAL statement_timeout = '2s'")
-        dependencies = cur.execute(_DEPENDENCIES, (sorted(PLAN_OPERATIONS),)).fetchone()
+        dependencies = cur.execute(_DEPENDENCIES, (sorted(RETIRED_OPERATIONS),)).fetchone()
         jobs = cur.execute(_JOBS).fetchall()
         try:
             with conn.transaction():

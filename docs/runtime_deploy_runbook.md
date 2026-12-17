@@ -28,10 +28,10 @@ Not supported today:
   its `--routine` and `--backfill` variants. See [grant activation and verification](jefit_read_operator.md).
   The migration and restart do not issue account grants.
 - Main automation commands in active cron CSV:
-  - `pete sync --days 3 --retries 3`
-  - `pete morning-report --send`
-  - `python3 -m scripts.run_sunday_review`
-  - `pete message --plan --send`
+  - `pete profile-jobs scheduled startup` after reboot
+  - `pete profile-jobs scheduled daily` for weekday sync and the 05:40 local report
+  - `pete profile-jobs scheduled message_resend` for Sunday 20:30 local delivery
+  - R2 removes the Sunday calibration poll through the bundled CSV. Check the generated schedule before rollout and verify the installed receipt afterwards.
   - `pete telegram --listen-once --limit 5 --timeout 25`
   - `python3 -m scripts.heartbeat_check`
   - `scripts/backup_db.sh`
@@ -207,7 +207,7 @@ operator workflow really needs them:
 - Header/body receive timeouts: keep short, for example `10s`.
 - Upstream connect timeout: keep short, for example `5s`.
 - Upstream read/send timeout: `60s` is enough for read/status/API-action calls.
-  If command endpoints such as `/sync` or plan generation are intentionally
+  If command endpoints such as `/sync` are intentionally
   exposed through the proxy, configure route-specific timeouts at or above the
   app command timeout (`PETEEEBOT_SYNC_TIMEOUT_SECONDS`, default `300s`, and
   `PETEEEBOT_PROCESS_TIMEOUT_SECONDS`, default `900s`) or keep those commands
@@ -545,7 +545,7 @@ The API applies baseline response headers: `Content-Security-Policy`, `X-Content
 
 `PETEEEBOT_API_KEY` is for machine actors only, such as private GPT actions, internal automation, and smoke checks. It is accepted only on the explicit machine API route set documented in `docs/api_endpoint_inventory.md`; browser auth endpoints such as `/auth/login`, `/auth/logout`, and `/auth/session` do not accept it.
 
-Browser users should use session cookies and RBAC. Read-only users can read summaries/plans/logs; command endpoints such as `/sync`, `/run_pete_plan_async`, and nutrition writes require an `operator` or `owner` session. Machine API-key calls remain available for the listed machine endpoints and are not treated as browser users.
+Browser users should use session cookies and RBAC. Read-only users can read summaries/plans/logs; command endpoints such as `/sync` and nutrition writes require an `operator` or `owner` session. Machine API-key calls remain available for the listed machine endpoints and are not treated as browser users.
 
 ### 7.5 Machine API-key rotation
 
@@ -665,7 +665,7 @@ Structured alert logs use `tag=ALERT`, `event=alert_event`, `alert_type`, `sever
 | Severity | Meaning | Response expectation |
 | --- | --- | --- |
 | `P1` | Automation cannot be trusted or an auth token is unrecoverable without action. Examples: no ingest baseline at all, ingest stale for 7+ days, repeated failures continuing well past threshold, invalid refresh token. | Acknowledge immediately during waking hours. Stop relying on generated coaching output until status is green or the incident is understood. Rotate/reauth/fix before the next scheduled report. |
-| `P2` | Core workflow degraded but diagnosis can start from the console. Examples: ingest stale for 3-6 days, Withings/Dropbox/JEFIT auth check reports token expiry, sync/plan/message command failure streak reaches threshold. | Investigate same day. Use console Status, Logs, and Operations pages to isolate source and run one confirmed remediation command if appropriate. |
+| `P2` | Core workflow degraded but diagnosis can start from the console. Examples: ingest stale for 3-6 days, Withings/Dropbox/JEFIT auth check reports token expiry, sync/message command failure streak reaches threshold. | Investigate same day. Use console Status, Logs, and Operations pages to isolate source and run one confirmed remediation command if appropriate. |
 | `P3` | Warning-level degradation or early signal. Examples: lower freshness threshold in a test profile, transient alert before repeated-failure threshold escalates. | Review during next operating window. Watch for repeat alerts or worsening readiness/source quality. |
 
 ### 9.2 No-shell incident diagnosis
@@ -732,7 +732,7 @@ Response:
 
 - If the failures are sync failures with a single failed source, follow the provider-specific stale/auth playbook.
 - If failures are timeouts, check whether the operation eventually completed in logs before retrying.
-- If repeated failures are from plan or message resend commands, do not retry more than once from the console; escalate to shell access so process output and environment can be inspected.
+- Never retry a retired programming command. For message failures, reconcile the delivery journal and destination first. Never repeat an uncertain send.
 
 
 ## Remote maintenance from a phone

@@ -42,8 +42,10 @@ to test a release.
 | Outcomes | Check Latest jobs for the newest scheduled attempt and seven-day failure counts. In `/console/jobs` verify terminal status and time. Check history, alerts and expected recipient receipt separately. | A queued job, missing row or successful no-op cannot prove delivery. Never repeat an uncertain send. |
 | Source | Compare Training sources and JEFIT freshness counts. Check the selected profile on Status and Plan. Inspect session sync, routine refresh and through-date separately. Use existing authorised state, morning and weekly reads where available. Compare dated sessions with the approved revision. | A routine list cannot prove dates or fleet-wide cutover. Missing days stay unknown. See [known conflicts](R0_inventory.md). |
 
-Keep the next weekday daily, Sunday 16:25 and 20:30 local slots, and next
-four-week boundary **pending until observed**. Check one routine delivery,
+Keep the next weekday daily, Sunday 20:30 local slot and next four-week
+boundary **pending until observed**. Through R1 check the Sunday 16:25
+calibration slot too. From R2 verify the calibration poll is absent and
+no new Sunday review runs. Check one routine delivery,
 expected report times, stale handling and absence of unintended new plans
 for switched profiles. Do not share raw report content. The cloud session
 cannot attest to private Telegram, installed jobs, backups or live data.
@@ -72,22 +74,21 @@ cannot attest to private Telegram, installed jobs, backups or live data.
 
 ## Interpretation and follow-up
 
-- Training sources partitions active profiles by current command eligibility.
-  A profile with local programming available may still depend on Pete. Verify
-  actual use before retiring anything globally. Offline, zone mismatch and
-  rollback still block local programming. A retained active plan behind a
-  fence can still affect retries. Leave all rows untouched in R0.
+- Training sources groups active profiles by source selection. Before R2
+  check actual dependence for profiles with local programming available.
+  From R2 the same count is labelled “No JEFIT cutover recorded”. Commands
+  are retired globally and retained plans no longer block report retries.
 - The JEFIT denominators count connections on active profiles. They can differ
   from the number of profiles. Look at both sessions and routines. Recorded
   minimum timestamps omit missing values. Inspect missing or stale feeds on
   Status. The release page makes no provider request.
 - Review unowned and inactive-profile plans, active episodes, jobs, locks,
-  exports, pending delivery chunks and plan-dependent targets without a
-  successful job. Counts include old failures and unattempted targets. Avoid
+  exports, pending delivery chunks and targets without a successful job.
+  From R2 this count covers only retired programming requests. Counts include old failures and unattempted targets. Avoid
   inferring a queue length, identifying an owner from an aggregate, or
   automatically replaying a send. Latest jobs separates scheduler attempts
   from manual activity. Check every affected profile before global retirement.
-- A missing value or unavailable panel is an open check. Hold R1 release if
+- A missing value or unavailable panel is an open check. Hold further releases if
   running revision or schedule evidence cannot be established. Record a
   redacted outcome in the handoff. No new owner credentials or server setup
   should be necessary for the ordinary pipeline.

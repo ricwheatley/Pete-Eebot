@@ -31,7 +31,7 @@ def test_core_automation_jobs_are_present_and_enabled() -> None:
     }
 
     assert jobs["daily sync"]["enabled"].lower() == "true"
-    assert jobs["sunday review"]["enabled"].lower() == "true"
+    assert "sunday review" not in jobs
     assert jobs["weekly plan message"]["enabled"].lower() == "true"
     assert jobs["weekly plan message"]["schedule"] == "* * * * *"
     assert jobs["telegram listener"]["enabled"].lower() == "true"
@@ -47,7 +47,7 @@ def test_core_automation_jobs_point_to_live_entry_points() -> None:
     assert "pete profile-jobs scheduled startup" in jobs["sync at startup"]["command"]
     assert jobs["sync at startup"]["enabled"] == "true"
     assert "pete profile-jobs scheduled daily" in jobs["daily sync"]["command"]
-    assert "pete profile-jobs scheduled sunday_review" in jobs["sunday review"]["command"]
+    assert all("sunday_review" not in (job["command"] or "") for job in jobs.values())
     assert "pete profile-jobs scheduled message_resend" in jobs["weekly plan message"]["command"]
     assert "pete telegram --listen-once" in jobs["telegram listener"]["command"]
     """Perform test core automation jobs point to live entry points."""
@@ -70,7 +70,7 @@ def test_rendered_crontab_includes_core_jobs_and_omits_disabled_entries() -> Non
     crontab = build_crontab_from_csv()
 
     assert crontab is not None
-    assert "pete profile-jobs scheduled sunday_review" in crontab
+    assert "sunday_review" not in crontab and "weekly_calibration" not in crontab
     assert "pete profile-jobs scheduled message_resend" in crontab
     assert "pete telegram --listen-once" in crontab
     assert "scripts.log_rotate" not in crontab

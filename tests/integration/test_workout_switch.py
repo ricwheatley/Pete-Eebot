@@ -35,7 +35,7 @@ from tests.integration import test_provider_connections_integration as connectio
 from tests import test_daily_sync_service as health
 from tests.integration import test_jefit_import as observations
 from tests.integration import test_wger_evidence_integration as history
-from tests.integration.test_profile_commands_integration import recipient, target, user
+from tests.integration.test_profile_commands_integration import historical_target, recipient, target, user
 
 runtime = history.runtime
 pytestmark = pytest.mark.integration
@@ -108,8 +108,9 @@ def populate(runtime):
     actor = user(runtime, runtime.a)
     destination = recipient(runtime, actor, runtime.a)
     preview = target(runtime, profile=runtime.a, principal=actor, operation="daily")
-    plan = target(runtime, profile=runtime.a, principal=actor, operation="plan")
-    with CommandTargetRepository(runtime.pool).execution(plan.id):
+    from pete_e.domain.command_target import target_scope
+    plan = historical_target(runtime, profile=runtime.a, principal=actor)
+    with target_scope(plan):
         PostgresDal(runtime.pool).save_full_plan_for_profile(
             runtime.a,
             {
@@ -145,7 +146,7 @@ def populate(runtime):
     row = dict(observations.session(), user_id=702)
     sibling_import = evidence.request_for(runtime, other)
     assert not evidence.save(runtime, other, sibling_import, [row]).completed
-    sibling = target(runtime, profile=runtime.b, operation="plan")
+    sibling = target(runtime, profile=runtime.b, operation="message_preview")
     original = observe(runtime, 6)
     edited = observe(runtime, 9)
     assert original.revision != edited.revision
@@ -341,7 +342,7 @@ def test_history_retention_and_no_replay(runtime):
     )
     repo = CommandTargetRepository(runtime.pool)
     prior = target(runtime, profile=runtime.a, operation="sync")
-    sibling = target(runtime, profile=runtime.b, operation="plan")
+    sibling = target(runtime, profile=runtime.b, operation="message_preview")
     with repo.execution(prior.id):
         with pytest.raises(RuntimeError, match="Busy rehearsal barrier"):
             stage(runtime)
@@ -487,7 +488,6 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
         for day, operation in [
             (14, "startup"),
             *((d, "daily") for d in range(14, 19)),
-            (20, "sunday_review"),
         ]:
             now = datetime(2026, 9, day, 17, tzinfo=timezone.utc)
             saved = next(
@@ -504,13 +504,11 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
                 assert (
                     result.success and result.source_statuses["JEFIT"] in {"not configured","disconnected","not activated"}
                 )
-            else:
-                assert (
-                    not result.rollover_triggered
-                    and result.calibration.validation is None
-                )
+        with pytest.raises(ConflictError, match="retired"):
+            list(scheduled_targets("sunday_review", repository=repo,
+                                   now=datetime(2026, 9, 20, 17, tzinfo=timezone.utc)))
         assert [p.id for p in apple.profiles] == [runtime.a] * 6
-        assert len(executed) == 7
+        assert len(executed) == 6
         assert {
             str(job.command_target_id)
             for job in service.list_recent_jobs()
