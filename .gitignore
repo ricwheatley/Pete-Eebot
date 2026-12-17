@@ -204,3 +204,5 @@ backups/
 # However, once fully migrated to a self-hosted database, you might
 
 # consider ignoring them if they are no longer needed in the repo.
+# Generated from the validated checkout by the deployment worker.
+/pete_e/resources/build.txt
