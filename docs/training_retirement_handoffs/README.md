@@ -3,12 +3,12 @@
 **Start here on mobile** · [Copy the next prompt](next_prompt.md) · [Delivery plan](../training_programming_retirement.md)
 
 [R0](R0.md) is open. Review the [inventory](R0_inventory.md) and [phone checks](R0_release.md).
-Audit base is [PR #197](https://github.com/ricwheatley/Pete-Eebot/pull/197) at `bea59b0`.
+[Audit #198](https://github.com/ricwheatley/Pete-Eebot/pull/198) merged at `f53cf9b`. Deployment remains unverified.
 The earlier JEFIT handoffs describe provider integration and remain historical.
 
 | Sprint | Outcome | Status |
 | --- | --- | --- |
-| [R0](R0.md) | Trace dependencies and establish remote checks | [Audit PR #198](https://github.com/ricwheatley/Pete-Eebot/pull/198), remote diagnostics pending |
+| [R0](R0.md) | Trace dependencies and establish remote checks | [Owner checks #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) in review, live evidence pending |
 | R1 | All live training views use dated JEFIT evidence after cutover | Planned |
 | R2 | Retire commands, scheduling and active-plan coupling | Planned |
 | R3 | Deactivate legacy state while retaining history | Planned |
