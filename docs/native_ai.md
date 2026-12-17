@@ -3,7 +3,7 @@
 Proposed AI1 decision, 17 December 2026. Baseline GitHub main
 `8e58bdbf` includes the training changes through R4C and the phone delivery
 fix. [R5](https://github.com/ricwheatley/Pete-Eebot/pull/206) remains independent.
-[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md)
+[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md) · [AI2C Photo first](native_ai_handoffs/AI2C.md)
 
 ## Decision
 
@@ -75,6 +75,9 @@ and model-specific capabilities before enabling. No paid or live API tests.
    [AI2B](native_ai_handoffs/AI2B.md) adds checked labels and per-ingredient
    calculations. The user selects the exact product. Model output cannot
    create, verify or implicitly link a label.
+   [AI2C](native_ai_handoffs/AI2C.md) makes speed the priority before Talk.
+   A photo alone should log a recognisable meal with a rough estimate.
+   Exact products, typing and portion corrections are optional.
 3. **AI3** · Talk. Add persistent profile threads, bounded recent context,
    selective retrieval, deletion and typed reads/writes. Require explicit
    user intent for writes. Never display a model assertion as a receipt.

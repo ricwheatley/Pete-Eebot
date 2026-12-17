@@ -26,6 +26,46 @@
     </div>
     <div class="food-layout">
       <div>
+        {% if today and food.estimation %}
+        <section class="food-analysis" aria-label="Log a meal">
+          <button type="button" data-photo="camera" aria-describedby="photo-info">
+            {{ ui.icon("camera") }} Take photo
+            <svg class="meal-plate" aria-hidden="true" viewBox="0 0 124 94">
+              <g transform="rotate(-22 66 51)">
+                <circle cx="66" cy="53" r="47" fill="#83ad26"/>
+                <circle cx="66" cy="49" r="47" fill="#fcfff2"/>
+                <circle cx="66" cy="49" r="39" fill="#e4ebda"/>
+                <g fill="#218448">
+                  <ellipse cx="72" cy="28" rx="24" ry="12"/>
+                  <circle cx="90" cy="44" r="13"/><circle cx="69" cy="44" r="16"/>
+                </g>
+                <g fill="#ff6b4b" stroke="#f64a32" stroke-width="2">
+                  <circle cx="78" cy="24" r="9"/><circle cx="91" cy="40" r="8"/>
+                </g>
+                <path d="m74 21 2-1m11 18 2-1" fill="none" stroke="#ffd6bd" stroke-width="3" stroke-linecap="round"/>
+                <rect x="32" y="29" width="46" height="49" rx="9" fill="#b76931"/>
+                <rect x="35" y="31" width="40" height="43" rx="8" fill="#f2b15c"/>
+                <path d="M54 29c11-4 12 8 16 12 9 6 5 19-3 22-5 2-8 9-18 5-10-4-6-12-11-18-4-7 2-17 8-17Z" fill="#fff"/>
+                <circle cx="55" cy="48" r="12" fill="#ffb524"/>
+                <path d="M48 47q1-5 6-6" fill="none" stroke="#ffe692" stroke-linecap="round" stroke-width="3"/>
+                <path d="M69 75q19 0 26-21" fill="none" stroke="#498c32" stroke-width="14" stroke-linecap="round"/>
+                <path d="M68 72q17 0 24-19" fill="none" stroke="#b2db63" stroke-width="10" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </button>
+          <input type="file" hidden id="camera" accept="image/*" capture="environment">
+          <input type="file" hidden id="library" accept="image/*">
+          <div class="photo-actions">
+            <button data-photo="library" aria-describedby="photo-info">{{ ui.icon("photo") }}Choose photo</button>
+            <button id="show-description" aria-expanded="false" aria-controls="meal-text">{{ ui.icon("describe") }}Describe</button>
+          </div>
+          <p id="photo-info">OpenAI estimates portions. Pete logs meals he recognises straight away.</p>
+          <div id="meal-text" hidden>
+            <textarea id="description" aria-label="Describe your meal" rows="2" placeholder="Two slices of toast and 20 g of butter" maxlength="4096"></textarea>
+            <button id="describe-meal">Estimate and log</button>
+          </div>
+        </section>
+        {% endif %}
         <section class="food-total">
           <div class="food-row">
             <div><p>{{ selected.strftime('%A, %d %B %Y') }}</p>
@@ -40,23 +80,6 @@
           </dl>
         </section>
         {% if today %}
-        {% if food.estimation %}
-        <section class="food-analysis">
-
-          <div class="photo-actions">
-            <button data-photo="camera">{{ ui.icon("camera") }}Take photo</button>
-            <button data-photo="library">{{ ui.icon("photo") }}Choose photo</button>
-            <button id="show-description" aria-expanded="false" aria-controls="meal-text">{{ ui.icon("describe") }}Describe</button>
-          </div>
-          <input type="file" hidden id="camera" accept="image/*" capture="environment">
-          <input type="file" hidden id="library" accept="image/*">
-          <p>OpenAI estimates meals from photos and descriptions. Pete logs identifiable meals immediately.</p>
-          <div id="meal-text" hidden>
-          <textarea id="description" aria-label="Describe your meal" rows="2" placeholder="Two slices of toast and 20 g of butter" maxlength="4096"></textarea>
-          <button id="describe-meal">Estimate and log</button>
-          </div>
-        </section>
-        {% endif %}
         <div class="food-row">
           <h2>Quick log</h2>
           <button id="open-products">{{ ui.icon('barcode') }} My products</button>
@@ -100,7 +123,8 @@
           </article>
           {% endfor %}
         </div>
-        <button id="add-food">＋ Add a meal</button>
+        <button id="add-food">＋ Add manually</button>
+        {% if not food.estimation %}<p class="photo-off">Photo logging is off for this profile.</p>{% endif %}
         {% else %}
         <a class="back-today" href="/console/food">Back to today</a>
         {% endif %}
@@ -115,7 +139,19 @@
           </div>
           <small>{{ entry.time }} · {{ entry.source|replace('_',' ')|capitalize }} · {{ entry.confidence }} confidence</small>
           <p>{{ '%g'|format(entry.calories_est) }} kcal · {{ '%g'|format(entry.protein_g) }} g protein · {{ '%g'|format(entry.carbs_g) }} g carbs · {{ '%g'|format(entry.fat_g) }} g fat</p>
-          {% if entry.notes and entry.source in ['text_estimate','photo_estimate'] %}<p>Assumptions · {{ entry.notes }}</p>{% endif %}
+          {% if entry.photo_percent %}
+          <div class="photo-adjust" data-log-id="{{ entry.id }}" data-revision="{{ entry.revision }}">
+            <span>Portion of original estimate</span>
+            <div role="group" aria-label="Change portion of {{ entry.meal_label }}">
+              {% for percent, fraction in [(50,'½'), (75,'¾'), (100,'1'), (150,'1½'), (200,'2')] %}
+              <button type="button" data-percent="{{ percent }}" aria-label="{{ percent }} percent"
+                      aria-pressed="{{ 'true' if percent == entry.photo_percent else 'false' }}"
+                      {{ 'disabled' if percent == entry.photo_percent }}>{{ fraction }}</button>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
+          {% if entry.notes and entry.source in ['text_estimate','photo_estimate'] %}<p>{{ "Original assumptions" if entry.photo_percent and entry.photo_percent != 100 else "Assumptions" }} · {{ entry.notes }}</p>{% endif %}
           {% if entry.ingredients %}<details><summary>Portions</summary>
           {% for item in entry.ingredients %}
             {% set label = entry.breakdown[loop.index0].label if entry.breakdown else none %}
