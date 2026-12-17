@@ -750,8 +750,11 @@ Each issuance immediately replaces the old token. Paste the entire value
 Never include the token in a URL, screenshot, support message or log.
 
 Both automations send uncompressed JSON v2 via HTTPS POST to
-`/api/v1/health/ingest` with `Content-Type: application/json`. Select Previous
-7 Days and hourly runs. For Health Metrics use daily summaries. For Workouts
+`/api/v1/health/ingest` with `Content-Type: application/json`. Select the
+[Default date range](https://help.healthyapps.dev/en/health-auto-export/automations/rest-api/)
+for both hourly automations. This includes yesterday and today so morning
+reports can see last night's sleep. Previous 7 Days excludes today.
+Use Manual Upload for older gaps. Test with the phone unlocked. For Health Metrics use daily summaries. For Workouts
 include workout metrics grouped by minute and leave routes off. Start with
 batching off. Run each once manually, then refresh the page and check
 accepted times, counts, skipped rows and latest recorded days. Enable both

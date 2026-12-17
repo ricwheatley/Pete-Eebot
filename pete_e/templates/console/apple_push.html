@@ -23,7 +23,8 @@
 <section class="page-header">
   <a href="/console/maintenance">Maintenance</a>
   <h1>Apple Health uploads</h1>
-  <p>Use one token per automation. In Health Auto Export choose REST API, JSON v2 and Previous 7 Days. Add the <strong>Authorization</strong> header and paste the entire value, including Bearer. Keep it private.</p>
+  <p>Use one token per automation. In Health Auto Export choose REST API, JSON v2 and the <strong>Default</strong> date range to include yesterday and today. Previous 7 Days excludes today. Add the <strong>Authorization</strong> header and paste the entire value, including Bearer. Keep it private.</p>
+  <p>Use daily summaries for Health Metrics, including sleep. For Workouts, group workout metrics by minute and exclude routes. Save each automation and test with the phone unlocked. Compare the latest observation date with the receipt time.</p>
   <p>POST <code>/api/v1/health/ingest</code> on this HTTPS host. Use Content-Type application/json.</p>
   <a href="/console/maintenance/apple">Refresh delivery status</a>
 </section>
