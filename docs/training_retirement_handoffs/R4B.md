@@ -1,10 +1,14 @@
 # R4B · Remove routine generation and automatic load changes
 
-[Handoff index](README.md) · [Draft #204](https://github.com/ricwheatley/Pete-Eebot/pull/204) ·
+[Handoff index](README.md) · [#204](https://github.com/ricwheatley/Pete-Eebot/pull/204) ·
 [Latest checks](https://github.com/ricwheatley/Pete-Eebot/pull/204/checks)
 
-**Unmerged.** Branch `feature/r4b-retire-routine-generation` starts at
-the [R4A](R4A.md) merge `eec529e2`. Implementation `fc0287d`.
+**Merged** at `1f51eb3e38e03ef18b0ffac8529c84b9a26dea7f` from
+`feature/r4b-retire-routine-generation` based on [R4A](R4A.md) at
+`eec529e2`. Implementation `fc0287d`, final head `0ea6b8df`. PR checks,
+[main CI](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50085261659)
+and [secret scan](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50085261817)
+passed. Running release and scheduled delivery remain unverified.
 No migration, configuration, credential, scheduling or deployment change.
 
 ## What changes
@@ -52,13 +56,12 @@ python -m mypy
 
 ## Release checks and recovery
 
-1. **Next task** — Verify R4A in [Account → Release checks](R0_release.md).
+1. **Next task** — Verify R4B in [Account → Release checks](R0_release.md).
    Check running SHA, readiness, revision 57, backup, schedule, retirement
    counts, active plans and episodes, unassigned cycles and failed jobs.
    Resolve any profile or private script that still depends on programming.
    These live checks remain pending.
-2. Review CI and obtain separate approval before merging R4B. Main may
-   auto-deploy. No manual setup. Check the deployed revision, Today, Plan,
+2. Main may auto-deploy. No manual setup. Check the deployed revision, Today, Plan,
    history, coach state and both reports. Observe normal daily, Sunday and
    cycle-boundary deliveries without forcing sends.
 3. Prefer a reviewed forward fix. Reverting only R4B to R4A restores
@@ -68,7 +71,7 @@ python -m mypy
 
 ## Next scope
 
-R4C should check remaining generation context registration, planner flags,
+[R4C](R4C.md) covers remaining generation context registration, planner flags,
 templates, CLI aliases, duration help and the manual difficulty reassessment
 path. Manual difficulty grants cannot select exercises or change loads
 after R4B. The low-level full-plan persistence methods remain for historical

@@ -680,12 +680,6 @@ Profile delivery requires explicit authorized recipient bindings. The global cha
 | `BACKUP_CLOUD_UPLOAD`, `BACKUP_ENCRYPTION_KEY_FILE`, `BACKUP_ENCRYPTION_PASSPHRASE` | Backup upload and encryption controls. |
 | `DUCKDNS_DOMAIN`, `DUCKDNS_TOKEN` | Optional DuckDNS updater settings. |
 
-### Planning feature flags
-
-| Variable | Purpose |
-| --- | --- |
-| `PETEEEBOT_PLANNER_FEATURE_FLAGS` | Explicit planner experiment toggles. Defaults to empty. |
-
 ## Production Recommendations
 
 - Run Uvicorn on `127.0.0.1` behind nginx with TLS.
@@ -716,9 +710,9 @@ Useful docs:
 - `docs/api_endpoint_inventory.md`
 - `docs/production_readiness_checklist.md`
 - `docs/credential_incident_runbook.md`
-- `docs/planner_feature_flags.md`
-- `docs/plan_generation_context.md`
-- `docs/unified_global_planner.md`
+- [Training retirement and release checks](docs/training_retirement_handoffs/README.md)
+- [Retired planner settings](docs/planner_feature_flags.md)
+- Historical designs for [generation context](docs/plan_generation_context.md) and [weekly planning](docs/unified_global_planner.md)
 - `docs/pete_coach_openapi.yaml`
 - `CONTRIBUTING.md`
 

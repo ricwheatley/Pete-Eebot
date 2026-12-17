@@ -124,7 +124,7 @@ and session revocation status, but never include the submitted password or hash:
 jq -c 'select(.tag=="AUDIT" and .checkpoint=="owner_password_recovery")' /var/log/pete_eebot/pete_history.log
 ```
 
-Planner feature-flag audit records use checkpoint `planner_feature_flags` with tag `AUDIT`. They are emitted only when a non-default planner flag changes plan generation:
+`AUDIT` events at checkpoint `planner_feature_flags` are historical. R4C removes the flag registry. To inspect an older decision, run the following query.
 
 ```bash
 jq -c 'select(.tag=="AUDIT" and .checkpoint=="planner_feature_flags")' /var/log/pete_eebot/pete_history.log
