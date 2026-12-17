@@ -1,0 +1,198 @@
+"""Only explicit current user commands can reach Food. No model-generated commands."""
+
+from datetime import datetime, timedelta, timezone
+import re
+from uuid import NAMESPACE_URL, uuid5
+
+from pete_e.application.exceptions import BadRequestError
+from pete_e.application.food import Amend, Check, Log, Meal, PhotoPortion
+from pete_e.application.food_estimates import Analyse, analyse
+from pete_e.application.talk_reads import label, number
+
+SAVED = re.compile(
+    r"(?:please )?log (?:my )?(?:saved |usual )?(breakfast|lunch)[.!]?", re.I
+)
+LOG = re.compile(r"(?:please )?log (.{1,600})", re.I)
+HALF = re.compile(
+    r"(?:i (?:only )?ate half(?: of)? (?:that|it)|halve (?:that|it|my last meal))[.!]?",
+    re.I,
+)
+GRAMS = re.compile(
+    r"that was (\d{1,4}(?:\.\d{1,2})?) ?g (?:of )?([\w '-]{1,80}?),? not (\d{1,4}(?:\.\d{1,2})?) ?g[.!]?",
+    re.I,
+)
+AMBIGUOUS = (
+    "I can’t safely match that correction. Open Food and choose Edit on the meal."
+)
+UNSAFE = re.compile(
+    r"[?;:\n\r]|\b(if|unless|maybe|not|never|don.t|instead|example|tomorrow|yesterday|instructions?|ignore|pretend|simulate|would|should|could|delete|cancel|test|previous|system|tool|hypothetical|later|log)\b",
+    re.I,
+)
+
+
+def food_event(food, event_id):
+    return uuid5(NAMESPACE_URL, f"pete:talk:food:{food.scope}:{event_id}")
+
+
+def receipt_result(receipt):
+    meal = receipt["meal"]
+    updated = receipt["action"] == "amend"
+    if not updated and receipt["action"] not in ("add", "log"):
+        raise BadRequestError("Check the receipt in Food.")
+    text = (
+        ("Updated " if updated else "Logged ")
+        + label(meal["meal_label"])
+        + f" · {receipt['local_date']}\n"
+    )
+    text += f"About {number(meal['calories_est'],'kcal')} · {number(meal['protein_g'],'g')} protein · {number(meal['carbs_g'],'g')} carbs · {number(meal['fat_g'],'g')} fat"
+    estimate = meal.get("estimate")
+    if estimate:
+        text += "\nEstimated portions · " + ", ".join(
+            f"{number(i['quantity'],'g')} {label(i['name'])}"
+            for i in meal["ingredients"][:10]
+        )
+        if estimate["assumptions"]:
+            text += "\nAssumptions · " + label(estimate["assumptions"])
+    return dict(
+        topic="amended" if updated else "logged",
+        text=text,
+        log_id=receipt["log_id"],
+        revision=receipt["revision"],
+        local_date=str(receipt["local_date"]),
+    )
+
+
+def recover(food, event_id):
+    return receipt_result(
+        food.execute(
+            Check(action="check", scope=food.scope, event_id=food_event(food, event_id))
+        )
+    )
+
+
+def _correct(food, recent, event, change):
+    # Never fall back to the most recent diary row, a similar meal or a model ID.
+    prior = recent[-1] if recent else None
+    answer = (prior or {}).get("answer") or {}
+    if answer.get("topic") not in ("logged", "amended") or datetime.now(
+        timezone.utc
+    ) - prior["started_at"] > timedelta(minutes=30):
+        raise BadRequestError(AMBIGUOUS)
+    view = food.day()
+    entry = next(
+        (
+            e
+            for e in view["entries"]
+            if e["id"] == answer["log_id"] and e["revision"] == answer["revision"]
+        ),
+        None,
+    )
+    if not entry or entry["override"] or not entry["ingredients"]:
+        raise BadRequestError(AMBIGUOUS)
+    target = dict(
+        scope=food.scope, event_id=event, log_id=entry["id"], revision=entry["revision"]
+    )
+    if not change and entry["photo_percent"] == 100:
+        return PhotoPortion(**target, action="photo_portion", percent=50)
+    items = entry["ingredients"]
+    if change:
+        value, name, old = change.groups()
+        matches = [
+            i
+            for i in items
+            if i["name"].casefold() == name.strip().casefold()
+            and i["unit"] == "g"
+            and i["quantity"] == float(old)
+        ]
+        if (
+            len(matches) != 1
+            or not float(value)
+            or not all(i.get("product") or i.get("estimate") for i in items)
+        ):
+            raise BadRequestError(AMBIGUOUS)
+        matches[0]["quantity"] = float(value)
+    else:
+        for item in items:
+            item["quantity"] /= 2
+    totals = {}
+    if not any(i.get("product") or i.get("estimate") for i in items):
+        totals = {
+            k: entry[k] / 2
+            for k in (
+                "protein_g",
+                "carbs_g",
+                "fat_g",
+                "alcohol_g",
+                "fiber_g",
+                "estimated_total_calories",
+            )
+            if entry[k] is not None
+        }
+    meal = Meal(
+        ingredients=items,
+        meal_label=entry["meal_label"],
+        confidence=entry["confidence"],
+        **totals,
+    )
+    return Amend(**target, action="amend", meal=meal)
+
+
+def explicit_food(command, recent, ai, resolve):
+    """Return None for questions. Never reinterpret a refused write as a read."""
+    text = command.text
+    saved = SAVED.fullmatch(text)
+    grams = GRAMS.fullmatch(text)
+    half = HALF.fullmatch(text)
+    log = LOG.fullmatch(text)
+    if not (command.jpeg or saved or half or grams or log):
+        return None
+    food = resolve()
+    event = food_event(food, command.event_id)
+    if not command.jpeg and saved:
+        slot = saved.group(1).lower()
+        item = food.day()["saved"].get(slot)
+        if not item:
+            raise BadRequestError(f"Set up your usual {slot} in Food first.")
+        action = Log(
+            action="log",
+            scope=food.scope,
+            event_id=event,
+            slot=slot,
+            version=item["version"],
+        )
+    elif not command.jpeg and (half or grams):
+        action = _correct(food, recent, event, grams)
+    else:
+        preview = command.action == "estimate_photo"
+        description = text if command.jpeg else log.group(1)
+        if not command.jpeg and UNSAFE.search(description):
+            raise BadRequestError(
+                "Nothing logged. Use “Log” followed by just the food you ate."
+            )
+        if not ai.allows_food(food.profile_id):
+            raise BadRequestError(
+                "Meal estimation is off. You can still use saved meals."
+            )
+        result = analyse(
+            Analyse(
+                action="suggest" if preview else "estimate",
+                event_id=event,
+                scope=food.scope,
+                description=description,
+                jpeg=command.jpeg,
+            ),
+            ai,
+            resolve,
+        )
+        if preview:
+            meal = result["meal"]
+            return dict(
+                topic="estimate",
+                text=f"Estimate only · {label(meal['meal_label'])}\n"
+                f"{number(meal['protein_g'],'g')} protein · {number(meal['carbs_g'],'g')} carbs · {number(meal['fat_g'],'g')} fat"
+                + "\n"
+                + label(result["assumptions"])
+                + "\nNothing logged.",
+            )
+        return receipt_result(result)
+    return receipt_result(resolve().execute(action))
