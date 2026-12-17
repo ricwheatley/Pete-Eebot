@@ -81,3 +81,25 @@ def test_unknown_schedule_never_implies_rest_or_unverified_intensity():
     response = coach(report, intent(topic="why"), False)
     assert "Schedule unknown" in response and "fixed four-week" in response
     assert "Injection" not in response and "rest" not in response.lower()
+
+
+def test_yesterdays_workouts_never_mix_days_or_claim_rest():
+    report = dict(
+        local_date=date(2026, 12, 17),
+        morning=dict(
+            recent=dict(
+                start=date(2026, 12, 5),
+                end=date(2026, 12, 17),
+                running=[dict(date=date(2026, 12, 17), km=12)],
+                strength=[],
+                apple_other=[],
+                strength_status="unknown",
+            )
+        ),
+    )
+    query = intent(topic="workouts", period="yesterday")
+    assert "Coverage may be incomplete" in coach(report, query, False)
+    report["morning"]["recent"]["running"].append(dict(date=date(2026, 12, 16), km=5))
+    result = coach(report, query, True)
+    assert "5 km" in result and "12 km" not in result
+    assert "current morning" in coach(report, intent(period="tomorrow"), False)

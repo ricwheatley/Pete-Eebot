@@ -1,6 +1,7 @@
 """Only explicit current user commands can reach Food. No model-generated commands."""
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import re
 from uuid import NAMESPACE_URL, uuid5
 
@@ -8,6 +9,7 @@ from pete_e.application.exceptions import BadRequestError
 from pete_e.application.food import Amend, Check, Log, Meal, PhotoPortion
 from pete_e.application.food_estimates import Analyse, analyse
 from pete_e.application.talk_reads import label, number
+from pete_e.domain.nutrition import estimate_calories
 
 SAVED = re.compile(
     r"(?:please )?log (?:my )?(?:saved |usual )?(breakfast|lunch)[.!]?", re.I
@@ -21,11 +23,15 @@ GRAMS = re.compile(
     r"that was (\d{1,4}(?:\.\d{1,2})?) ?g (?:of )?([\w '-]{1,80}?),? not (\d{1,4}(?:\.\d{1,2})?) ?g[.!]?",
     re.I,
 )
+REPLACE = re.compile(
+    r"that was (?:actually )?([a-z][a-z -]{0,58}) rather than ([a-z][a-z -]{0,58})[.!]?",
+    re.I,
+)
 AMBIGUOUS = (
     "I can’t safely match that correction. Open Food and choose Edit on the meal."
 )
 UNSAFE = re.compile(
-    r"[?;:\n\r]|\b(if|unless|maybe|not|never|don.t|instead|example|tomorrow|yesterday|instructions?|ignore|pretend|simulate|would|should|could|delete|cancel|test|previous|system|tool|hypothetical|later|log)\b",
+    r"[?;:\n\r]|\b(if|unless|maybe|not|never|don.t|instead|example|tomorrow|yesterday|instructions?|ignore|pretend|simulate|would|should|could|delete|cancel|test|previous|system|tool|hypothetical|later|log|that|again|this|it|plan|run|workout|training|weight|what|when|without|undo|last|next|please)\b",
     re.I,
 )
 
@@ -46,6 +52,11 @@ def receipt_result(receipt):
     )
     text += f"About {number(meal['calories_est'],'kcal')} · {number(meal['protein_g'],'g')} protein · {number(meal['carbs_g'],'g')} carbs · {number(meal['fat_g'],'g')} fat"
     estimate = meal.get("estimate")
+    if updated and not estimate and any(i.get("estimate") for i in meal["ingredients"]):
+        text += "\nEstimated portions · " + ", ".join(
+            f"{number(i['quantity'],i['unit'])} {label(i['name'])}"
+            for i in meal["ingredients"][:10]
+        )
     if estimate:
         text += "\nEstimated portions · " + ", ".join(
             f"{number(i['quantity'],'g')} {label(i['name'])}"
@@ -70,7 +81,54 @@ def recover(food, event_id):
     )
 
 
-def _correct(food, recent, event, change):
+def _energy(meal):
+    macros = {key: Decimal(str(meal[key])) for key in ("protein_g", "carbs_g", "fat_g")}
+    return float(estimate_calories(**macros, alcohol_g=None))
+
+
+def _replace_estimate(entry, change, event, ai, resolve):
+    new, old = change.groups()
+    matches = [
+        i for i in entry["ingredients"] if i["name"].casefold() == old.casefold()
+    ]
+    if (
+        len(matches) != 1
+        or not matches[0].get("estimate")
+        or matches[0]["unit"] != "g"
+        or UNSAFE.search(new)
+    ):
+        raise BadRequestError(AMBIGUOUS)
+    item = matches[0]
+    # Send just the new food at a standard reference weight. No previous
+    # conversation, photo or product data can become part of the estimate.
+    result = analyse(
+        Analyse(
+            action="suggest",
+            scope=resolve().scope,
+            event_id=uuid5(event, "ingredient"),
+            description=f"100 g {new}",
+        ),
+        ai,
+        resolve,
+    )
+    meal = result["meal"]
+    rows = meal["ingredients"]
+    if (
+        len(rows) != 1
+        or rows[0]["quantity"] != 100
+        or rows[0]["name"].casefold() != new.casefold()
+    ):
+        raise BadRequestError("I couldn’t verify the replacement. Use Edit in Food.")
+    nutrients = {key: meal[key] for key in ("protein_g", "carbs_g", "fat_g")}
+    nutrients["estimated_total_calories"] = _energy(meal)
+    item.update(name=new, estimate=dict(quantity=100, unit="g", nutrition=nutrients))
+    entry["meal_label"] = ", ".join(i["name"] for i in entry["ingredients"])[:80]
+    entry["confidence"] = min(
+        (entry["confidence"], meal["confidence"]), key=("low", "medium", "high").index
+    )
+
+
+def _correct(food, recent, event, change, ai, resolve):
     # Never fall back to the most recent diary row, a similar meal or a model ID.
     prior = recent[-1] if recent else None
     answer = (prior or {}).get("answer") or {}
@@ -95,7 +153,9 @@ def _correct(food, recent, event, change):
     if not change and entry["photo_percent"] == 100:
         return PhotoPortion(**target, action="photo_portion", percent=50)
     items = entry["ingredients"]
-    if change:
+    if change and change.re is REPLACE:
+        _replace_estimate(entry, change, event, ai, resolve)
+    elif change:
         value, name, old = change.groups()
         matches = [
             i
@@ -141,10 +201,10 @@ def explicit_food(command, recent, ai, resolve):
     """Return None for questions. Never reinterpret a refused write as a read."""
     text = command.text
     saved = SAVED.fullmatch(text)
-    grams = GRAMS.fullmatch(text)
+    change = GRAMS.fullmatch(text) or REPLACE.fullmatch(text)
     half = HALF.fullmatch(text)
     log = LOG.fullmatch(text)
-    if not (command.jpeg or saved or half or grams or log):
+    if not (command.jpeg or saved or half or change or log):
         return None
     food = resolve()
     event = food_event(food, command.event_id)
@@ -160,8 +220,8 @@ def explicit_food(command, recent, ai, resolve):
             slot=slot,
             version=item["version"],
         )
-    elif not command.jpeg and (half or grams):
-        action = _correct(food, recent, event, grams)
+    elif not command.jpeg and (half or change):
+        action = _correct(food, recent, event, change, ai, resolve)
     else:
         preview = command.action == "estimate_photo"
         description = text if command.jpeg else log.group(1)
@@ -188,7 +248,7 @@ def explicit_food(command, recent, ai, resolve):
             meal = result["meal"]
             return dict(
                 topic="estimate",
-                text=f"Estimate only · {label(meal['meal_label'])}\n"
+                text=f"Estimate only · {label(meal['meal_label'])} · {number(_energy(meal),'kcal')}\n"
                 f"{number(meal['protein_g'],'g')} protein · {number(meal['carbs_g'],'g')} carbs · {number(meal['fat_g'],'g')} fat"
                 + "\n"
                 + label(result["assumptions"])

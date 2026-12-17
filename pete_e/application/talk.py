@@ -211,6 +211,7 @@ class TalkService:
             )
         except Exception:
             # Do not turn an uncertain database commit into a success or retry.
+            self._fresh()
             return self._check(self.store.event(command.event_id))
         self._fresh()
         return _public(self.store.finish(command.event_id, result))
@@ -262,7 +263,11 @@ class TalkService:
                 "help": talk_reads.HELP,
             }.get(intent.topic, "I’m not sure what you mean. " + talk_reads.HELP)
             return dict(topic=intent.topic, text=response)
-        detailed = detail == "detailed" or intent.explain
+        detailed = (
+            detail == "detailed"
+            or intent.explain
+            or (detail is None and intent.topic == "recovery")
+        )
         try:
             if intent.topic in ("nutrition", "entries", "saved"):
                 text = talk_reads.diary(self.food, intent, day, detailed)

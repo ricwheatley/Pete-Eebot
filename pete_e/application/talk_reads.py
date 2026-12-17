@@ -44,13 +44,17 @@ def diary(food, intent, today, detailed):
         return f"I have no meals recorded for {day:%d %b}. Intake is unknown."
     protein = number(totals["total_protein_g"], "g")
     energy = number(totals["total_estimated_calories"], "kcal")
-    main = f"{energy} · {protein} protein"
+    main = f"Your diary for {day:%d %b} comes to about {energy}, including {protein} of protein."
     if intent.focus == "protein":
-        main = f"{protein} protein · {energy}"
-    lines = [
-        f"Logged on {day:%d %b} · {main}",
-        f"{number(totals['total_carbs_g'],'g')} carbs · {number(totals['total_fat_g'],'g')} fat",
-    ]
+        main = (
+            f"You’ve logged about {protein} of protein for {day:%d %b} across {totals['meals_logged']} "
+            + ("meal." if totals["meals_logged"] == 1 else "meals.")
+        )
+    lines = [main]
+    if detailed or intent.focus != "protein":
+        lines.append(
+            f"{number(totals['total_carbs_g'],'g')} carbs · {number(totals['total_fat_g'],'g')} fat"
+        )
     if detailed or intent.topic == "entries":
         for item in view["entries"][:10]:
             lines.append(
@@ -58,7 +62,6 @@ def diary(food, intent, today, detailed):
             )
         if totals["meals_logged"] > 10:
             lines.append("Showing the last ten entries. Totals include the whole day.")
-    lines.append("These are estimates from your diary.")
     return "\n".join(lines)
 
 
@@ -84,6 +87,16 @@ def weekly(report, detailed):
             lines.append(
                 f"Protein per logged day · {number(avg,'g')} · coverage {food['coverage']}"
             )
+    recent = weeks["completed"]["recorded"]["run_km"]
+    prior = weeks["prior"]["recorded"]["run_km"]
+    if recent is not None and prior is not None:
+        diff = recent - prior
+        lines.append(
+            f"Last week’s recorded distance was {number(abs(diff),'km')} "
+            + ("higher." if diff > 0 else "lower.")
+            if diff
+            else "Recorded distance was unchanged."
+        )
     lines.append("Gaps in the feeds can hide sessions.")
     if detailed:
         for row in weeks["recovery_changes"]:
@@ -94,7 +107,7 @@ def weekly(report, detailed):
     return "\n".join(lines)
 
 
-def workouts(facts, detailed):
+def workouts(facts, detailed, only_day=None):
     events = []
     for run in facts["running"]:
         events.append((run["date"], "Run · " + number(run["km"], "km")))
@@ -103,7 +116,15 @@ def workouts(facts, detailed):
         events.append((session["date"], "Strength · " + lifts))
     for item in facts["apple_other"]:
         events.append((item["date"], label(item["activity"])))
-    lines = [recorded(facts)]
+    if only_day is not None:
+        if not facts["start"] <= only_day <= facts["end"]:
+            return "That day falls outside the recent workout report."
+        events = [item for item in events if item[0] == only_day]
+        if not events:
+            return f"No workout appears in the report for {only_day:%d %b}. Coverage may be incomplete."
+        lines = [f"Recorded on {only_day:%d %b}"]
+    else:
+        lines = [recorded(facts)]
     for day, activity in sorted(events, reverse=True)[: 10 if detailed else 4]:
         lines.append(f"{day:%d %b} · {activity}")
     lines.append(
@@ -118,10 +139,15 @@ def recovery(report, detailed):
     summary = state["summary"]
     decision = report["decision_confidence"]
     lines = [
-        f"Readiness · {summary['readiness_state']} · {report['local_date']:%d %b}",
-        f"Data reliability · {summary['data_reliability_flag']}",
+        f"Your readiness is {summary['readiness_state']} for {report['local_date']:%d %b}."
     ]
-    if decision["withhold_intensity"]:
+    if summary["data_reliability_flag"] == "low":
+        lines.append(
+            "I don’t have enough reliable data to judge how well you’ve recovered."
+        )
+    else:
+        lines.append(f"Data reliability · {summary['data_reliability_flag']}")
+    if decision["withhold_intensity"] and summary["data_reliability_flag"] != "low":
         lines.append("There’s limited evidence for an intensity recommendation.")
     if detailed:
         reasons = state["readiness_reasons"] + decision["reasons"]
@@ -185,7 +211,10 @@ def coach(report, intent, detailed):
         if intent.period in ("last_week", "previous_week"):
             week = "prior" if intent.period == "previous_week" else "completed"
             return workouts(report["weekly"][week]["recorded"], detailed)
-        return workouts(report["morning"]["recent"], detailed)
+        if intent.period == "tomorrow":
+            return "For future sessions, ask me about the JEFIT plan."
+        yesterday = report["local_date"] - DAY if intent.period == "yesterday" else None
+        return workouts(report["morning"]["recent"], detailed, yesterday)
     if intent.topic in ("training", "why"):
         return plan(report, intent)
     if intent.topic == "goals":
@@ -211,6 +240,8 @@ def coach(report, intent, detailed):
                 "This doesn’t establish race readiness.",
             ]
         )
+    if intent.period != "today":
+        return "I can only verify the current morning report and readiness."
     if intent.topic == "morning":
         return recovery(report, True) + "\n\n" + plan(report, intent)
     return recovery(report, detailed or intent.focus in ("sleep", "heart"))

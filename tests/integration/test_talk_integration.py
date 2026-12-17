@@ -327,3 +327,48 @@ def test_in_flight_replay_and_assignment_change(runtime, browser, enabled, food_
     assert len(food_ai.calls) == 1
     for profile_id in (runtime.a, runtime.b):
         assert not food.service(runtime, profile_id).day()["entries"]
+
+
+def test_replace_only_exact_estimated_ingredient(runtime, browser, enabled, food_ai):
+    from pete_e.application.ai_service import Ingredient
+
+    engine = food.service(runtime, runtime.a)
+    food_ai.value = food_ai.value.model_copy(
+        update={
+            "ingredients": [
+                Ingredient(
+                    name="Pork", grams=50, kcal=100, protein_g=10, carbs_g=0, fat_g=3
+                )
+            ]
+        }
+    )
+    original = send(browser, message(runtime, "Log 50 g pork"))
+    food_ai.value = food_ai.value.model_copy(
+        update={
+            "ingredients": [
+                Ingredient(
+                    name="Chicken",
+                    grams=100,
+                    kcal=999,
+                    protein_g=22,
+                    carbs_g=0,
+                    fat_g=2,
+                )
+            ]
+        }
+    )
+    cmd = message(runtime, "That was actually chicken rather than pork.", original)
+    replacement = send(browser, cmd)
+    assert send(browser, cmd) == replacement
+    assert replacement["answer"]["log_id"] == original["answer"]["log_id"]
+    assert food_ai.calls[-1].text == "100 g chicken"
+    view = engine.day()
+    assert view["summary"]["total_estimated_calories"] == 53
+    assert view["entries"][0]["source"] == "ingredient_estimate"
+    assert view["entries"][0]["ingredients"][0]["quantity"] == 50
+    missing = send(
+        browser, message(runtime, "That was chicken rather than pork", replacement)
+    )
+    assert missing["answer"]["topic"] == "clarify"
+    assert len(food_ai.calls) == 2
+    assert engine.day() == view
