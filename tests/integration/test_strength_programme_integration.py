@@ -11,8 +11,6 @@ from tests.integration.test_profile_strength_evidence_integration import (
 from psycopg_pool import ConnectionPool
 
 from pete_e.domain.strength_programme import (
-    PETE_531_STRENGTH_TEMPLATE,
-    StrengthSlotAssignment,
     StrengthStageStatus,
 )
 from pete_e.infrastructure.strength_programme_repository import (
@@ -24,23 +22,12 @@ from pete_e.infrastructure.strength_programme_repository import (
 pytestmark = pytest.mark.integration
 
 
-def _assignments(exercise_ids: list[int]) -> tuple[StrengthSlotAssignment, ...]:
-    return tuple(
-        StrengthSlotAssignment(
-            slot_key=slot.key,
-            exercise_id=exercise_id,
-            programmed_difficulty=1,
-            difficulty_cap_used=2,
-            selection_policy_version="integration-v1",
-            candidate_pool_hash="integration-candidates",
-            eligible_candidate_count=3,
-        )
-        for slot, exercise_id in zip(
-            PETE_531_STRENGTH_TEMPLATE.slots,
-            exercise_ids,
-            strict=True,
-        )
-    )
+# These keys were persisted by the retired version 1 template.
+HISTORICAL_SLOTS = tuple(
+    f"{lift}.{slot}"
+    for lift in ("bench", "squat", "ohp", "deadlift")
+    for slot in ("assistance.1", "assistance.2", "core")
+)
 
 
 def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
@@ -91,13 +78,13 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
                     FROM generate_series(1,3) AS i""",
                     (episode,),
                 )
-                for assignment in _assignments(exercise_ids):
+                for slot, exercise_id in zip(HISTORICAL_SLOTS, exercise_ids, strict=True):
                     conn.execute(
                         """INSERT INTO strength_slot_assignments
                         (episode_id,slot_key,exercise_id,programmed_difficulty,difficulty_cap_used,
                          selection_policy_version,candidate_pool_hash,eligible_candidate_count)
                         VALUES (%s,%s,%s,1,2,'integration-v1','integration-candidates',3)""",
-                        (episode, assignment.slot_key, assignment.exercise_id),
+                        (episode, slot, exercise_id),
                     )
 
         first = repository.get_active_for_profile(profile_id)
@@ -105,7 +92,12 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
         assert repository.get_for_profile(second_profile_id, first.episode.id) is None
         assert repository.get_for_profile(profile_id, first.episode.id) == first
         assert len(first.stages) == 4
-        assert len(first.assignments) == 12
+        assert {item.slot_key: item.exercise_id for item in first.assignments} == dict(
+            zip(HISTORICAL_SLOTS, exercise_ids, strict=True)
+        )
+        assert tuple(stage.planned_start_date for stage in first.stages) == (
+            date(2026, 9, 7), date(2026, 9, 14), date(2026, 10, 12), date(2026, 11, 9),
+        )
         assert second.episode.profile_id != first.episode.profile_id
         assert (
             repository.get_active_for_profile(profile_id).episode.id == first.episode.id

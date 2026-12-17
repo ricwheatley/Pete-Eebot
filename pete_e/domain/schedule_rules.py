@@ -337,16 +337,9 @@ def build_export_comment(
 
 
 # ------------------------------------------------------------------------------
-# Historical core exercise classification and catalogue seeding.
+# Historical core exercise classification.
 # ------------------------------------------------------------------------------
 DEFAULT_CORE_POOL_IDS: List[int] = [458, 500, 580, 1001, 1410]
-DEFAULT_CORE_POOL_DATA: List[tuple[int, int]] = [
-    (458, 1),   # Plank
-    (1001, 1),  # High plank
-    (500, 2),   # Reverse plank
-    (580, 2),   # Side plank
-    (1410, 3),  # Plank with Alternating Leg Lift
-]
 
 
 def classify_exercise(exercise_id: int | None) -> str:

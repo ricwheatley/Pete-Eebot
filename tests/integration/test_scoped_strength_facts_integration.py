@@ -62,9 +62,9 @@ def test_retained_maxima_require_matching_revision_and_current_owner(runtime):
     assert dal.get_latest_training_maxes_for_profile(runtime.a) == {
         "bench": Decimal(105)
     }
-    from pete_e.application.composition import provide_plan_generation_context_assembler
+    from tests.historical_context import historical_context_reader
 
-    assembler = provide_plan_generation_context_assembler(dal=dal)
+    assembler = historical_context_reader(dal=dal)
 
     def snapshot():
         return assembler.assemble_for_profile(

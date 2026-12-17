@@ -599,46 +599,17 @@ def test_new_owned_profile_cannot_bootstrap_percentage_plans_from_legacy_maxima(
         validate_training_maxes(context.copy_training_maxes())
 
 
-class StubAssembler:
-    def __init__(self, context: PlanGenerationContext) -> None:
-        self.context = context
-        self.calls: list[date] = []
-
-    def assemble(self, *, generation_date: date) -> PlanGenerationContext:
-        self.calls.append(generation_date)
-        return self.context
-
-
-    def assemble_for_profile(self, *, generation_date: date, profile_id: int):
-        assert profile_id == self.context.athlete_ref.profile_id
-        return self.assemble(generation_date=generation_date)
-
-
-def test_container_injects_the_registered_context_assembler() -> None:
-    assembler = StubAssembler(_test_context())
-    dal = object()
-    container = build_container(
-        overrides={
-            PostgresDal: dal,
-            PlanGenerationContextAssembler: assembler,
-        }
-    )
-
-    assert container.resolve(PlanGenerationContextAssembler) is assembler
-
-
 def test_container_composes_postgres_running_goal_read_boundary() -> None:
     dal = SimpleNamespace(pool=object())
     container = build_container(overrides={PostgresDal: dal})
 
     repository = container.resolve(RunningGoalRepository)
     resolver = container.resolve(RunningGoalResolver)
-    assembler = container.resolve(PlanGenerationContextAssembler)
+    with pytest.raises(KeyError, match="No provider registered"):
+        container.resolve(PlanGenerationContextAssembler)
 
     assert isinstance(repository, PostgresRunningGoalRepository)
     assert isinstance(resolver, RunningGoalResolver)
-    assert isinstance(assembler, LegacyPlanGenerationContextAssembler)
-    assert isinstance(assembler._running_goal_resolver, RunningGoalResolver)
 
 
 def test_versioned_snapshot_is_canonical_sensitive_and_content_addressed():

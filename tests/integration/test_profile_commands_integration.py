@@ -848,7 +848,7 @@ with inherited_target_scope():
 
 
 def test_profile_commands_exclude_retained_global_personal_readers(runtime):
-    from pete_e.application.composition import provide_plan_generation_context_assembler
+    from tests.historical_context import historical_context_reader
     from pete_e.domain.prescription_validation import PrescriptionValidationError
 
     dal = support.PostgresDal(runtime.pool)
@@ -889,7 +889,7 @@ def test_profile_commands_exclude_retained_global_personal_readers(runtime):
             dal.load_lift_log([1])
         with pytest.raises(ValueError):
             dal.get_latest_training_maxes()
-        context = provide_plan_generation_context_assembler(dal=dal).assemble(
+        context = historical_context_reader(dal=dal).assemble(
             generation_date=date(2026, 9, 14)
         )
         assert context.athlete_ref.profile_id == runtime.b
@@ -1165,10 +1165,10 @@ def test_schedule_failures_are_isolated_and_repeat_poll_does_not_send(
 
 
 def test_snapshot_uses_retained_calendar_and_owned_local_midnight(runtime):
-    from pete_e.application.composition import provide_plan_generation_context_assembler
+    from tests.historical_context import historical_context_reader
 
     repo = CommandTargetRepository(runtime.pool)
-    assembler = provide_plan_generation_context_assembler(
+    assembler = historical_context_reader(
         dal=support.PostgresDal(runtime.pool)
     )
     with runtime.pool.connection() as conn:

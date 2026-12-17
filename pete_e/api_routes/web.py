@@ -19,16 +19,17 @@ from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError
 from pete_e.application import release_diagnostics
-from pete_e.application.retired_programming import retired, retired_error
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
     MessagePreviewResult,
     MessageType,
 )
 from pete_e.application.morning_report import MorningReportResult
-from pete_e.application.plan_duration import (
-    DEFAULT_PLAN_WEEKS,
-    validate_plan_weeks,
+from pete_e.application.retired_programming import (
+    LEGACY_PLAN_WEEKS,
+    retired,
+    retired_error,
+    validate_legacy_weeks,
 )
 from pete_e.application.sync import run_sync_with_retries, run_withings_only_with_retries
 from pete_e.application.web_console import WebConsoleReadModel
@@ -1689,14 +1690,14 @@ def console_generate_plan(request: Request, payload: dict[str, Any] | None = Non
     command = "plan"
     _require_operator_command_user(request, command)
     _require_command_confirmation(request, command, payload)
-    raw_weeks = _payload_value(payload, "weeks", DEFAULT_PLAN_WEEKS)
+    raw_weeks = _payload_value(payload, "weeks", LEGACY_PLAN_WEEKS)
     try:
         if isinstance(raw_weeks, bool) or not isinstance(raw_weeks, (int, str)):
             raise ValueError
         requested_weeks = int(raw_weeks)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="weeks must be an integer") from exc
-    weeks = validate_plan_weeks(requested_weeks)
+    weeks = validate_legacy_weeks(requested_weeks)
     start_date = str(_payload_value(payload, "start_date", "")).strip() or None
     try:
         if start_date:

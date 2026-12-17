@@ -1,6 +1,6 @@
 """Retired command identities. A weekly message of type 'plan' is still a read."""
 
-from pete_e.application.exceptions import ConflictError
+from pete_e.application.exceptions import ConflictError, ValidationError
 
 RETIRED_OPERATIONS = frozenset(
     {
@@ -37,3 +37,16 @@ def retired_error() -> ConflictError:
 def require_supported_operation(operation: str) -> None:
     if retired(operation):
         raise retired_error()
+
+
+# Keep the old API and console input contract before the audited denial.
+LEGACY_PLAN_WEEKS = 4
+
+
+def validate_legacy_weeks(weeks: int) -> int:
+    if type(weeks) is not int or weeks != LEGACY_PLAN_WEEKS:
+        raise ValidationError(
+            "Invalid duration for a retired plan request. " + RETIRED_MESSAGE,
+            code="unsupported_plan_duration",
+        )
+    return weeks

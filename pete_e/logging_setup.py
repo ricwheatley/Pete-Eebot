@@ -284,8 +284,6 @@ def get_logger(tag: str | None = None) -> TaggedLogger:
 # Default tag map per script/module keyword
 TAG_MAP = {
     "sync": "SYNC",
-    "weekly_calibration": "PLAN",
-    "sprint_rollover": "PLAN",
     "heartbeat": "HB",
     "backup": "BACKUP",
     "check_auth": "AUTH",
