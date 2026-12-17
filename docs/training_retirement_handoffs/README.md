@@ -2,13 +2,13 @@
 
 **Start here on mobile** · [Copy the next prompt](next_prompt.md) · [Delivery plan](../training_programming_retirement.md)
 
-The next task is [R0](R0.md). The planning PR changes documentation only.
-The baseline is [PR #196](https://github.com/ricwheatley/Pete-Eebot/pull/196).
+[R0](R0.md) is open. Review the [inventory](R0_inventory.md) and [phone checks](R0_release.md).
+Audit base is [PR #197](https://github.com/ricwheatley/Pete-Eebot/pull/197) at `bea59b0`.
 The earlier JEFIT handoffs describe provider integration and remain historical.
 
 | Sprint | Outcome | Status |
 | --- | --- | --- |
-| [R0](R0.md) | Trace dependencies and establish remote checks | Ready to start |
+| [R0](R0.md) | Trace dependencies and establish remote checks | [Audit PR #198](https://github.com/ricwheatley/Pete-Eebot/pull/198), remote diagnostics pending |
 | R1 | All live training views use dated JEFIT evidence after cutover | Planned |
 | R2 | Retire commands, scheduling and active-plan coupling | Planned |
 | R3 | Deactivate legacy state while retaining history | Planned |
