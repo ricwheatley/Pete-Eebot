@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20261231_product_labels` (revision 60). This additive
+The current head is `20270101_native_talk` (revision 61). The additive
+migration creates empty account and profile scoped conversation tables.
+The runtime role needs SELECT, INSERT and UPDATE on `talk_turns` and those
+privileges plus DELETE on `talk_preferences`. Include both in private
+backups with the owning auth users and profiles. Repair forward with
+the current manifest. A revision 60 binary rejects the newer ledger.
+
+Revision 60 was `20261231_product_labels`. This additive
 migration creates an empty profile-owned label history. Grant the runtime
 role SELECT and INSERT on `food_product_labels` if roles differ. Include it
 with food_receipts, nutrition_log and user_profiles in private backups and

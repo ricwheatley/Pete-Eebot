@@ -23,7 +23,7 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
 
     assert migrations[0].revision == INITIAL_REVISION
     assert migrations[-1].revision == head_revision()
-    assert len(migrations) == 60
+    assert len(migrations) == 61
     assert [migration.filename for migration in migrations] == sorted(
         migration.filename for migration in migrations
     )
@@ -31,7 +31,8 @@ def test_manifest_is_complete_ordered_transactional_and_checksum_valid() -> None
     assert migrations[56].revision == "20261228_training_retirement"
     assert migrations[57].revision == "20261229_ai_usage"
     assert migrations[58].revision == "20261230_food"
-    assert migrations[-1].revision == "20261231_product_labels"
+    assert migrations[59].revision == "20261231_product_labels"
+    assert migrations[-1].revision == "20270101_native_talk"
     assert migrations[-1].revision in LEGACY_RESET_MISSING_REVISIONS
 
 
