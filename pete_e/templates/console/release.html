@@ -83,6 +83,9 @@
     <h2>Retirement dependencies</h2>
     {% if db %}
       <dl class="stat-list">
+        <div><dt>Plans retired by R3</dt><dd>{{ d.retired_plans }}</dd></div>
+        <div><dt>Strength episodes retired by R3</dt><dd>{{ d.retired_episodes }}</dd></div>
+        <div><dt>Active global cycles left unchanged</dt><dd>{{ d.global_cycles }}</dd></div>
         <div><dt>Active plans behind a source fence</dt><dd>{{ d.retained }}</dd></div>
         <div><dt>Unowned active plans</dt><dd>{{ d.unowned }}</dd></div>
         <div><dt>Active plans on inactive profiles</dt><dd>{{ d.inactive }}</dd></div>
