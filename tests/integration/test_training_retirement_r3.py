@@ -142,7 +142,8 @@ def test_restore_upgrade_reconcile_and_retry(
     assert_previous_release(restored, monkeypatch, compatible=True)
     before = switch.snapshot(backup, UNCHANGED + STATE)
     assert switch.snapshot(restored, UNCHANGED + STATE) == before
-    assert schema.upgrade_database(restored).current_revision == R3
+    assert schema.load_manifest()[56].revision == R3
+    assert schema.upgrade_database(restored).current_revision == "20261229_ai_usage"
     assert_previous_release(restored, monkeypatch, compatible=False)
     assert_previous_release(backup, monkeypatch, compatible=True)
     after = switch.snapshot(restored, UNCHANGED + STATE + ("training_retirements",))

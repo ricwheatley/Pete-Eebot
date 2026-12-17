@@ -62,6 +62,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261226_nutrition_write_access",
     "20261227_coach_evidence",
     "20261228_training_retirement",
+    "20261229_ai_usage",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -809,6 +810,12 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         """SELECT EXISTS (SELECT FROM pg_trigger
           WHERE tgrelid=to_regclass('public.training_retirements')
             AND tgname='keep_training_retirement' AND tgenabled='O')""",
+    ),
+    SchemaProbe(
+        "20261229_ai_usage",
+        "Native AI usage ledger and profile index",
+        """SELECT to_regclass('public.ai_usage') IS NOT NULL
+          AND to_regclass('public.ai_usage_profile_started') IS NOT NULL""",
     ),
 )
 
