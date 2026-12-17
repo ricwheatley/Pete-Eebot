@@ -3,7 +3,7 @@
 Proposed AI1 decision, 17 December 2026. Baseline GitHub main
 `8e58bdbf` includes the training changes through R4C and the phone delivery
 fix. [R5](https://github.com/ricwheatley/Pete-Eebot/pull/206) remains independent.
-[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md) · [AI2C Photo first](native_ai_handoffs/AI2C.md) · [AI3 Talk](native_ai_handoffs/AI3.md) · [AI4 Coaching](native_ai_handoffs/AI4.md)
+[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md) · [AI2C Photo first](native_ai_handoffs/AI2C.md) · [AI3 Talk](native_ai_handoffs/AI3.md) · [AI4 Coaching](native_ai_handoffs/AI4.md) · [AI5 Mobile and usage](native_ai_handoffs/AI5.md)
 
 ## Decision
 
@@ -84,6 +84,7 @@ and model-specific capabilities before enabling. No paid or live API tests.
 4. **AI4** · [Coaching](native_ai_handoffs/AI4.md). Reuse deterministic state and reports, dated goals,
    recent workouts, historical comparisons and freshness. Keep user-managed
    preferences separate from inferred summaries. Test unsupported claims.
-5. **AI5** · Mobile and operations. Finish everyday navigation, cost views,
-   accessibility, restore rehearsal, security and controlled device/live
-   acceptance. Continue supporting ChatGPT throughout.
+5. **AI5** · [Mobile and operations](native_ai_handoffs/AI5.md). Add Home
+   Screen shortcuts, offline feedback, private usage and owner budget views.
+   Exercise recovery on synthetic data. Device, provider and private restore
+   acceptance remain separate release checks. Continue supporting ChatGPT.

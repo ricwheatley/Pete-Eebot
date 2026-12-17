@@ -435,3 +435,68 @@ reload and check a new Weekly report. These shortcuts require no paid
 AI request. Review usage with the AI3 helper. To disable Talk use
 `pete_talk_policy off`, reload and verify readiness. Repair forward on
 revision 62. The previous binary rejects a newer ledger.
+
+## AI5 Mobile and usage
+
+No new migration, package, credential, environment variable, systemd edit
+or activation step. After a separately approved merge, the existing
+pipeline installs the app. In Account → Release checks compare the running
+build to the merge SHA. Check revision 62 (`20270102_coaching_focus`),
+zero pending migrations, readiness, schedule, recent backup and jobs.
+
+With interactive access, use the Bash helpers above. Expect an active
+service, healthy readiness, compatible schema and an anonymous 303.
+These commands make no provider calls.
+
+```bash
+systemctl is-active peteeebot.service
+curl -fsS http://127.0.0.1:8000/readyz
+pete_server_python -m pete_e.cli.schema verify
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/console/ai-usage
+```
+
+For an existing policy and the assigned numeric profile selected above,
+compare the CLI with **Account → AI usage**.
+
+```bash
+pete_ai_check status
+pete_ai_check usage --profile "$PROFILE"
+```
+
+Compare UTC windows and pricing versions. Divide nano-USD by one billion.
+Known estimates exclude held amounts. Pending or uncertain charges still
+consume the shared budget. Owners can compare available funds with the
+reservation for each enabled route. Leave uncertain records intact and
+investigate using request IDs. Reconcile against provider statements
+separately, including credits. Refresh does not probe or spend.
+
+### Phone acceptance
+
+1. In Safari use Share → Add to Home Screen. Launch, sign in and check
+   Today, Talk, Food, Plan, Trends and Account. Test portrait, landscape,
+   the keyboard and VoiceOver. Shortcut support varies by browser.
+2. Without a policy, expect AI off and existing manual and saved food
+   controls available. Check the usage page with the assigned profile.
+   In airplane mode on an already open page check the offline notice.
+   Reconnect and verify there was no automatic submission. For interrupted
+   sends check receipts or history before initiating any new request.
+3. Only after separate authorisation for paid testing, follow the earlier
+   probe, AI2C photo and AI3 Talk checks on a test profile. Check the camera
+   and library including iPhone conversion. Verify each intended write in
+   Food and inspect its AI activity separately. A saved meal or local
+   report shortcut should incur no AI charge.
+
+### Recovery and rollback
+
+Rehearse a full private backup in an isolated, empty database with outbound
+delivery and jobs disabled. Protect the dump and clone like production.
+Check schema, assignments, catalogue versions, saved meals, receipts and
+corrections, Talk history and preferences, cleared turns and budget holds
+against the backup time. A backup can contain data deleted after that
+time. Reconcile deletions and newer writes before any return to service.
+Never point a rehearsal at the live database.
+
+For a UI regression use the normal release rollback to AI4 on schema 62.
+For an AI incident with configured policies use the earlier
+`pete_talk_policy off` and `pete_food_policy off` procedures and verify
+readiness and disabled states. No database reversal is needed for AI5.
