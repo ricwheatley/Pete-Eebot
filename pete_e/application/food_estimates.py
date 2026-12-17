@@ -18,7 +18,7 @@ from pete_e.application.food import Add, Command, FoodService, Meal, Portion
 
 class Analyse(Command):
     action: Literal["estimate", "suggest"]
-    description: str = Field(max_length=4096, repr=False)
+    description: str = Field(default="", max_length=4096, repr=False)
     jpeg: str | None = Field(default=None, max_length=4 * 1024 * 1024, repr=False)
 
 
@@ -76,11 +76,15 @@ def analyse(command: Analyse, ai: AIService, resolve: Callable[[], FoodService])
         raise DataAccessError("Could not verify this estimate.")
     if result.status != "success" or not isinstance(result.value, MealEstimate):
         errors = {
-            "invalid_image": "Choose a smaller, readable photograph.",
-            "limited": "AI spending limit reached. Add the meal manually.",
+            "invalid_image": "Nothing logged. Try another photo in good light.",
+            "limited": "AI spending limit reached. Nothing logged. Saved meals still work.",
         }
         raise BadRequestError(
             errors.get(result.status, "Estimate unavailable. No meal was logged.")
+        )
+    if image and (result.value.confidence == "low" or not result.value.ingredients):
+        raise BadRequestError(
+            "I couldn’t identify the meal. Nothing logged. Try another photo with the whole plate in view."
         )
     meal = meal_from_estimate(result.value)
     # Recheck the current session and assignment after a potentially slow external request.

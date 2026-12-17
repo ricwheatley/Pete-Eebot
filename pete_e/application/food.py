@@ -95,12 +95,24 @@ class Amend(Command):
     meal: Meal
 
 
+class PhotoPortion(Command):
+    """Absolute share of the photographed meal, never of the last correction."""
+
+    action: Literal["photo_portion"]
+    log_id: int = Field(gt=0, lt=2**63)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    percent: Literal[50, 75, 100, 150, 200]
+
+
 class Check(Command):
     action: Literal["check"]
 
 
 COMMAND = TypeAdapter(
-    Annotated[Save | Log | Add | Amend | Check | Product, Field(discriminator="action")]
+    Annotated[
+        Save | Log | Add | Amend | PhotoPortion | Check | Product,
+        Field(discriminator="action"),
+    ]
 )
 
 
@@ -143,6 +155,52 @@ def _diary_portions(snapshot):
     return [p.model_dump() for p in derived], result["breakdown"]
 
 
+def _photo_percent(snapshot):
+    if snapshot.get("estimate", {}).get("source") == "photo_estimate":
+        return 100
+    if snapshot.get("photo_origin"):
+        return snapshot["photo_percent"]
+    return None
+
+
+def _photo_meal(session, command: PhotoPortion):
+    # Only a native receipt for this exact profile, log and revision can
+    # supply the baseline. A normal editor or external amendment breaks the chain.
+    history = session.snapshots([command.log_id])
+    current = history.get((command.log_id, command.revision), {})
+    origin = current.get("photo_origin", command.revision)
+    original = history.get((command.log_id, origin), {})
+    if (
+        not _photo_percent(current)
+        or original.get("estimate", {}).get("source") != "photo_estimate"
+    ):
+        raise ConflictError("This photo estimate has changed. Review the diary.")
+    meal = Meal.model_validate(
+        {k: v for k, v in original.items() if k in Meal.model_fields}
+    )
+    if command.percent != 100:
+        items, breakdown = _diary_portions(original)
+        if not breakdown:
+            raise BadRequestError("Use Edit to adjust this meal.")
+        portions = [
+            Portion.model_validate(
+                {
+                    **item,
+                    "quantity": float(
+                        Decimal(str(item["quantity"])) * command.percent / 100
+                    ),
+                }
+            )
+            for item in items
+        ]
+        meal = meal.model_copy(update={"ingredients": portions})
+    metadata = dict(photo_origin=origin, photo_percent=command.percent)
+    if command.percent == 100:
+        # Restore the exact original totals and editable per-ingredient bases.
+        metadata["estimate"] = original["estimate"]
+    return meal, metadata
+
+
 class FoodService:
     def __init__(self, repository, profile: UserProfile, user_id: int):
         if not profile.id or not profile.is_active:
@@ -168,6 +226,7 @@ class FoodService:
             for entry in entries:
                 snapshot = snapshots.get((entry["id"], entry["revision"]), {})
                 entry["ingredients"], entry["breakdown"] = _diary_portions(snapshot)
+                entry["photo_percent"] = _photo_percent(snapshot)
                 entry["override"] = snapshot.get("override", False)
 
                 entry["time"] = (
@@ -267,7 +326,12 @@ class FoodService:
         # reservation reaches the external provider, even across workers.
         return uuid5(NAMESPACE_URL, f"pete:food:{self.profile_id}:{event_id}")
 
-    def execute(self, command: Save | Log | Add | Amend | Check | Product, *, now=None):
+    def execute(
+        self,
+        command: Save | Log | Add | Amend | PhotoPortion | Check | Product,
+        *,
+        now=None,
+    ):
         if self.scope != command.scope:
             raise ConflictError("Your active profile changed. Reload Food.")
         exclude = None
@@ -334,6 +398,15 @@ class FoodService:
         today = now.astimezone(self.zone).date()
         if isinstance(command, Product):
             return self._save_product(session, command, digest, today)
+        photo = None
+        if isinstance(command, PhotoPortion):
+            meal, photo = _photo_meal(session, command)
+            # Reuse normal ownership, optimistic concurrency, amendment and receipt checks.
+            command = Amend(
+                action="amend",
+                meal=meal,
+                **command.model_dump(exclude={"action", "percent"}),
+            )
         slot = version = previous = None
         entry = {}
         if isinstance(command, (Save, Log)):
@@ -381,6 +454,9 @@ class FoodService:
         snapshot["calories_est"] = float(record.calories_est)
         if calculation:
             snapshot.update(calculation)
+        if photo:
+            snapshot.update(photo)
+            source = "photo_estimate"
         if estimate:
             snapshot["estimate"] = estimate
         nutrition = NutritionService(session.dal, timezone_name=str(self.zone))
