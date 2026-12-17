@@ -6,7 +6,9 @@ temporary global restrictions for the operations below. See also
 and [provider connections](provider_connection_contracts.md).
 
 [18](compatibility_retirement.md) also closes mixed reads outside commands.
-No change to target identity, lock keys, calendars, receipts or delivery.
+[R2](training_retirement_handoffs/R2.md) retires programming commands and
+removes the active-plan dependency. Target identity, lock keys, calendars,
+receipts and delivery protections remain in force.
 
 ## Selecting and recovering work
 
@@ -18,15 +20,19 @@ pete profile-jobs retry 63604295-63a3-4932-a922-6c8d30b968f2
 
 Use a fresh UUID for a new request. The CLI prints the retained UUID to stderr.
 Global options precede the command. The adapter covers sync, Withings sync and
-refresh, Wger sync including dry runs, Apple ingest, plan, lets-begin, target
-repair, message and morning-report. The generate_plan and run_sunday_review
-scripts accept the same selection options. The Apple module entry point uses
+refresh, Apple ingest, message and morning-report. The Apple entry point uses
 one authorized local selection. Direct connection management, explicit-ID
 imports and export recovery, and strength-completion reporting keep their own
 specific authority, receipts and leases. Schema, deployment, catalog maintenance,
 credentials setup and host diagnostics remain installation operations.
 
-Both HTTP mounts of POST /sync and /run_pete_plan_async accept a profile slug
+Retired CLI calls and scripts fail before dispatch, including dry runs and
+`profile-jobs scheduled sunday_review`. Old API and console routes check
+authorisation and input before rejecting valid requests with HTTP 409
+`programming_retired`. They cannot queue jobs. Do not retry historic plan,
+assessment, adjustment, replacement or calibration requests.
+
+Both HTTP mounts of POST /sync accept a profile slug
 in the `profile` query parameter and a UUID in `Idempotency-Key`. Console
 operations accept JSON `profile` or positive integer `profile_id` and optional
 `request_key`. The form requires a slug and keeps a generated UUID across
@@ -61,10 +67,10 @@ A supplied selector must agree with the target. No settings-only jobs exist.
   so pages can be short. Detail and polling repeat the check. Installation
   history, logs, deployment and old unscoped jobs keep global gates.
 * Commands retain source IDs, profile calendar day and zone, authorized recipient
-  IDs and the initial active owned plan for plan-dependent work. A different
-  active plan conflicts unless it was created by this exact command. Creation
-  records its receipt atomically with the owned plan and cannot reactivate a
-  superseded plan. Source selection cannot acquire a later binding. Missing,
+  IDs and exact inputs. New targets leave `initial_plan_id` null. Historical
+  values and their restricted foreign keys remain intact. Changing or retiring
+  a plan cannot invalidate a report, sync or delivery retry.
+  Source selection cannot acquire a later binding. Missing,
   inactive, disconnected, mismatched or disabled sources fail the affected
   step under the existing source lease. Earlier commits may survive. Reconnect
   only the same attested identity. Optional unavailable evidence stays unavailable.
@@ -82,13 +88,13 @@ pete profile-jobs recipient-revoke RECIPIENT_UUID
 
 Only one active assignment per profile, bot and chat is allowed. The application
 user must be active and able to read that profile. The bot verifies its identity
-with getMe. Use `/summary slug`, `/sync slug` or `/lets-begin slug` in a
+with getMe. Use `/summary slug` or `/sync slug` in a
 private chat. An inbound sender additionally needs live command authority.
 Only that retained recipient can receive its reply. A revoked sender cannot
 start a retry. Bot and update ID determine a stable UUID, even if the local
 offset is lost. The listener persists the offset after target creation and
 before dispatch. A crash in between can require recovery by target ID.
-Unauthorized updates receive no reply.
+Unauthorized updates and obsolete commands such as `/lets-begin` advance the offset without creating work or sending a reply.
 
 Other sends use the authorized recipients captured at selection. Each delivery
 rechecks the exact active assignment, user, profile and bot. No destination
@@ -103,7 +109,7 @@ and deployment notifications retain their existing host destination.
 
 The bundled cron polls every minute. Due slots are weekdays at 05:40 for the
 three-day sync with three attempts followed by the morning report, Sunday at
-16:25 for review and 20:30 for the plan message. Startup sync is a separate
+20:30 for the plan message. The 16:25 calibration slot is retired. Startup sync is a separate
 reboot trigger, at most once per local day. Each active profile gets an
 independent UUID derived from slot, profile and local date. Polling catches
 missed slots through the end of that day. Once a job exists for the slot,
@@ -125,7 +131,7 @@ remain authoritative. Only the immutable legacy Wger slot executes.
 | Protected work | PostgreSQL boundary and reason |
 | --- | --- |
 | Admission and job completion | Short advisory lock 1600160017 serializes conflict checks. Durable profile locks share the worker/token heartbeat, takeover and terminal transaction. Global high-risk work conflicts with all profiles. |
-| Plan, episode, calibration, sync and delivery | Transaction lock (160016, profile ID) serializes work that can affect the same active plan and its data. A shared 1600160016 barrier conflicts with exclusive installation job execution. The child owns its own barrier, checks job/token/expiry and reloads the target. A live transaction can outlast an expired heartbeat. |
+| Sync, reporting and delivery | Transaction lock (160016, profile ID) serializes work for the same profile. A shared 1600160016 barrier conflicts with exclusive installation job execution. The child owns its own barrier, checks job/token/expiry and reloads the target. A live transaction can outlast an expired heartbeat. |
 | Provider and token operations | Source row NO KEY UPDATE serializes fetch, credential refresh, ingestion, disconnect and source-owned decisions. Existing plan leases, per-intent state and identity-registration locks protect shared accounts and external writes. |
 | Shared analytics | 1600160018 serializes shared daily-summary, body-age and materialized-view refreshes. These retained tables cannot supply command personal facts. |
 | Telegram updates | 1600160019 serializes polling the shared bot in addition to the local file lock. The durable update identity also protects against offset replay. |
