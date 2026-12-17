@@ -285,19 +285,17 @@ def provide_weekly_plan_message_builder(
 ) -> WeeklyPlanMessageBuilder:
     """Compose the application weekly-plan port from legacy runtime collaborators."""
 
-    from pete_e.domain.command_target import current_target
     from pete_e.application.weekly_plan_message import RoutineMessageBuilder
-    target=current_target()
-    if target and target.actor.get("workout_phase","").startswith("jefit:"):
-        return RoutineMessageBuilder(reader_source,target.profile_id)
+
     resolved_renderer = renderer if renderer is not None else provide_narrative_builder()
-    return WeeklyPlanPresentationService(
+    legacy = WeeklyPlanPresentationService(
         reader=select_legacy_weekly_plan_reader(reader_source),
         renderer=cast(WeeklyPlanRenderer, resolved_renderer),
         voice_composer=select_legacy_weekly_plan_voice(voice_source),
         coach_state_provider=coach_state_provider,
         logger=log_utils.log_message,
     )
+    return RoutineMessageBuilder(reader_source, legacy=legacy)
 
 
 OrchestratorFactory = Callable[..., object]

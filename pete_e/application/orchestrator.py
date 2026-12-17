@@ -44,6 +44,7 @@ from pete_e.application.collaborator_contracts import (
 from pete_e.application.plan_generation import PlanGenerationService  # 🆕 added
 from pete_e.application.plan_duration import DEFAULT_PLAN_WEEKS, validate_plan_weeks
 from pete_e.application.plan_read_model import PlanReadModel
+from pete_e.application.dated_training import describe, read_training
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_running import ProfileRunningReader
@@ -485,6 +486,9 @@ class Orchestrator:
         if not reporting_allowed():
             return self.get_daily_summary(target_date)
         draft = self._build_daily_summary_draft(target_date=target_date)
+        profile_id = draft.profile.id if draft.profile else self._default_profile_id()
+        if fenced() or switch_for(self.dal, profile_id):
+            return draft.fallback_message
         request = self._build_daily_voice_request(draft)
         composer = getattr(self.voice_service, "compose", None)
         if callable(composer):
@@ -796,6 +800,8 @@ class Orchestrator:
     def build_trainer_message(self, message_date: date | None = None) -> str:
         """Compose Pierre's trainer check-in for the supplied date."""
         trainer_context = self.trainer_message_workflow.build_message_context(message_date)
+        if trainer_context.context.get("jefit"):
+            return trainer_context.fallback_message
         coach_state = self._load_coach_state_context(trainer_context.target)
         profile = coach_state.get("profile") if isinstance(coach_state, dict) else {}
         if not isinstance(profile, dict):
@@ -888,10 +894,14 @@ class Orchestrator:
     ) -> str | None:
         """Return session-specific coaching advice for the morning report."""
 
-        if fenced() or (resolved_profile and switch_for(self.dal, resolved_profile.id)):
-            return None
         dal = getattr(self, "dal", None)
-        if dal is None:
+        if dal is None or not reporting_allowed():
+            return None
+        profile_id = resolved_profile.id if resolved_profile else self._default_profile_id()
+        training = read_training(dal, profile_id)
+        if training:
+            return f"JEFIT · {action_date} · {describe(training.day(action_date))}"
+        if fenced():
             return None
 
         plan_context = self._resolve_daily_plan_context(action_date)
@@ -1056,8 +1066,15 @@ class Orchestrator:
         """Construct contextual hints for the trainer narrative."""
 
         context: Dict[str, Any] = {}
-        plan_rows = self._load_plan_for_day(target)
-        session_description = self._summarise_session(plan_rows)
+        profile_id = self._default_profile_id()
+        if not reporting_allowed():
+            return {"jefit": True, "today_session_type": "Schedule unknown"}
+        preview = PlanReadModel(self.dal).plan_for_day(target, profile_id=profile_id)
+        if "jefit_schedule" in preview:
+            return {"jefit": True, "today_session_type": describe(preview["jefit_schedule"][0])}
+        if fenced():
+            return {"jefit": True, "today_session_type": "Schedule unknown"}
+        session_description = self._summarise_session(preview["rows"])
         if session_description:
             context["today_session_type"] = session_description
         return context

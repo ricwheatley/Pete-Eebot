@@ -75,6 +75,7 @@ class PostgresDal(PlanRepository):
     """PostgreSQL implementation of the Data Access Layer."""
 
     def __init__(self, pool: Optional[ConnectionPool] = None):
+        self._in_coach_snapshot = False
         self._uses_shared_pool = pool is None
         self._pool = pool or get_pool()
         """Initialize this object."""
@@ -693,6 +694,7 @@ class PostgresDal(PlanRepository):
                 JOIN training_plan_workouts r ON r.week_id=w.id
                 LEFT JOIN wger_exercise e ON e.id=r.exercise_id
                 WHERE p.id=%s AND p.is_active AND p.profile_id IS NOT DISTINCT FROM %s
+                  AND NOT EXISTS (SELECT FROM workout_source_fences WHERE profile_id=p.profile_id)
                   AND p.start_date + (w.week_number-1)*7 + r.day_of_week-1 BETWEEN %s AND %s
                 ORDER BY workout_date,
                          COALESCE((r.details->>'sequence_order')::int, CASE WHEN r.is_cardio THEN 15 ELSE 20 END),
@@ -702,8 +704,6 @@ class PostgresDal(PlanRepository):
             )
             columns = [column.name for column in cur.description]
             rows = cur.fetchall()
-        if active["profile_id"] is not None and self.get_workout_switch(active["profile_id"]):
-            rows = [row for row in rows if row[columns.index("is_cardio")] is True]
         if days == 1:
             return columns[:1] + columns[2:], [row[:1] + row[2:] for row in rows]
         return columns, rows
@@ -726,6 +726,8 @@ class PostgresDal(PlanRepository):
         target_date: date,
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
+        if self.get_workout_switch(profile_id):
+            return [], []
         active = self.get_effective_active_plan_for_profile(profile_id)
         return self._preview_rows(active, target_date, days=1)
 
@@ -735,6 +737,8 @@ class PostgresDal(PlanRepository):
         start_date: date,
     ) -> Tuple[List[str], List[Tuple[Any, ...]]]:
         self._require_profile_id(profile_id)
+        if self.get_workout_switch(profile_id):
+            return [], []
         active = self.get_effective_active_plan_for_profile(profile_id)
         return self._preview_rows(active, start_date, days=7)
 
@@ -2468,6 +2472,9 @@ class PostgresDal(PlanRepository):
     @contextmanager
     def coach_snapshot(self):
         """Pin all report repositories to one MVCC snapshot, without changing the shared DAL."""
+        if self._in_coach_snapshot:
+            yield self
+            return
         with self.pool.connection() as conn, conn.transaction(force_rollback=True):
             # The existing provider lease checks use locking SELECTs, which are
             # incompatible with READ ONLY. Always roll back the outer transaction.
@@ -2480,7 +2487,9 @@ class PostgresDal(PlanRepository):
                     with conn.transaction():
                         yield conn
 
-            yield PostgresDal(SnapshotPool())
+            scoped = PostgresDal(SnapshotPool())
+            scoped._in_coach_snapshot = True
+            yield scoped
 
     def coach_evidence(self, profile, status, now):
         from pete_e.infrastructure.coach_reads import evidence

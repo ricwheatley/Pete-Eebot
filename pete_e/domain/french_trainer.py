@@ -332,10 +332,13 @@ def _today_session_message(session_type: str | None) -> str | None:
 
 
 def compose_daily_message(metrics: MetricMap, calendar_context: ContextMap | None = None) -> str:
-    if not metrics:
-        return "Bonjour! Pas de donnees pour hier - pense a synchroniser tes capteurs, d'accord?"
-
     context = calendar_context or {}
+    if not metrics:
+        message = "Bonjour! Pas de donnees pour hier - pense a synchroniser tes capteurs, d'accord?"
+        if context.get("jefit"):
+            message += f"\n\nJEFIT · {context['today_session_type']}"
+        return message
+
     user_name = context.get("user_name") or "mon ami"
     highlights = _select_highlights(metrics)
 
@@ -347,6 +350,10 @@ def compose_daily_message(metrics: MetricMap, calendar_context: ContextMap | Non
         if paragraph:
             lines.append("")
             lines.append(paragraph)
+
+    if context.get("jefit"):
+        lines.extend(["", f"JEFIT · {context['today_session_type']}"])
+        return "\n".join(lines)
 
     session_message = _today_session_message(context.get("today_session_type"))
     if session_message:

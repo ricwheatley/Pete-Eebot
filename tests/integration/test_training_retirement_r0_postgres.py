@@ -97,9 +97,9 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
     )
     status = dict(state="current", routine_state="current", routine=routine)
     monkeypatch.setattr(
-        dal,
+        PostgresDal,
         "jefit_status",
-        lambda owner: status if owner == db.a else {"state": "unavailable"},
+        lambda self, owner: status if owner == db.a else {"state": "unavailable"},
     )
     service = PlanService(dal)
     profile = SimpleNamespace(id=db.a)
@@ -118,6 +118,12 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
         MONDAY,
         True,
     )
+
+    def evidence(self, profile, status, now):
+        assert profile.id == db.a and profile.timezone == rehearsal.lab.ZONE
+        return calendar.revisions, []
+
+    monkeypatch.setattr(PostgresDal, "coach_evidence", evidence)
     days = calendar.week(MONDAY)
     assert days[0]["status"] == "rest"
     assert days[1]["status"] == "unknown"
@@ -127,8 +133,12 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
     sibling = service.for_week(MONDAY.isoformat(), profile_id=db.b)
     assert [r["exercise_name"] for r in sibling["rows"]] == ["Sibling run"] * 3
     assert sibling["current_routine"] is None
+    with dal.coach_snapshot() as scoped:
+        # An unswitched report with a real plan uses the existing snapshot.
+        forecast, _ = plan(scoped, SimpleNamespace(id=db.b), MONDAY, switched=False)
+        assert len(forecast["items"]) == 3
 
-    # Temporary R1 evidence. The trainer uses the default selector, so pin it.
+    # Pin the unbound trainer to the same switched owner.
     monkeypatch.setattr(dal, "get_default_profile_id", lambda: db.a)
     trainer = Orchestrator(
         container=build_stub_container(dal=dal, plan_service=object())
@@ -144,14 +154,30 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
         week = service.for_week(MONDAY.isoformat(), profile_id=db.a)
         if phase == "current":
             assert week["current_routine"] == routine
-        assert [r["exercise_name"] for r in week["rows"]] == ["Old run"] * 3
+        else:
+            assert week["current_routine"] is None
+        assert week["rows"] == []
+        assert len(week["jefit_schedule"]) == 7
         for offset in range(7):
             day = MONDAY + timedelta(days=offset)
-            rows = service.for_day(day.isoformat(), profile_id=db.a)["rows"]
-            assert [r["exercise_name"] for r in rows] == (
-                ["Old run"] if offset in (0, 2, 4) else []
+            preview = service.for_day(day.isoformat(), profile_id=db.a)
+            assert not preview["rows"]
+            (slot,) = preview["jefit_schedule"]
+            assert slot == week["jefit_schedule"][offset]
+            assert slot["date"] == day
+            expected = days[offset]["status"] if phase == "current" else "unknown"
+            assert slot["status"] == expected
+            assert [entry["name"] for entry in slot["sessions"]] == (
+                ["Run"] if expected == "scheduled" else []
             )
-        assert trainer._build_trainer_context(MONDAY)["today_session_type"] == "Old run"
+            assert (
+                trainer._build_trainer_context(day)["today_session_type"]
+                == {
+                    "scheduled": "Run",
+                    "rest": "Rest",
+                    "unknown": "Schedule unknown",
+                }[expected]
+            )
 
 
 def test_r2_replace_active_plan_dependency_on_switched_retry(daily):
@@ -186,6 +212,9 @@ def test_switched_saved_resend_journals_once(daily, monkeypatch):
     recipient(db, actor, db.a)
     repo = CommandTargetRepository(db.pool)
 
+    # The rehearsal freezes date_in_zone independently of scheduled_targets(now=...).
+    daily.today = date(2026, 10, 11)
+
     # Sunday 11 October, Europe/London is still on BST.
     def due(operation, hour, minute):
         now = datetime(2026, 10, 11, hour, minute, tzinfo=timezone.utc)
@@ -199,17 +228,37 @@ def test_switched_saved_resend_journals_once(daily, monkeypatch):
     (review,) = due("sunday_review", 15, 25)
     assert not due("message_resend", 19, 29)
     (saved,) = due("message_resend", 19, 30)
+    assert saved.local_date == daily.today
     assert review.id != saved.id
     assert saved.parameters == {"message_type": "plan"}
     assert due("message_resend", 19, 31) == [saved]
     sent = []
     dal = PostgresDal(db.pool)
+    routine = dict(
+        id=9,
+        name="Approved",
+        days=[
+            dict(
+                id=1,
+                name="Run",
+                weekday="Wednesday",
+                exercises=[dict(name="Running", targets=["Easy"])],
+            )
+        ],
+    )
     monkeypatch.setattr(
-        dal,
+        PostgresDal,
         "jefit_status",
-        lambda owner: dict(
-            routine_state="current",
-            routine=dict(name="Approved", days=[dict(name="Run", exercises=[])]),
+        lambda self, owner: dict(
+            state="current", routine_state="current", routine=routine
+        ),
+    )
+    monkeypatch.setattr(
+        PostgresDal,
+        "coach_evidence",
+        lambda *_: (
+            [dict(revision=1, effective=MONDAY, grant_id=daily.grant, routine=routine)],
+            [],
         ),
     )
 
@@ -236,4 +285,7 @@ def test_switched_saved_resend_journals_once(daily, monkeypatch):
     for _ in range(2):
         with repo.execution(saved.id):
             execute_saved(saved)
-    assert sent == ["JEFIT · Approved\nRun"]
+    (body,) = sent
+    assert body.startswith("JEFIT · Week of 2026-10-12")
+    assert "Wed 14 Oct · Run" in body and "Running · 1 set" in body
+    assert body.count("Schedule unknown") == 6

@@ -13,6 +13,8 @@ from pete_e.application.coach_approvals import (
     validate_event,
 )
 from pete_e.application.coach_sessions import dated_runs
+from pete_e.application.api_services import MetricsService, PlanService
+from pete_e.application.weekly_plan_message import RoutineMessageBuilder
 from pete_e.domain.coach_calendar import Calendar
 from pete_e.domain.command_target import CommandTarget, target_scope
 from tests import test_coach_adapter as endpoint
@@ -80,6 +82,14 @@ def test_four_week_cycle_uses_dated_jefit_revision_without_pete_progression(kind
     (session,) = slot["jefit"]["sessions"]
     assert session["session_id"] == original["session_id"]
     assert session["revision"] == 2
+    context = MetricsService(source).plan_context(today.isoformat(), profile_id=20)
+    assert context["deload_due"] is False and context["active_plan"] is None
+    assert context["jefit_schedule"][0]["sessions"] == [session]
+    assert not {"strength_phase", "current_week_number", "mesocycle"} & context.keys()
+    earlier = MetricsService(source).plan_context(
+        (today - timedelta(days=7)).isoformat(), profile_id=20
+    )
+    assert earlier["jefit_schedule"][0]["sessions"][0]["revision"] == 1
     assert session["exercises"][0]["targets"] == ["3 × 5 reps · 75 kg"]
     assert result["decision_confidence"]["run_guidance"] == "not_applicable"
     if kind == "morning":
@@ -100,6 +110,7 @@ def test_stale_routine_with_prior_dates_cannot_supply_intensity(kind):
     assert len(result["next_seven"]) == 7
     for day in result["next_seven"]:
         assert day["jefit"]["status"] == "unknown"
+        assert not day["jefit"]["sessions"] and not day["jefit"]["moved_out"]
         assert not day["items"] and not dated_runs(day["jefit"])
     confidence = result["decision_confidence"]
     assert "unknown_prescription" in confidence["reasons"]
@@ -127,6 +138,15 @@ def test_moved_and_substituted_run_cannot_supply_run_guidance():
     report = reports.example("morning", source)
     before, after = [item["jefit"] for item in report["next_seven"][:2]]
     assert not dated_runs(before) and not dated_runs(after)
+    week = PlanService(source).for_week(day.isoformat(), profile_id=20)[
+        "jefit_schedule"
+    ]
+    assert not week[0]["sessions"] and week[0]["moved_out"][0]["scheduled"] == tomorrow
+    (replacement,) = week[1]["sessions"]
+    assert replacement["name"] == "Bike" and not replacement["exercises"]
+    assert replacement["session_id"] == run["session_id"]
+    text = RoutineMessageBuilder(source, 20).build_message(target_date=day)
+    assert "Bike (substitution)" in text and "Running" not in text
     assert before["moved_out"] == after["sessions"]
     (moved,) = after["sessions"]
     assert moved["session_id"] == run["session_id"] and moved["substitution"] == "Bike"

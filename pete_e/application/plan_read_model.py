@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict, Iterable, List, Sequence
 
+from pete_e.application.dated_training import read_training
+
 
 @dataclass
 class PlanReadModel:
@@ -17,6 +19,9 @@ class PlanReadModel:
         *,
         profile_id: int | None = None,
     ) -> Dict[str, Any]:
+        training = read_training(self.dal, profile_id)
+        if training:
+            return training.preview(target_date, 1)
         if profile_id is None:
             columns, rows = self.dal.get_plan_for_day(target_date)
         else:
@@ -24,7 +29,10 @@ class PlanReadModel:
             if not callable(reader):
                 raise RuntimeError("profile-aware day-plan reads are unavailable")
             columns, rows = reader(profile_id, target_date)
-        return {"columns": list(columns or []), "rows": self._normalise_rows(columns, rows)}
+        return {
+            "columns": list(columns or []),
+            "rows": self._normalise_rows(columns, rows),
+        }
 
     def plan_for_week(
         self,
@@ -32,6 +40,9 @@ class PlanReadModel:
         *,
         profile_id: int | None = None,
     ) -> Dict[str, Any]:
+        training = read_training(self.dal, profile_id)
+        if training:
+            return training.preview(start_date, 7)
         if profile_id is None:
             columns, rows = self.dal.get_plan_for_week(start_date)
         else:
@@ -39,7 +50,10 @@ class PlanReadModel:
             if not callable(reader):
                 raise RuntimeError("profile-aware week-plan reads are unavailable")
             columns, rows = reader(profile_id, start_date)
-        return {"columns": list(columns or []), "rows": self._normalise_rows(columns, rows)}
+        return {
+            "columns": list(columns or []),
+            "rows": self._normalise_rows(columns, rows),
+        }
 
     def load_day_context(
         self,

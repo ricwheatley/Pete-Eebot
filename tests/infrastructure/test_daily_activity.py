@@ -220,22 +220,32 @@ def test_routine_message_uses_only_current_prescriptions():
     from types import SimpleNamespace
     from pete_e.application.weekly_plan_message import RoutineMessageBuilder
 
+    from datetime import date, datetime, timezone
+    from pete_e.domain.workout_switch import WorkoutSwitch
+
+    monday = date(2026, 10, 5)
     status = {}
-    builder = RoutineMessageBuilder(SimpleNamespace(jefit_status=lambda _: status), 1)
+    routine = dict(id=1, name="Strength", days=[
+        dict(id=2, name="Push", exercises=[dict(name="Press", targets=["5 reps", "6 reps"])]),
+        dict(id=3, name="Rest", rest=True, weekday="Tuesday", exercises=[]),
+    ])
+    source = SimpleNamespace(
+        get_workout_switch=lambda _: WorkoutSwitch(1, datetime(2026, 1, 1, tzinfo=timezone.utc), "UTC"),
+        jefit_status=lambda _: status,
+        coach_evidence=lambda *_: ([dict(grant_id=1, revision=1, effective=monday, routine=routine)], []),
+    )
+    builder = RoutineMessageBuilder(source, 1)
     assert "unavailable" in builder.build_message()
-    status.update(routine_state="stale", routine={"name": "Strength"})
+    status.update(routine_state="stale", routine=routine)
     assert "unavailable" in builder.build_message()
     status.update(routine_state="current")
-    status["routine"]["days"] = [
-        dict(week=1, name="Push", exercises=[dict(name="Press", targets=["5 reps", "6 reps"])]),
-        dict(name="Rest", exercises=[]),
-    ]
-    assert builder.build_message().splitlines() == [
-        "JEFIT · Strength",
-        "Week 1 · Push",
-        "  Press · 2 sets",
-        "Rest",
-    ]
+    message = builder.build_message(target_date=monday)
+    assert "Push" not in message
+    assert "Tue 06 Oct · Rest" in message and message.count("Schedule unknown") == 6
+    routine["days"][0]["weekday"] = "Monday"
+    message = builder.build_message(target_date=monday)
+    assert "Mon 05 Oct · Push" in message
+    assert "Press · 2 sets" in message
 
 
 def test_saved_plan_labels_resolve_system_ids_without_changing_the_import():
