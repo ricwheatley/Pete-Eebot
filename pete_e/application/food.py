@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import json
 from typing import Annotated, Literal
 from uuid import UUID, uuid5, NAMESPACE_URL
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, ValidationError
 
 from pete_e.application.exceptions import (
     BadRequestError,
@@ -18,7 +19,11 @@ from pete_e.application.exceptions import (
     NotFoundError,
 )
 from pete_e.application.nutrition_service import NutritionService
-from pete_e.domain.nutrition import build_nutrition_log_record, NutritionValidationError
+from pete_e.domain.nutrition import (
+    build_nutrition_log_record,
+    NutritionValidationError,
+    estimate_calories,
+)
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.food_products import (
     Input,
@@ -99,6 +104,45 @@ COMMAND = TypeAdapter(
 )
 
 
+def _diary_portions(snapshot):
+    """Recover editable gram bases from original, unamended native estimates.
+
+    Older manual totals and estimates without exact row correspondence stay
+    manual. Reading a diary never changes a stored receipt or meal total.
+    """
+    portions = snapshot.get("ingredients", [])
+    breakdown = snapshot.get("breakdown", [])
+    items = snapshot.get("estimate", {}).get("ingredients", [])
+    if breakdown or not items or len(items) != len(portions):
+        return portions, breakdown
+    derived = []
+    try:
+        for portion, item in zip(portions, items):
+            if (portion["name"], portion["quantity"], portion["unit"]) != (
+                item["name"][:100].strip(),
+                item["grams"],
+                "g",
+            ):
+                return portions, breakdown
+            macros = {
+                k: Decimal(str(item[k])) for k in ("protein_g", "carbs_g", "fat_g")
+            }
+            kcal = estimate_calories(**macros, alcohol_g=None)
+            basis = dict(
+                quantity=item["grams"],
+                unit="g",
+                nutrition={
+                    **{k: float(v) for k, v in macros.items()},
+                    "estimated_total_calories": float(kcal),
+                },
+            )
+            derived.append(Portion.model_validate({**portion, "estimate": basis}))
+    except (ValidationError, KeyError):
+        return portions, breakdown
+    result = calculate_portions(derived, {})
+    return [p.model_dump() for p in derived], result["breakdown"]
+
+
 class FoodService:
     def __init__(self, repository, profile: UserProfile, user_id: int):
         if not profile.id or not profile.is_active:
@@ -123,9 +167,8 @@ class FoodService:
             snapshots = session.snapshots([entry["id"] for entry in entries])
             for entry in entries:
                 snapshot = snapshots.get((entry["id"], entry["revision"]), {})
-                entry["ingredients"] = snapshot.get("ingredients", [])
+                entry["ingredients"], entry["breakdown"] = _diary_portions(snapshot)
                 entry["override"] = snapshot.get("override", False)
-                entry["breakdown"] = snapshot.get("breakdown", [])
 
                 entry["time"] = (
                     datetime.fromisoformat(entry["eaten_at"])

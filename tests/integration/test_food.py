@@ -276,6 +276,8 @@ def test_standard_and_read_only_view_cannot_write_food(monkeypatch, role):
         follow_redirects=False,
     ) as client:
         assert client.post("/console/food", json={}).status_code == 403
+        assert client.post("/console/food/preview", json={}).status_code == 403
+        assert client.get("/console/food/products").status_code == 403
         assert client.get("/console/food").status_code == (
             303 if role == "owner" else 403
         )

@@ -94,7 +94,7 @@ def build_nutrition_log_record(
     if protein == 0 and carbs == 0 and fat == 0:
         raise NutritionValidationError("At least one macro value must be greater than zero.")
 
-    calories = estimated_total_calories if estimated_total_calories is not None else _estimate_calories(
+    calories = estimated_total_calories if estimated_total_calories is not None else estimate_calories(
         protein_g=protein, carbs_g=carbs, fat_g=fat, alcohol_g=alcohol
     )
     if calories > _MAX_CALORIES:
@@ -166,7 +166,7 @@ def _macro_decimal(value: Any, field: str) -> Decimal:
     return decimal.quantize(_GRAM_QUANT, rounding=ROUND_HALF_UP)
 
 
-def _estimate_calories(*, protein_g: Decimal, carbs_g: Decimal, fat_g: Decimal, alcohol_g: Decimal | None) -> Decimal:
+def estimate_calories(*, protein_g: Decimal, carbs_g: Decimal, fat_g: Decimal, alcohol_g: Decimal | None) -> Decimal:
     calories = protein_g * Decimal("4") + carbs_g * Decimal("4") + fat_g * Decimal("9")
     if alcohol_g is not None:
         calories += alcohol_g * Decimal("7")

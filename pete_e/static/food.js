@@ -22,16 +22,8 @@
     } catch { /* Private browsing still has the in-memory receipt ID. */ }
   }
 
-  function portion(item = {}) {
-    const row = find("#ingredient").content.firstElementChild.cloneNode(true);
-    const [name, qty, unit] = row.querySelectorAll("input");
-    name.value = item.name || "";
-    qty.value = item.quantity ?? "";
-    unit.value = item.unit || "";
-    row.querySelector("button").onclick = () => row.remove();
-    portions.append(row);
-    return name;
-  }
+  const products = setupFoodProducts({find, scope, state, submit});
+  const portion = products.portion;
 
   function edit(button) {
     const food = state();
@@ -51,20 +43,18 @@
     for (const input of form.querySelectorAll("[name]")) {
       if (meal[input.name] != null) input.value = meal[input.name];
     }
-    for (const item of meal.ingredients || []) portion(item);
+    find("#override").checked = Boolean(meal.override);
+    (meal.ingredients || []).forEach((item, index) => portion(item, meal.breakdown?.[index]?.label));
     if (slot && !saved) portion();
+    products.review(true);
     editor.showModal();
     editor.scrollTop = 0;
   }
 
   function readMeal() {
-    const meal = {ingredients: []};
+    const meal = {ingredients: products.ingredients(), override:find("#override").checked};
     for (const input of form.querySelectorAll("[name]")) {
       meal[input.name] = input.type === "number" ? (input.value === "" ? null : input.valueAsNumber) : input.value.trim();
-    }
-    for (const row of portions.children) {
-      const [name, qty, unit] = row.querySelectorAll("input");
-      meal.ingredients.push({name: name.value.trim(), quantity: qty.valueAsNumber, unit: unit.value.trim()});
     }
     return meal;
   }
@@ -88,13 +78,15 @@
     if (busy || (pending && command.action !== "check")) return;
     busy = true;
     const checking = command.action === "check";
+    const product = command.action === "product";
     const estimating = command.action === "estimate";
     const event = checking ? pending : crypto.randomUUID();
     remember(event);
     check.hidden = true;
     find("#food-save").disabled = true;
     find("#food-view").inert = true;
-    find("#food-error").textContent = "Saving…";
+    find(product ? "#label-error" : "#food-error").textContent = "Saving…";
+    find("#label-form").inert = product;
     notice.textContent = checking ? "Checking receipt…" : estimating ? "Estimating portions…" : "Saving…";
     try {
       const token = readCookie("peteeebot_csrf");
@@ -109,11 +101,22 @@
         remember(null);
         const message = checking ? "No receipt found. Check the diary before logging again."
           : data.error.message || "Check your details and try again.";
-        if (editor.open) {
+        if (product && find("#label-editor").open) {
+          notice.textContent = "";
+          find("#label-error").textContent = message;
+        } else if (editor.open) {
           notice.textContent = "";
           find("#food-error").textContent = message;
         } else announce(message);
         if (checking || status === 409) await refresh().catch(() => {});
+        return;
+      }
+      if (status === 200 && data.event_id === event && (checking || product) && data.action === "product"
+          && data.product_id && data.revision && data.label?.name) {
+        remember(null);
+        notice.textContent = "";
+        if (find("#catalogue").open) products.accepted(data);
+        else announce("Saved product · " + data.label.name);
         return;
       }
       if (status !== 200 || data.event_id !== event || (!checking && data.action !== (estimating ? "add" : command.action))
@@ -131,12 +134,15 @@
       try { await refresh(); }
       catch { announce(text + ". Reload to see the latest totals."); }
     } catch {
+      find("#label-editor").close();
+      find("#catalogue").close();
       editor.close();
       check.hidden = false;
       announce("Couldn’t verify this action. Check its receipt before logging again.");
     } finally {
       busy = false;
       find("#food-save").disabled = false;
+      find("#label-form").inert = false;
       find("#food-view").inert = Boolean(pending);
     }
   }
@@ -166,6 +172,7 @@
 
   const suggest = find("#estimate-portions");
   if (suggest) suggest.onclick = async () => {
+    if (suggest.hidden) return;
     if (busy || !portions.children.length) {
       find("#food-error").textContent = "Add your ingredients first.";
       return;
@@ -194,22 +201,25 @@
   };
 
   check.onclick = () => submit({action:"check"});
-  find("#add-portion").onclick = () => portion().focus();
+  find("#add-portion").onclick = () => { portion().focus(); products.review(); };
   find("[data-close]").onclick = () => editor.close();
   find("#half-portion").onclick = () => {
     for (const field of form.querySelectorAll("input[type=number]")) {
-      if (field.value) field.value = Math.round(field.valueAsNumber * 50) / 100;
+      if (!field.value || field.readOnly) continue;
+      field.value = portions.contains(field) ? field.valueAsNumber / 2 : Math.round(field.valueAsNumber * 50) / 100;
     }
+    products.review();
   };
   root.addEventListener("change", event => {
     if (event.target.type === "file") return analysePhoto(event.target);
-    if (event.target.type === "date" && event.target.value && event.target.validity.valid) {
+    if (event.target.matches(".food-title input[type=date]") && event.target.value && event.target.validity.valid) {
       location.assign("?day=" + encodeURIComponent(event.target.value));
     }
   });
   root.addEventListener("click", event => {
     const button = event.target.closest("#food-view button");
     if (!button || busy || pending) return;
+    if (button.id === "open-products") return products.open(false);
     if (button.dataset.photo) return find("#" + button.dataset.photo).click();
     if (button.id === "show-description") {
       const panel = find("#meal-text");

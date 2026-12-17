@@ -115,7 +115,7 @@ class EstimateBasis(Input):
 
 class Portion(Input):
     name: str = Field(min_length=1, max_length=100)
-    quantity: Amount
+    quantity: float = Field(gt=0, le=100000)
     unit: str = Field(min_length=1, max_length=24)
     product: ProductRef | None = None
     estimate: EstimateBasis | None = None
