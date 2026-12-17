@@ -165,3 +165,117 @@ def test_rollback_between_entry_and_receipt(runtime, monkeypatch):
     assert not engine.day()["entries"]
     engine.execute(event)
     assert len(engine.day()["entries"]) == 1
+
+
+@pytest.fixture
+def browser(runtime, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pete_e import api
+    from pete_e.api_routes import dependencies
+    from pete_e.application.profile_service import ProfileService
+    from pete_e.domain.auth import ROLE_OPERATOR
+    from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+    from pete_e.infrastructure.postgres_dal import PostgresDal
+    from tests.test_maintenance import session
+
+    _, request = session(monkeypatch, ROLE_OPERATOR)
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "INSERT INTO auth_users(id,username,username_normalized,password_hash) VALUES (1,'demo','demo','synthetic')"
+        )
+        conn.execute(
+            "INSERT INTO auth_user_profiles(user_id,profile_id) VALUES (1,%s)",
+            (runtime.a,),
+        )
+    profiles = ProfileService(PostgresProfileRepository(runtime.pool))
+    monkeypatch.setattr(dependencies, "get_dal", lambda: PostgresDal(runtime.pool))
+    monkeypatch.setattr(dependencies, "get_profile_service", lambda: profiles)
+    with TestClient(
+        api.app, cookies=request.cookies, headers=request.headers
+    ) as client:
+        yield client
+
+
+def test_browser_session_and_receipts(runtime, browser):
+    import re
+    import json
+    from pete_e.api_routes import dependencies
+    from pete_e import api
+    from fastapi.testclient import TestClient
+
+    path = "/console/food"
+    with TestClient(api.app, follow_redirects=False) as anonymous:
+        assert anonymous.get(path).status_code == 303
+        assert anonymous.post(path, json={}).status_code == 401
+    page = browser.get(path)
+    assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
+    assert "Quick log" in page.text and 'href="/console/food"' in page.text
+    scope = re.search('data-scope="([0-9a-f]{64})"', page.text).group(1)
+    assert scope == service(runtime, runtime.a).scope
+    payload = save(service(runtime, runtime.a)).model_dump(mode="json")
+    payload["meal"]["meal_label"] = "<script>alert(1)</script>"
+    assert (
+        browser.post(
+            path, json=payload, headers={dependencies.CSRF_HEADER_NAME: "wrong"}
+        ).status_code
+        == 403
+    )
+    assert (
+        browser.post(
+            path, json=payload, headers={"Authorization": "Bearer fake"}
+        ).status_code
+        == 403
+    )
+    assert (
+        browser.post(path, json=payload | {"profile_id": runtime.b}).status_code == 400
+    )
+    assert browser.post(path, json=payload | {"bad": "x" * 66000}).status_code == 413
+    assert not service(runtime, runtime.a).day()["saved"]
+    saved = browser.post(path, json=payload)
+    assert saved.status_code == 200 and saved.json()["version"] == 1
+    assert "<script>alert" not in browser.get(path).text
+    assert "no-store" in saved.headers["cache-control"]
+    command = log(service(runtime, runtime.a)).model_dump(mode="json")
+    receipt = browser.post(path, json=command)
+    assert receipt.status_code == 200 and receipt.json()["log_id"]
+    check = dict(action="check", scope=scope, event_id=command["event_id"])
+    assert browser.post(path, json=check).json() == receipt.json()
+    page = browser.get(path)
+    state = json.loads(
+        re.search('<template id="food-state">(.*?)</template>', page.text).group(1)
+    )
+    assert state["summary"]["meals_logged"] == 1
+    assert state["entries"][0]["id"] == receipt.json()["log_id"]
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE auth_user_profiles SET profile_id=%s WHERE user_id=1", (runtime.b,)
+        )
+    assert browser.post(path, json=check).status_code == 409
+    assert (
+        browser.post(
+            path, json=check | {"scope": service(runtime, runtime.b).scope}
+        ).status_code
+        == 404
+    )
+    assert not service(runtime, runtime.b).day()["entries"]
+
+
+@pytest.mark.parametrize("role", ["read_only", "owner"])
+def test_standard_and_read_only_view_cannot_write_food(monkeypatch, role):
+    from fastapi.testclient import TestClient
+    from pete_e import api
+    from tests.test_maintenance import session
+
+    _, request = session(monkeypatch, role)
+    if role == "owner":
+        request.cookies["pete_standard_view"] = "1"
+    with TestClient(
+        api.app,
+        cookies=request.cookies,
+        headers=request.headers,
+        follow_redirects=False,
+    ) as client:
+        assert client.post("/console/food", json={}).status_code == 403
+        assert client.get("/console/food").status_code == (
+            303 if role == "owner" else 403
+        )

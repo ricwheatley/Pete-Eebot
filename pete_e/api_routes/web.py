@@ -112,7 +112,7 @@ _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
         ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
-        ("manifest", "pete.webmanifest"),
+        ("manifest", "pete.webmanifest"), ("food_js", "food.js"), ("food_css", "food.css"),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
     )
 }
@@ -569,7 +569,7 @@ def _require_operator_command_user(request: Request, command: str) -> AuthUser:
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
         # Retired profile routes still check the original assignment before denial.
         if not retired(command) and command not in PROFILE_OPERATIONS | {
-            "nutrition_log_create", "nutrition_log_update", "mfa_start", "mfa_confirm"
+            "nutrition_log_create", "nutrition_log_update", "food", "mfa_start", "mfa_confirm"
         }:
             dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
         return user
@@ -1016,6 +1016,84 @@ def console_trends(request: Request):
             )
         },
     )
+
+
+def _food_service(user: AuthUser):
+    from pete_e.application.food import FoodService
+    from pete_e.infrastructure.food_repository import FoodRepository
+
+    profile = dependencies.get_profile_service().resolve_profile(
+        None, principal=AuthenticatedPrincipal.for_user(user),
+    )
+    return FoodService(FoodRepository(dependencies.get_dal().pool), profile, user.id)
+
+
+@router.get("/console/food", include_in_schema=False)
+def console_food(request: Request, day: date | None = None):
+    if "authorization" in request.headers or "x-api-key" in request.headers:
+        raise HTTPException(403, "Browser session required.")
+
+    def context(user: AuthUser):
+        view = _food_service(user).day(day)
+        selected = date.fromisoformat(view["date"])
+        if selected > date.fromisoformat(view["today"]) or selected == date.min:
+            raise HTTPException(400, "Select today or an earlier date.")
+        return {
+            "food": view, "selected": selected,
+            "previous": selected - timedelta(days=1), "following": selected + timedelta(days=1),
+        }
+
+    response = _render_console(
+        request, "nutrition", min_role=ROLE_OPERATOR, template_name="console/food.html",
+        context_loader=context,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _food_authorize(request: Request):
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+    user = _require_operator_command_user(request, "food")
+    dependencies.enforce_command_rate_limit(request, "food")
+    return user
+
+
+def _food_submit(request: Request, user: AuthUser, body: bytes):
+    from pydantic import ValidationError
+    from pete_e.application.food import COMMAND
+
+    try:
+        command = COMMAND.validate_json(body)
+    except ValidationError:
+        raise HTTPException(400, "Check the meal name, quantities, units and nutrition values.") from None
+    try:
+        receipt = _food_service(user).execute(command)
+    except ApplicationError as exc:
+        dependencies.audit_command_event(
+            request, command="food", outcome="failed", level="WARNING",
+            summary={"action": command.action, "status_code": exc.http_status},
+        )
+        raise
+    except Exception:
+        raise HTTPException(503, "Receipt unavailable. Check before trying again.") from None
+    _audit_command_success(request, "food", {"user_id": user.id, "action": command.action})
+    return JSONResponse(fastapi.encoders.jsonable_encoder(receipt), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/console/food", include_in_schema=False)
+async def console_food_command(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    user = await run_in_threadpool(_food_authorize, request)
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON required.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            raise HTTPException(413, "Meal too large.")
+        body.extend(chunk)
+    return await run_in_threadpool(_food_submit, request, user, bytes(body))
 
 
 @router.get("/console/nutrition")

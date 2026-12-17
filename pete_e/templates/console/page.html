@@ -55,7 +55,7 @@
   <section class="panel">
     <div class="panel-heading">
       <h2>Today’s nutrition</h2>
-      <a href="/console/nutrition">Details {{ ui.icon('arrow') }}</a>
+      <a href="{{ '/console/food' if user.can_operate else '/console/nutrition' }}">{{ "Food" if user.can_operate else "Details" }} {{ ui.icon('arrow') }}</a>
     </div>
     {% if nutrition_view.error %}<p>Couldn’t load nutrition.</p>
     {% else %}

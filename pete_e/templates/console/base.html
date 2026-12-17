@@ -11,10 +11,11 @@
     <link rel="apple-touch-icon" sizes="180x180" href="{{ console_assets.touch }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ console_assets.large }}">
     <link rel="icon" type="image/png" sizes="16x16" href="{{ console_assets.small }}">
-    <title>{{ page.title }} - Pete-Eebot</title>
+    <title>{% block title %}{{ page.title }}{% endblock %} - Pete-Eebot</title>
     <script src="{{ console_assets.theme }}" defer></script>
     <link rel="stylesheet" href="{{ console_assets.css }}">
     <script src="{{ console_assets.js }}" defer></script>
+    {% block assets %}{% endblock %}
   </head>
   <body class="app-shell">
     {% import "console/components.html" as ui %}
@@ -24,8 +25,9 @@
       </a>
       <nav class="nav-list" aria-label="Main">
         {% for item in nav_items %}
-        <a class="nav-link" href="{{ item.href }}" {% if item.key == active_nav %}aria-current="page"{% endif %}>
-          {{ ui.icon(item.key) }}{{ item.label }}
+        {% set food_link = item.key == "nutrition" and user.can_operate %}
+        <a class="nav-link" href="{{ '/console/food' if food_link else item.href }}" {% if item.key == active_nav %}aria-current="page"{% endif %}>
+          {{ ui.icon(item.key) }}{{ "Food" if food_link else item.label }}
         </a>
         {% endfor %}
       </nav>
