@@ -7,6 +7,7 @@ import re
 import sys
 from typing import Any, Callable
 from urllib.parse import quote
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fastapi
@@ -113,6 +114,7 @@ _templates.globals["console_assets"] = {
     for ext, name in (
         ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
+        ("talk_js", "talk.js"), ("talk_css", "talk.css"), ("photo", "food_photo.js"),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
     )
 }
@@ -129,6 +131,7 @@ class NavItem:
 
 PRIMARY_NAV: tuple[NavItem, ...] = (
     NavItem("dashboard", "Today", "/console", ROLE_READ_ONLY),
+    NavItem("talk", "Talk", "/console/talk", ROLE_OPERATOR),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
     NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
@@ -152,6 +155,7 @@ ACCOUNT_TOOLS: tuple[NavItem, ...] = (
 
 PAGE_CONTENT: dict[str, dict[str, object]] = {
     "dashboard": {"title": "Today"},
+    "talk": {"title": "Talk to Pete"},
     "account": {"title": "Account"},
     "telegram": {"title": "Telegram delivery"},
     "release": {"title": "Release checks"},
@@ -569,7 +573,7 @@ def _require_operator_command_user(request: Request, command: str) -> AuthUser:
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
         # Retired profile routes still check the original assignment before denial.
         if not retired(command) and command not in PROFILE_OPERATIONS | {
-            "nutrition_log_create", "nutrition_log_update", "food", "mfa_start", "mfa_confirm"
+            "nutrition_log_create", "nutrition_log_update", "food", "talk", "mfa_start", "mfa_confirm"
         }:
             dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
         return user
@@ -818,7 +822,7 @@ def _render_console(
         active_nav="account" if any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
         owner_id=owner_id,
         standard_view=standard_view,
-        nav_items=PRIMARY_NAV,
+        nav_items=tuple(item for item in PRIMARY_NAV if _role_visible(user, item.min_role)),
         page=page,
         request_path=_request_path(request),
         user=user,
@@ -1131,15 +1135,92 @@ async def _food_body(request: Request, *, estimation: bool, preview: bool = Fals
     from starlette.concurrency import run_in_threadpool
 
     user = await run_in_threadpool(_food_authorize, request, preview)
+    body = await _browser_json(request, image=estimation)
+    return await run_in_threadpool(_food_submit, request, user, body, estimation, preview)
+
+
+async def _browser_json(request, *, image):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "JSON required.")
-    limit = 65536 + (4 * 1024 * 1024 if estimation else 0)
+    limit = 65536 + (4 * 1024 * 1024 if image else 0)
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > limit:
-            raise HTTPException(413, "Meal too large.")
+            raise HTTPException(413, "Request too large.")
         body.extend(chunk)
-    return await run_in_threadpool(_food_submit, request, user, bytes(body), estimation, preview)
+    return bytes(body)
+
+
+def _talk_service(request: Request, user: AuthUser):
+    from pete_e.application import composition
+    from pete_e.application.talk import TalkService
+    from pete_e.infrastructure.talk_repository import TalkRepository
+
+    food = _food_service(user)
+    dal = dependencies.get_dal()
+    principal = AuthenticatedPrincipal.for_user(user)
+
+    def report(kind):
+        metrics = composition.provide_metrics_service(dal=dal, profile_service=dependencies.get_profile_service())
+        return metrics.browser_coach_report(kind, principal=principal, profile_id=food.profile_id)
+
+    def resolve():
+        return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True))
+
+    return TalkService(TalkRepository(dal.pool, food.profile_id, user.id), food,
+                       composition.provide_ai_service(), report, resolve)
+
+
+@router.get("/console/talk", include_in_schema=False)
+def console_talk(request: Request, thread: UUID | None = None, before: int | None = None, new: bool = False):
+    if "authorization" in request.headers or "x-api-key" in request.headers or set(request.query_params) - {"thread", "before", "new"}:
+        raise HTTPException(403, "Browser session required.")
+    if (new and thread) or (before is not None and (not thread or not 1 < before < 2147483647)):
+        raise HTTPException(400, "Choose a conversation.")
+
+    def context(user):
+        view = _talk_service(request, user).view(thread, before)
+        if new:
+            view.update(thread_id=None, version=0, turns=[])
+        return {"talk": view, "older": before is not None}
+
+    response = _render_console(request, "talk", min_role=ROLE_OPERATOR,
+                               template_name="console/talk.html", context_loader=context)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _talk_submit(request: Request, body: bytes):
+    from pydantic import ValidationError
+    from pete_e.application.talk import COMMAND
+
+    try:
+        command = COMMAND.validate_json(body)
+    except ValidationError:
+        raise HTTPException(400, "Check the message and attachment.") from None
+    user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True)
+    try:
+        result = _talk_service(request, user).execute(command)
+    except ApplicationError as exc:
+        dependencies.audit_command_event(request, command="talk", outcome="failed", level="WARNING",
+                                         summary={"action": command.action, "status_code": exc.http_status})
+        raise
+    except Exception:
+        raise HTTPException(503, "Talk is unavailable. Check your history before trying again.") from None
+    _audit_command_success(request, "talk", {"user_id":user.id, "action":command.action})
+    return JSONResponse(fastapi.encoders.jsonable_encoder(result), headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/console/talk", include_in_schema=False)
+async def talk_command(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+    await run_in_threadpool(_require_operator_command_user, request, "talk")
+    await run_in_threadpool(dependencies.enforce_command_rate_limit, request, "talk")
+    body = await _browser_json(request, image=True)
+    return await run_in_threadpool(_talk_submit, request, body)
 
 
 @router.get("/console/nutrition")
