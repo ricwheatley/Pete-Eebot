@@ -8,7 +8,7 @@ from uuid import UUID, NAMESPACE_URL, uuid5
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from pete_e.application import talk_food, talk_reads
+from pete_e.application import pete_voice, talk_food, talk_reads
 from pete_e.application.exceptions import (
     BadRequestError,
     ConflictError,
@@ -63,8 +63,13 @@ class Preference(Scoped):
     detail: Literal["brief", "detailed"] | None
 
 
+class Focus(Scoped):
+    action: Literal["focus"]
+    focus: Literal["running", "strength", "protein", "sleep"] | None
+
+
 COMMAND = TypeAdapter(
-    Annotated[Send | Check | Clear | Preference, Field(discriminator="action")]
+    Annotated[Send | Check | Clear | Preference | Focus, Field(discriminator="action")]
 )
 DIRECT = {
     "how recovered am i?": "recovery",
@@ -75,6 +80,9 @@ DIRECT = {
     "morning report": "morning",
     "weekly report": "weekly",
     "help": "help",
+    "why?": "follow_up",
+    "explain that": "follow_up",
+    "how am i progressing towards my goal?": "goals",
 }
 TOPICS = {
     "nutrition",
@@ -151,6 +159,8 @@ class TalkService:
             return dict(cleared=True)
         if isinstance(command, Preference):
             return dict(detail=self.store.preference(command.detail))
+        if isinstance(command, Focus):
+            return dict(focus=self.store.preference(command.focus, field="focus"))
         if isinstance(command, Check):
             return self._check(self.store.event(command.event_id))
         if not self.enabled:
@@ -199,7 +209,10 @@ class TalkService:
             return food
 
         try:
-            result = talk_food.explicit_food(command, recent, self.ai, resolve)
+            if pete_voice.safety_stop(command.text):
+                result = dict(topic="safety", text=pete_voice.STOP)
+            else:
+                result = talk_food.explicit_food(command, recent, self.ai, resolve)
             if result is None:
                 result = self._reply(command, recent, detail)
         except (BadRequestError, ConflictError) as exc:
@@ -225,7 +238,7 @@ class TalkService:
                 topic=shortcut,
                 period="today",
                 focus="protein" if shortcut == "nutrition" else "overall",
-                explain=False,
+                explain=shortcut == "follow_up",
             )
         else:
             request_id = uuid5(
@@ -241,8 +254,17 @@ class TalkService:
                 return dict(topic="unavailable", text=text)
             intent = outcome.value
         self._fresh()
+        if intent.topic == "safety":
+            return dict(topic="safety", text=pete_voice.STOP)
         if intent.topic == "follow_up":
-            if not data["recent"]:
+            previous = (recent[-1].get("answer") or {}) if recent else {}
+            if previous.get("topic") == "safety":
+                return dict(topic="safety", text=pete_voice.STOP)
+            if (
+                not data["recent"]
+                or previous.get("topic") not in TOPICS | {"logged", "amended"}
+                or data["recent"][-1]["day"] != day.isoformat()
+            ):
                 return dict(
                     topic="clarify",
                     text="Which meal, report or training day do you mean?",
@@ -251,6 +273,7 @@ class TalkService:
             intent = intent.model_copy(
                 update={
                     "topic": last["topic"],
+                    "period": last["period"] if shortcut else intent.period,
                     "focus": last["focus"]
                     if intent.focus == "overall"
                     else intent.focus,
@@ -263,6 +286,11 @@ class TalkService:
                 "help": talk_reads.HELP,
             }.get(intent.topic, "I’m not sure what you mean. " + talk_reads.HELP)
             return dict(topic=intent.topic, text=response)
+        # A recent safety stop cannot be bypassed by a different read intent.
+        if intent.topic in {"training", "recovery", "why", "morning", "goals"} and any(
+            (turn.get("answer") or {}).get("topic") == "safety" for turn in recent
+        ):
+            return dict(topic="safety", text=pete_voice.STOP)
         detailed = (
             detail == "detailed"
             or intent.explain
@@ -281,7 +309,12 @@ class TalkService:
                 report = self.report(kind)
                 if report["local_date"] != day or report["report"] != kind:
                     raise ValueError("Report date changed")
-                text = talk_reads.coach(report, intent, detailed)
+                focus = (
+                    self.store.focus()
+                    if intent.topic in ("morning", "weekly", "compare")
+                    else None
+                )
+                text = talk_reads.coach(report, intent, detailed, focus)
                 source = "Weekly report" if weekly else "Morning report"
         except Exception:
             return dict(topic="unavailable", text=talk_reads.UNKNOWN)
