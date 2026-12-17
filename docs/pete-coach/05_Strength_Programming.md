@@ -1,5 +1,7 @@
 # Strength Programming
 
+**Legacy Pete programming only.** Skip these rules for [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority).
+
 ## Model
 
 Use 5/3/1-inspired waves where appropriate:

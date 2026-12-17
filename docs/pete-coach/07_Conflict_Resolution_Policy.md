@@ -1,5 +1,7 @@
 # Conflict Resolution Policy
 
+For [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority), report only dated sessions and safety guidance. Skip local prescriptions and adjustments.
+
 ## Purpose
 
 The user has three simultaneous goals:

@@ -8,6 +8,11 @@ test("discovery, tool annotations and notification safety", async t => {
   assert.deepEqual((await rpc("server/discover")).result.supportedVersions, ["2026-07-28"]);
   assert.equal((await rpc("initialize", { protocolVersion: "2025-06-18" })).result.protocolVersion, "2025-06-18");
   const { tools } = (await rpc("tools/list")).result;
+  const { instructions } = (await rpc("server/discover")).result;
+  assert.match(instructions, /Never recommend or infer a deload/);
+  assert.match(instructions, /Original targets do not carry over/);
+  assert.match(tools.find(x => x.name === "get_coach_state").description, /Ignore deload_due/);
+  assert.match(tools.find(x => x.name === "get_coach_report").description, /dated schedule/);
   assert.equal(tools.length, 8);
   assert.deepEqual(tools.filter(x => !x.annotations.readOnlyHint).map(x => x.name),
     ["log_nutrition_macros", "update_nutrition_log"]);

@@ -37,11 +37,15 @@ In the [example](examples/morning.json), Monday is a JEFIT rest day. Pete report
 | [x] Daily narrative and supplements | Body measurements, activity, sleep stages, pulse and recovery, strength, body age, muscle, HRV and steps/sleep trends where available. | Closed-day metrics with trust caveats in Pete’s notes, the production supplemental lines and counted windows. Voice style, greetings and historical superlatives are excluded. |
 | [x] Morning training and nutrition | Session guidance when Pete controls programming, yesterday’s estimated kcal and macros if logged. | Fixed plan, separate adaptive suggestion, yesterday’s nutrition plus latest logged day and unlogged days. |
 | [x] Sunday review, local 16:25 | An automation job checks calibration, cycle rollover and possible export. JEFIT-managed programming short-circuits this path. This job does not itself promise a weekly retrospective message. | Review recorded evidence without executing the job or changing next week. |
-| [x] Sunday plan resend, local 20:30 | The weekly renderer normally targets Monday, with cycle week, ordered sessions, running steps, lifting targets, optional work, rest and mobility. In the JEFIT phase it shows the current routine, week/day, exercises and set counts or marks it unavailable. | Upcoming calendar and separate current routine including grouped targets. No assumption that an undated routine is today's session. |
+| [x] Sunday plan resend, local 20:30 | The weekly renderer normally targets Monday, with cycle week, ordered sessions, running steps, lifting targets, optional work, rest and mobility. For JEFIT it shows the seven dates, approved changes, exercises and set counts where known. | Upcoming calendar and separate current routine including grouped targets. No assumption that an undated routine is today's session. |
 
 Inventory sources are [daily summary](../../pete_e/application/daily_summary.py), [morning operation](../../pete_e/application/morning_report.py), [orchestrator](../../pete_e/application/orchestrator.py), [weekly presentation](../../pete_e/application/weekly_plan_message.py), [Sunday entry point](../../scripts/run_sunday_review.py), [dispatch](../../pete_e/application/profile_command_dispatch.py) and [local scheduling](../../pete_e/cli/profile_jobs.py). Existing schedules and delivery channels are unchanged.
 
 ## Dated prescriptions
+
+After cutover JEFIT owns all sessions, periodisation and progression. Its four-week cycle can change targets. Never recommend or infer a deload. Only describe one explicitly identified by JEFIT. Ignore the legacy `deload_due` boolean in compact state and morning evidence. Its fixed false value conveys no phase information. The state tool alone cannot answer schedule questions.
+
+A substitution replaces the session for guidance. The pinned exercises in the report describe the original prescription only. Never attach those targets to the replacement. Future dates reflect the latest approved evidence and remain provisional. Retain safety stops and conservative recovery advice.
 
 Both reports include `next_seven` from today through local day +6. Each day has separate Pete items and JEFIT evidence. The weekly review also includes `upcoming` and `upcoming_jefit` for the named Monday week. Look at `prior.jefit` and `completed.jefit` for dated historical prescriptions. The legacy `original_plan` field still describes Pete’s unsnapshotted active plan. Two consecutive 28-day recovery windows end on the same closed Sunday as the review.
 
@@ -62,7 +66,7 @@ Read observation time (`observed_at` or `observed_date` at the available resolut
 Pete’s readiness and reasons remain separate. `decision_confidence.withhold_intensity` blocks prescribed pace advice and increases in effort or lifting load. Partial JEFIT coverage still blocks load increases. A dated run can have useful `run_guidance` independently.
 
 - `controlled_as_planned` allows the planned run at controlled effort. It needs a green assessment, a recorded run in the recent 14-day window, adequate recovery evidence and current feeds. It never authorises extra intensity.
-- `ease_off` drops the pace target when Pete flags recovery or running load. The existing morning adjustment checks apply only to run rows after JEFIT cutover. JEFIT rest leaves the run in place.
+- `ease_off` drops the pace target when Pete flags recovery or running load. After cutover these checks require a dated, unsubstituted JEFIT run. Rest or an unknown date supplies no run.
 - `hold_for_evidence` means there is no clearance. Explain the missing, partial or delayed evidence or current restriction. Ask at most one question if it would affect the recommendation.
 - `not_applicable` covers weekly reviews and mornings without a planned run.
 

@@ -1,5 +1,7 @@
 # Periodisation Model
 
+**Legacy Pete programming only.** Skip these rules for [JEFIT-managed profiles](01_Custom_GPT_Decision_Engine_Instructions.md#jefit-authority).
+
 ## Marathon Phases
 
 1. Base: 12-16 weeks

@@ -13,7 +13,7 @@ From `get_coach_state(date)`:
 - `summary.readiness_state`
 - `summary.data_reliability_flag`
 - `summary.possible_underfueling_flag`
-- `summary.deload_due`
+- `summary.deload_due` applies only to legacy Pete programming. Exclude it from JEFIT interpretation.
 - `derived.weight_rate_pct_bw_per_week`
 - `derived.sleep_debt_7d_minutes`
 - `derived.rhr_delta_vs_28d_bpm`
