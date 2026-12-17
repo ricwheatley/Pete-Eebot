@@ -82,9 +82,10 @@ def test_profile_only_report_and_exact_outcome(runtime, monkeypatch):
     from unittest.mock import Mock
 
     forbidden = Mock(side_effect=AssertionError("read triggered a command"))
+    assert not hasattr(Orchestrator, "run_cycle_rollover")
     for method in (
         "run_weekly_calibration",
-        "run_cycle_rollover",
+        "run_end_to_end_day",
         "run_daily_sync",
         "run_withings_only_sync",
         "send_telegram_message",

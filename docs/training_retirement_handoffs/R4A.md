@@ -33,12 +33,16 @@ schema, credentials, cron or configuration changes. Revision 57 stays required.
 Local unit and contract run passed 2,301 tests with one existing VO2max skip
 and nine SDK warnings. 104 guarded PostgreSQL tests passed. After tightening
 historical ownership checks, rechecked 31 PostgreSQL cases including the R3
-restore and mismatched plan links. Ruff, repository formatting checks, mypy,
+restore and mismatched plan links. Initial CI found a report test mocking the
+removed rollover method. The test now checks its absence, guards daily
+automation and retains the SQL write detector. All 15 focused report and
+retirement cases passed locally. Ruff, repository formatting checks, mypy,
 worker tests and secret scans passed. Check GitHub on the latest head.
 
 ```bash
 python -m pytest -q -rs -m 'unit or contract'
 python -m pytest -q --run-postgres tests/integration/test_{strength_programme_integration,profile_strength_evidence_integration,scoped_strength_facts_integration,wger_evidence_integration,coordinator_prescriptions,equipment_integration,w04_performance,workout_switch,profile_commands_integration,training_retirement_r0_postgres,training_retirement_r3}.py
+python -m pytest -q --run-postgres tests/integration/test_coach_reports_postgres.py tests/test_training_retirement_r4a.py
 node --test integrations/chatgpt/test/worker.test.js
 ruff check pete_e tests scripts
 python -m mypy
