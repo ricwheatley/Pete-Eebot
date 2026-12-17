@@ -361,6 +361,12 @@
       "filename": "20261231_product_labels.sql",
       "sha256": "b6142ef7d7763148b615e8fbb90f30c5b31f995cc9a600b8a898b068b320580a",
       "transactional": true
+    },
+    {
+      "revision": "20270101_native_talk",
+      "filename": "20270101_native_talk.sql",
+      "sha256": "07262ed5eaed85abcd2139d7637e430337b9417e16460de7885e97967af327e1",
+      "transactional": true
     }
   ]
 }

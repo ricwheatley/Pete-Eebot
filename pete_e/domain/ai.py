@@ -76,6 +76,7 @@ class Route(Contract):
 class Policy(Contract):
     enabled: bool = False
     native_food: bool = False
+    native_talk: bool = False
     profiles: tuple[Annotated[int, Field(gt=0, le=2**63 - 1)], ...] = Field(
         min_length=1
     )
@@ -83,6 +84,36 @@ class Policy(Contract):
     monthly_nusd: Budget
     timeout_seconds: int = Field(default=20, ge=2, le=60)
     routes: dict[UseCase, Route] = Field(min_length=1)
+
+
+class TalkIntent(Contract):
+    """The model can select a presentation of a read, never an action or prose."""
+
+    topic: Literal[
+        "recovery",
+        "morning",
+        "weekly",
+        "training",
+        "why",
+        "workouts",
+        "compare",
+        "goals",
+        "nutrition",
+        "entries",
+        "saved",
+        "follow_up",
+        "greeting",
+        "thanks",
+        "help",
+        "clarify",
+    ]
+    focus: Literal[
+        "overall", "sleep", "heart", "protein", "calories", "running", "strength"
+    ]
+    period: Literal[
+        "today", "yesterday", "tomorrow", "week", "last_week", "previous_week"
+    ]
+    explain: bool
 
 
 class DailyTotals(Contract):

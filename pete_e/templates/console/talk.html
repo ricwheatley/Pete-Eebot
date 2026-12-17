@@ -1,0 +1,103 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block title %}Talk to Pete{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ console_assets.talk_css }}">
+  <script src="{{ console_assets.photo }}" defer></script>
+  <script src="{{ console_assets.talk_js }}" defer></script>
+{% endblock %}
+{% block content %}
+<section class="talk" aria-label="Talk to Pete" data-scope="{{ talk.scope }}"
+         data-thread="{{ talk.thread_id or '' }}" data-version="{{ talk.version }}">
+  <header>
+    <div><h1>Talk to Pete</h1><small>{{ talk.profile_name }}</small></div>
+    <button id="history" aria-haspopup="dialog">History</button>
+    {% if talk.enabled %}<a href="?new=1" aria-label="New conversation" class="new">{{ ui.icon('describe') }}</a>{% endif %}
+  </header>
+  <div id="thread" aria-label="Messages" tabindex="0">
+    {% if talk.turns and talk.turns[0].position > 1 %}
+    <a class="older" href="?thread={{ talk.thread_id }}&amp;before={{ talk.turns[0].position }}">Earlier messages</a>
+    {% endif %}
+    {% for turn in talk.turns %}
+    <article class="exchange">
+      <div class="question"><small>You · {{ turn.time }}</small><p>{{ turn.question }}</p></div>
+      <div class="reply">
+        <b>{{ ui.icon('HRV') }} Pete Eebot</b>
+        {% set answer = turn.answer %}
+        {% if answer %}
+          {% if answer.topic in ['logged','amended'] %}<span class="verified">✓ Food receipt</span>{% endif %}
+          <p>{{ answer.text }}</p>
+          {% if answer.source %}<small>{{ answer.source }} · {{ answer.day }}</small>{% endif %}
+          {% if answer.topic in ['logged','amended'] %}
+          <a class="link" href="/console/food?day={{ answer.local_date }}">View in Food {{ ui.icon('arrow') }}</a>
+          {% endif %}
+        {% else %}
+          <p>Reply unverified. Check before logging again.</p>
+          <button data-recover="{{ turn.event_id }}">Check reply</button>
+        {% endif %}
+      </div>
+    </article>
+    {% else %}
+    <div class="welcome">
+      <div class="signal">{{ ui.icon('HRV') }}</div>
+      {% if talk.enabled %}
+      <h2>What’s on your mind?</h2>
+      <p>Ask about your training, recovery or food.</p>
+      <div class="questions">
+        {% for icon, prompt in [('HRV','How recovered am I?'),('plan','What training should I do today?'),('nutrition','How much protein today?'),('trends','Compare the last two weeks')] %}
+          <button data-ask="{{ prompt }}">{{ ui.icon(icon) }}<span>{{ prompt }}</span>{{ ui.icon('arrow') }}</button>
+        {% endfor %}
+      </div>
+      {% else %}
+      <h2>Talk is off for this profile</h2>
+      <p>You can still review or clear your conversations and use Food.</p>
+      <a href="/console/food" class="link">Open Food {{ ui.icon('arrow') }}</a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div id="talk-notice" role="status" aria-live="polite"></div>
+  <button id="check" hidden>Check reply</button>
+  {% if older %}
+    <a class="link" href="?thread={{ talk.thread_id }}">Latest messages {{ ui.icon('arrow') }}</a>
+  {% elif talk.enabled %}
+  <footer>
+    {% if talk.photos %}
+    <div class="photo-tools">
+      <button type="button" data-pick="log_photo">{{ ui.icon('camera') }}Log photo</button>
+      <button type="button" data-pick="estimate_photo">{{ ui.icon('photo') }}Estimate only</button>
+    </div>
+    <input hidden type="file" id="log_photo" accept="image/*" capture="environment">
+    <input hidden type="file" id="estimate_photo" accept="image/*">
+    {% endif %}
+    <form id="compose" autocomplete="off" method="post">
+      <textarea aria-label="Message Pete" rows="1" id="message" placeholder="Message Pete…" maxlength="2048" required></textarea>
+      <button type="submit" aria-label="Send message">{{ ui.icon('arrow') }}</button>
+    </form>
+    <small>OpenAI interprets questions{% if talk.photos %} and photos{% endif %}. “Log” records food immediately.</small>
+  </footer>
+  {% else %}{% if talk.turns %}<small>Talk is off. Your history is still available.</small>{% endif %}{% endif %}
+  <dialog id="conversations" aria-labelledby="history-heading">
+    <header><h2 id="history-heading">Conversations</h2><button data-dismiss>Close</button></header>
+    <label for="detail">Reply preference</label>
+    <select id="detail">
+      {% for value, title in [('','Default · no saved preference'), ('brief','Brief'), ('detailed','Detailed')] %}
+        <option value="{{ value }}" {{ 'selected' if talk.detail == value }}>{{ title }}</option>
+      {% endfor %}
+    </select>
+    <p id="pref-result" role="status"></p>
+    {% for item in talk.threads %}
+    <a href="?thread={{ item.thread_id }}" class="thread-link" {{ 'aria-current=page' if item.thread_id == talk.thread_id }}>
+      <span>{{ item.title }}</span><small>{{ item.version }} {{ 'message' if item.version == 1 else 'messages' }}</small>
+    </a>
+    {% else %}<p>No conversations yet.</p>{% endfor %}
+    {% if talk.thread_id %}<button class="remove" id="remove">Clear current conversation</button>{% endif %}
+  </dialog>
+  <dialog id="confirm-clear" aria-labelledby="clear-heading">
+    <h2 id="clear-heading">Clear this conversation?</h2>
+    <p>This permanently removes its messages and replies from Talk on all your devices. Your meals, training and preferences stay in place.</p>
+    <header><button data-dismiss>Cancel</button><button class="remove" id="clear">Clear conversation</button></header>
+  </dialog>
+  <noscript>Enable JavaScript to send messages or manage history.</noscript>
+</section>
+{% endblock %}

@@ -506,9 +506,20 @@ class MetricsService(_DateParserMixin):
     def bound_coach_report(
         self, report: str, *, principal: AuthenticatedPrincipal, profile_id: int,
     ) -> Dict[str, Any]:
+        profile = self._profile_service.resolve_coach_profile(profile_id, principal=principal, report=True)
+        return self._report_for_profile(profile, report)
+
+    def browser_coach_report(self, report: str, *, principal: AuthenticatedPrincipal, profile_id: int):
+        if not principal.user or not principal.user.can_operate or report not in {"morning", "weekly"}:
+            raise NotFoundError("Report unavailable.")
+        profile = self._profile_service.resolve_profile(None, principal=principal)
+        if not profile.id or profile.id != profile_id or not profile.is_active:
+            raise NotFoundError("Profile unavailable.")
+        return self._report_for_profile(profile, report)
+
+    def _report_for_profile(self, profile, report):
         from pete_e.application.coach_reports import build_report
 
-        profile = self._profile_service.resolve_coach_profile(profile_id, principal=principal, report=True)
         goal = self._running_goal_resolver.resolve(AthleteReference(profile.id, profile.slug))
         return build_report(self._dal, profile, goal.running_goal, report, self._derive_coach_state)
 

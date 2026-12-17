@@ -816,9 +816,10 @@ h2 { font-size: 1.18rem; letter-spacing: -.025em; }
     border-top: 1px solid var(--border);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     display: grid;
-    grid-template-columns: repeat(5,1fr);
+    grid-template-columns: repeat(5, minmax(0,1fr));
     gap: 2px;
   }
+  .nav-list:has(> a:nth-child(6)) { grid-template-columns: repeat(6,minmax(0,1fr)); }
   .nav-list > a { flex-direction: column; gap: 3px; padding: 7px 0; font-size: .75rem; }
   .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .landscape { width: 100%; }

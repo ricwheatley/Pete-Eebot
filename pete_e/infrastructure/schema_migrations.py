@@ -65,6 +65,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261229_ai_usage",
     "20261230_food",
     "20261231_product_labels",
+    "20270101_native_talk",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -832,6 +833,13 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
         "Profile product labels and barcode lookup",
         """SELECT to_regclass('public.food_product_labels') IS NOT NULL
           AND to_regclass('public.food_product_barcode') IS NOT NULL""",
+    ),
+    SchemaProbe(
+        "20270101_native_talk",
+        "Private Talk history and preferences",
+        """SELECT to_regclass('public.talk_turns') IS NOT NULL
+          AND to_regclass('public.talk_recent') IS NOT NULL
+          AND to_regclass('public.talk_preferences') IS NOT NULL""",
     ),
 )
 

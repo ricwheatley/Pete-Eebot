@@ -1,4 +1,4 @@
-# AI1 server runbook
+# Native AI server runbook
 
 **No server action while the feature is in draft.** After separate release
 approval, leave AI disabled until ready to run these checks. The existing
@@ -304,3 +304,94 @@ in a private full-database restore rehearsal. On failure, pause Food
 writes and fix forward with the current manifest. A UI revert must retain
 the revision 60 reader, calculation and receipt logic to safely interpret
 linked meals. Do not drop the table or reset migration history.
+
+## AI3 Talk
+
+After separate merge approval the existing pipeline applies revision 61
+(`20270101_native_talk`). No new service, key, dependency or scheduled job
+is required. Leave Talk off until you check the build, matching schedule,
+current backup and zero pending migrations in Release checks. Include both
+new tables in a private full restore rehearsal. Protect backups as private
+conversation history, including content cleared after a backup was taken.
+
+Use the Bash helpers above on the server. Expect healthy readiness,
+compatible schema and all privileges true. If needed, ask the database
+owner to grant just the missing privileges to the runtime role.
+
+```bash
+curl -fsS http://127.0.0.1:8000/readyz
+pete_server_python -m pete_e.cli.schema verify
+pete_server_python - <<'PY'
+from pete_e.infrastructure.postgres_dal import get_pool
+with get_pool().connection() as conn:
+    for table in ("public.talk_turns", "public.talk_preferences"):
+        actions = ["SELECT", "INSERT", "UPDATE"]
+        if table.endswith("preferences"):
+            actions.append("DELETE")
+        for action in actions:
+            print(table, action, conn.execute(
+                "SELECT has_table_privilege(current_user,%s,%s)", (table,action)
+            ).fetchone()[0])
+PY
+```
+
+For activation, complete the protected AI1 setup and confirm AI2's
+`50-native-food.conf` policy path. If absent, use just the systemd
+installation and restart block above from `sudo install -d -m 0755`
+onwards. Leave `native_food` off if you do not want meal estimation.
+Talk and Food use the same approved profiles, budgets and project.
+Check the profile list privately before enabling. The following helper
+keeps any existing conversation route. Otherwise it copies the nutrition
+model and rates. Only proceed if the model supports strict structured
+output and its limits and current pricing are suitable for both uses.
+
+```bash
+pete_talk_policy() {
+  sudo -u deploy /opt/myapp/shared/venv/bin/python -I -c '
+import sys
+from pathlib import Path
+from pete_e.domain.ai import Policy, UseCase
+p = Path("/etc/pete-e/ai/policy.json")
+policy = Policy.model_validate_json(p.read_bytes())
+if sys.argv[1] not in ("on", "off"):
+    raise SystemExit("Specify on or off")
+enabled = sys.argv[1] == "on"
+routes = dict(policy.routes)
+if enabled and UseCase.CONVERSATION not in routes:
+    routes[UseCase.CONVERSATION] = routes[UseCase.NUTRITION]
+updated = policy.model_copy(update={"native_talk": enabled, "routes": routes})
+data = updated.model_dump_json()
+Policy.model_validate_json(data)
+p.write_text(data)
+print("Talk enabled flag", Policy.model_validate_json(p.read_bytes()).native_talk)
+' "$1"
+}
+sudo stat -c '%U:%G %a %n' /etc/pete-e/ai/{policy.json,openai.key}
+pete_ai_check status
+```
+
+Expect deploy ownership, policy 600, key 400 and configured status.
+On an approved test profile only, use the same verified PROFILE as above.
+
+```bash
+pete_talk_policy on
+pete_ai_check status
+pete_ai_check usage --profile "$PROFILE"
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+Check for the conversation route. In Talk check the profile name, tap a
+quick question and compare the dated reply against the source. Reload
+on a second signed-in device. After authorising one paid request, ask
+“How much protein did I log yesterday?” Compare with Food and check
+`pete_ai_check usage --profile "$PROFILE"` again. On a disposable profile
+with a saved lunch, send “Log lunch” once then “I only ate half of that”.
+Verify one revised entry, clear the thread and confirm the meal remains.
+Use **Check reply** for uncertainty. Never resend to diagnose a timeout.
+
+To roll back, run `pete_talk_policy off`, reload Talk and check readiness.
+Reconcile in-flight requests in Food. The switch leaves earlier history
+available to review and clear. Removing the shared policy path also
+disables browser Food estimates. Keep the revision 61 manifest and fix
+forward. Older policy readers may reject the new field. Never downgrade
+the schema ledger or restore individual conversations into a live diary.
