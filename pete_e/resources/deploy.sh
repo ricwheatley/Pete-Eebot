@@ -144,6 +144,11 @@ log "Activating virtual environment..."
 # shellcheck source=/dev/null
 source "${VENV_ROOT}/bin/activate"
 
+# Stamp the selected source and its non-editable wheel before either can
+# serve traffic. A running API keeps the value it imported at startup.
+DEPLOY_STAGE="build identity"
+printf '%s %s\n' "${GITHUB_COMMIT_SHA}" "$(date +%s)" > "${APP_ROOT}/pete_e/resources/build.txt"
+
 DEPLOY_STAGE="package install"
 log "Installing the frozen runtime graph and non-editable application from ${APP_ROOT}..."
 "${UV_BIN}" lock --project "${APP_ROOT}" --check
@@ -197,6 +202,12 @@ log "Verifying the application role can read the required schema revision..."
 DEPLOY_STAGE="cron installation"
 log "Writing and activating cron jobs..."
 "${PYTHON_BIN}" -m pete_e.infrastructure.cron_manager --write --activate --summary
+
+# Read back as the installing user. Diagnostics cannot bypass any gate
+# or prevent restart if read-back is unavailable.
+if ! "${PYTHON_BIN}" -I -m pete_e.cli.release_check "${GITHUB_COMMIT_SHA}"; then
+    log "WARNING: Installed schedule comparison unconfirmed. Check owner release diagnostics."
+fi
 
 DEPLOY_STAGE="service restart"
 log "Restarting ${SERVICE_NAME}..."

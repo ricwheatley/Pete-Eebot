@@ -962,3 +962,11 @@ details[open] > summary { margin-bottom: 16px; }
 .retention-set { border-top: 1px solid var(--border); }
 .retention-set summary { cursor: pointer; font-size: .9rem; padding: .8rem 0; }
 .retention-set p { font-size: .9rem; }
+
+.release-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
+.release-grid code, .release-grid dd { overflow-wrap: anywhere; min-width: 0; }
+.release-grid .stat-list { margin-block: 14px; }
+.release-grid .stat-list dt { min-width: 30%; }
+.release-grid a { display: inline-flex; min-height: 44px; align-items: center; }
+.release-job { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.release-job small { display: block; color: var(--muted); margin-top: 4px; }

@@ -3,7 +3,7 @@
 [Handoff](R0.md) · [Deployment runbook](../runtime_deploy_runbook.md) ·
 [Schema recovery](../schema_management.md) · [Deploy script](../../pete_e/resources/deploy.sh)
 
-**No production checks or deployment were performed for this audit.**
+**Production observations are pending.** [PR #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) adds the owner page below. Earlier versions lack these checks.
 Use this after a separately authorised merge. Record only times, revisions,
 outcomes and gaps. Keep credentials, webhook bodies, logs and personal evidence
 out of cloud tasks and GitHub.
@@ -25,19 +25,22 @@ out of cloud tasks and GitHub.
 
 ## Owner on phone
 
-Use the existing authorised owner session in owner view. Observe normal jobs.
+Open **Account → Release checks** at `/console/release` in owner view.
+After a separately approved deployment, refresh once the deploy job finishes.
+The page is read-only and rate-limited. All timestamps on this page use UTC.
+Observe normal jobs.
 Do not trigger a deploy, retry, sync, notification, activation or retention action
 to test a release.
 
 | Check | What to look for | When to stop or record unknown |
 | --- | --- | --- |
-| Revision | Match Telegram “Deploy installed” time and eight-character SHA to the intended main commit. Correlate deployment job and any later runs in `/console/jobs` and `/console/history`. | A short SHA identifies a candidate. The running process has no verified full build identifier here. |
+| Revision | Match Telegram “Deploy installed” time and eight-character SHA to the intended main commit. Correlate deployment job and any later runs in `/console/jobs` and `/console/history`. | Compare all 40 characters of Running build with the merge SHA. Missing stamp, mismatch or different instances returning different SHAs leave the release unverified. |
 | Readiness | Check the final Telegram line and `/readyz` for HTTP 200 and healthy. `/healthz` is liveness only. | The script can finish successfully with “local readiness unconfirmed”. Treat this, a 503 or a timeout as unresolved. |
-| Schema and providers | Owner `/console/status` → Health Checks → DB detail shows compatible schema head or mismatch. Compare with merged migrations. Check source freshness and last sync independently. Deep checks are rate-limited and may be cached. | Missing, stale or incompatible results require investigation. Public readiness omits revision. |
+| Schema and providers | Check Database readiness for compatibility, current and required revisions and pending count. Compare against the merged manifest. Use `/console/status` for details. Check source freshness and last sync independently. Deep checks are rate-limited and may be cached. | Missing, stale or incompatible results require investigation. Public readiness omits revision. |
 | Backups | Match Telegram local backup outcome to this deploy. Review `/console/maintenance/backups` storage and upload status, including warnings and timestamp if available. | Local failure blocks upgrade. Remote failure can continue with local only. Retention warning, disabled upload and verified upload differ. A restore still needs a separate rehearsal. |
-| Schedule | Check Telegram cron stage and `/console/scheduler` expected enabled entries against [CSV](../../pete_e/resources/pete_crontab.csv). | Scheduler reads packaged CSV. No live crontab comparison. A successful install message cannot exclude later drift or a stopped daemon. |
-| Outcomes | In `/console/jobs` open the relevant job and verify terminal status and time. Check history, alerts and expected recipient receipt separately. | A queued job, missing row or successful no-op cannot prove delivery. Never repeat an uncertain send. |
-| Source | Check the selected profile on Status and Plan. Inspect session sync, routine refresh and through-date separately. Use existing authorised state, morning and weekly reads where available. Compare dated sessions with the approved revision. | A routine list cannot prove dates or fleet-wide cutover. Missing days stay unknown. See [known conflicts](R0_inventory.md). |
+| Schedule | Check Installed schedule for a fresh match to this build and compare the check time with Telegram. Review expected entries on `/console/scheduler`. | Mismatch, different build, stale (24h or more) or unavailable require investigation. Even a match cannot exclude later drift or a stopped daemon. |
+| Outcomes | Check Latest jobs for the newest scheduled attempt and seven-day failure counts. In `/console/jobs` verify terminal status and time. Check history, alerts and expected recipient receipt separately. | A queued job, missing row or successful no-op cannot prove delivery. Never repeat an uncertain send. |
+| Source | Compare Training sources and JEFIT freshness counts. Check the selected profile on Status and Plan. Inspect session sync, routine refresh and through-date separately. Use existing authorised state, morning and weekly reads where available. Compare dated sessions with the approved revision. | A routine list cannot prove dates or fleet-wide cutover. Missing days stay unknown. See [known conflicts](R0_inventory.md). |
 
 Keep the next weekday daily, Sunday 16:25 and 20:30 local slots, and next
 four-week boundary **pending until observed**. Check one routine delivery,
@@ -51,8 +54,8 @@ cannot attest to private Telegram, installed jobs, backups or live data.
   Check readiness and whether the old service still responds. Code checkout,
   the installed package, schema and running process may differ. If healthy
   enough to accept webhooks, prepare a reviewed compatible repair or revert
-  through the normal pipeline with separate merge authority. For this audit
-  reverting tests/docs has no database effect. If stopped, defer recovery to
+  through the normal pipeline with separate merge authority. Reverting #199 removes the page and deployment checks with no schema rollback.
+  The private receipt may remain unused on disk. If stopped, defer recovery to
   server access and the runbook. A commit alone cannot restart the worker.
 - **Preflight, backup, migration or verification failed.** Pause further
   releases. Determine the last verified migration and last good local backup.
@@ -67,19 +70,41 @@ cannot attest to private Telegram, installed jobs, backups or live data.
   deploy button as a probe. If intake or the worker is down, restore service
   with server access before considering a separately authorised exact release.
 
-## Remaining R0 work
+## Interpretation and follow-up
 
-A separate diagnostic PR should expose the running build SHA from immutable
-installation metadata and report the last verified schedule comparison with
-timestamp and explicit unknown/stale states. Distinguish install-time evidence
-from current state. Use fixed deployment-side checks and a bounded owner-only
-read model. No shell, command text, arbitrary paths/queries, secrets or health
-payloads in the web surface. Reuse existing schema, job and backup evidence.
-Test anonymous, non-owner, delegated view and machine denial, missing receipts,
-mismatch and stale results. Rehearse on disposable infrastructure.
+- Training sources partitions active profiles by current command eligibility.
+  A profile with local programming available may still depend on Pete. Verify
+  actual use before retiring anything globally. Offline, zone mismatch and
+  rollback still block local programming. A retained active plan behind a
+  fence can still affect retries. Leave all rows untouched in R0.
+- The JEFIT denominators count connections on active profiles. They can differ
+  from the number of profiles. Look at both sessions and routines. Recorded
+  minimum timestamps omit missing values. Inspect missing or stale feeds on
+  Status. The release page makes no provider request.
+- Review unowned and inactive-profile plans, active episodes, jobs, locks,
+  exports, pending delivery chunks and plan-dependent targets without a
+  successful job. Counts include old failures and unattempted targets. Avoid
+  inferring a queue length, identifying an owner from an aggregate, or
+  automatically replaying a send. Latest jobs separates scheduler attempts
+  from manual activity. Check every affected profile before global retirement.
+- A missing value or unavailable panel is an open check. Stop before R1 if
+  running revision or schedule evidence cannot be established. Record a
+  redacted outcome in the handoff. No new owner credentials or server setup
+  should be necessary for the ordinary pipeline.
 
-Before retiring globally also establish counts of active profiles by source,
-unfenced dependencies, rollback, ambiguous plans and outstanding jobs under
-appropriate owner authority. Unavailable checks remain open. Server-only
-work includes verifying actual service/cron state if diagnostics cannot,
-repairing broken intake and rehearsing recovery against protected backups.
+## With server access only
+
+If the comparison is missing or stale, verify the running revision and the
+installed package agree first. On the documented host, as the deployment
+user with the same cron source settings, recheck using the verified SHA.
+
+```bash
+cd /opt/myapp/current
+/opt/myapp/shared/venv/bin/python3 -I -m pete_e.cli.release_check "$(git rev-parse HEAD)"
+```
+
+This compares and updates the private receipt only. Exit zero means a match.
+The helper never installs a schedule. For a mismatch, inspect deployment
+configuration and the cron service on the host. Keep crontab contents private.
+Repair through the normal release process. Check actual daemon operation,
+restore rehearsals and broken webhook intake separately.

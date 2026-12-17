@@ -253,6 +253,7 @@ Current deploy chain in repo:
 5. Wrapper executes tracked deploy script `pete_e/resources/deploy.sh` with `SKIP_GIT_UPDATE=1`.
 6. Tracked deploy script does:
    - validates `.env`, venv, pinned uv, `pyproject.toml`, and `uv.lock`
+   - stamps the verified checkout with the selected SHA and build time for inclusion in the installed wheel
    - rejects a stale `uv.lock`, then exact-syncs its frozen runtime subset into the shared venv with `--no-dev --no-editable` and forces `pete-e` to reinstall from the selected commit
    - checks the installed dependency graph with `uv pip check`
    - runs a read-only schema preflight
@@ -260,6 +261,7 @@ Current deploy chain in repo:
    - applies pending migrations with the migrator role
    - verifies head and essential schema through the runtime role
    - refreshes cron via `pete_e.infrastructure.cron_manager`
+   - compares installed cron with the generated schedule and records an owner-only receipt
    - restarts `peteeebot.service` and probes local readiness
    - sends the commit, backup outcome and readiness result to Telegram
 7. The independent worker survives the restart, records success/failure, and
@@ -268,6 +270,28 @@ Current deploy chain in repo:
 This is an ancestry policy, not a mutable-tip policy: a later normal main update
 does not change the selected commit. A force-push that makes the signed SHA no
 longer reachable from fetched main causes deployment to fail closed.
+
+### Release evidence
+
+Open **Account → Release checks** in owner view. See the
+[phone checklist](training_retirement_handoffs/R0_release.md) for interpretation.
+The tracked script writes `pete_e/resources/build.txt` after exact checkout.
+The normal clean checkout removes any prior generated stamp. Package data
+includes it in the frozen reinstall. The API captures this identifier once
+on import, even when the working tree is subsequently updated. A build
+without a valid stamp displays Unknown. This identifies the serving process.
+Other workers need independent checks. This assumes the trusted deployment pipeline.
+
+After successful cron activation, the isolated installed CLI performs
+`crontab -l` with a five-second timeout as the deployment user. It compares
+bytes with the existing renderer and atomically replaces
+`~/.local/state/pete_e/schedule.check` (mode 0600). Only the build identity,
+timestamp and match result are stored. The API and deploy units both run
+as `deploy`. Keep that shared home and the existing cron source settings.
+Different builds, invalid receipts and read errors cannot produce a match.
+Comparison failure warns without changing restart or readiness policy.
+A failure to install cron still stops deployment. This adds no cron job,
+environment variable, database migration, unit or wrapper change.
 
 One-time systemd installation/validation:
 

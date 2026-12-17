@@ -103,6 +103,7 @@ pete_e = [
     "static/*.webmanifest",
     "resources/phrases_tagged.json",
     "resources/pete_crontab.csv",
+    "resources/build.txt",
     "resources/jefit_exercises.csv",
 ]
 "pete_e.migrations" = ["*.sql", "manifest.json"]
