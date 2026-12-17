@@ -3,7 +3,7 @@
 [Handoff](R0.md) · [Deployment runbook](../runtime_deploy_runbook.md) ·
 [Schema recovery](../schema_management.md) · [Deploy script](../../pete_e/resources/deploy.sh)
 
-**Production observations are pending.** [PR #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) merged at `0a03e9cf` with the owner page below. Earlier versions lack these checks.
+**Owner review recorded in [R0](R0.md#closeout).** [PR #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) merged at `0a03e9cf` with the owner page below. Earlier versions lack these checks.
 Use this after a separately authorised merge. Record only times, revisions,
 outcomes and gaps. Keep credentials, webhook bodies, logs and personal evidence
 out of cloud tasks and GitHub.
