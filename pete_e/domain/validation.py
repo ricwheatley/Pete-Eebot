@@ -5,12 +5,10 @@ import copy
 
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
 from statistics import median, mean
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from pete_e.domain.configuration import get_settings
-from pete_e.domain import logging as domain_logging
 from pete_e.utils import converters
 from pete_e.domain.entities import Plan
 
@@ -29,9 +27,8 @@ _HRV_METRIC_KEYS: Tuple[str, ...] = (
 )
 _ZERO_TOLERANCE: float = 1e-6
 
-# Bump this value whenever the readiness/adherence adjustment algorithm changes
-# in a way that should produce a distinct persisted decision.
-READINESS_ADJUSTMENT_POLICY_VERSION: str = "readiness-adjustment-v1"
+# Distinguish read-only analysis from past decisions in the adjustment ledger.
+READINESS_POLICY_VERSION: str = "readiness-observation-v2"
 
 
 _EXPECTED_PLAN_WEEKS: int = 4
@@ -76,8 +73,6 @@ class BackoffRecommendation:
     needs_backoff: bool
     severity: str  # "none", "mild", "moderate", "severe"
     reasons: List[str]
-    set_multiplier: float
-    rir_increment: int
     metrics: Dict[str, Any]  # observed and baseline metrics for transparency
     """Represent BackoffRecommendation."""
 
@@ -94,7 +89,7 @@ class ReadinessSummary:
 
 @dataclass(frozen=True)
 class ValidationDecision:
-    """Outcome of plan validation before calibration."""
+    """Recovery evidence for a historical comparison. No targets are changed."""
 
     needs_backoff: bool
     should_apply: bool
@@ -103,7 +98,7 @@ class ValidationDecision:
     readiness: ReadinessSummary
     recommendation: BackoffRecommendation
     applied: bool = False
-    policy_version: str = READINESS_ADJUSTMENT_POLICY_VERSION
+    policy_version: str = READINESS_POLICY_VERSION
     source_data_hash: str = ""
     baseline_prescription_hash: str = ""
     source_summary: Dict[str, Any] = field(default_factory=dict)
@@ -111,43 +106,6 @@ class ValidationDecision:
     week_number: Optional[int] = None
     week_start: Optional[date] = None
     adjustment_id: Optional[int] = None
-
-
-@dataclass(frozen=True)
-class EffectivePrescription:
-    """Strength prescription calculated from immutable baseline values."""
-
-    sets: int
-    rir: Optional[float]
-
-
-def calculate_effective_prescription(
-    *,
-    baseline_sets: int,
-    baseline_rir: Optional[float],
-    set_multiplier: float,
-    rir_increment: int,
-) -> EffectivePrescription:
-    """Calculate effective sets/RIR without consulting prior effective values."""
-
-    if baseline_sets < 0:
-        raise ValueError("baseline_sets must be non-negative")
-    if baseline_sets == 0:
-        return EffectivePrescription(sets=0, rir=baseline_rir)
-    adjusted_sets = max(
-        1,
-        int(
-            (Decimal(baseline_sets) * Decimal(str(set_multiplier))).quantize(
-                Decimal("1"),
-                rounding=ROUND_HALF_UP,
-            )
-        ),
-    )
-    if baseline_rir is None:
-        adjusted_rir = None if rir_increment == 0 else float(rir_increment)
-    else:
-        adjusted_rir = float(Decimal(str(baseline_rir)) + Decimal(rir_increment))
-    return EffectivePrescription(sets=adjusted_sets, rir=adjusted_rir)
 
 
 @dataclass(frozen=True)
@@ -250,92 +208,6 @@ def collect_adherence_snapshot(
         'available': True,
     }
 
-
-def _evaluate_adherence_adjustment(
-    snapshot: Optional[Dict[str, Any]],
-    recovery: BackoffRecommendation,
-) -> Dict[str, Any]:
-    base_result: Dict[str, Any] = {
-        'direction': 'maintain',
-        'set_multiplier': 1.0,
-        'rir_adjust': 0,
-        'reasons': [],
-        'log_entries': [],
-        'metrics': {'available': False},
-    }
-    if not snapshot:
-        return base_result
-
-    ratio = snapshot.get('ratio', 0.0) or 0.0
-    low_muscles = snapshot.get('low_muscles', [])
-    high_muscles = snapshot.get('high_muscles', [])
-
-    reasons = [
-        (
-            f"Adherence ratio {ratio:.2f} (actual {snapshot.get('actual_total', 0.0):.1f}kg"
-            f" vs planned {snapshot.get('planned_total', 0.0):.1f}kg)"
-        )
-    ]
-    log_entries = [
-        f'adherence_ratio={ratio:.2f}',
-        f'adherence_low_groups={len(low_muscles)}',
-        f'adherence_high_groups={len(high_muscles)}',
-    ]
-
-    direction = 'maintain'
-    multiplier = 1.0
-    rir_adjust = 0
-    gated = False
-
-    if ratio < 0.70 or len(low_muscles) >= 2:
-        direction = 'reduce'
-        multiplier = 0.90
-        if low_muscles:
-            low_desc = ', '.join(f"{m['muscle_id']}({m['ratio']:.2f})" for m in low_muscles[:4])
-            reasons.append(f'Low adherence muscles: {low_desc}')
-        log_entries.append('adherence_direction=reduce')
-    elif ratio > 1.10:
-        log_entries.append('adherence_requested=increase')
-        if recovery.needs_backoff:
-            gated = True
-            reasons.append(f'Increase gated by recovery severity={recovery.severity}')
-            log_entries.append('adherence_applied=maintain')
-            log_entries.append('adherence_gated_by=recovery')
-        else:
-            direction = 'increase'
-            multiplier = 1.05
-            if high_muscles:
-                high_desc = ', '.join(f"{m['muscle_id']}({m['ratio']:.2f})" for m in high_muscles[:4])
-                reasons.append(f'High adherence muscles: {high_desc}')
-            log_entries.append('adherence_direction=increase')
-    else:
-        log_entries.append('adherence_direction=maintain')
-
-    metrics = dict(snapshot)
-    metrics.update(
-        {
-            'requested_direction': (
-                'increase' if ratio > 1.10 else 'reduce' if ratio < 0.70 or len(low_muscles) >= 2 else 'maintain'
-            ),
-            'applied_direction': direction,
-            'multiplier': multiplier,
-            'rir_adjust': rir_adjust,
-            'gated_by_recovery': gated,
-        }
-    )
-
-    base_result.update(
-        {
-            'direction': direction,
-            'set_multiplier': multiplier,
-            'rir_adjust': rir_adjust,
-            'reasons': reasons,
-            'log_entries': log_entries,
-            'metrics': metrics,
-        }
-    )
-    return base_result
-    """Perform evaluate adherence adjustment."""
 
 def ensure_muscle_balance(
     plan: Plan,
@@ -654,18 +526,15 @@ def _average_over_last_n_days(
     return mean(vals)
 
 
-def _severity_from_breach_ratio(ratio: float) -> Tuple[str, float, int]:
-    """
-    Map a breach ratio to severity and recommended adjustments.
-    ratio == 0 means within thresholds. 1.0 means exactly at threshold.
-    """
+def _severity_from_breach_ratio(ratio: float) -> str:
+    """Classify the largest breach without mapping it to a prescription."""
     if ratio <= 0:
-        return "none", 1.00, 0
-    if 0 < ratio <= 1.0:
-        return "mild", 0.90, 1
-    if 1.0 < ratio <= 2.0:
-        return "moderate", 0.80, 2
-    return "severe", 0.70, 3
+        return "none"
+    if ratio <= 1.0:
+        return "mild"
+    if ratio <= 2.0:
+        return "moderate"
+    return "severe"
 
 
 def _ensure_row_sequence(rows: Any) -> List[Dict[str, Any]]:
@@ -842,7 +711,7 @@ def assess_recovery_and_backoff(
         breach_ratios.append(0.0)
 
     overall_ratio = max(breach_ratios) if breach_ratios else 0.0
-    severity, set_multiplier, rir_increment = _severity_from_breach_ratio(overall_ratio)
+    severity = _severity_from_breach_ratio(overall_ratio)
 
     needs_backoff = severity != "none"
 
@@ -885,8 +754,6 @@ def assess_recovery_and_backoff(
         needs_backoff=needs_backoff,
         severity=severity,
         reasons=reasons,
-        set_multiplier=set_multiplier,
-        rir_increment=rir_increment,
         metrics=metrics,
     )
 
@@ -899,130 +766,29 @@ def summarise_readiness(
     return _build_readiness_summary(rec)
 
 
-def assess_plan_adjustment(
+def assess_plan_readiness(
     historical_rows: List[Dict[str, Any]],
     week_start_date: date,
     *,
     plan_context: Optional[PlanContext] = None,
     adherence_snapshot: Optional[Dict[str, Any]] = None,
 ) -> ValidationDecision:
-    """Purely assess recovery and compute a recommended plan adjustment."""
-
+    """Keep observed volume comparisons distinct from recovery and completion."""
     rec = assess_recovery_and_backoff(historical_rows, week_start_date)
     readiness = _build_readiness_summary(rec)
-
-    adherence = _evaluate_adherence_adjustment(adherence_snapshot, rec)
-
-    adherence_multiplier = float(adherence.get('set_multiplier', 1.0))
-    final_multiplier = rec.set_multiplier
-    if adherence_multiplier < 1.0:
-        final_multiplier = min(final_multiplier, adherence_multiplier)
-    elif adherence_multiplier > 1.0:
-        if rec.needs_backoff:
-            final_multiplier = rec.set_multiplier
-        else:
-            final_multiplier = max(final_multiplier, adherence_multiplier)
-
-    final_multiplier = max(0.60, min(1.20, final_multiplier))
-    final_rir_increment = rec.rir_increment + adherence.get('rir_adjust', 0)
-
-    combined_reasons = list(rec.reasons)
-    combined_reasons.extend(adherence.get('reasons', []))
-
-    metrics = copy.deepcopy(rec.metrics) if isinstance(rec.metrics, dict) else {}
-    metrics['adherence'] = adherence.get('metrics', {'available': False})
-
-    rec = replace(
-        rec,
-        set_multiplier=final_multiplier,
-        rir_increment=final_rir_increment,
-        reasons=combined_reasons,
-        metrics=metrics,
-    )
-
-    adherence_log_entries = adherence.get('log_entries', [])
-    set_delta = abs(final_multiplier - 1.0)
-    rir_delta = final_rir_increment != 0
-    should_apply = rec.needs_backoff or set_delta >= 0.01 or rir_delta
-
-    if not should_apply:
-        explanation = "Recovery within dynamic baselines - no global back-off applied."
-        if adherence.get('direction') != 'maintain' and adherence.get('reasons'):
-            notes = '; '.join(adherence['reasons'])
-            explanation = f"Recovery within dynamic baselines - no plan change applied. Notes: {notes}"
-        domain_logging.log_message(explanation, 'INFO')
-        log_entries = list(adherence_log_entries)
-        return ValidationDecision(
-            needs_backoff=rec.needs_backoff,
-            should_apply=False,
-            explanation=explanation,
-            log_entries=log_entries,
-            readiness=readiness,
-            recommendation=rec,
-            applied=False,
-        )
-
-    log_entries: List[str] = [
-        f"severity={rec.severity}",
-        f"set_multiplier={final_multiplier:.2f}",
-        f"rir_increment={final_rir_increment}",
-        *combined_reasons,
-        *adherence_log_entries,
-    ]
-    if readiness.tip:
-        log_entries.append(f"readiness_tip={readiness.tip}")
-
-    if rec.needs_backoff:
-        reason_text = ', '.join(combined_reasons) or 'thresholds exceeded'
-        explanation = (
-            f"Global back-off recommended, severity={rec.severity}, "
-            f"set_multiplier={final_multiplier:.2f}, RIR+={final_rir_increment}. "
-            f"Reasons: {reason_text}."
-        )
-        log_level = 'WARNING'
-    else:
-        if adherence.get('direction') == 'reduce':
-            explanation = (
-                f"Adherence below target; scaling sets by {final_multiplier:.2f} with recovery steady."
-            )
-        elif adherence.get('direction') == 'increase':
-            explanation = (
-                f"High adherence with strong recovery; scaling sets by {final_multiplier:.2f}."
-            )
-        else:
-            explanation = 'Applying plan adjustment with recovery steady.'
-        if combined_reasons:
-            explanation += f" Reasons: {', '.join(combined_reasons)}."
-        log_level = 'INFO'
-
-    domain_logging.log_message(explanation, log_level)
-
+    comparison = copy.deepcopy(adherence_snapshot) if adherence_snapshot else {"available": False}
+    rec = replace(rec, metrics={**rec.metrics, "adherence": comparison})
     return ValidationDecision(
         needs_backoff=rec.needs_backoff,
-        should_apply=True,
-        explanation=explanation,
-        log_entries=log_entries,
+        should_apply=False,
+        explanation=readiness.headline,
+        log_entries=[f"severity={rec.severity}", *rec.reasons],
         readiness=readiness,
         recommendation=rec,
-        applied=False,
+        plan_id=plan_context.plan_id if plan_context else None,
+        week_start=week_start_date,
     )
 
-
-def validate_and_adjust_plan(
-    historical_rows: List[Dict[str, Any]],
-    week_start_date: date,
-    *,
-    plan_context: Optional[PlanContext] = None,
-    adherence_snapshot: Optional[Dict[str, Any]] = None,
-) -> ValidationDecision:
-    """Compatibility alias for the pure readiness assessment function."""
-
-    return assess_plan_adjustment(
-        historical_rows,
-        week_start_date,
-        plan_context=plan_context,
-        adherence_snapshot=adherence_snapshot,
-    )
 
 MAX_BASELINE_WINDOW_DAYS: int = max(_BASELINE_WINDOWS_DAYS)
 LAST_N_DAYS_FOR_OBS: int = _LAST_N_DAYS_FOR_OBS
@@ -1065,5 +831,3 @@ def resolve_plan_context(
         return None
 
     return PlanContext(plan_id=plan_id, start_date=start_date)
-
-

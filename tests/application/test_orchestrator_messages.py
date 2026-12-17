@@ -314,7 +314,7 @@ def test_get_daily_summary_appends_running_backoff_guidance():
     result = orch.get_daily_summary(target_date=action_date)
 
     assert result.startswith("rendered-narrative")
-    assert "Today's run adjustment for Quality run" in result
+    assert "Readiness caution for Quality run" in result
     """Perform test get daily summary appends running backoff guidance."""
 
 
@@ -330,7 +330,7 @@ def test_get_daily_summary_does_not_label_strength_plan_as_run_adjustment():
 
     assert result.startswith("rendered-narrative")
     assert "Run adjustment" not in result
-    assert "adjust today's Deadlifts & Romanian Deadlift session" in result
+    assert "Readiness caution for Deadlifts & Romanian Deadlift" in result
     """Perform test get daily summary does not label strength plan as run adjustment."""
 
 
@@ -410,7 +410,7 @@ def test_morning_readiness_uses_selected_plan_owner_after_default_changes(
         return None
 
     monkeypatch.setattr(
-        "pete_e.application.orchestrator.build_morning_training_adjustment",
+        "pete_e.application.orchestrator.morning_training_guidance",
         capture_adjustment,
     )
     dal = OwnedPlanDal()

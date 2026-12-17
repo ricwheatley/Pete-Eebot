@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, Iterable, Protocol, Sequence, Tuple
 
-from pete_e.application.validation_service import ValidationService
 
 
 class DataAccessContract(Protocol):
@@ -40,18 +39,8 @@ class MessagingContract(Protocol):
     def send_message(self, message: str) -> bool: ...
 
 
-class ValidationContract(Protocol):
-    def assess_plan(self, reference_date: date) -> Any: ...
-
-    def apply_adjustment(self, decision: Any, **kwargs: Any) -> Any: ...
-
-    def validate_and_adjust_plan(self, reference_date: date) -> Any: ...
-
-
 __all__ = [
     "DataAccessContract",
     "MessagingContract",
     "SyncContract",
-    "ValidationContract",
-    "ValidationService",
 ]

@@ -1,11 +1,15 @@
 # R4A · Retire strength programming
 
-[Handoff index](README.md) · [Draft #203](https://github.com/ricwheatley/Pete-Eebot/pull/203) ·
+[Handoff index](README.md) · [#203](https://github.com/ricwheatley/Pete-Eebot/pull/203) ·
 [Latest checks](https://github.com/ricwheatley/Pete-Eebot/pull/203/checks)
 
-**Unmerged.** `feature/r4a-retire-strength-orchestration` starts at the
-[R3](R3.md) merge `b7622a20`. Implementation `9137102`. No R4A deployment,
-schema, credentials, cron or configuration changes. Revision 57 stays required.
+**Merged** at `eec529e24b0ed548994115c4e19fd193b18b6dca` from
+`feature/r4a-retire-strength-orchestration` based on [R3](R3.md) at
+`b7622a20`. Implementation `9137102`, final head `0ca0f32`. PR checks,
+[main CI](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50069369428)
+and [secret scan](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50069369406)
+passed. No schema, credentials, cron or configuration changes. Revision 57
+stays required. Running release and delivery remain unverified.
 
 ## What changes
 
@@ -37,7 +41,7 @@ restore and mismatched plan links. Initial CI found a report test mocking the
 removed rollover method. The test now checks its absence, guards daily
 automation and retains the SQL write detector. All 15 focused report and
 retirement cases passed locally. Ruff, repository formatting checks, mypy,
-worker tests and secret scans passed. Check GitHub on the latest head.
+worker tests and secret scans passed. See the merge checks above.
 
 ```bash
 python -m pytest -q -rs -m 'unit or contract'
@@ -58,13 +62,12 @@ cannot establish private production data, migration success or delivery.
 
 ## Before release and recovery
 
-1. **Next task** — On [Release checks](R0_release.md) verify the R3 running
+1. On [Release checks](R0_release.md) verify the R4A running
    revision, readiness, local backup, installed schedule and revision 57.
    Reconcile retirement counts and remaining active plans, episodes and
    unassigned cycles. Investigate outstanding jobs and any profile still
    depending on Pete programming. Check private scripts for removed imports.
-2. Review CI and obtain separate merge approval. The main push can start
-   deployment. No manual R4A setup. After release verify the new SHA,
+2. The approved merge can start deployment. No manual R4A setup. After release verify the new SHA,
    database revision, schedule and counts. Check Today, Plan, history and
    coaching reads. Observe normal weekday, Sunday and cycle boundaries.
    Never force a send. Leave unobserved events pending.
@@ -75,10 +78,5 @@ cannot establish private production data, migration success or delivery.
 
 ## Next development scope
 
-After R4A merge and release verification, trace shared readers before R4B.
-Separate observed running and strength trends, load checks, recovery advice
-and historical explanations from routine assembly, exercise selection,
-running prescriptions, programmed deloads, weekly calibration and automatic
-load adjustments. Inspect the remaining validation workflow, coordinator,
-progression service and calibration persistence. Keep flags, templates and
-remaining general wiring cleanup for R4C. Native AI stays parked.
+[R4B](R4B.md) started on the merged revision. Keep the production checks
+above open until confirmed. Native AI stays parked.

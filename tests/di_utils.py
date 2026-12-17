@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Type
 
-from pete_e.application.collaborator_contracts import ValidationContract
 from pete_e.domain.daily_sync import DailySyncResult, DailySyncService
-from pete_e.application.validation_service import ValidationService
 from pete_e.infrastructure.di_container import build_container
 from pete_e.infrastructure.postgres_dal import PostgresDal
 
@@ -55,13 +53,10 @@ __all__ = ["build_stub_container", "build_contract_container"]
 def build_contract_container(
     *,
     dal: Any | None = None,
-    validation_service: ValidationContract | None = None,
     extra_overrides: Mapping[ServiceType, Any] | None = None,
 ):
     """Build a test container with contract-level overrides for fast unit tests."""
-    overrides: Dict[ServiceType, Any] = {
-        ValidationService: validation_service or ValidationService(dal or object()),
-    }
+    overrides: Dict[ServiceType, Any] = {}
     if dal is not None:
         overrides[PostgresDal] = dal
     if extra_overrides:

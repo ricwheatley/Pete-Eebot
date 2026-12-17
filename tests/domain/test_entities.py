@@ -10,54 +10,6 @@ from pete_e.domain.entities import (
 )
 
 
-def test_exercise_apply_progression_updates_weight() -> None:
-    exercise = Exercise(id=1, name="Press", weight_target=100.0)
-    history = [
-        {"weight": 100, "rir": 0.5},
-        {"weight": 100, "rir": 1.0},
-        {"weight": 100, "rir": 1.0},
-        {"weight": 100, "rir": 0.5},
-    ]
-
-    message = exercise.apply_progression(history, recovery_good=True)
-
-    assert exercise.weight_target == 107.5
-    assert "+7.5%" in message
-    """Perform test exercise apply progression updates weight."""
-
-
-def test_exercise_apply_progression_handles_missing_history() -> None:
-    exercise = Exercise(id=2, name="Row", weight_target=80.0)
-
-    message = exercise.apply_progression([], recovery_good=False)
-
-    assert exercise.weight_target == 80.0
-    assert "no history" in message
-    """Perform test exercise apply progression handles missing history."""
-
-
-def test_week_apply_progression_returns_notes() -> None:
-    exercise = Exercise(id=3, name="Squat", weight_target=120.0)
-    workout = Workout(
-        id=10,
-        day_of_week=1,
-        slot="main",
-        is_cardio=False,
-        type="weights",
-        percent_1rm=85.0,
-        exercise=exercise,
-    )
-    week = Week(week_number=1, start_date=date.today(), workouts=[workout])
-
-    history = {"3": [{"weight": 120, "rir": 0.0} for _ in range(4)]}
-
-    notes = week.apply_progression(history, recovery_good=True)
-
-    assert any("+" in note for note in notes)
-    assert workout.exercise.weight_target is not None
-    """Perform test week apply progression returns notes."""
-
-
 def test_plan_muscle_totals_accumulates_sets() -> None:
     upper = Exercise(id=1, name="Bench", sets=5, reps=5, muscle_group="upper_push")
     lower = Exercise(id=2, name="Deadlift", sets=3, reps=5, muscle_group="lower")

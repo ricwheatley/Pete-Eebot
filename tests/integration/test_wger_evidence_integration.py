@@ -126,10 +126,6 @@ def assessment(runtime, owner):
     return SimpleNamespace(assessment_plan_id=plan)
 
 
-
-
-
-
 def test_upgrade_retains_legacy_and_quarantines_all_owned_derivations(
     disposable_database_factory,
 ):
@@ -268,12 +264,6 @@ def test_durable_omissions_and_partial_windows(runtime, reason, status):
         read(runtime, a).lift_history()
 
 
-
-
-
-
-
-
 def retained_maximum(runtime, binding, context, kg):
     """Seed one already recorded assessment tied to a synthetic import revision."""
     from pete_e.infrastructure.wger_evidence_repository import json_value
@@ -331,10 +321,6 @@ def test_fixed_import_retry_does_not_republish_superseded_window(runtime):
         reconcile(runtime, a, [row(weight=200)], import_id=key)
 
 
-
-
-
-
 def test_scoped_lift_reader_never_unions_legacy_or_other_profiles(runtime):
     a = source(runtime, runtime.a)
     b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
@@ -363,66 +349,31 @@ def test_scoped_lift_reader_never_unions_legacy_or_other_profiles(runtime):
     )
 
 
-def test_calibration_uses_owned_observations_and_unknown_load_cannot_reduce_target(
-    runtime,
-):
-    from pete_e.application.progression_service import ProgressionService
-
-    a = source(runtime, runtime.a)
-    b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
-    context = assessment(runtime, runtime.a)
+def test_changed_owned_evidence_cannot_recalibrate_historical_targets(runtime):
+    owner = source(runtime, runtime.a)
+    other = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
+    plan = assessment(runtime, runtime.a).assessment_plan_id
     query(
         runtime,
-        "UPDATE training_plan_workouts SET target_weight_kg=100 WHERE week_id IN (SELECT id FROM training_plan_weeks WHERE plan_id=%s) RETURNING id",
-        (context.assessment_plan_id,),
+        """UPDATE training_plan_workouts
+           SET target_weight_kg=100, details=%s
+           WHERE week_id IN (SELECT id FROM training_plan_weeks WHERE plan_id=%s)
+           RETURNING id""",
+        (Jsonb({"load_history": [{"before_kg": 95, "prescribed_kg": 100}]}), plan),
     )
-    from pete_e.infrastructure.equipment_repository import update_inventory
-
-    update_inventory(
-        runtime.pool,
-        principal=connections.PRINCIPAL,
-        profile_id=runtime.a,
-        expected_revision=0,
-        inventory={
-            str(CATALOG): dict(kind="machine", minimum=10, maximum=200, increment=1)
-        },
-    )
-    previous = START - timedelta(days=1)
-    reconcile(runtime, a, [row(day=previous)], start=previous, end=previous)
-    reconcile(runtime, b, [row(day=previous, weight=5)], start=previous, end=previous)
     dal = PostgresDal(runtime.pool)
-    decision = ProgressionService(dal).calibrate_plan_week(
-        context.assessment_plan_id, 1, persist=False
-    )
-    assert len(decision.updates) == 1 and decision.updates[0].after > 100
-    applied = ProgressionService(dal).calibrate_plan_week(context.assessment_plan_id, 1)
-    assert applied.persisted
-    history = dal.get_plan_week_rows(context.assessment_plan_id, 1)[0]["details"][
-        "load_history"
-    ]
-    assert history[-1]["before_kg"] == 100
-    assert history[-1]["prescribed_kg"] == decision.updates[0].after
-    assert history[-1]["revision"] == 1
-    assert (
-        dal.get_plan_week_rows(context.assessment_plan_id, 1)[0]["target_weight_kg"]
-        > 100
-    )
-    query(
-        runtime,
-        "UPDATE training_plan_workouts SET target_weight_kg=100 WHERE week_id IN (SELECT id FROM training_plan_weeks WHERE plan_id=%s) RETURNING id",
-        (context.assessment_plan_id,),
-    )
-    reconcile(
-        runtime, a, [row(day=previous, weight=None)], start=previous, end=previous
-    )
-    decision = ProgressionService(dal).calibrate_plan_week(
-        context.assessment_plan_id, 1
-    )
-    assert not decision.updates and not decision.persisted
-    assert (
-        dal.get_plan_week_rows(context.assessment_plan_id, 1)[0]["target_weight_kg"]
-        == 100
-    )
+    original = dal.get_plan_week_rows(plan, 1)
+    assert original[0]["target_weight_kg"] == 100
+    assert original[0]["details"]["load_history"][0]["before_kg"] == 95
+    reconcile(runtime, other, [row(weight=5)])
+    for weight in (110, None, 95):
+        reconcile(runtime, owner, [row(weight=weight)])
+        with dal.wger_evidence_for_plan(
+            plan, exercise_ids=[73], start_date=START, end_date=END
+        ) as evidence:
+            assert [r["weight_kg"] for r in evidence.rows] == [weight]
+        assert dal.get_plan_week_rows(plan, 1) == original
+    assert not hasattr(dal, "persist_wger_calibration")
 
 
 def test_empty_and_unsupported_assessment_do_not_write_zero_training_maxes(runtime):
@@ -454,8 +405,6 @@ def test_empty_reconcile_of_overlapping_subwindow_retains_same_source_outside(ru
     assert read(runtime, a, END, END).status == "available"
 
 
-
-
 def test_secondary_dal_writes_remain_disabled_even_with_known_owned_evidence(runtime):
     a = source(runtime, runtime.a)
     b = source(runtime, runtime.b, legacy=False, url="https://other.example/api/v2")
@@ -469,44 +418,6 @@ def test_secondary_dal_writes_remain_disabled_even_with_known_owned_evidence(run
         (b.id,)
     ]
     assert a.id != b.id
-
-
-def test_calibration_writer_checks_every_workout_owner_and_input_revision(runtime):
-    from pete_e.domain.progression import WorkoutProgression
-
-    a = source(runtime, runtime.a)
-    context_a = assessment(runtime, runtime.a)
-    context_b = assessment(runtime, runtime.b)
-    dal = PostgresDal(runtime.pool)
-    query(
-        runtime, "UPDATE training_plan_workouts SET target_weight_kg=100 RETURNING id"
-    )
-    own = dal.get_plan_week_rows(context_a.assessment_plan_id, 1)[0]["id"]
-    other = dal.get_plan_week_rows(context_b.assessment_plan_id, 1)[0]["id"]
-    reconcile(runtime, a, [row()])
-    evidence = read(runtime, a)
-    update = WorkoutProgression(own, 73, "Bench", 100, 105)
-    with pytest.raises(ConnectionUnavailable, match="target ownership"):
-        dal.persist_wger_calibration(
-            evidence,
-            plan_id=context_a.assessment_plan_id,
-            updates=[update, replace(update, workout_id=other)],
-        )
-    assert {
-        r[0]
-        for r in query(runtime, "SELECT target_weight_kg FROM training_plan_workouts")
-    } == {100}
-    with pytest.raises(ConnectionUnavailable, match="target value"):
-        dal.persist_wger_calibration(
-            evidence,
-            plan_id=context_a.assessment_plan_id,
-            updates=[replace(update, before=90)],
-        )
-    reconcile(runtime, a, [])
-    with pytest.raises(ConnectionUnavailable, match="input evidence changed"):
-        dal.persist_wger_calibration(
-            evidence, plan_id=context_a.assessment_plan_id, updates=[update]
-        )
 
 
 @pytest.mark.parametrize(

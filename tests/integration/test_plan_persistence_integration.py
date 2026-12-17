@@ -610,22 +610,7 @@ def test_profile_reads_never_mix_active_plan_lanes(
             dal.find_plan_by_start_date_for_profile(profile_without_plan, day) is None
         )
 
-        # A mixed batch cannot partially change either lane on failure or retry.
-        legacy_row = dal.get_plan_week_rows(legacy_plan, 1)[0]
-        owned_row = dal.get_plan_week_rows(profile_a_plan, 1)[0]
-        for _ in range(2):
-            with pytest.raises(ValueError, match="legacy plans"):
-                dal.update_workout_targets(
-                    [
-                        {"workout_id": row["id"], "target_weight_kg": 25}
-                        for row in (legacy_row, owned_row)
-                    ]
-                )
-            for plan, row in ((legacy_plan, legacy_row), (profile_a_plan, owned_row)):
-                assert (
-                    dal.get_plan_week_rows(plan, 1)[0]["target_weight_kg"]
-                    == row["target_weight_kg"]
-                )
+        assert not hasattr(dal, "update_workout_targets")
 
         assert (
             dal.find_plan_by_start_date_for_profile(profile_a, day)["id"]

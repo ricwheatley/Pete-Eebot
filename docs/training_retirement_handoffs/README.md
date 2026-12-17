@@ -12,8 +12,8 @@ The earlier JEFIT handoffs describe provider integration and remain historical.
 | [R1](R1.md) | All live training views use dated JEFIT evidence after cutover | [#200](https://github.com/ricwheatley/Pete-Eebot/pull/200) merged at `750e2447` · phone checks pending |
 | [R2](R2.md) | Retire commands, scheduling and active-plan coupling | [#201](https://github.com/ricwheatley/Pete-Eebot/pull/201) merged at `f6c42b1e` · phone checks pending |
 | [R3](R3.md) | Deactivate legacy state while retaining history | [#202](https://github.com/ricwheatley/Pete-Eebot/pull/202) merged at `b7622a20` · verify revision 57 and counts |
-| [R4A](R4A.md) | Remove strength programme orchestration | [Draft #203](https://github.com/ricwheatley/Pete-Eebot/pull/203) · review and phone checks pending |
-| R4B | Remove routine generation and automatic adjustments | Planned |
+| [R4A](R4A.md) | Remove strength programme orchestration | [#203](https://github.com/ricwheatley/Pete-Eebot/pull/203) merged at `eec529e2` · phone checks pending |
+| [R4B](R4B.md) | Remove routine generation and automatic adjustments | [Draft #204](https://github.com/ricwheatley/Pete-Eebot/pull/204) · review and phone checks pending |
 | R4C | Remove unused wiring, flags and controls | Planned |
 | R5 | Verify production and document retained history | Planned |
 

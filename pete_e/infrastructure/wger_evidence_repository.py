@@ -7,7 +7,6 @@ reconciled. The legacy wger_logs table is never read, attributed or deleted here
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
-from decimal import Decimal
 import json
 from uuid import uuid4
 
@@ -497,64 +496,3 @@ class PostgresWgerEvidenceRepository:
                 start_date=start_date,
                 end_date=end_date,
             )
-
-
-    def save_calibration(self, evidence, *, plan_id, updates):
-        """Recheck source inputs and every target owner before a scoped update."""
-        with self.cursor() as cur:
-            self._source(cur, evidence.binding)
-            current = self._read(
-                cur,
-                evidence.binding,
-                evidence.exercise_ids,
-                evidence.start_date,
-                evidence.end_date,
-            )
-            from pete_e.domain.strength_facts import evidence_status
-
-            if current != evidence or evidence_status(evidence) != "available":
-                raise ConnectionUnavailable(
-                    "Calibration input evidence changed or is stale"
-                )
-            current.lift_history()
-            ids = [item.workout_id for item in updates]
-            cur.execute(
-                """SELECT w.id,w.exercise_id,w.details,w.target_weight_kg FROM training_plan_workouts w
-                JOIN training_plan_weeks week ON week.id=w.week_id
-                JOIN training_plans plan ON plan.id=week.plan_id
-                WHERE plan.id=%s AND plan.profile_id=%s AND w.id=ANY(%s)
-                FOR UPDATE OF w""",
-                (plan_id, evidence.binding.profile_id, ids),
-            )
-            targets = {row["id"]: row for row in cur.fetchall()}
-            if set(targets) != set(ids):
-                raise ConnectionUnavailable("Calibration target ownership changed")
-            for item in updates:
-                before = targets[item.workout_id]["target_weight_kg"]
-                if (float(before) if before is not None else None) != item.before:
-                    raise ConnectionUnavailable("Calibration target value changed")
-            from pete_e.infrastructure.equipment_repository import read_inventory, catalog
-            from pete_e.domain.equipment import resolve
-
-            inventory = read_inventory(cur.connection, evidence.binding.profile_id)
-            identities = catalog(cur.connection, {row["exercise_id"] for row in targets.values()})
-            for item in updates:
-                row = targets[item.workout_id]
-                if not item.load_audit or item.before is None or item.exercise_id != row["exercise_id"]:
-                    raise ConnectionUnavailable("Missing calibration load provenance")
-                audit = resolve(inventory, identities.get(item.exercise_id), Decimal(item.load_audit["calculated_kg"]))
-                details = row["details"] or {}
-                rule = details.get("performance")
-                if rule and (rule["exercise_uuid"] != audit["exercise_uuid"] or
-                             rule["kind"] != "weighted_repetitions" or rule["laterality"] != "bilateral"):
-                    raise ConnectionUnavailable("Incompatible calibration prescription")
-                history = details.setdefault("load_history", [])
-                if audit != item.load_audit or audit["prescribed_kg"] != item.after or (
-                    history and (history[-1]["exercise_uuid"] != audit["exercise_uuid"] or history[-1]["kind"] != audit["kind"])
-                ):
-                    raise ConnectionUnavailable("Calibration equipment changed")
-                history.append(dict(audit, before_kg=item.before))
-                cur.execute(
-                    "UPDATE training_plan_workouts SET target_weight_kg=%s, details=%s WHERE id=%s",
-                    (item.after, Jsonb(details), item.workout_id),
-                )

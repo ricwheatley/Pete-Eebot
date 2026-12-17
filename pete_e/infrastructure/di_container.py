@@ -18,7 +18,6 @@ from pete_e.application.composition import (
     provide_telegram_client,
     provide_telegram_notification_channel,
     provide_user_service,
-    provide_validation_service,
     provide_withings_client,
 )
 from pete_e.application.adapter_contracts import NotificationChannel
@@ -26,7 +25,6 @@ from pete_e.application.plan_generation_context import PlanGenerationContextAsse
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.user_service import UserService
-from pete_e.application.validation_service import ValidationService
 from pete_e.config import settings as app_settings
 from pete_e.domain.configuration import DomainSettings, configure as configure_domain
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
@@ -143,7 +141,6 @@ def _register_defaults(container: Container) -> None:
             profile_service=c.resolve(ProfileService),
         ),
     )
-    container.register(ValidationService, factory=lambda c: provide_validation_service(dal=c.resolve(PostgresDal)))
 
 
 def _wrap_override(provider: Any) -> Factory:

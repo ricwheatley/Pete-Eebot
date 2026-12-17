@@ -18,7 +18,6 @@ from pete_e.application.plan_generation_context import (
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.user_service import UserService
-from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_message import (
     WeeklyPlanCoachStateProvider,
     WeeklyPlanMessageBuilder,
@@ -200,14 +199,6 @@ def provide_daily_sync_service(
         offline_jefit_import=offline_jefit_import,
         profile_service=profile_service or provide_profile_service(dal=repository),
     )
-
-
-def provide_validation_service(*, dal: PostgresDal) -> ValidationService:
-    pool = getattr(dal, "pool", None)
-    profile_repository = (
-        PostgresProfileRepository(pool=pool) if pool is not None else None
-    )
-    return ValidationService(dal, profile_source=profile_repository)
 
 
 def provide_narrative_builder() -> NarrativeBuilder:

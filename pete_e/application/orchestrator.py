@@ -4,7 +4,7 @@ Main orchestrator for Pete-Eebot's core logic.
 Delegates tasks to specialized services for clarity and maintainability.
 """
 from __future__ import annotations
-from pete_e.domain.workout_switch import fenced, reporting_allowed, require_programming, switch_for
+from pete_e.domain.workout_switch import fenced, reporting_allowed, switch_for
 from pete_e.domain.command_target import current_target, local_today
 
 from datetime import date, datetime, timedelta
@@ -20,7 +20,6 @@ from pete_e.application.composition import (
     provide_metrics_service,
     provide_narrative_builder,
     provide_profile_service,
-    provide_validation_service,
     provide_weekly_plan_message_builder,
 )
 from pete_e.application.coach_voice import CoachVoiceFact, CoachVoiceRequest, CoachVoiceService
@@ -33,26 +32,22 @@ from pete_e.application.collaborator_contracts import (
     DataAccessContract,
     MessagingContract,
     SyncContract,
-    ValidationContract,
 )
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.dated_training import describe, read_training
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.profile_health import ProfileHealthReader
 from pete_e.application.profile_running import ProfileRunningReader
-from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_context import provide_weekly_plan_coach_state
 from pete_e.application.weekly_plan_message import WeeklyPlanMessageBuilder
 from pete_e.config import settings
 from pete_e.application.workflows import (
     DailySyncWorkflow,
     TrainerMessageWorkflow,
-    WeeklyCalibrationWorkflow,
 )
 from pete_e.application.workflows.daily_sync import DailyAutomationResult
-from pete_e.application.workflows.weekly_calibration import WeeklyCalibrationResult
 from pete_e.domain.daily_sync import DailySyncService
-from pete_e.domain.morning_coach import build_morning_training_adjustment
+from pete_e.domain.morning_coach import morning_training_guidance
 from pete_e.domain.narrative_builder import NarrativeBuilder, build_daily_narrative
 from pete_e.domain.profile import UserProfile, profile_from_settings
 from pete_e.infrastructure import log_utils
@@ -100,7 +95,6 @@ class Orchestrator:
         self,
         *,
         container: Container | None = None,
-        validation_service: ValidationContract | None = None,
         telegram_client: MessagingContract | None = None,
         narrative_builder: NarrativeBuilder | None = None,
         dal: DataAccessContract | None = None,
@@ -121,7 +115,6 @@ class Orchestrator:
             else self._resolve_profile_service(container)
         )
         self.daily_sync_service = daily_sync_service or container.resolve(DailySyncService)
-        self.validation_service = validation_service or self._resolve_validation_service(container)
         try:
             self.telegram_client = telegram_client or container.resolve(TelegramClient)
         except KeyError:
@@ -146,7 +139,6 @@ class Orchestrator:
             )
         )
 
-        self.weekly_calibration_workflow = WeeklyCalibrationWorkflow(self.validation_service)
         self.daily_sync_workflow = DailySyncWorkflow(
             daily_sync_service=self.daily_sync_service,
             send_message=self.send_telegram_message,
@@ -157,30 +149,11 @@ class Orchestrator:
             build_context=self._build_trainer_context,
         )
 
-    def _resolve_validation_service(self, container: Container) -> ValidationContract:
-        try:
-            return container.resolve(ValidationService)
-        except KeyError:
-            return provide_validation_service(dal=self.dal)
-
     def _resolve_profile_service(self, container: Container) -> ProfileService:
         try:
             return container.resolve(ProfileService)
         except KeyError:
             return provide_profile_service(dal=self.dal)
-
-    def run_weekly_calibration(
-        self,
-        reference_date: date,
-        *,
-        profile_id: int | None = None,
-    ) -> WeeklyCalibrationResult:
-        """Runs validation and progression on the upcoming week."""
-        require_programming()
-        return self.weekly_calibration_workflow.run(
-            reference_date,
-            profile_id=profile_id,
-        )
 
     def run_daily_sync(self, days: int):
         """Orchestrates the daily sync of all data sources."""
@@ -687,17 +660,13 @@ class Orchestrator:
 
         plan_rows = self._load_daily_plan_rows(action_date, plan_context=plan_context)
 
-        adjustment = build_morning_training_adjustment(
+        guidance = morning_training_guidance(
             health_metrics=historical_rows,
             recent_runs=recent_runs,
             action_date=action_date,
             plan_rows=plan_rows,
         )
-        if adjustment is None or not adjustment.message:
-            return None
-
-        message = adjustment.message
-        return message
+        return guidance.message if guidance else None
 
     def _resolve_plan_health_profile(
         self,
@@ -845,39 +814,6 @@ class Orchestrator:
         if not callable(getter):
             return None
         return getter()
-
-    @staticmethod
-    def _extract_running_plan_names(plan_rows: Iterable[Dict[str, Any]]) -> List[str]:
-        """Return unique plan exercise names that look like running sessions."""
-
-        run_tokens = (
-            "run",
-            "jog",
-            "interval",
-            "tempo",
-            "fartlek",
-            "sprint",
-            "hill",
-            "track",
-            "5k",
-            "10k",
-            "marathon",
-        )
-        names: List[str] = []
-        for row in plan_rows:
-            raw_name = row.get("exercise_name")
-            if not raw_name:
-                continue
-            label = str(raw_name).strip()
-            if not label:
-                continue
-            lowered = label.lower()
-            if not any(token in lowered for token in run_tokens):
-                continue
-            if label in names:
-                continue
-            names.append(label)
-        return names
 
     def _summarise_session(self, plan_rows: Iterable[Dict[str, Any]]) -> str | None:
         """Generate a short descriptor for the day's planned training."""
