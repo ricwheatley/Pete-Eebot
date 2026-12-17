@@ -101,3 +101,76 @@ def test_unknown_charge_and_profile_gate(runtime):
         )
     with pytest.raises(PermissionError):
         ledger.reserve(uuid4(), runtime.a, UseCase.PROBE, policy)
+
+
+def test_composed_read_cannot_cross_profiles_or_send_results(
+    runtime, tmp_path, monkeypatch
+):
+    from datetime import datetime, timezone
+    import json
+    import requests
+    from pete_e.application.composition import provide_ai_service
+    from pete_e.application.nutrition_service import NutritionService
+    from pete_e.config import settings
+    from pete_e.infrastructure import postgres_dal
+    from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+    from tests.integration.test_nutrition_adapter import MEAL
+
+    policy = Policy(
+        enabled=True,
+        profiles=(runtime.a, runtime.b),
+        daily_nusd=10000,
+        monthly_nusd=10000,
+        routes={UseCase.CONVERSATION: ROUTE},
+    )
+    path = tmp_path / "policy.json"
+    key = tmp_path / "openai.key"
+    path.write_text(policy.model_dump_json())
+    key.write_text("synthetic")
+    for file in (path, key):
+        file.chmod(0o600)
+    monkeypatch.setattr(settings, "PETEEEBOT_AI_CONFIG_FILE", path)
+    monkeypatch.setattr(postgres_dal, "get_pool", lambda: runtime.pool)
+    profiles = PostgresProfileRepository(runtime.pool)
+    meals = NutritionService(postgres_dal.PostgresDal(runtime.pool))
+    meals.log_macros_for_profile(
+        runtime.a,
+        MEAL | {"timestamp": datetime.now(timezone.utc).isoformat()},
+        timezone_name="Europe/London",
+        strict_replay=True,
+    )
+    bodies = []
+
+    def fake_post(self, url, **kwargs):
+        bodies.append(kwargs["json"])
+        result = requests.Response()
+        result.status_code = 200
+        result._content = json.dumps(
+            {
+                "status": "completed",
+                "usage": {"input_tokens": 6, "output_tokens": 4},
+                "output": [
+                    {
+                        "type": "function_call",
+                        "name": "read_daily_totals",
+                        "arguments": "{}",
+                        "status": "completed",
+                    }
+                ],
+            }
+        ).encode()
+        result._content_consumed = True
+        return result
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    engine = provide_ai_service()
+    for identifier, expected in ((runtime.a, 40), (runtime.b, 0)):
+        result = engine.converse(
+            profiles.get_profile_by_id(identifier), "Protein today?", daily_reader=meals
+        )
+        assert result.status == "daily_totals"
+        assert result.value["total_protein_g"] == expected
+        rows = UsageLedger(runtime.pool).summary(identifier)
+        assert rows[0]["requests"] == 1 and rows[0]["estimated_nusd"] == 140
+    assert len(bodies) == 2 and bodies[0] == bodies[1]
+    assert "total_protein_g" not in json.dumps(bodies)

@@ -142,7 +142,7 @@ def test_sanitized_documented_sample_loads_hermetically(tmp_path: Path) -> None:
     assert conninfo_to_dict(_database_url(settings_value))["host"] == "127.0.0.1"
 
 
-@pytest.mark.parametrize("extra", ["", "\nPETEEEBOT_PLANNER_FEATURE_FLAGS=obsolete\n"])
+@pytest.mark.parametrize("extra", ["", "\nPETEEEBOT_PLANNER_FEATURE_FLAGS=obsolete\n", "\nPETEEEBOT_AI_CONFIG_FILE=/nonexistent/ai.json\n"])
 def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path, extra: str) -> None:
     env_file = tmp_path / "sanitized-startup.env"
     env_file.write_text(_sanitized_sample_text() + extra, encoding="utf-8")
@@ -150,6 +150,11 @@ def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path
 import asyncio
 import sys
 from pete_e.api import app
+from pete_e.application.composition import provide_ai_service
+from pete_e.config import settings
+
+assert provide_ai_service().status == ("invalid_policy" if settings.PETEEEBOT_AI_CONFIG_FILE else "disabled")
+assert "pete_e.infrastructure.openai_responses" not in sys.modules
 
 async def smoke():
     async with app.router.lifespan_context(app):

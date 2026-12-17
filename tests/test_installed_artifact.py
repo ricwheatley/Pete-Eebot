@@ -147,6 +147,7 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/migrations/20261228_training_retirement.sql",
         "pete_e/migrations/20261229_ai_usage.sql",
         "pete_e/templates/console/nutrition_reader.html",
+        "pete_e/cli/ai.py",
         "pete_e/cli/jefit_daily.py",
         "pete_e/cli/jefit_schedule.py",
         "pete_e/cli/jefit_operations.py",
@@ -342,6 +343,13 @@ def test_built_wheel_cli_api_and_resources_outside_checkout(tmp_path: Path) -> N
         )
         assert cli.returncode == 0, cli.stdout + cli.stderr
         assert expected in unstyle(cli.stdout)
+
+    ai_status = subprocess.run(
+        [str(_venv_python(environment_dir)), "-I", "-m", "pete_e.cli.ai", "status"],
+        cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30,
+    )
+    assert ai_status.returncode == 0, ai_status.stderr
+    assert '"status": "disabled"' in ai_status.stdout
 
     schema_cli = subprocess.run(
         [str(_venv_schema_cli(environment_dir)), "--help"],

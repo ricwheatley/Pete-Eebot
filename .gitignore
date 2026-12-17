@@ -114,6 +114,7 @@ MANIFEST
 .env
 .env.*
 !.env.sample
+openai.key
 .withings_tokens.json
 **/.withings_tokens.json
 **/withings_token.json
