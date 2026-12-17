@@ -63,6 +63,10 @@
 
   async function send(action,text="",file=null) {
     if (busy || pending) return;
+    if (navigator.onLine === false) {
+      notice.textContent = "Offline. Nothing sent. Reconnect before sending.";
+      return;
+    }
     lock(true);
     const command = {action,...current,event_id:crypto.randomUUID(),text};
     if (file) {

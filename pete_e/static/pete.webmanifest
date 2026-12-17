@@ -7,5 +7,16 @@
   "display": "standalone",
   "background_color": "#101420",
   "theme_color": "#101420",
-  "icons": [{"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}]
+  "lang": "en-GB",
+  "description": "Your training, food and recovery with Pete Eebot.",
+  "icons": [
+    {"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "/static/pete-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/pete-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Log food", "url": "/console/food"},
+    {"name": "Talk to Pete", "url": "/console/talk"},
+    {"name": "Training plan", "url": "/console/plan"}
+  ]
 }

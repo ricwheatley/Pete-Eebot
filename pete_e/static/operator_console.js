@@ -125,6 +125,7 @@ async function loadToday(panel) {
     const page = new DOMParser().parseFromString(html, "text/html");
     const content = page.getElementById("main-content");
     if (!content || !content.querySelector(".daily")) throw new Error();
+    content.querySelector("#connection")?.remove();
     panel.replaceWith(...content.childNodes);
     bindDayButtons();
   } catch {
@@ -607,4 +608,13 @@ if (todayPanel) {
   loadToday(todayPanel);
 } else {
   bindDayButtons();
+}
+
+// No offline queue. In-flight actions still use their own receipt checks.
+const connectionNotice = document.getElementById("connection");
+if (connectionNotice) {
+  const updateConnection = () => { connectionNotice.hidden = navigator.onLine; };
+  window.addEventListener("online", updateConnection);
+  window.addEventListener("offline", updateConnection);
+  updateConnection();
 }

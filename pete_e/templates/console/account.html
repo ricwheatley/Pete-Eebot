@@ -2,6 +2,11 @@
 {% import "console/components.html" as ui %}
 {% block content %}
 <h1>Account</h1>
+{% if user.can_operate %}
+<a class="usage-link" href="/console/ai-usage">
+  {{ ui.icon("Volume") }}<span>AI usage<small>Costs, requests and availability</small></span>{{ ui.icon("arrow") }}
+</a>
+{% endif %}
 <div class="panel-grid pairs account-grid">
   <section class="panel profile-card">
     <div class="identity">
@@ -31,6 +36,11 @@
 
   <section class="panel">
     <h2>Appearance</h2>
+    <details class="install-help">
+      <summary>Add Pete to your Home Screen</summary>
+      <p>On iPhone, open Pete in Safari, choose Share, then Add to Home Screen. Turn on Open as Web App if offered.</p>
+      <p>On Android, choose Install app or Add to Home screen in the browser menu. You’ll need a connection and your usual sign-in.</p>
+    </details>
     <fieldset class="palette">
       <legend>Accent colour</legend>
       {% for key, label in [('lime','Electric Lime'), ('blue','Arctic Blue'), ('coral','Hot Coral')] %}

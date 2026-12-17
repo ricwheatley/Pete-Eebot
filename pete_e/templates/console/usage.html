@@ -1,0 +1,120 @@
+{% extends "console/base.html" %}
+{% import "console/components.html" as ui %}
+{% block assets %}<link rel="stylesheet" href="{{ console_assets.usage_css }}">{% endblock %}
+{% macro count(value) %}{{ "{:,}".format(value|int) if value is not none else "Unknown" }}{% endmacro %}
+{% macro breakdown(row, recent=false) %}
+  <details class="request">
+    <summary>
+      <span>{{ usage.names.get(row.use_case, row.use_case) }}
+        <small>{% if recent %}{{ row.started_at.strftime('%d %b %Y · %H:%M:%S') }} UTC{% else %}{{ row.model }} · {{ row.requests }} {{ 'request' if row.requests == 1 else 'requests' }}{% endif %}</small>
+      </span>
+      <span>
+        {% if row.outcome == 'limited' %}No call{% elif row.estimated_nusd is not none or not row.held_nusd %}{{ row.estimated_nusd|usd }}{% endif %}
+        {% if row.held_nusd %}<small class="held">{{ row.held_nusd|usd }} held</small>{% endif %}
+        <small>{{ row.outcome|replace('_',' ')|capitalize }}</small>
+      </span>
+    </summary>
+    <dl>
+      <div><dt>Model</dt><dd>{{ row.model }}</dd></div>
+      <div><dt>Pricing version</dt><dd>{{ row.pricing_version }}</dd></div>
+      <div><dt>Input tokens</dt><dd>{{ count(row.input_tokens) }}</dd></div>
+      <div><dt>Cached input</dt><dd>{{ count(row.cached_tokens) }}</dd></div>
+      <div><dt>Cache writes</dt><dd>{{ count(row.cache_write_tokens) }}</dd></div>
+      <div><dt>Output tokens</dt><dd>{{ count(row.output_tokens) }}</dd></div>
+      <div><dt>Reasoning in output</dt><dd>{{ count(row.reasoning_tokens) }}</dd></div>
+      {% set latency = row.latency_ms if recent else row.mean_latency_ms %}
+      <div><dt>{{ 'Latency' if recent else 'Mean latency' }}</dt><dd>{{ count(latency) }}{{ ' ms' if latency is not none }}</dd></div>
+      {% if recent %}
+        <div><dt>Attempts</dt><dd>{{ row.attempts }}</dd></div>
+        <div><dt>Request ID</dt><dd>{{ row.request_id }}</dd></div>
+      {% endif %}
+    </dl>
+  </details>
+{% endmacro %}
+{% block content %}
+<div class="usage">
+  <div class="usage-heading"><h1>AI usage</h1><a href="/console/ai-usage">Refresh</a></div>
+  {% if usage.unavailable %}
+    <section class="panel"><h2>Usage unavailable</h2><p>I couldn’t verify the ledger. Try again later.</p></section>
+  {% else %}
+    <p>{{ usage.name }} · {{ usage.as_of.strftime('%d %b %Y, %H:%M') }} UTC</p>
+    <section class="panel costs" aria-label="Estimated costs">
+      <div class="totals">
+        {% for title, period in [('Today',usage.today),('This month',usage.month)] %}
+        <div>
+          <h2>{{ title }}</h2>
+          <strong>{{ period.estimate|usd }}</strong>
+          <small>{{ count(period.requests) }} {{ "request" if period.requests == 1 else "requests" }}</small>
+          {% if period.held %}<small class="held">{{ period.held|usd }} held</small>{% endif %}
+          {% if period.limited %}<small class="held">{{ period.limited }} blocked by budget</small>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <p>Estimates in USD before credits. Your bill may differ. Days and months start at midnight UTC.</p>
+      {% if usage.month.held %}<p>Held amounts cover pending or uncertain costs. They count towards limits separately from estimates.</p>{% endif %}
+      <div class="states">
+        {% if usage.status %}{{ ui.badge("Provider · " ~ usage.status) }}{% endif %}
+        {% for title, enabled in [('Food AI',usage.food),('Talk',usage.talk)] %}
+          {{ ui.badge(title ~ (" on" if enabled else " off"), "ok" if enabled else "neutral") }}
+        {% endfor %}
+      </div>
+      <small>These settings show what’s enabled. No live connection test runs here.</small>
+    </section>
+    {% if usage.budget %}
+    <section class="panel">
+      <h2>Shared budget</h2>
+      <p>All profiles, including held amounts. Only owners see this section.</p>
+      {% for w in usage.budget.windows %}
+      <div class="limit">
+        <label for="limit-{{ loop.index }}">{{ w.title }} <b>{{ w.left|usd }} left</b></label>
+        <progress id="limit-{{ loop.index }}" max="{{ w.limit }}" value="{{ [w.used,w.limit]|min }}"></progress>
+        <small>{{ w.used|usd }} of {{ w.limit|usd }}</small>
+      </div>
+      {% endfor %}
+      {% for route in usage.budget.routes %}
+        <div class="route">
+          <b>{{ route.name }}</b> · {{ route.reservation|usd }} per request reserved
+          <small>{{ route.model }} · {{ route.pricing }}</small>
+          {% if route.blocked %}<strong class="held">Insufficient budget for the next request</strong>{% endif %}
+        </div>
+      {% endfor %}
+      <small>Limits and maximum reservations come from the protected server policy.</small>
+    </section>
+    {% endif %}
+    {% if usage.recent %}
+    <section class="panel">
+      <h2>Last seven days</h2>
+      <p>Estimated cost per day for {{ usage.name }}. Held amounts are excluded.</p>
+      <div class="daily-spend">
+      {% for day in usage.days %}
+      <div class="day">
+        <span>{{ day.day.strftime('%d %b') }}</span>
+        <progress aria-hidden="true" max="{{ usage.peak }}" value="{{ day.estimate }}"></progress>
+        <span>{{ day.estimate|usd }}{% if day.held %}<small class="held">{{ day.held|usd }} held</small>{% endif %}</span>
+      </div>
+      {% endfor %}
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Usage by model</h2>
+      <p>Expand a row for reported tokens, pricing and latency. Token totals exclude missing usage. Cached and reasoning tokens are already included in the totals.</p>
+      {% for title, period in [('Today',usage.today),('This month',usage.month)] %}
+        <h3>{{ title }}</h3>
+        {% if period.groups %}
+          <small>Reported tokens · {{ count(period.input_tokens) }} in · {{ count(period.cached_tokens) }} cached · {{ count(period.output_tokens) }} out</small>
+          {% for row in period.groups %}{{ breakdown(row) }}{% endfor %}
+        {% else %}<small>No requests recorded.</small>{% endif %}
+      {% endfor %}
+    </section>
+    <section class="panel">
+      <h2>Latest requests</h2>
+      <p>Up to 20 requests. These results describe AI processing. Check Food for a saved meal receipt.</p>
+      {% for row in usage.recent %}{{ breakdown(row,true) }}{% endfor %}
+    </section>
+    {% else %}
+      <section class="panel"><h2>No requests yet</h2><p>AI estimates and interpreted questions will appear here. Saved meals and local report shortcuts use no AI.</p></section>
+    {% endif %}
+  {% endif %}
+  <a href="/console/account">Back to Account</a>
+</div>
+{% endblock %}
