@@ -50,6 +50,12 @@ expected report times, stale handling and absence of unintended new plans
 for switched profiles. Do not share raw report content. The cloud session
 cannot attest to private Telegram, installed jobs, backups or live data.
 
+For [R3](R3.md), compare counts immediately before and after the upgrade.
+Reconcile plans retired with the change in active plans behind a source
+fence. Compare retired episodes with the change in active episodes.
+Review remaining active records and global cycles separately. Do not infer
+a profile from counts. Revision 57 requires a compatible application build.
+
 ## Recovery by failure
 
 - **Deployment failed.** Save the target SHA, stage, time and job outcome.

@@ -1,6 +1,22 @@
 # Authoritative database schema management
 
-The current head is `20261227_coach_evidence` (revision 56). It adds append-only
+The current head is `20261228_training_retirement` (revision 57).
+[Review R3](training_retirement_handoffs/R3.md) before release. The normal
+upgrade takes a one-time snapshot of verified JEFIT cutovers. It deactivates
+owned plans and cancels active strength episodes and stages, retaining their
+previous state and the grant in `training_retirements`. Keep this table in
+private backups. The release page reads aggregate counts. Where roles differ,
+verify the runtime role can read the new table and the migration role can lock
+the source tables and replace the profile SQL functions. No new configuration.
+
+A five-second lock timeout or failed reconciliation aborts this revision.
+Check the actual ledger and readiness after any failure. Profiles skipped at
+upgrade need a reviewed follow-up. The runner never repeats a committed
+revision. The R2 manifest rejects a revision 57 ledger. Preserve the new
+manifest and guard in forward repairs. Never remove a ledger entry, restore
+an old active flag in isolation or use an old binary against the new schema.
+
+Revision 56 was `20261227_coach_evidence`. It adds append-only
 routine revisions and owner approvals. Apply the transactional migration before
 enabling the new report contract. The routine refresh trigger starts history at
 the first successful refresh. There is no backfill, new grant or food log change.
