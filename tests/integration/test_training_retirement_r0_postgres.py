@@ -53,6 +53,27 @@ def switched(s):
     return s.run
 
 
+def test_legacy_sql_fallback_is_absent_from_profile_previews(daily):
+    db = switched(daily)
+    legacy_block(db, None, "Unowned")
+    service = PlanService(PostgresDal(db.pool))
+    # Temporary compatibility evidence. The schema probes still require
+    # these functions, though the live application uses exact-owner SQL.
+    with db.pool.connection() as conn:
+        day = conn.execute(
+            "SELECT exercise_name FROM sp_plan_for_day(%s,%s::bigint)", (MONDAY, db.a)
+        ).fetchall()
+        week = conn.execute(
+            "SELECT exercise_name FROM sp_plan_for_week(%s,%s::bigint)", (MONDAY, db.a)
+        ).fetchall()
+    assert day == [("Unowned",)]
+    assert week == [("Unowned",)] * 3
+    # Permanent safety contract for both switched and unswitched profiles.
+    for owner in (db.a, db.b):
+        assert not service.for_day(MONDAY.isoformat(), profile_id=owner)["rows"]
+        assert not service.for_week(MONDAY.isoformat(), profile_id=owner)["rows"]
+
+
 def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
     db = switched(daily)
     legacy_block(db, db.a, "Old run")
