@@ -96,7 +96,11 @@ cp /opt/myapp/current/.env.sample /opt/myapp/shared/.env
 nano /opt/myapp/shared/.env  # or use your editor of choice
 ```
 
-At a minimum provide Dropbox, Withings, Telegram, and Postgres credentials. Set `PETEEEBOT_ENV_FILE=/opt/myapp/shared/.env`, `PETEEEBOT_CLI_BIN=/opt/myapp/shared/venv/bin/pete`, and `WITHINGS_TOKEN_FILE=/opt/myapp/shared/runtime/withings/.withings_tokens.json`.
+Console resends use the installed CLI through the API service's Python interpreter.
+An explicit `PETEEEBOT_CLI_BIN=/opt/myapp/shared/venv/bin/pete` remains supported.
+No PATH or systemd change is needed.
+
+At a minimum provide Dropbox, Withings, Telegram, and Postgres credentials. Set `PETEEEBOT_ENV_FILE=/opt/myapp/shared/.env` and `WITHINGS_TOKEN_FILE=/opt/myapp/shared/runtime/withings/.withings_tokens.json`.
 
 ---
 

@@ -952,6 +952,21 @@ Check routine freshness, the source switch, and approved date mappings.
 An unknown date supplies no prescription. Use JEFIT for training changes.
 Keep legacy rows intact for historical analysis.
 
+### Console resend or morning report fails
+
+- A missing `pete` executable during console resend means the worker failed
+  to launch. The default now uses the API interpreter with
+  `-I -m pete_e.cli.messenger`. An explicit binary override is honoured.
+  Cron already uses the absolute executable. Check the job details before
+  attributing a scheduled failure to the same cause.
+- An empty authorised recipient list stops delivery before Telegram transport.
+  Check **Account → Telegram delivery** in owner view for the correct profile.
+  Follow [first recipient setup](profile_command_contracts.md#delivery-and-clocks).
+  Installation notifications use their own routing.
+- If history exists, review the active recipient, bot, user's active status
+  and profile access with the server operator. Check pending chunks and
+  actual receipts separately. No automatic resend follows setup.
+
 ### Telegram commands do nothing
 
 Check:

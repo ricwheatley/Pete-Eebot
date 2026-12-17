@@ -77,6 +77,35 @@ A supplied selector must agree with the target. No settings-only jobs exist.
 
 ## Delivery and clocks
 
+### First private recipient from a phone
+
+1. Sign in as owner. Open **Account → Telegram delivery** in owner view.
+   Check the exact profile. The page shows selection eligibility for new
+   targets. It does not contact Telegram or expose Telegram identifiers.
+2. If there is no recipient history and you personally control the configured
+   private installation chat, choose **Send verification code**. Pete checks
+   the bot identity and private chat with Telegram. Only a setup code and
+   instructions go to that chat. Group chats are refused.
+3. Enter the ten digits within five minutes in the same browser session.
+   Type `LINK TELEGRAM` and choose **Link my private chat**. This authorises
+   personal reports and supported inbound Telegram commands as your account
+   for that profile. Do not share the code. Never approve someone else's request.
+4. Check that a recipient is selected. New scheduled requests use the new
+   binding. Old jobs preserve their original selection, even when empty.
+   Review receipts before requesting any new delivery. Do not replay a
+   failed send as a way to test the link.
+
+The browser routes require an owner session. Writes require CSRF and are
+rate-limited per account and client, with global limits. A ten-minute window
+allows three code requests and five verification attempts per account.
+The proof covers the session, account, profile, bot, private chat and a
+five-minute time interval. Pete accepts the current and previous intervals.
+It stores no challenge. The first binding consumes setup for that profile,
+including after revocation. Existing bindings and other recipients require
+server review. The browser cannot choose an arbitrary destination.
+
+### Server administration
+
 Bind the application user and private Telegram sender after verifying both
 identities and the bot. The last two arguments must match. Revocation is
 permanent for that recipient UUID. Rebinding creates a new identity.
