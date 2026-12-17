@@ -14,8 +14,12 @@ The earlier JEFIT handoffs describe provider integration and remain historical.
 | [R3](R3.md) | Deactivate legacy state while retaining history | [#202](https://github.com/ricwheatley/Pete-Eebot/pull/202) merged at `b7622a20` · verify revision 57 and counts |
 | [R4A](R4A.md) | Remove strength programme orchestration | [#203](https://github.com/ricwheatley/Pete-Eebot/pull/203) merged at `eec529e2` · phone checks pending |
 | [R4B](R4B.md) | Remove routine generation and automatic adjustments | [#204](https://github.com/ricwheatley/Pete-Eebot/pull/204) merged at `1f51eb3e` · phone checks pending |
-| [R4C](R4C.md) | Remove unused wiring, flags and controls | [Draft #205](https://github.com/ricwheatley/Pete-Eebot/pull/205) · review and phone checks pending |
-| R5 | Verify production and document retained history | Planned |
+| [R4C](R4C.md) | Remove unused wiring, flags and controls | [#205](https://github.com/ricwheatley/Pete-Eebot/pull/205) merged at `d070d7b0` · deployed and healthy |
+| [R5](R5.md) | Verify production and [retained history](R5_inventory.md) | [Draft #206](https://github.com/ricwheatley/Pete-Eebot/pull/206) · live scheduled observations pending |
+
+The [R5 record](R5.md) is the current production baseline. Earlier rows
+describe checks at each release. A later successful install cannot establish
+the outcome of an earlier deployment or delivery.
 
 ## Close each work session
 

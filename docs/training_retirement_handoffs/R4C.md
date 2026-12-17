@@ -1,10 +1,14 @@
 # R4C · Remove planner wiring and difficulty grants
 
-[Handoff index](README.md) · [Draft #205](https://github.com/ricwheatley/Pete-Eebot/pull/205) ·
+[Handoff index](README.md) · [#205](https://github.com/ricwheatley/Pete-Eebot/pull/205) ·
 [Latest checks](https://github.com/ricwheatley/Pete-Eebot/pull/205/checks)
 
-**Unmerged.** Branch `feature/r4c-retire-programming-wiring` starts at the
-[R4B](R4B.md) merge `1f51eb3e38e03ef18b0ffac8529c84b9a26dea7f`.
+**Merged and deployed.** Branch `feature/r4c-retire-programming-wiring`
+started at [R4B](R4B.md) merge `1f51eb3e38e03ef18b0ffac8529c84b9a26dea7f`.
+Head `58d4f65` merged at `d070d7b047a594be53e350ea497fb74919f25dc8`.
+PR checks, [main CI](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50091165089)
+and [secret scan](https://github.com/ricwheatley/Pete-Eebot/actions/runs/50091165124)
+passed. See [R5](R5.md) for owner verification and pending observations.
 Schema revision 57 stays required. No migration, dependency, credential,
 backup, schedule or deployment change.
 
@@ -46,24 +50,11 @@ python -m mypy
 
 ## Release and recovery
 
-1. **Next task** — Check [Account → Release checks](R0_release.md) against
-   R4B. Verify the full running SHA, readiness, revision 57, backup, schedule,
-   retirement counts, active plans and episodes, unassigned cycles and
-   outstanding failed jobs. Resolve any profile still using programming
-   or private scripts importing removed code or invoking reassessment.
-   These checks are pending. GitHub checks cannot establish deployment.
-2. Review #205 and obtain separate approval before merging. Main may
-   auto-deploy. No manual server configuration needed. Recheck the release,
-   Today, Plan, history, coach state and both reports after installation.
-3. Prefer a reviewed forward fix. Reverting only R4C to R4B restores the
-   removed settings and manual grant path. R2 denials and revision 57
-   remain. Never run R2 on revision 57. Review receipts and job state
-   before recovery. Never replay uncertain jobs or force sends.
+The owner confirmed the R4C build, healthy readiness, matching schedule
+and compatible revision 57. Earlier failed scheduled attempts predate R4C.
+Continue [R5 verification](R5.md) without retries or forced sends.
 
-## Next scope
-
-After approved merge, R5 inventories retained data and compatibility fields
-with their owners. Check feeds, the approved schedule, dated recovery evidence
-and absence of legacy targets or cycle changes. Record live daily, Sunday
-and block-boundary checks as pending until observed. No destructive schema
-cleanup. Native AI stays parked.
+Prefer a reviewed forward fix. Reverting only R4C to R4B restores the
+removed settings and manual grant path. R2 denials and revision 57
+remain. Never run R2 on revision 57. Review receipts and job state
+before recovery. Native AI stays parked.
