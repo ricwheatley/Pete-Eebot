@@ -190,7 +190,7 @@ and reconcile post-backup records before restoring access.
 
 **Only after a separately approved AI2 release.** Revision 59
 (`20261230_food`) adds `food_receipts`. Keep the preceding AI1 checks.
-Check that Release checks reports the matching build, schema 59 and zero
+Check that Release checks reports the matching build, schema 59 (60 with AI2B) and zero
 pending revisions. Verify private backups include both nutrition tables.
 The Food tab works with no AI policy. Use a disposable assigned test
 profile to check saved versions, one-tap logging, lost responses and
@@ -261,5 +261,36 @@ sudo systemctl restart peteeebot.service
 curl -fsS http://127.0.0.1:8000/readyz
 ```
 
-Keep the revision 59 manifest for forward repairs. Never downgrade the
+Keep the deployed manifest for forward repairs. Never downgrade the
 migration ledger or restore a meal table in isolation.
+
+## AI2B checked products
+
+No key, policy, service override, dependency or scheduled job is needed.
+The normal approved pipeline installs the assets and applies revision 60
+(`20261231_product_labels`). Keep all existing backup and readiness gates.
+If migration and runtime roles differ, have the database owner grant only
+SELECT and INSERT on `public.food_product_labels` to the application role.
+After deployment, confirm the merged build in **Account → Release checks**,
+matching revision 60, zero pending and a current backup. On the server use
+the existing runtime helper from this guide.
+
+```bash
+curl -fsS http://127.0.0.1:8000/readyz
+pete_server_python - <<'PY'
+from pete_e.infrastructure.postgres_dal import get_pool
+with get_pool().connection() as conn:
+    for privilege in ("SELECT", "INSERT"):
+        print(privilege, conn.execute(
+            "SELECT has_table_privilege(current_user,'public.food_product_labels',%s)", (privilege,)
+        ).fetchone()[0])
+PY
+```
+
+Expect healthy readiness and two true values. Follow the
+[phone check](native_ai_handoffs/AI2B.md#phone-check) on a disposable
+profile. Include labels, receipts, profiles and nutrition logs together
+in a private full-database restore rehearsal. On failure, pause Food
+writes and fix forward with the current manifest. A UI revert must retain
+the revision 60 reader, calculation and receipt logic to safely interpret
+linked meals. Do not drop the table or reset migration history.

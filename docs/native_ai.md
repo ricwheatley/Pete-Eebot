@@ -3,7 +3,7 @@
 Proposed AI1 decision, 17 December 2026. Baseline GitHub main
 `8e58bdbf` includes the training changes through R4C and the phone delivery
 fix. [R5](https://github.com/ricwheatley/Pete-Eebot/pull/206) remains independent.
-[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food and next steps](native_ai_handoffs/AI2.md)
+[Operator runbook](native_ai_server.md) · [AI1](native_ai_handoffs/AI1.md) · [AI2 Food](native_ai_handoffs/AI2.md) · [AI2B Products](native_ai_handoffs/AI2B.md)
 
 ## Decision
 
@@ -71,8 +71,10 @@ and model-specific capabilities before enabling. No paid or live API tests.
    sanitisation, read-only daily totals, ledger and usage reporting.
 2. **AI2** · [Food diary](native_ai_handoffs/AI2.md). Start with manual saved breakfast/lunch, extensible slots,
    one-tap immutable logs and receipt reconciliation without AI. Follow with
-   opt-in photo/text estimates, catalogue matching, clarification, history
-   and revision-safe corrections. Exercise duplicate taps and lost responses.
+   opt-in photo/text estimates, history and revision-safe corrections.
+   [AI2B](native_ai_handoffs/AI2B.md) adds checked labels and per-ingredient
+   calculations. The user selects the exact product. Model output cannot
+   create, verify or implicitly link a label.
 3. **AI3** · Talk. Add persistent profile threads, bounded recent context,
    selective retrieval, deletion and typed reads/writes. Require explicit
    user intent for writes. Never display a model assertion as a receipt.
