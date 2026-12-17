@@ -143,8 +143,12 @@ def test_page_is_scoped_escaped_and_never_contacts_ai(
     ai = composition.provide_ai_service()
     ledger = UsageLedger(runtime.pool)
     assert "No requests yet" in browser.get(PATH).text
-    event = record(ledger, runtime.a, ai, Reply("timeout"))
     other = record(ledger, runtime.b, configured(runtime), Reply("transport_error"))
+    # One outcome group can contain both metered and unmetered failures.
+    record(ledger, runtime.a, ai, Reply("invalid_response"))
+    measured = Usage(input_tokens=10, cached_tokens=0, output_tokens=2)
+    record(ledger, runtime.a, ai, Reply("invalid_response", usage=measured))
+    event = record(ledger, runtime.a, ai, Reply("timeout"))
     with runtime.pool.connection() as conn:
         conn.execute(
             "UPDATE ai_usage SET model='<script>alert(1)</script>' WHERE request_id=%s",
@@ -156,6 +160,9 @@ def test_page_is_scoped_escaped_and_never_contacts_ai(
     assert str(event) in page.text and str(other) not in page.text
     assert "&lt;script&gt;" in page.text and "<script>alert" not in page.text
     assert "Timeout" in page.text and "held" in page.text
+    group = page.text.split("synthetic · 2 requests", 1)[1].split("</summary>", 1)[0]
+    assert usd(ROUTE.estimate(measured)) in group
+    assert f"{usd(ROUTE.reservation)} held" in group
     assert browser.get(PATH + "?profile_id=1").status_code == 403
     assert (
         browser.get(PATH, headers={"Authorization": "Bearer synthetic"}).status_code

@@ -8,7 +8,9 @@
       <span>{{ usage.names.get(row.use_case, row.use_case) }}
         <small>{% if recent %}{{ row.started_at.strftime('%d %b %Y · %H:%M:%S') }} UTC{% else %}{{ row.model }} · {{ row.requests }} {{ 'request' if row.requests == 1 else 'requests' }}{% endif %}</small>
       </span>
-      <span>{% if row.held_nusd %}{{ row.held_nusd|usd }} held{% elif row.outcome == 'limited' %}No call{% else %}{{ row.estimated_nusd|usd }}{% endif %}
+      <span>
+        {% if row.outcome == 'limited' %}No call{% elif row.estimated_nusd is not none or not row.held_nusd %}{{ row.estimated_nusd|usd }}{% endif %}
+        {% if row.held_nusd %}<small class="held">{{ row.held_nusd|usd }} held</small>{% endif %}
         <small>{{ row.outcome|replace('_',' ')|capitalize }}</small>
       </span>
     </summary>
@@ -95,7 +97,7 @@
     </section>
     <section class="panel">
       <h2>Usage by model</h2>
-      <p>Expand a row for token counts, pricing and latency. Cached and reasoning tokens are already included in the totals.</p>
+      <p>Expand a row for reported tokens, pricing and latency. Token totals exclude missing usage. Cached and reasoning tokens are already included in the totals.</p>
       {% for title, period in [('Today',usage.today),('This month',usage.month)] %}
         <h3>{{ title }}</h3>
         {% if period.groups %}
