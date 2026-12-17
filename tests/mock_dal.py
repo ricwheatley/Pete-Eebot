@@ -171,10 +171,6 @@ class MockableDal(DataAccessLayer):
     # ------------------------------------------------------------------
     # Training plans
     # ------------------------------------------------------------------
-    def save_training_plan(self, plan: dict, start_date: date) -> int:
-        return 0
-        """Perform save training plan."""
-
     def has_any_plan(self) -> bool:
         return False
         """Perform has any plan."""
@@ -188,43 +184,6 @@ class MockableDal(DataAccessLayer):
     ) -> Optional[Dict[str, Any]]:
         return None
         """Perform find plan by start date."""
-
-    def mark_plan_active(self, plan_id: int) -> None:
-        pass
-        """Perform mark plan active."""
-
-    def deactivate_active_training_cycles(self) -> None:
-        pass
-        """Perform deactivate active training cycles."""
-
-    def create_training_cycle(
-        self,
-        start_date: date,
-        *,
-        current_week: int,
-        current_block: int,
-    ) -> Dict[str, Any]:
-        return {
-            "id": 0,
-            "start_date": start_date,
-            "current_week": current_week,
-            "current_block": current_block,
-        }
-        """Perform create training cycle."""
-
-    def get_active_training_cycle(self) -> Optional[Dict[str, Any]]:
-        return None
-        """Perform get active training cycle."""
-
-    def update_training_cycle_state(
-        self,
-        cycle_id: int,
-        *,
-        current_week: int,
-        current_block: int,
-    ) -> Optional[Dict[str, Any]]:
-        return None
-        """Perform update training cycle state."""
 
     # ------------------------------------------------------------------
     # Muscle volume comparison
@@ -259,14 +218,3 @@ class MockableDal(DataAccessLayer):
     def refresh_actual_view(self) -> None:
         pass
         """Perform refresh actual view."""
-
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
-
-
-    # ------------------------------------------------------------------
-    # Validation logs
-    # ------------------------------------------------------------------
-    def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
-        pass
-        """Perform save validation log."""

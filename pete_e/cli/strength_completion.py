@@ -55,9 +55,3 @@ def record(request_file: Path):
     typer.echo(
         f"Recorded operator report {identity}; retain the file for exact retries."
     )
-
-
-@app.command("reassess")
-def reassess(profile_id: int = typer.Option(..., min=1)):
-    result = StrengthCompletionService().reassess(profile_id, principal=_principal())
-    typer.echo(json.dumps(result, indent=2))

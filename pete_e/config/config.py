@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     def discard_retired_dotenv_keys(cls, values: Any) -> Any:
         # Existing hosts can upgrade before operators clean the shared dotenv.
         retired = {
+            "peteeebot_planner_feature_flags", "progression_increment",
+            "progression_decrement", "global_backoff_factor",
+            "assistance_max_difficulty", "recovery_sleep_threshold_minutes",
+            "recovery_rhr_threshold", "vo2_high_threshold", "vo2_low_threshold",
             "wger_api_key", "wger_base_url", "wger_username", "wger_password",
             "wger_dry_run", "wger_force_overwrite", "wger_export_debug",
             "wger_blaze_mode", "wger_routine_prefix", "wger_timeout",
@@ -221,25 +225,15 @@ class Settings(BaseSettings):
     POSTGRES_DB: str | None = None
     DB_HOST_OVERRIDE: str | None = None
 
-    # --- PROGRESSION & RECOVERY THRESHOLDS ---
-    PROGRESSION_INCREMENT: float = 0.05
-    PROGRESSION_DECREMENT: float = 0.05
+    # --- RECOVERY THRESHOLDS ---
     RHR_ALLOWED_INCREASE: float = 0.10
     SLEEP_ALLOWED_DECREASE: float = 0.85
     HRV_ALLOWED_DECREASE: float = 0.12
     BODY_AGE_ALLOWED_INCREASE: float = 2.0
-    GLOBAL_BACKOFF_FACTOR: float = 0.90
 
     # --- METRIC WINDOWS ---
     BASELINE_DAYS: int = 28
     CYCLE_DAYS: int = 28
-
-    # --- PLAN BUILDER RECOVERY THRESHOLDS ---
-    ASSISTANCE_MAX_DIFFICULTY: int = 5
-    RECOVERY_SLEEP_THRESHOLD_MINUTES: int = 420
-    RECOVERY_RHR_THRESHOLD: int = 60
-    VO2_HIGH_THRESHOLD: float = 48.0
-    VO2_LOW_THRESHOLD: float = 36.0
 
     # --- RUNNING GOAL ---
     RUNNING_TARGET_RACE: str | None = "marathon"
@@ -247,7 +241,6 @@ class Settings(BaseSettings):
     RUNNING_TARGET_TIME: str | None = None
     RUNNING_WEIGHT_LOSS_TARGET_KG: float | None = 22.0
 
-    PETEEEBOT_PLANNER_FEATURE_FLAGS: str = ""
 
     @model_validator(mode="after")
     def preserve_legacy_stale_alert_threshold(self) -> "Settings":

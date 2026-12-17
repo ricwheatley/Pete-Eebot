@@ -11,10 +11,6 @@ from pete_e.application.message_preview import (
     TrainerMessageBuilder,
 )
 from pete_e.application.morning_report import MorningReportOperation
-from pete_e.application.plan_generation_context import (
-    LegacyPlanGenerationContextAssembler,
-    PlanGenerationContextAssembler,
-)
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.user_service import UserService
@@ -107,30 +103,6 @@ def provide_apple_health_ingestor(
         dal=dal,
         client=client,
         profile_service=profile_service or provide_profile_service(dal=dal),
-    )
-
-
-def provide_plan_generation_context_assembler(
-    *,
-    dal: PostgresDal,
-    running_goal_resolver: RunningGoalResolver | None = None,
-) -> PlanGenerationContextAssembler:
-    pool = getattr(dal, "pool", None)
-    profile_repository = (
-        PostgresProfileRepository(pool=pool) if pool is not None else None
-    )
-    return LegacyPlanGenerationContextAssembler(
-        data_source=dal,
-        settings_source=settings,
-        profile_source=profile_repository,
-        running_goal_resolver=(
-            running_goal_resolver
-            if running_goal_resolver is not None
-            else provide_running_goal_resolver(
-                repository=provide_running_goal_repository(dal=dal)
-            )
-        ),
-        warning_sink=log_utils.warn,
     )
 
 

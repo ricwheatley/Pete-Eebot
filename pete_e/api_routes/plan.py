@@ -10,13 +10,11 @@ from pete_e.api_routes.dependencies import (
     get_profile_service,
     validate_api_key,
 )
-from pete_e.application.retired_programming import retired_error
 from pete_e.application.exceptions import ApplicationError
-from pete_e.application.plan_duration import (
-    DEFAULT_PLAN_WEEKS,
-    PLAN_DURATION_HELP,
-    SUPPORTED_PLAN_WEEKS,
-    validate_plan_weeks,
+from pete_e.application.retired_programming import (
+    LEGACY_PLAN_WEEKS,
+    retired_error,
+    validate_legacy_weeks,
 )
 from pete_e.domain.auth import ROLE_OPERATOR
 
@@ -93,18 +91,14 @@ async def run_pete_plan_async(
     request: Request,
     profile: str | None = Query(None, description="Explicit coached profile slug"),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key", description="UUID identifying exact request inputs"),
-    weeks: int = Query(
-        DEFAULT_PLAN_WEEKS,
-        description=PLAN_DURATION_HELP,
-        json_schema_extra={"enum": list(SUPPORTED_PLAN_WEEKS)},
-    ),
+    weeks: int = Query(LEGACY_PLAN_WEEKS),
     start_date: str = Query(...),
     x_api_key: str = Header(None),
     timeout: float = Query(DEFAULT_PROCESS_TIMEOUT_SECONDS, ge=30, le=3600),
 ):
     validate_api_key(request, x_api_key, required_session_role=ROLE_OPERATOR)
     enforce_command_rate_limit(request, "plan")
-    weeks = validate_plan_weeks(weeks)
+    weeks = validate_legacy_weeks(weeks)
     summary = {"weeks": weeks, "start_date": start_date}
     audit_command_event(request, command="plan", outcome="started", summary=summary)
     try:

@@ -142,11 +142,13 @@ def test_sanitized_documented_sample_loads_hermetically(tmp_path: Path) -> None:
     assert conninfo_to_dict(_database_url(settings_value))["host"] == "127.0.0.1"
 
 
-def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path) -> None:
+@pytest.mark.parametrize("extra", ["", "\nPETEEEBOT_PLANNER_FEATURE_FLAGS=obsolete\n"])
+def test_sanitized_sample_supports_application_import_and_startup(tmp_path: Path, extra: str) -> None:
     env_file = tmp_path / "sanitized-startup.env"
-    env_file.write_text(_sanitized_sample_text(), encoding="utf-8")
+    env_file.write_text(_sanitized_sample_text() + extra, encoding="utf-8")
     script = """
 import asyncio
+import sys
 from pete_e.api import app
 
 async def smoke():
@@ -154,6 +156,8 @@ async def smoke():
         assert app.openapi()["info"]["title"] == "Pete-Eebot API"
 
 asyncio.run(smoke())
+assert "pete_e.application.plan_generation_context" not in sys.modules
+assert "pete_e.domain.plan_generation_context" not in sys.modules
 """
 
     result = subprocess.run(
@@ -582,19 +586,29 @@ def test_operational_cron_and_backup_settings_are_accepted(base_settings_data: d
     )
     assert Path(settings_value.PETEEEBOT_CLI_BIN) == Path("/opt/myapp/shared/venv/bin/pete")
     assert settings_value.PETEEEBOT_RESTART_TIMEOUT_SECONDS == 30
-    assert settings_value.PETEEEBOT_PLANNER_FEATURE_FLAGS == ""
 
 
-def test_planner_feature_flag_setting_is_accepted(base_settings_data: dict[str, object]) -> None:
-    settings_value = Settings(
-        _env_file=None,
-        **base_settings_data,
-        PETEEEBOT_PLANNER_FEATURE_FLAGS="experimental_relaxed_session_spacing=true",
-    )
-
-    assert settings_value.PETEEEBOT_PLANNER_FEATURE_FLAGS == (
-        "experimental_relaxed_session_spacing=true"
-    )
+def test_retired_planner_settings_do_not_reactivate_or_block_startup(tmp_path, base_settings_data):
+    retired = {
+        "PETEEEBOT_PLANNER_FEATURE_FLAGS": "experimental_relaxed_session_spacing=true",
+        "PROGRESSION_INCREMENT": "invalid",
+        "PROGRESSION_DECREMENT": "0.1",
+        "GLOBAL_BACKOFF_FACTOR": "0.8",
+        "ASSISTANCE_MAX_DIFFICULTY": "6",
+        "RECOVERY_SLEEP_THRESHOLD_MINUTES": "450",
+        "RECOVERY_RHR_THRESHOLD": "60",
+        "VO2_HIGH_THRESHOLD": "50",
+        "VO2_LOW_THRESHOLD": "35",
+    }
+    env = tmp_path / ".env"
+    _write_env_file(env, {**retired, "CYCLE_DAYS": 21, "HRV_ALLOWED_DECREASE": 0.15})
+    settings = Settings(_env_file=env, **base_settings_data)
+    assert retired.keys().isdisjoint(settings.model_dump())
+    assert settings.CYCLE_DAYS == 21 and settings.HRV_ALLOWED_DECREASE == 0.15
+    assert retired.keys().isdisjoint(Settings(_env_file=None, **base_settings_data, **retired).model_dump())
+    env.write_text("PROGRESSION_INCREMNET=0.1\n")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=env, **base_settings_data)
 
 
 def test_upgrade_ignores_retired_dotenv_only(tmp_path, base_settings_data):

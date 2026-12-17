@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from pete_e.application.running_goal import RunningGoalResolver
-from pete_e.domain.plan_generation_context import AthleteReference, PlanGenerationSource
+from pete_e.domain.evidence_provenance import AthleteReference, EvidenceSource
 from pete_e.domain.running_planner import RunningGoal
 
 
@@ -55,7 +55,7 @@ def test_persisted_profile_goal_wins_as_one_complete_record() -> None:
     ).resolve(AthleteReference(profile_id=41, profile_slug="athlete"))
 
     assert resolved.running_goal == persisted
-    assert resolved.provenance.source is PlanGenerationSource.PERSISTED_RUNNING_GOAL
+    assert resolved.provenance.source is EvidenceSource.PERSISTED_RUNNING_GOAL
     assert resolved.provenance.record_count == 1
     assert repository.reads == [41]
 
@@ -68,7 +68,7 @@ def test_all_nullable_persisted_fields_remain_authoritative() -> None:
     ).resolve(AthleteReference(profile_id=41, profile_slug="athlete"))
 
     assert resolved.running_goal == RunningGoal()
-    assert resolved.provenance.source is PlanGenerationSource.PERSISTED_RUNNING_GOAL
+    assert resolved.provenance.source is EvidenceSource.PERSISTED_RUNNING_GOAL
 
 
 def test_missing_row_is_unavailable_for_persisted_profile() -> None:
@@ -79,7 +79,7 @@ def test_missing_row_is_unavailable_for_persisted_profile() -> None:
     ).resolve(AthleteReference(profile_id=41, profile_slug="athlete"))
 
     assert resolved.running_goal == RunningGoal()
-    assert resolved.provenance.source is PlanGenerationSource.MISSING_UNAVAILABLE
+    assert resolved.provenance.source is EvidenceSource.MISSING_UNAVAILABLE
     assert not resolved.provenance.available
     assert repository.reads == [41]
 
@@ -92,7 +92,7 @@ def test_absent_profile_id_uses_legacy_fallback_without_repository_access() -> N
     ).resolve(AthleteReference(profile_id=None, profile_slug="settings-athlete"))
 
     assert resolved.running_goal == SETTINGS_GOAL
-    assert resolved.provenance.source is PlanGenerationSource.LEGACY_SETTINGS
+    assert resolved.provenance.source is EvidenceSource.LEGACY_SETTINGS
     assert "no persisted ID" in resolved.provenance.detail
     assert repository.reads == []
 
@@ -103,7 +103,7 @@ def test_unavailable_repository_cannot_supply_personal_goal() -> None:
     )
 
     assert resolved.running_goal == RunningGoal()
-    assert resolved.provenance.source is PlanGenerationSource.MISSING_UNAVAILABLE
+    assert resolved.provenance.source is EvidenceSource.MISSING_UNAVAILABLE
     assert not resolved.provenance.available
 
 

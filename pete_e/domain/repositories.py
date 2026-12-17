@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import date
 from typing import Any, Dict, Optional
 
 
@@ -28,14 +27,3 @@ class PlanRepository(ABC):
         """Persist a plan in one explicit profile-owned active lane."""
 
         raise NotImplementedError("profile-owned plan persistence is unavailable")
-
-    def get_exercise_difficulty_cap(
-        self, as_of_date: date | None = None, *, profile_id: int | None = None
-    ) -> Dict[str, Any]:
-        """Return the currently allowed exercise difficulty cap."""
-
-        return {
-            "current_cap": 2,
-            "source": "repository-default",
-            "evidence": {"available": False},
-        }

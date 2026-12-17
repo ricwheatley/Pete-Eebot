@@ -38,7 +38,6 @@ from pete_e.domain.repositories import PlanRepository
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
 
-_EXERCISE_DIFFICULTY_INITIAL_CAP = 2
 
 
 def _json_dumps_safe(value: Any) -> str:
@@ -180,30 +179,6 @@ class PostgresDal(PlanRepository):
         command = current_target()
         if command is not None and command.profile_id != profile_id:
             raise ValueError("Profile is outside the command target")
-
-    def get_exercise_difficulty_cap(
-        self, as_of_date: date | None = None, *, profile_id: int | None = None
-    ) -> Dict[str, Any]:
-        """Select reported-completion grants for the exact persisted profile."""
-        if profile_id is not None:
-            self._require_profile_id(profile_id)
-            from pete_e.infrastructure.strength_completion_repository import (
-                StrengthCompletionRepository,
-            )
-
-            return StrengthCompletionRepository(self.pool).difficulty(
-                profile_id, as_of_date=as_of_date
-            )
-        return {
-            "current_cap": _EXERCISE_DIFFICULTY_INITIAL_CAP,
-            "profile_id": profile_id,
-            "source": "scoped_initial_cap",
-            "evidence": {
-                "available": False,
-                "status": "unavailable",
-                "reason": "prescription_completion_linkage_unavailable",
-            },
-        }
 
     def get_active_plan(self) -> Optional[Dict[str, Any]]:
         """Return only the active null-profile legacy plan."""
@@ -1561,191 +1536,6 @@ class PostgresDal(PlanRepository):
             log_utils.info(f"Upserted {len(data)} rows into \"{table_name}\".")
         """Perform bulk upsert."""
 
-    def seed_main_lifts(self, main_lift_ids: List[int]) -> None:
-        main_lift_id_list = [int(exercise_id) for exercise_id in main_lift_ids]
-        with self._get_cursor() as cur:
-            cur.execute(
-                'UPDATE wger_exercise SET is_main_lift = true WHERE id = ANY(%s)',
-                (main_lift_id_list,),
-            )
-        log_utils.info("Seeding of main lift flags complete.")
-        """Perform seed main lifts."""
-
-    def seed_main_lifts_and_assistance(self, main_lift_ids: List[int], assistance_pool_data: List[Tuple[int, List[Any]]]):
-        main_lift_id_list = [int(exercise_id) for exercise_id in main_lift_ids]
-        self.seed_main_lifts(main_lift_id_list)
-        with self._get_cursor() as cur:
-            assistance_values = []
-            for main, assists in assistance_pool_data:
-                for assist in assists:
-                    if isinstance(assist, tuple):
-                        assist_id, difficulty = assist
-                    else:
-                        assist_id, difficulty = assist, 5
-                    assistance_values.append((main, assist_id, difficulty))
-            cur.execute(
-                "UPDATE assistance_pool SET difficulty = 0 WHERE main_exercise_id = ANY(%s)",
-                (main_lift_id_list,),
-            )
-            if assistance_values:
-                stmt = sql.SQL("""
-                    INSERT INTO assistance_pool (main_exercise_id, assistance_exercise_id, difficulty)
-                    VALUES (%s, %s, %s)
-                    ON CONFLICT (main_exercise_id, assistance_exercise_id)
-                    DO UPDATE SET difficulty = EXCLUDED.difficulty
-                """)
-                cur.executemany(stmt, assistance_values)
-        self.seed_default_exercise_programming_metadata(
-            assistance_pool_data=assistance_pool_data,
-            core_pool_data=schedule_rules.DEFAULT_CORE_POOL_DATA,
-        )
-        log_utils.info("Seeding of main lifts and assistance pools complete.")
-        """Perform seed main lifts and assistance."""
-
-    def seed_core_pool(self, core_pool_ids: List[int]) -> None:
-        if not core_pool_ids:
-            return
-        with self._get_cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO core_pool (exercise_id)
-                SELECT id
-                FROM wger_exercise
-                WHERE id = ANY(%s)
-                ON CONFLICT DO NOTHING
-                """,
-                (core_pool_ids,),
-            )
-        log_utils.info("Seeding of core pool complete.")
-        """Perform seed core pool."""
-
-    def seed_exercise_programming_metadata(self, exercise_ids: List[int]) -> None:
-        if not exercise_ids:
-            return
-        with self._get_cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO exercise_programming_metadata (exercise_id)
-                SELECT id
-                FROM wger_exercise
-                WHERE id = ANY(%s)
-                ON CONFLICT (exercise_id) DO NOTHING
-                """,
-                (exercise_ids,),
-            )
-        log_utils.info("Seeded missing exercise programming metadata rows.")
-        """Perform seed exercise programming metadata."""
-
-    def seed_default_exercise_programming_metadata(
-        self,
-        *,
-        assistance_pool_data: List[Tuple[int, List[Any]]],
-        core_pool_data: List[Tuple[int, int]],
-    ) -> None:
-        rows = self._default_programming_metadata_rows(
-            assistance_pool_data=assistance_pool_data,
-            core_pool_data=core_pool_data,
-        )
-        if not rows:
-            return
-        stmt = """
-            INSERT INTO exercise_programming_metadata (
-                exercise_id,
-                difficulty,
-                eligible_core,
-                eligible_bench_assistance,
-                eligible_squat_assistance,
-                eligible_ohp_assistance,
-                eligible_deadlift_assistance,
-                notes,
-                metadata_source
-            )
-            SELECT
-                %(exercise_id)s,
-                %(difficulty)s,
-                %(eligible_core)s,
-                %(eligible_bench_assistance)s,
-                %(eligible_squat_assistance)s,
-                %(eligible_ohp_assistance)s,
-                %(eligible_deadlift_assistance)s,
-                %(notes)s,
-                'seed'
-            WHERE EXISTS (
-                SELECT 1
-                FROM wger_exercise
-                WHERE id = %(exercise_id)s
-            )
-            ON CONFLICT (exercise_id) DO NOTHING
-        """
-        with self._get_cursor() as cur:
-            cur.executemany(stmt, rows)
-        log_utils.info("Seeded default exercise programming metadata.")
-        """Perform seed default exercise programming metadata."""
-
-    def _default_programming_metadata_rows(
-        self,
-        *,
-        assistance_pool_data: List[Tuple[int, List[Any]]],
-        core_pool_data: List[Tuple[int, int]],
-    ) -> List[Dict[str, Any]]:
-        rows: Dict[int, Dict[str, Any]] = {}
-
-        def ensure_row(exercise_id: int, difficulty: int, notes: str) -> Dict[str, Any]:
-            row = rows.setdefault(
-                exercise_id,
-                {
-                    "exercise_id": exercise_id,
-                    "difficulty": difficulty,
-                    "eligible_core": False,
-                    "eligible_bench_assistance": False,
-                    "eligible_squat_assistance": False,
-                    "eligible_ohp_assistance": False,
-                    "eligible_deadlift_assistance": False,
-                    "notes": notes,
-                },
-            )
-            if row["difficulty"] == 0 or (difficulty > 0 and difficulty < row["difficulty"]):
-                row["difficulty"] = difficulty
-            if notes and notes not in str(row.get("notes") or ""):
-                row["notes"] = "; ".join(part for part in (row.get("notes"), notes) if part)
-            return row
-
-        role_by_main = {
-            schedule_rules.BENCH_ID: "eligible_bench_assistance",
-            schedule_rules.SQUAT_ID: "eligible_squat_assistance",
-            schedule_rules.OHP_ID: "eligible_ohp_assistance",
-            schedule_rules.DEADLIFT_ID: "eligible_deadlift_assistance",
-        }
-
-        for main_lift_id, assists in assistance_pool_data:
-            role_flag = role_by_main.get(main_lift_id)
-            if role_flag is None:
-                continue
-            for assist in assists:
-                if isinstance(assist, tuple):
-                    assist_id, difficulty = assist
-                else:
-                    assist_id, difficulty = assist, 0
-                row = ensure_row(
-                    int(assist_id),
-                    int(difficulty),
-                    "Seeded from curated assistance defaults.",
-                )
-                if int(difficulty) > 0:
-                    row[role_flag] = True
-
-        for exercise_id, difficulty in core_pool_data:
-            row = ensure_row(
-                int(exercise_id),
-                int(difficulty),
-                "Seeded from curated core defaults.",
-            )
-            if int(difficulty) > 0:
-                row["eligible_core"] = True
-
-        return list(rows.values())
-        """Perform default programming metadata rows."""
-
     # ----------------------------------------------
     # --- Metrics, Summaries & Views ---
     # ----------------------------------------------
@@ -2379,12 +2169,3 @@ class PostgresDal(PlanRepository):
             cur.execute("SELECT pg_advisory_xact_lock(1600160018)")
             cur.execute("REFRESH MATERIALIZED VIEW plan_muscle_volume;")
         """Perform refresh plan view."""
-    
-    # --- Export & Validation Logging ---
-    # ----------------------------------------------
-    # Historical wger_export_log rows are retained by migration only. Operational
-    # exports use PostgresWgerExportRepository; unscoped skip/write ports are retired.
-    def save_validation_log(self, tag: str, adjustments: List[str]) -> None:
-        # This was just a log message, so we'll keep it that way.
-        log_utils.info(f"[VALIDATION] {tag}: {adjustments}")
-        """Perform save validation log."""

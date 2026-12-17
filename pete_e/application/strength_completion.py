@@ -28,7 +28,3 @@ class StrengthCompletionService:
     def record(self, request, *, principal):
         self._authorize(principal)
         return self.repository.record(request, actor=principal.actor_id)
-
-    def reassess(self, profile_id, *, principal):
-        self._authorize(principal)
-        return self.repository.difficulty(profile_id, reassess=True)

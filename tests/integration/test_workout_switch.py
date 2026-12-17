@@ -103,8 +103,8 @@ def credential_inventory(dsn, credentials):
 def populate(runtime):
     _, receipt, _, _ = evidence.populate_legacy(runtime)
     source = runtime.repository.select("wger", profile_id=runtime.a)
-    strength = completion.setup(runtime, binding=source)
-    assert strength.repo.difficulty(runtime.a, as_of_date=completion.CUTOFF)["grant_id"]
+    completion.setup(runtime, binding=source)
+    completion.historical_grant(runtime, source)
     actor = user(runtime, runtime.a)
     destination = recipient(runtime, actor, runtime.a)
     preview = target(runtime, profile=runtime.a, principal=actor, operation="daily")
@@ -521,7 +521,7 @@ def run_cycle(runtime, monkeypatch, *, phase="offline"):
 
 
 def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runtime):
-    from pete_e.application.composition import provide_plan_generation_context_assembler
+    from tests.historical_context import historical_context_reader
 
     with runtime.pool.connection() as conn:
         plan = conn.execute(
@@ -544,7 +544,7 @@ def test_existing_plan_is_retained_and_no_legacy_prescription_is_presented(runti
     assert not dal.get_plan_for_week_for_profile(runtime.a, history.START)[1]
     assert not dal.get_plan_for_day_for_profile(runtime.a, history.START)[1]
     assert not hasattr(dal, "apply_plan_adjustment")
-    snapshot = provide_plan_generation_context_assembler(dal=dal).assemble_for_profile(
+    snapshot = historical_context_reader(dal=dal).assemble_for_profile(
         profile_id=runtime.a, generation_date=history.END
     )
     assert not snapshot.training_maxes and snapshot.observed_history.evidence is None

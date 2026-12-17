@@ -12,7 +12,6 @@ from pete_e.application.composition import (
     provide_daily_sync_service,
     provide_running_goal_repository,
     provide_running_goal_resolver,
-    provide_plan_generation_context_assembler,
     provide_profile_service,
     provide_postgres_dal,
     provide_telegram_client,
@@ -21,14 +20,12 @@ from pete_e.application.composition import (
     provide_withings_client,
 )
 from pete_e.application.adapter_contracts import NotificationChannel
-from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
 from pete_e.application.user_service import UserService
 from pete_e.config import settings as app_settings
 from pete_e.domain.configuration import DomainSettings, configure as configure_domain
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
-from pete_e.domain.planner_flags import parse_planner_feature_flags
 from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.telegram_client import TelegramClient
@@ -36,19 +33,13 @@ from pete_e.infrastructure.withings_client import WithingsClient
 
 configure_domain(
     DomainSettings(
-        progression_increment=app_settings.PROGRESSION_INCREMENT,
-        progression_decrement=app_settings.PROGRESSION_DECREMENT,
         rhr_allowed_increase=app_settings.RHR_ALLOWED_INCREASE,
         sleep_allowed_decrease=app_settings.SLEEP_ALLOWED_DECREASE,
         hrv_allowed_decrease=app_settings.HRV_ALLOWED_DECREASE,
         body_age_allowed_increase=app_settings.BODY_AGE_ALLOWED_INCREASE,
-        global_backoff_factor=app_settings.GLOBAL_BACKOFF_FACTOR,
         baseline_days=app_settings.BASELINE_DAYS,
         cycle_days=app_settings.CYCLE_DAYS,
         phrases_path=app_settings.phrases_path,
-        planner_feature_flags=parse_planner_feature_flags(
-            getattr(app_settings, "PETEEEBOT_PLANNER_FEATURE_FLAGS", "")
-        ),
     )
 )
 
@@ -123,13 +114,6 @@ def _register_defaults(container: Container) -> None:
     container.register(
         ProfileService,
         factory=lambda c: provide_profile_service(dal=c.resolve(PostgresDal)),
-    )
-    container.register(
-        PlanGenerationContextAssembler,
-        factory=lambda c: provide_plan_generation_context_assembler(
-            dal=c.resolve(PostgresDal),
-            running_goal_resolver=c.resolve(RunningGoalResolver),
-        ),
     )
     container.register(UserService, factory=lambda c: provide_user_service(dal=c.resolve(PostgresDal)))
     container.register(

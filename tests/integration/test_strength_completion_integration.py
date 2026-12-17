@@ -1,4 +1,4 @@
-"""Retained completion/unlock authority with real disposable PostgreSQL."""
+"""Operator reports and immutable historical grants with disposable PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -13,7 +13,6 @@ import pytest
 
 from pete_e.domain.provider_connection import ConnectionUnavailable
 from pete_e.domain.prescription_validation import PrescriptionValidationError
-from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.schema_migrations import upgrade_database, inspect_database
 from pete_e.infrastructure.strength_completion_repository import (
     StrengthCompletionRepository,
@@ -27,7 +26,6 @@ runtime = support.runtime
 pytestmark = pytest.mark.integration
 FIRST = date(2025, 5, 1)
 CUTOFF = date(2026, 6, 1)
-LATER = date(2026, 8, 3)
 END = date(2026, 9, 8)
 
 
@@ -86,7 +84,7 @@ def report(repo, profile, workout, *, status="completed", performed=date(2026, 5
     return request
 
 
-def setup(runtime, *, later=False, complete=True, binding=None):
+def setup(runtime, *, complete=True, binding=None):
     binding = binding or support.source(runtime, runtime.a)
     uuids = {73: support.CATALOG, 74: uuid4(), 75: uuid4()}
     with runtime.pool.connection() as conn:
@@ -110,11 +108,6 @@ def setup(runtime, *, later=False, complete=True, binding=None):
     ids = plan(runtime, runtime.a)
     repo = StrengthCompletionRepository(runtime.pool)
     requests = [report(repo, runtime.a, w) for w in ids] if complete else []
-    if later:
-        more = plan(runtime, runtime.a, difficulty=3, count=8, start=date(2026, 7, 6))
-        requests += [
-            report(repo, runtime.a, w, performed=date(2026, 7, 6)) for w in more
-        ]
     return SimpleNamespace(
         repo=repo,
         binding=binding,
@@ -210,141 +203,70 @@ def test_invalid_prescription_cannot_be_confirmed_as_completed(runtime):
     ) == [(0,)]
 
 
-def test_unknown_reports_and_date_exercise_logs_do_not_unlock(runtime):
-    s = setup(runtime, complete=False)
-    result = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
-    assert result["current_cap"] == 2 and not result["evidence"]["available"]
+def historical_grant(runtime, binding):
+    """A retained v15 grant and its pointer, independent of the application."""
+    identity = uuid4()
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            """INSERT INTO strength_difficulty_grants
+            (id,profile_id,connection_id,as_of_date,cap,inputs)
+            VALUES (%s,%s,%s,%s,3,'{}')""",
+            (identity, runtime.a, binding.id, CUTOFF),
+        )
+        conn.execute(
+            "INSERT INTO strength_difficulty_current VALUES (%s,%s,%s)",
+            (runtime.a, binding.id, identity),
+        )
+    return identity
+
+
+def test_reports_never_create_or_repoint_historical_grants(runtime):
+    s = setup(runtime)
     assert support.query(
         runtime, "SELECT count(*) FROM strength_difficulty_grants"
     ) == [(0,)]
-
-
-def test_unlocks_and_exact_retries_preserve_independent_profile_and_legacy_history(
-    runtime,
-):
-    s = setup(runtime, later=True)
-    support.query(
+    assert support.query(
+        runtime, "SELECT count(*) FROM strength_difficulty_current"
+    ) == [(0,)]
+    grant = historical_grant(runtime, s.binding)
+    report(s.repo, runtime.a, s.ids[0], status="unknown")
+    report(s.repo, runtime.a, s.ids[0])
+    fetch(runtime, s.binding, [replace(r, weight_kg=None) for r in s.rows], s.uuids)
+    assert support.query(runtime, "SELECT id,cap FROM strength_difficulty_grants") == [
+        (grant, 3)
+    ]
+    assert support.query(
         runtime,
-        "UPDATE exercise_difficulty_unlock_state SET current_cap=10 RETURNING scope",
-    )
-    b = support.source(
-        runtime, runtime.b, legacy=False, url="https://other.example/api/v2"
-    )
-    fetch(runtime, b, s.rows, s.uuids)
-    first = PostgresDal(runtime.pool).get_exercise_difficulty_cap(
-        profile_id=runtime.a, as_of_date=CUTOFF
-    )
-    assert first["current_cap"] == 3 and first["evidence"]["available"]
-    assert first["evidence"]["completed_occurrences"] == 24
-    fetch(runtime, s.binding, s.rows, s.uuids, identity=s.identity)
-    assert (
-        s.repo.difficulty(runtime.a, as_of_date=CUTOFF)["grant_id"] == first["grant_id"]
-    )
-    second = s.repo.difficulty(runtime.a, as_of_date=LATER)
-    assert second["current_cap"] == 4 and second["evidence"]["available"]
-    assert (
-        s.repo.difficulty(runtime.a, as_of_date=LATER)["grant_id"] == second["grant_id"]
-    )
-    assert s.repo.difficulty(runtime.b, as_of_date=LATER)["current_cap"] == 2
-    assert support.query(
-        runtime, "SELECT count(*) FROM strength_difficulty_grants"
-    ) == [(2,)]
-    assert support.query(
-        runtime, "SELECT current_cap FROM exercise_difficulty_unlock_state"
-    ) == [(10,)]
-
-
-@pytest.mark.parametrize(
-    "change", ["refetch", "report", "prescription", "uuid", "failure"]
-)
-def test_changes_withhold_grants_and_reassessment_retains_history(runtime, change):
-    s = setup(runtime)
-    first = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
-    assert first["current_cap"] == 3
-    if change == "refetch":
-        fetch(runtime, s.binding, s.rows, s.uuids)
-    elif change == "report":
-        report(s.repo, runtime.a, s.ids[0], status="not_completed")
-    elif change == "prescription":
-        support.query(
-            runtime,
-            "UPDATE training_plan_workouts SET reps=6 WHERE id=%s RETURNING id",
-            (s.ids[0],),
-        )
-    elif change == "uuid":
-        support.query(
-            runtime,
-            "UPDATE wger_exercise SET uuid=%s WHERE id=73 RETURNING id",
-            (uuid4(),),
-        )
-    else:
-        PostgresWgerEvidenceRepository(runtime.pool).failure(
-            binding=s.binding,
-            start_date=CUTOFF - timedelta(days=1),
-            end_date=CUTOFF - timedelta(days=1),
-        )
-    invalid = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
-    assert (
-        invalid["current_cap"] == 2
-        and invalid["evidence"]["reason"] == "reassessment_required"
-    )
-    if change in {"refetch", "report"}:
-        rebuilt = s.repo.difficulty(runtime.a, as_of_date=CUTOFF, reassess=True)
-        assert rebuilt["current_cap"] == (3 if change == "refetch" else 2)
-    else:
-        with pytest.raises(ConnectionUnavailable):
-            s.repo.difficulty(runtime.a, as_of_date=CUTOFF, reassess=True)
-        assert support.query(
-            runtime, "SELECT grant_id::text FROM strength_difficulty_current"
-        ) == [(first["grant_id"],)]
-    assert (
-        support.query(runtime, "SELECT count(*) FROM strength_difficulty_grants")[0][0]
-        >= 1
-    )
+        "SELECT profile_id,connection_id,grant_id FROM strength_difficulty_current",
+    ) == [(runtime.a, s.binding.id, grant)]
 
 
 def test_default_changes_disconnect_and_inactivity_never_redirect(runtime):
     s = setup(runtime)
-    first = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
     support.query(runtime, "UPDATE user_profiles SET is_default=false RETURNING id")
     support.query(
         runtime,
         "UPDATE user_profiles SET is_default=true WHERE id=%s RETURNING id",
         (runtime.b,),
     )
-    assert (
-        s.repo.difficulty(runtime.a, as_of_date=CUTOFF)["grant_id"] == first["grant_id"]
-    )
     runtime.repository.disconnect(s.binding)
-    assert s.repo.difficulty(runtime.a)["current_cap"] == 2
-    support.query(
-        runtime,
-        "UPDATE provider_connections SET connected=true WHERE id=%s RETURNING id",
-        (s.binding.id,),
-    )
-    assert s.repo.difficulty(runtime.a, as_of_date=CUTOFF)["current_cap"] == 3
+    correction = report(s.repo, runtime.a, s.ids[0], status="unknown")
+    assert correction["profile_id"] == runtime.a
+    assert correction["previous_id"] == s.requests[0]["id"]
     support.query(
         runtime,
         "UPDATE user_profiles SET is_active=false WHERE id=%s RETURNING id",
         (runtime.a,),
     )
-    assert s.repo.difficulty(runtime.a)["current_cap"] == 2
     with pytest.raises(ConnectionUnavailable):
         report(s.repo, runtime.a, s.ids[0], status="unknown")
     assert support.query(
         runtime, "SELECT count(*) FROM strength_difficulty_grants"
-    ) == [(1,)]
+    ) == [(0,)]
 
 
-def test_concurrent_evaluation_and_report_retries_converge(runtime):
+def test_concurrent_report_retries_converge(runtime):
     s = setup(runtime)
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(
-            executor.map(
-                lambda _: s.repo.difficulty(runtime.a, as_of_date=CUTOFF), range(2)
-            )
-        )
-    assert results[0]["grant_id"] == results[1]["grant_id"]
     with ThreadPoolExecutor(max_workers=2) as executor:
         list(
             executor.map(
@@ -353,18 +275,17 @@ def test_concurrent_evaluation_and_report_retries_converge(runtime):
         )
     assert support.query(
         runtime, "SELECT count(*) FROM strength_difficulty_grants"
-    ) == [(1,)]
+    ) == [(0,)]
     assert support.query(
         runtime, "SELECT count(*) FROM strength_completion_reports"
     ) == [(24,)]
 
 
-@pytest.mark.parametrize("operation", ["report", "grant"])
 @pytest.mark.parametrize("commit_loss", [False, True])
 def test_atomic_failures_and_lost_commit_responses_retry_without_cross_profile_effects(
-    runtime, monkeypatch, operation, commit_loss
+    runtime, monkeypatch, commit_loss
 ):
-    s = setup(runtime, complete=operation == "grant")
+    s = setup(runtime, complete=False)
     b_id = plan(runtime, runtime.b, count=1)[0]
     request = s.repo.review(
         profile_id=runtime.a,
@@ -374,11 +295,7 @@ def test_atomic_failures_and_lost_commit_responses_retry_without_cross_profile_e
         reason="fault test",
     )
     original = s.repo.evidence.cursor
-    needle = (
-        "INSERT INTO strength_completion_current"
-        if operation == "report"
-        else "INSERT INTO strength_difficulty_current"
-    )
+    needle = "INSERT INTO strength_completion_current"
 
     class FaultCursor:
         def __init__(self, cur):
@@ -400,18 +317,12 @@ def test_atomic_failures_and_lost_commit_responses_retry_without_cross_profile_e
             raise OSError("synthetic lost commit response")
 
     def execute():
-        if operation == "report":
-            return s.repo.record(request, actor="machine:test")
-        return s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
+        return s.repo.record(request, actor="machine:test")
 
     monkeypatch.setattr(s.repo.evidence, "cursor", faulty)
     with pytest.raises(OSError):
         execute()
-    table = (
-        "strength_completion_reports"
-        if operation == "report"
-        else "strength_difficulty_grants"
-    )
+    table = "strength_completion_reports"
     assert support.query(runtime, f"SELECT count(*) FROM {table}") == [
         (int(commit_loss),)
     ]
@@ -441,60 +352,32 @@ def test_source_lease_serializes_disconnect_while_other_profile_reports_proceed(
         runtime.repository.disconnect(s.binding)
 
     with ThreadPoolExecutor(max_workers=1) as executor:
-        with s.repo._scope(runtime.a):
+        with runtime.repository.lease(s.binding):
             pending = executor.submit(disconnect)
             assert started.wait(2)
             report(s.repo, runtime.b, b_id)
             assert not pending.done()
         pending.result(timeout=5)
-    assert s.repo.difficulty(runtime.a)["current_cap"] == 2
-
-
-@pytest.mark.parametrize(
-    "change", ["unknown_load", "empty", "stale", "unknown_difficulty"]
-)
-def test_unavailable_operational_inputs_cannot_authorize_a_cap(
-    runtime, monkeypatch, change
-):
-    s = setup(runtime)
-    if change == "unknown_load":
-        fetch(runtime, s.binding, [replace(r, weight_kg=None) for r in s.rows], s.uuids)
-    elif change == "empty":
-        fetch(runtime, s.binding, [], s.uuids)
-    elif change == "unknown_difficulty":
-        support.query(
-            runtime,
-            "UPDATE training_plan_workouts SET programmed_difficulty=NULL RETURNING id",
-        )
-    else:
-        from pete_e.infrastructure import strength_completion_repository as module
-        from pete_e.domain.strength_facts import evidence_status
-        from datetime import datetime, timezone
-
-        assert s.repo.difficulty(runtime.a, as_of_date=CUTOFF)["current_cap"] == 3
-        monkeypatch.setattr(
-            module,
-            "evidence_status",
-            lambda e: evidence_status(
-                e, now=datetime.now(timezone.utc) + timedelta(days=8)
-            ),
-        )
-    result = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
-    assert result["current_cap"] == 2 and not result["evidence"]["available"]
+    # Selection preserves the historical binding. Execution requires a live lease.
+    binding = runtime.repository.select("wger", profile_id=runtime.a)
+    assert binding.id == s.binding.id
+    with pytest.raises(ConnectionUnavailable, match="disconnected"):
+        with runtime.repository.lease(binding):
+            pytest.fail("Disconnected source granted an execution lease")
 
 
 def test_grant_constraints_reject_wrong_owner_skipped_caps_and_mutation(runtime):
     s = setup(runtime)
-    first = s.repo.difficulty(runtime.a, as_of_date=CUTOFF)
+    grant_id = historical_grant(runtime, s.binding)
     for sql, params in [
         (
             "UPDATE strength_difficulty_grants SET cap=9 WHERE id=%s",
-            (first["grant_id"],),
+            (grant_id,),
         ),
-        ("DELETE FROM strength_difficulty_grants WHERE id=%s", (first["grant_id"],)),
+        ("DELETE FROM strength_difficulty_grants WHERE id=%s", (grant_id,)),
         (
             "INSERT INTO strength_difficulty_current VALUES (%s,%s,%s)",
-            (runtime.b, s.binding.id, first["grant_id"]),
+            (runtime.b, s.binding.id, grant_id),
         ),
         (
             "INSERT INTO strength_difficulty_grants VALUES (%s,%s,%s,NULL,%s,9,'{}')",
@@ -506,7 +389,7 @@ def test_grant_constraints_reject_wrong_owner_skipped_caps_and_mutation(runtime)
                 uuid4(),
                 runtime.a,
                 s.binding.id,
-                first["grant_id"],
+                grant_id,
                 CUTOFF + timedelta(days=55),
             ),
         ),

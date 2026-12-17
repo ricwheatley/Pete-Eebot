@@ -1,4 +1,7 @@
-# Reported strength completion and scoped difficulty (15)
+# Reported strength completion and historical difficulty
+
+[R4C](training_retirement_handoffs/R4C.md) keeps local reports and corrections
+for retained workouts. JEFIT owns exercise selection and progression.
 
 [W04](exercise_performance_contracts.md) keeps one report per logical
 workout. Both sides are part of the same per-side prescription. Review the
@@ -44,82 +47,20 @@ content fails. Every report and correction is retained; current pointers are
 scoped to the exact profile/workout. No default or new provider binding creates
 reports. No remote Wger relationship is inferred or written.
 
-## Rule and eligibility
+## Retained records
 
-New selections use the exact profile's earned cap, initially 2. Shared catalog
-eligibility remains shared; a stored `programmed_difficulty` must exist for a
-planned row to enter the completion rule. Current metadata cannot invent its
-historical programmed difficulty. Stable episode assignments remain prescriptions
-and are never rewritten or treated as unlock evidence.
+Migration `20260909_scoped_strength_completion` introduced scoped report and
+grant tables with retention constraints. Keep the composite plan, week and
+workout keys, original reports, corrections, past grants and current pointers.
+Historical exercise eligibility and grant decisions can be inspected against
+the [original contract](https://github.com/ricwheatley/Pete-Eebot/blob/1f51eb3e38e03ef18b0ffac8529c84b9a26dea7f/docs/strength_completion_contracts.md).
 
-The existing numerical rule is retained:
+R4C removes difficulty reassessment and the grant writer. A completion or a
+correction cannot change an exercise cap, template, target or training maximum.
+A historical grant confers no authority to select or prescribe an exercise.
+No backfill or grant replay is required.
 
-- Count eligible prescribed **exercise occurrences**, not workout days, in the
-  preceding 26 weeks, ending the day before the evaluation cutoff. Include exact
-  owned plan rows only. Overlapping owned plans retain their separate row identities.
-- First increase, 2 to 3: at least 365 days since the earliest eligible owned
-  strength observation, at least 24 reported completed occurrences, completion
-  ratio at least 0.75, and at least three non-declining exercises.
-- Later increases: at least 56 days since the previous eligible unlock, at least
-  eight reported completed occurrences at the current cap, and ratio at least
-  0.75. Increase one level, maximum 10.
-- Non-declining performance retains the first/last observed exercise-day external
-  volume comparison, or repetitions when both known external volumes are zero.
-  Unknown load cannot become zero. This separate observation-based comparison
-  makes no claim that those logs completed a particular prescription.
-
-Every denominator occurrence needs a current report matching its exact snapshot;
-unknown/missing/changed reports withhold a new unlock. Reports after the evaluation
-cutoff do not prove completion before it. Historical dates supplied by an operator
-are explicit reports, not dates inferred from logs. All comparison observations
-must satisfy source ownership, coverage, UUID and seven-day fetch-freshness checks.
-The earliest-history observation is also checked; a binding date is not history.
-Future generation dates cannot make future activity available.
-
-Unlock grants retain their exact reports, prescription snapshots, source identity,
-observation revisions/coverage, evaluation date, predecessor and computed inputs.
-Historical grant eligibility is revision-based, like retained assessments. An
-operational selection also requires fresh, available inputs for its current
-evaluation window; otherwise its effective cap is 2 with explicit unavailability,
-even when the historical grant remains retained and revision-valid. Changed reports, prescriptions,
-catalog inputs or observation revisions make the affected grant chain ineligible.
-Exact import-ID retries preserve eligibility. Ineligible history remains retained,
-new selections use cap 2 with `reassessment_required`, and existing prescriptions
-remain stable. An explicit scoped reassessment replays the retained grant cutoffs
-with current reports and freshly observed inputs, atomically replacing only the
-profile's current grant chain. It may reduce current eligibility; it never edits
-old grants, reports, episodes or TMs. An unavailable reassessment changes no pointer.
-
-Only the immutable legacy Wger slot can evaluate operational difficulty; local
-reports do not activate additional accounts. Disconnection, inactivity, failed
-reads or incompatible day conventions cannot select global facts or another source.
-No calendar-only episode transition, coordinator wiring or prescription propagation
-changes are included; those existing boundaries remain in their assigned stages.
-
-## Onboarding and repair
-
-Every persisted profile still needs current owned maxima for all four main lifts.
-Both the normal percentage generator and the assessment-week generator validate
-them before plan persistence. Thus a new profile without owned maxima cannot
-bootstrap through the existing loaded assessment generator. No arbitrary maxima,
-historical adoption, null-owned fallback or new onboarding algorithm is authorized
-by a completion report. A separately specified owned onboarding path is still needed.
-
-The legacy target-repair helper rejects owned or unresolved plans. Its caller now
-performs that same check before Wger sync, preventing an unsupported repair from
-creating fresh imports that invalidate otherwise eligible TMs. The helper repeats
-the check after sync. This is a preflight only, not transactional owned repair.
-Any future owned repair must prove current owned inputs and recheck exact workout
-ownership and previous values in its write transaction. The existing legacy local
-helper is not an owned repair path; null plans remain export-ineligible.
-
-## Local workflow and migration
-
-Upgrade with the authoritative runner to `20260909_scoped_strength_completion`.
-The migration leaves old global unlock state unchanged and creates empty scoped
-report/grant tables. It adds composite plan/week/workout keys and retention FKs;
-reported prescriptions cannot be deleted or reparented. Previous SQL checksums
-and the previous-release pointer are unchanged. No downgrade is supplied.
+## Local workflow
 
 The trusted local CLI uses the same profile-management authority as connection
 management. There is no new public API, browser submission, scheduled job or
@@ -128,28 +69,12 @@ message. Substitute reviewed positive IDs and an explicit actual performed date:
 ```bash
 pete strength-completion review --profile-id 41 --workout-id 123 --status completed --performed-on 2026-09-08 --reason "Confirmed prescribed work with athlete" --output completion.json
 pete strength-completion record completion.json
-pete strength-completion reassess --profile-id 41
 ```
 
 Review prints a request file without recording completion. Inspect the exact
 prescription and identity before recording. The CLI refuses to overwrite a request
 file. Keep it for exact retries. For a correction, run review again for that same
-workout; the new file carries its expected current report. `not_completed` and
-`unknown` omit `--performed-on`. Reports require active profile ownership and do
-not require or establish a Wger connection. Evaluation/reassessment requires its
-executable source and never fetches from the provider automatically.
-
-Before reassessment, explicitly refresh the necessary source windows through the
-existing bound ingestion workflow and review any changed completion prescriptions.
-Reassessment replays the current chain's retained grant dates plus the current
-profile-local cutoff. Failure rolls back the whole pointer/grant update. A
-historical new selection earlier than the latest current grant is unavailable;
-existing episode prescriptions still use their stable assignments. The source
-lease precedes a source advisory lock and then the per-profile report lock;
-report-only transactions use the profile lock. Distinct profiles can report
-independently. Difficulty requires pool capacity for the source lease plus its
-transaction, as existing assessment reads do.
-
-The completion contract does not make Wger output, time/side semantics, identity
-attestation or deployed behavior live-verified. No live account mutation or
-production migration is part of this delivery.
+workout. The new file carries its expected current report. `not_completed` and
+`unknown` omit `--performed-on`. Reports require active profile ownership.
+They use a per-profile lock and work independently of a Wger connection.
+Neither operation contacts a provider.

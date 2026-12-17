@@ -13,17 +13,16 @@ from pete_e.domain.auth import AuthenticatedPrincipal, PROFILE_MANAGE_ALL_SCOPE
 @pytest.mark.parametrize(
     "principal", [None, AuthenticatedPrincipal.for_machine("reader", auth_scheme="cli")]
 )
-def test_report_and_reassessment_authorize_before_repository_access(principal):
+def test_reports_authorize_before_repository_access(principal):
     def forbidden(*args, **kwargs):
         pytest.fail("unauthorized repository call")
 
     service = StrengthCompletionService(
-        SimpleNamespace(review=forbidden, record=forbidden, difficulty=forbidden)
+        SimpleNamespace(review=forbidden, record=forbidden)
     )
     for call in [
         lambda: service.review(principal=principal),
         lambda: service.record({}, principal=principal),
-        lambda: service.reassess(41, principal=principal),
     ]:
         with pytest.raises(PermissionError):
             call()
@@ -38,8 +37,6 @@ def test_local_cli_preserves_reviewed_identity_actor_and_explicit_profile(
         review=lambda **kw: calls.append(("review", kw)) or request,
         record=lambda payload, **kw: calls.append(("record", payload, kw))
         or payload["id"],
-        difficulty=lambda owner, **kw: calls.append(("difficulty", owner, kw))
-        or {"current_cap": 2},
     )
     monkeypatch.setattr(
         cli, "StrengthCompletionService", lambda: StrengthCompletionService(repo)
@@ -71,8 +68,10 @@ def test_local_cli_preserves_reviewed_identity_actor_and_explicit_profile(
         request,
         {"actor": "machine:strength-completion-cli"},
     )
-    assert runner.invoke(cli.app, ["reassess", "--profile-id", "41"]).exit_code == 0
-    assert calls[-1] == ("difficulty", 41, {"reassess": True})
+    before = list(calls)
+    assert runner.invoke(cli.app, ["reassess", "--profile-id", "41"]).exit_code != 0
+    assert calls == before
+    assert "reassess" not in runner.invoke(cli.app, ["--help"]).output
 
 
 def test_service_records_authenticated_actor_instead_of_request_metadata():

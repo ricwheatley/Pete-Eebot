@@ -577,16 +577,12 @@ curl -i -H "X-API-Key: <old-key>" "http://127.0.0.1:8000/api/v1/status?timeout=5
 
 The first call should return `200`; the old key should return `401`.
 
-### 7.6 Planner feature flags
+### 7.6 Retired planner settings
 
-Planner experiments default off. Configure them only through explicit environment overrides:
-
-```bash
-PETEEEBOT_PLANNER_FEATURE_FLAGS=""
-PETEEEBOT_PLANNER_FEATURE_FLAGS="experimental_relaxed_session_spacing=true"
-```
-
-Restart the API/job process after changing the value. See `docs/planner_feature_flags.md` for the current flag registry, audit-log query, and rollback procedure.
+R4C ignores the [nine retired planner keys](planner_feature_flags.md).
+Leave the shared environment in place during upgrades. No manual restart
+or flag change is required. Check private scripts for removed planner
+imports and the retired `strength-completion reassess` command.
 
 ### 7.7 Optional multi-profile foundation
 

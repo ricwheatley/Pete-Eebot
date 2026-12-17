@@ -1,5 +1,8 @@
 # Unified weekly planning
 
+> Historical design record. [R4B](training_retirement_handoffs/R4B.md)
+> retired routine generation. JEFIT controls the current programme.
+
 [Profile rest](profile_rest.md) follows finalized template slots and is
 frozen on owned save. The week trace records effective rest separately
 from load and performance. Snapshot v1 and coordinator budgets are unchanged.

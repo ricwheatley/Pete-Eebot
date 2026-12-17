@@ -24,7 +24,7 @@ from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.application.exceptions import BadRequestError, DataAccessError, NotFoundError
 from pete_e.domain.auth import AuthenticatedPrincipal
-from pete_e.domain.plan_generation_context import AthleteReference
+from pete_e.domain.evidence_provenance import AthleteReference
 from pete_e.domain.profile import UserProfile
 from pete_e.utils import converters
 from pete_e.utils.coercion import coerce_numeric

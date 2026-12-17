@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from pete_e.domain.command_target import current_target
-from pete_e.domain.plan_generation_context import (
+from pete_e.domain.evidence_provenance import (
     AthleteReference,
-    PlanGenerationInputProvenance,
-    PlanGenerationSource,
+    InputProvenance,
+    EvidenceSource,
 )
 from pete_e.domain.running_planner import RunningGoal
 
@@ -25,15 +25,11 @@ class ResolvedRunningGoal:
     """Effective legacy running goal and its lightweight source description."""
 
     running_goal: RunningGoal
-    provenance: PlanGenerationInputProvenance
+    provenance: InputProvenance
 
 
 class RunningGoalResolver:
-    """Resolve one complete goal without merging persisted and settings fields.
-
-    ``RunningGoal`` remains a transitional input to the current planner. It is
-    not the final goal/outcome portfolio or athlete model.
-    """
+    """Resolve one complete goal without merging persisted and settings fields."""
 
     def __init__(
         self,
@@ -55,8 +51,8 @@ class RunningGoalResolver:
             if persisted is not None:
                 return ResolvedRunningGoal(
                     running_goal=persisted,
-                    provenance=PlanGenerationInputProvenance(
-                        source=PlanGenerationSource.PERSISTED_RUNNING_GOAL,
+                    provenance=InputProvenance(
+                        source=EvidenceSource.PERSISTED_RUNNING_GOAL,
                         available=True,
                         detail="complete persisted running-goal row for athlete profile",
                         record_count=1,
@@ -65,8 +61,8 @@ class RunningGoalResolver:
         if athlete_ref.profile_id is not None:
             return ResolvedRunningGoal(
                 running_goal=RunningGoal(),
-                provenance=PlanGenerationInputProvenance(
-                    source=PlanGenerationSource.MISSING_UNAVAILABLE,
+                provenance=InputProvenance(
+                    source=EvidenceSource.MISSING_UNAVAILABLE,
                     available=False,
                     detail="No owned running goal available",
                     record_count=0,
@@ -74,8 +70,8 @@ class RunningGoalResolver:
             )
         return ResolvedRunningGoal(
             running_goal=running_goal_from_settings(self._settings),
-            provenance=PlanGenerationInputProvenance(
-                source=PlanGenerationSource.LEGACY_SETTINGS,
+            provenance=InputProvenance(
+                source=EvidenceSource.LEGACY_SETTINGS,
                 available=True,
                 detail="athlete profile has no persisted ID; using settings",
                 record_count=None,
@@ -84,7 +80,7 @@ class RunningGoalResolver:
 
 
 def running_goal_from_settings(settings_source: object) -> RunningGoal:
-    """Build the exact settings-backed goal used by the Stage 1 assembler."""
+    """Build the legacy fallback for a settings-only profile."""
 
     return RunningGoal(
         target_race=getattr(settings_source, "RUNNING_TARGET_RACE", "marathon"),

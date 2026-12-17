@@ -1,9 +1,9 @@
-"""Versioned policy and immutable state for the strength programme lifecycle."""
+"""Immutable historical strength programme records and persisted identities."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from enum import Enum
 
 
@@ -25,63 +25,8 @@ class StrengthStageKind(str, Enum):
     FIVE_THREE_ONE_BLOCK = "531_block"
 
 
-class StrengthSlotRole(str, Enum):
-    ASSISTANCE = "assistance"
-    CORE = "core"
-
-
 class StrengthProgrammeStateConflict(RuntimeError):
     """Persisted lifecycle state cannot be changed unambiguously."""
-
-
-@dataclass(frozen=True, slots=True)
-class StrengthStageDefinition:
-    ordinal: int
-    kind: StrengthStageKind
-    duration_weeks: int
-    block_number: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class StrengthSlotDefinition:
-    key: str
-    lift_code: str
-    role: StrengthSlotRole
-    position: int
-
-
-@dataclass(frozen=True, slots=True)
-class StrengthProgrammeTemplate:
-    """Code-owned policy for one immutable programme template version."""
-
-    key: str
-    version: int
-    stages: tuple[StrengthStageDefinition, ...]
-    slots: tuple[StrengthSlotDefinition, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "stages", tuple(self.stages))
-        object.__setattr__(self, "slots", tuple(self.slots))
-        if not self.key.strip() or self.version < 1:
-            raise ValueError("strength programme template identity must be stable")
-        if tuple(stage.ordinal for stage in self.stages) != (0, 1, 2, 3):
-            raise ValueError("strength programme template must define stages 0 through 3")
-        if tuple(stage.duration_weeks for stage in self.stages) != (1, 4, 4, 4):
-            raise ValueError("strength programme template must span 1+4+4+4 weeks")
-        if len({slot.key for slot in self.slots}) != len(self.slots):
-            raise ValueError("strength programme slot keys must be unique")
-
-    @property
-    def duration_weeks(self) -> int:
-        return sum(stage.duration_weeks for stage in self.stages)
-
-    def planned_stage_start(self, episode_start: date, ordinal: int) -> date:
-        if ordinal not in range(len(self.stages)):
-            raise ValueError(f"unknown strength stage ordinal {ordinal}")
-        elapsed_weeks = sum(
-            stage.duration_weeks for stage in self.stages if stage.ordinal < ordinal
-        )
-        return episode_start + timedelta(weeks=elapsed_weeks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,78 +104,13 @@ class StrengthProgrammeState:
         return {assignment.slot_key: assignment for assignment in self.assignments}
 
 
-def _slot_definitions() -> tuple[StrengthSlotDefinition, ...]:
-    definitions: list[StrengthSlotDefinition] = []
-    for lift_code in ("bench", "squat", "ohp", "deadlift"):
-        definitions.extend(
-            (
-                StrengthSlotDefinition(
-                    key=f"{lift_code}.assistance.1",
-                    lift_code=lift_code,
-                    role=StrengthSlotRole.ASSISTANCE,
-                    position=1,
-                ),
-                StrengthSlotDefinition(
-                    key=f"{lift_code}.assistance.2",
-                    lift_code=lift_code,
-                    role=StrengthSlotRole.ASSISTANCE,
-                    position=2,
-                ),
-                StrengthSlotDefinition(
-                    key=f"{lift_code}.core",
-                    lift_code=lift_code,
-                    role=StrengthSlotRole.CORE,
-                    position=1,
-                ),
-            )
-        )
-    return tuple(definitions)
-
-
-PETE_531_STRENGTH_TEMPLATE = StrengthProgrammeTemplate(
-    key="pete-531-strength",
-    version=1,
-    stages=(
-        StrengthStageDefinition(
-            ordinal=0,
-            kind=StrengthStageKind.ASSESSMENT,
-            duration_weeks=1,
-        ),
-        StrengthStageDefinition(
-            ordinal=1,
-            kind=StrengthStageKind.FIVE_THREE_ONE_BLOCK,
-            duration_weeks=4,
-            block_number=1,
-        ),
-        StrengthStageDefinition(
-            ordinal=2,
-            kind=StrengthStageKind.FIVE_THREE_ONE_BLOCK,
-            duration_weeks=4,
-            block_number=2,
-        ),
-        StrengthStageDefinition(
-            ordinal=3,
-            kind=StrengthStageKind.FIVE_THREE_ONE_BLOCK,
-            duration_weeks=4,
-            block_number=3,
-        ),
-    ),
-    slots=_slot_definitions(),
-)
-
-
 __all__ = [
-    "PETE_531_STRENGTH_TEMPLATE",
     "StrengthEpisodeStage",
     "StrengthEpisodeStatus",
     "StrengthProgrammeEpisode",
     "StrengthProgrammeState",
     "StrengthProgrammeStateConflict",
-    "StrengthProgrammeTemplate",
     "StrengthSlotAssignment",
-    "StrengthSlotDefinition",
-    "StrengthSlotRole",
-    "StrengthStageDefinition",
     "StrengthStageKind",
     "StrengthStageStatus",
 ]

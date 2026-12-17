@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from tests.routine_samples import seed_routines
-from pete_e.application.composition import provide_plan_generation_context_assembler
+from tests.historical_context import historical_context_reader
 from pete_e.domain.coordinator_evidence import project
 from pete_e.domain.unified_load_coordinator import UnifiedLoadCoordinator
 from pete_e.application.plan_read_model import PlanReadModel
@@ -111,7 +111,7 @@ def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkey
             inventory=inventory,
         )
         with target_scope(command):
-            snapshot = provide_plan_generation_context_assembler(dal=dal).assemble(
+            snapshot = historical_context_reader(dal=dal).assemble(
                 generation_date=START
             )
             assert snapshot.athlete_ref.profile_id == owner
