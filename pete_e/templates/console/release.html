@@ -73,10 +73,10 @@
         <div><dt>JEFIT selected</dt><dd>{{ d.jefit }}</dd></div>
         <div><dt>Offline or zone mismatch</dt><dd>{{ d.offline }}</dd></div>
         <div><dt>Rolled back</dt><dd>{{ d.rollback }}</dd></div>
-        <div><dt>Local programming available</dt><dd>{{ d.unfenced }}</dd></div>
+        <div><dt>No JEFIT cutover recorded</dt><dd>{{ d.unfenced }}</dd></div>
         <div><dt>Of those, with an active plan</dt><dd>{{ d.relying }}</dd></div>
       </dl>
-      <p>Source selection alone cannot establish sync health or actual use.</p>
+      <p>Pete programming commands are retired for all profiles. Source selection alone cannot establish sync health or actual use.</p>
     {% else %}{{ ui.empty_state("Profile counts unavailable.") }}{% endif %}
   </article>
   <article class="panel">
@@ -94,7 +94,7 @@
         <div><dt>Operation locks</dt><dd>{{ d.locks }}</dd></div>
         <div><dt>Open jobs</dt><dd>{{ d.open_jobs }}</dd></div>
       </dl>
-      <p>Targets include historical failures and unattempted work. Check the delivery record before any retry.</p>
+      <p>Counts include old failures and unattempted requests. Never retry retired commands. Check delivery records before retrying messages.</p>
     {% else %}{{ ui.empty_state("Dependency counts unavailable.") }}{% endif %}
   </article>
   <article class="panel panel-wide">

@@ -136,6 +136,9 @@ def test_owner_evidence_and_stale_warning(client, harness, monkeypatch):
         "0 / 1",
         "1 failed",
         "Pending delivery chunks",
+        "No JEFIT cutover recorded",
+        "Pete programming commands are retired for all profiles",
+        "Retired programming requests without success",
         "No record",
     ):
         assert term in result.text
