@@ -127,3 +127,75 @@ def test_utc_boundaries_history_and_disabled_provider(runtime, browser):
         )
     with pytest.raises(PermissionError):
         ledger.snapshot(runtime.a)
+
+
+PATH = "/console/ai-usage"
+
+
+def test_page_is_scoped_escaped_and_never_contacts_ai(
+    runtime, browser, food_ai, monkeypatch
+):
+    from pete_e.application import composition
+    from tests.test_maintenance import session
+    from fastapi.testclient import TestClient
+    from pete_e import api
+
+    ai = composition.provide_ai_service()
+    ledger = UsageLedger(runtime.pool)
+    assert "No requests yet" in browser.get(PATH).text
+    event = record(ledger, runtime.a, ai, Reply("timeout"))
+    other = record(ledger, runtime.b, configured(runtime), Reply("transport_error"))
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE ai_usage SET model='<script>alert(1)</script>' WHERE request_id=%s",
+            (event,),
+        )
+    page = browser.get(PATH)
+    assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
+    assert "Shared budget" not in page.text and "Provider ·" not in page.text
+    assert str(event) in page.text and str(other) not in page.text
+    assert "&lt;script&gt;" in page.text and "<script>alert" not in page.text
+    assert "Timeout" in page.text and "held" in page.text
+    assert browser.get(PATH + "?profile_id=1").status_code == 403
+    assert (
+        browser.get(PATH, headers={"Authorization": "Bearer synthetic"}).status_code
+        == 403
+    )
+    assert browser.get(PATH, headers={"X-API-Key": "synthetic"}).status_code == 403
+    assert browser.post(PATH, json={}).status_code == 405
+    with monkeypatch.context() as owner:
+        _, request = session(owner, ROLE_OWNER)
+        from pete_e.api_routes import dependencies
+        from pete_e.application.profile_service import ProfileService
+        from pete_e.infrastructure.profile_repository import PostgresProfileRepository
+        from pete_e.infrastructure.postgres_dal import PostgresDal
+
+        owner.setattr(dependencies, "get_dal", lambda: PostgresDal(runtime.pool))
+        owner.setattr(
+            dependencies,
+            "get_profile_service",
+            lambda: ProfileService(PostgresProfileRepository(runtime.pool)),
+        )
+        with TestClient(
+            api.app, cookies=request.cookies, headers=request.headers
+        ) as client:
+            html = client.get(PATH).text
+            assert "Shared budget" in html and "Provider · Configured" in html
+            assert str(other) not in html and "Transport error" not in html
+    assert not food_ai.calls
+    monkeypatch.setattr(
+        composition, "provide_ai_service", lambda: AIService("disabled")
+    )
+    disabled = browser.get(PATH).text
+    assert "Food AI off" in disabled and str(event) in disabled
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("sensitive simulated diagnostics")
+
+    monkeypatch.setattr(UsageLedger, "snapshot", fail)
+    outage = browser.get(PATH).text
+    assert (
+        "Usage unavailable" in outage
+        and "sensitive" not in outage
+        and "$0.00" not in outage
+    )

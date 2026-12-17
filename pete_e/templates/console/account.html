@@ -2,6 +2,11 @@
 {% import "console/components.html" as ui %}
 {% block content %}
 <h1>Account</h1>
+{% if user.can_operate %}
+<a class="usage-link" href="/console/ai-usage">
+  {{ ui.icon("Volume") }}<span>AI usage<small>Costs, requests and availability</small></span>{{ ui.icon("arrow") }}
+</a>
+{% endif %}
 <div class="panel-grid pairs account-grid">
   <section class="panel profile-card">
     <div class="identity">

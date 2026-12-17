@@ -106,6 +106,8 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/static/food_photo.js",
         "pete_e/static/talk.js",
         "pete_e/static/talk.css",
+        "pete_e/static/usage.css",
+        "pete_e/templates/console/usage.html",
         "pete_e/templates/console/talk.html",
         "pete_e/static/products.js",
         "pete_e/templates/console/products.html",

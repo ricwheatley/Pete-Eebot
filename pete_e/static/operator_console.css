@@ -971,3 +971,8 @@ details[open] > summary { margin-bottom: 16px; }
 .release-grid a { display: inline-flex; min-height: 44px; align-items: center; }
 .release-job { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
 .release-job small { display: block; color: var(--muted); margin-top: 4px; }
+
+.usage-link { display: flex; align-items: center; gap: 14px; padding: 16px; color: var(--text); background: var(--tint); border: 1px solid var(--border); border-radius: 18px; text-decoration: none; font-weight: 650; }
+.usage-link small { display: block; color: var(--muted); font-weight: 400; }
+.usage-link .glyph { color: var(--accent); }
+.usage-link .arrow { margin-left: auto; }

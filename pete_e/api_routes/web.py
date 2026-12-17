@@ -19,7 +19,7 @@ from pete_e.api_routes import dependencies
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError
-from pete_e.application import release_diagnostics, telegram_setup
+from pete_e.application import release_diagnostics, telegram_setup, usage_report
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
     MessagePreviewResult,
@@ -107,12 +107,13 @@ _templates = Environment(
     autoescape=select_autoescape(("html", "xml")),
 )
 _templates.filters["display_datetime"] = _display_datetime
+_templates.filters["usd"] = usage_report.usd
 # Hash the installed assets once per service start. An unchanged file keeps its
 # browser cache entry even when the other asset changes in a release.
 _templates.globals["console_assets"] = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
-        ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
+        ("usage_css", "usage.css"), ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
         ("talk_js", "talk.js"), ("talk_css", "talk.css"), ("photo", "food_photo.js"),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
@@ -156,6 +157,7 @@ ACCOUNT_TOOLS: tuple[NavItem, ...] = (
 PAGE_CONTENT: dict[str, dict[str, object]] = {
     "dashboard": {"title": "Today"},
     "talk": {"title": "Talk to Pete"},
+    "usage": {"title": "AI usage"},
     "account": {"title": "Account"},
     "telegram": {"title": "Telegram delivery"},
     "release": {"title": "Release checks"},
@@ -819,7 +821,7 @@ def _render_console(
     page = PAGE_CONTENT[page_key]
     return _render(
         template_name,
-        active_nav="account" if any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
+        active_nav="account" if page_key == "usage" or any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
         owner_id=owner_id,
         standard_view=standard_view,
         nav_items=tuple(item for item in PRIMARY_NAV if _role_visible(user, item.min_role)),
@@ -885,6 +887,26 @@ def console_account(request: Request):
             "connections": _console_read_model().connections(AuthenticatedPrincipal.for_user(user)),
         },
     )
+
+
+@router.get("/console/ai-usage", include_in_schema=False)
+def console_ai_usage(request: Request):
+    from pete_e.application import composition
+    from pete_e.infrastructure.ai_usage import UsageLedger
+
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+
+    def context(user):
+        return {"usage": usage_report.usage_view(
+            user, dependencies.get_profile_service(), UsageLedger(dependencies.get_dal().pool),
+            composition.provide_ai_service(),
+        )}
+
+    response = _render_console(request, "usage", min_role=ROLE_OPERATOR,
+                               template_name="console/usage.html", context_loader=context)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _telegram_browser_only(request: Request) -> None:
