@@ -727,7 +727,6 @@ def test_listener_replay_uses_durable_identity_after_offset_loss(
 
 
 def test_owned_plan_receipt_is_atomic_and_cannot_reactivate_old_plan(runtime):
-    from pete_e.application.services import PlanService
 
     saved = historical_target(runtime, profile=runtime.a)
     with pytest.raises(ConflictError, match="retired"):
@@ -740,9 +739,6 @@ def test_owned_plan_receipt_is_atomic_and_cannot_reactivate_old_plan(runtime):
     }
     with target_scope(saved):
         plan_id = dal.save_full_plan_for_profile(runtime.a, payload)
-        # Simulated lost post-commit response. Recovery must not regenerate or
-        # rewrite episode prescriptions (nor access legacy training maxes).
-        assert PlanService(dal)._retained_command_plan() == plan_id
         with pytest.raises(ValueError):
             dal.save_full_plan(payload)
         with pytest.raises(ValueError):
@@ -751,10 +747,11 @@ def test_owned_plan_receipt_is_atomic_and_cannot_reactivate_old_plan(runtime):
         conn.execute(
             "UPDATE training_plans SET is_active=false WHERE id=%s", (plan_id,)
         )
-    with target_scope(saved), pytest.raises(
-        ConflictError
-    ):
-        PlanService(dal)._retained_command_plan()
+    with pytest.raises(ConflictError, match="retired"):
+        CommandTargetRepository(runtime.pool).authorize_execution(saved.id)
+    with runtime.pool.connection() as conn:
+        assert conn.execute("SELECT id, is_active FROM training_plans WHERE command_target_id=%s",
+                            (saved.id,)).fetchall() == [(plan_id, False)]
 
 
 def test_subprocess_holds_its_own_barrier_and_inherits_exact_target(
@@ -852,7 +849,6 @@ with inherited_target_scope():
 
 def test_profile_commands_exclude_retained_global_personal_readers(runtime):
     from pete_e.application.composition import provide_plan_generation_context_assembler
-    from pete_e.application.services import PlanService
     from pete_e.domain.prescription_validation import PrescriptionValidationError
 
     dal = support.PostgresDal(runtime.pool)
@@ -899,12 +895,10 @@ def test_profile_commands_exclude_retained_global_personal_readers(runtime):
         assert context.athlete_ref.profile_id == runtime.b
         assert context.copy_training_maxes() == {}
         assert not context.provenance.running_goal.available
-        for generate in (
-            PlanService(dal).create_and_persist_531_block,
-            PlanService(dal).create_and_persist_strength_test_week,
-        ):
-            with pytest.raises(PrescriptionValidationError):
-                generate(date(2026, 9, 14))
+        from pete_e.domain.prescription_validation import validate_training_maxes
+
+        with pytest.raises(PrescriptionValidationError):
+            validate_training_maxes(context.copy_training_maxes())
 
 
 def test_rebinding_does_not_restore_revoked_telegram_commands(runtime):

@@ -26,7 +26,7 @@ from pete_e.domain.plan_generation_context import PlanGenerationContext
 from pete_e.domain.unified_load_coordinator import UnifiedLoadCoordinator
 
 class PlanFactory:
-    """Creates structured, in-memory representations of training plans."""
+    """Legacy routine assembly only. No block creation or persistence."""
 
     def __init__(
         self,
@@ -79,11 +79,12 @@ class PlanFactory:
         )
         """Perform workout sort key."""
 
-    def create_unified_531_block_plan(
+    def assemble_week(
         self,
         start_date: date,
         training_maxes: Dict[str, float],
         *,
+        week_num: int,
         running_goal: RunningGoal | None = None,
         health_metrics: List[Dict[str, Any]] | None = None,
         recent_runs: List[Dict[str, Any]] | None = None,
@@ -91,7 +92,7 @@ class PlanFactory:
         profile_id: int | None = None,
         snapshot: PlanGenerationContext | None = None,
     ) -> Dict[str, Any]:
-        """Build a 4-week 5/3/1 block via the unified coordinator."""
+        """Assemble one routine for an explicit week. No lifecycle or persistence."""
         coordinator = UnifiedLoadCoordinator(feature_flags=self.planner_feature_flags)
         evidence = None
         observation_cutoff = None
@@ -107,8 +108,6 @@ class PlanFactory:
             running_goal = snapshot.running_goal
             health_metrics = snapshot.copy_health_observations()
             recent_runs = snapshot.copy_running_observations()
-        weeks_in_plan = 4
-        plan_weeks: List[Dict[str, Any]] = []
         trace_by_week: Dict[str, List[Dict[str, Any]]] = {}
 
         supplied_assignments = (
@@ -156,143 +155,139 @@ class PlanFactory:
             # Carry the template role through the mapper independently of labels.
             return {"details": {"rest_group": group}} if profile_id is not None else {}
 
-        for week_num in range(1, weeks_in_plan + 1):
-            is_deload_week = (week_num == 4)
-            week_workouts: List[Dict[str, Any]] = []
+        is_deload_week = (week_num == 4)
+        week_workouts: List[Dict[str, Any]] = []
 
-            strength_candidates = []
-            for dow, main_lift_id in schedule_rules.MAIN_LIFT_BY_DOW.items():
-                # 1. Add Cardio/Blaze Session
-                blaze_time = schedule_rules.BLAZE_TIMES.get(dow)
-                if blaze_time:
-                    week_workouts.append({
-                        "day_of_week": dow, "exercise_id": schedule_rules.BLAZE_ID,
-                        "sets": 1, "reps": 1, "is_cardio": True,
-                        "scheduled_time": blaze_time.strftime("%H:%M:%S")
-                    })
+        strength_candidates = []
+        for dow, main_lift_id in schedule_rules.MAIN_LIFT_BY_DOW.items():
+            # 1. Add Cardio/Blaze Session
+            blaze_time = schedule_rules.BLAZE_TIMES.get(dow)
+            if blaze_time:
+                week_workouts.append({
+                    "day_of_week": dow, "exercise_id": schedule_rules.BLAZE_ID,
+                    "sets": 1, "reps": 1, "is_cardio": True,
+                    "scheduled_time": blaze_time.strftime("%H:%M:%S")
+                })
 
-                session_start = len(week_workouts)
-                # 2. Add Main Lift (classic 5/3/1 sets)
-                slot_time = schedule_rules.weight_slot_for_day(dow)
-                slot_str = slot_time.strftime("%H:%M:%S") if slot_time else None
-                for index, set_scheme in enumerate(schedule_rules.get_main_set_scheme(week_num)):
-                    percent = set_scheme["percent"]
-                    target_weight = self._get_target_weight(training_maxes, main_lift_id, percent, profile_id=profile_id)
-                    week_workouts.append({
-                        "day_of_week": dow,
-                        "exercise_id": main_lift_id,
-                        **rest_slot("warmup" if not is_deload_week and index < 3 else "main"),
-                        "sets": set_scheme.get("sets", 1),
-                        "reps": set_scheme["reps"],
-                        "percent_1rm": percent,
-                        "rir_cue": set_scheme.get("rir"),
-                        "target_weight_kg": target_weight,
-                        "is_cardio": False,
-                        "scheduled_time": slot_str,
-                    })
-                
-                assistance_start = len(week_workouts) - session_start
-                # 3. Add Assistance Lifts
-                lift_code = schedule_rules.LIFT_CODE_BY_ID.get(
+            session_start = len(week_workouts)
+            # 2. Add Main Lift (classic 5/3/1 sets)
+            slot_time = schedule_rules.weight_slot_for_day(dow)
+            slot_str = slot_time.strftime("%H:%M:%S") if slot_time else None
+            for index, set_scheme in enumerate(schedule_rules.get_main_set_scheme(week_num)):
+                percent = set_scheme["percent"]
+                target_weight = self._get_target_weight(training_maxes, main_lift_id, percent, profile_id=profile_id)
+                week_workouts.append({
+                    "day_of_week": dow,
+                    "exercise_id": main_lift_id,
+                    **rest_slot("warmup" if not is_deload_week and index < 3 else "main"),
+                    "sets": set_scheme.get("sets", 1),
+                    "reps": set_scheme["reps"],
+                    "percent_1rm": percent,
+                    "rir_cue": set_scheme.get("rir"),
+                    "target_weight_kg": target_weight,
+                    "is_cardio": False,
+                    "scheduled_time": slot_str,
+                })
+
+            assistance_start = len(week_workouts) - session_start
+            # 3. Add Assistance Lifts
+            lift_code = schedule_rules.LIFT_CODE_BY_ID.get(
+                main_lift_id,
+                str(main_lift_id),
+            )
+            if supplied_assignments is None:
+                assistance_candidates = self._get_assistance_candidates(
                     main_lift_id,
-                    str(main_lift_id),
+                    difficulty_cap,
                 )
-                if supplied_assignments is None:
-                    assistance_candidates = self._get_assistance_candidates(
-                        main_lift_id,
-                        difficulty_cap,
-                    )
-                    assistance_candidate_counts[lift_code] = len(assistance_candidates)
-                    chosen_assistance = self._pick_random(assistance_candidates, 2)
-                    chosen_core = self._pick_random(core_candidates, 1)
-                else:
-                    chosen_assistance = [
-                        supplied_assignments[f"{lift_code}.assistance.1"],
-                        supplied_assignments[f"{lift_code}.assistance.2"],
-                    ]
-                    chosen_core = [supplied_assignments[f"{lift_code}.core"]]
-                
-                if chosen_assistance:
-                    a1_scheme = schedule_rules.ASSISTANCE_1
-                    week_workouts.append({
-                        "day_of_week": dow,
-                        "exercise_id": self._candidate_exercise_id(chosen_assistance[0]),
-                        "programmed_difficulty": self._candidate_difficulty(chosen_assistance[0]),
-                        **rest_slot("assistance"),
-                        "sets": a1_scheme["sets"] - (1 if is_deload_week else 0),
-                        "reps": a1_scheme["reps_low"], "rir_cue": a1_scheme["rir_cue"], "is_cardio": False,
-                        "scheduled_time": slot_str,
-                    })
-                if len(chosen_assistance) > 1:
-                    a2_scheme = schedule_rules.ASSISTANCE_2
-                    week_workouts.append({
-                        "day_of_week": dow,
-                        "exercise_id": self._candidate_exercise_id(chosen_assistance[1]),
-                        "programmed_difficulty": self._candidate_difficulty(chosen_assistance[1]),
-                        **rest_slot("assistance"),
-                        "sets": a2_scheme["sets"] - (1 if is_deload_week else 0),
-                        "reps": a2_scheme["reps_low"], "rir_cue": a2_scheme["rir_cue"], "is_cardio": False,
-                        "scheduled_time": slot_str,
-                    })
+                assistance_candidate_counts[lift_code] = len(assistance_candidates)
+                chosen_assistance = self._pick_random(assistance_candidates, 2)
+                chosen_core = self._pick_random(core_candidates, 1)
+            else:
+                chosen_assistance = [
+                    supplied_assignments[f"{lift_code}.assistance.1"],
+                    supplied_assignments[f"{lift_code}.assistance.2"],
+                ]
+                chosen_core = [supplied_assignments[f"{lift_code}.core"]]
 
-                assistance_end = len(week_workouts) - session_start
-                # 4. Add Core Work
-                if chosen_core:
-                    core_scheme = schedule_rules.CORE_SCHEME
-                    week_workouts.append({
-                        "day_of_week": dow,
-                        "exercise_id": self._candidate_exercise_id(chosen_core[0]),
-                        "programmed_difficulty": self._candidate_difficulty(chosen_core[0]),
-                        **rest_slot("core"),
-                        "sets": core_scheme["sets"] - (1 if is_deload_week else 0),
-                        "reps": core_scheme["reps_low"], "rir_cue": core_scheme["rir_cue"], "is_cardio": False,
-                        "scheduled_time": slot_str,
-                    })
+            if chosen_assistance:
+                a1_scheme = schedule_rules.ASSISTANCE_1
+                week_workouts.append({
+                    "day_of_week": dow,
+                    "exercise_id": self._candidate_exercise_id(chosen_assistance[0]),
+                    "programmed_difficulty": self._candidate_difficulty(chosen_assistance[0]),
+                    **rest_slot("assistance"),
+                    "sets": a1_scheme["sets"] - (1 if is_deload_week else 0),
+                    "reps": a1_scheme["reps_low"], "rir_cue": a1_scheme["rir_cue"], "is_cardio": False,
+                    "scheduled_time": slot_str,
+                })
+            if len(chosen_assistance) > 1:
+                a2_scheme = schedule_rules.ASSISTANCE_2
+                week_workouts.append({
+                    "day_of_week": dow,
+                    "exercise_id": self._candidate_exercise_id(chosen_assistance[1]),
+                    "programmed_difficulty": self._candidate_difficulty(chosen_assistance[1]),
+                    **rest_slot("assistance"),
+                    "sets": a2_scheme["sets"] - (1 if is_deload_week else 0),
+                    "reps": a2_scheme["reps_low"], "rir_cue": a2_scheme["rir_cue"], "is_cardio": False,
+                    "scheduled_time": slot_str,
+                })
 
-                strength_candidates.append(self._strength_session(
-                    week_workouts[session_start:], main_lift_id,
-                    range(assistance_start, assistance_end),
-                ))
+            assistance_end = len(week_workouts) - session_start
+            # 4. Add Core Work
+            if chosen_core:
+                core_scheme = schedule_rules.CORE_SCHEME
+                week_workouts.append({
+                    "day_of_week": dow,
+                    "exercise_id": self._candidate_exercise_id(chosen_core[0]),
+                    "programmed_difficulty": self._candidate_difficulty(chosen_core[0]),
+                    **rest_slot("core"),
+                    "sets": core_scheme["sets"] - (1 if is_deload_week else 0),
+                    "reps": core_scheme["reps_low"], "rir_cue": core_scheme["rir_cue"], "is_cardio": False,
+                    "scheduled_time": slot_str,
+                })
 
-            run_workouts = self.running_planner.build_week_sessions(
-                week_number=week_num,
-                goal=running_goal,
-                health_metrics=health_metrics,
-                recent_runs=recent_runs,
-                plan_start_date=start_date,
-                observation_cutoff=observation_cutoff,
-            )
-            run_candidates = [self._run_candidate_from_workout(item) for item in run_workouts]
-            context = coordinator.assemble_context(
-                plan_start_date=start_date,
-                week_number=week_num,
-                goal_phase="deload" if is_deload_week else "build",
-                evidence=evidence,
-            )
-            budget = coordinator.compute_budget(context)
-            candidates = coordinator.generate_candidates(
-                context, budget, strength_candidates=strength_candidates, run_candidates=run_candidates
-            )
-            feasible = coordinator.apply_constraints(context, candidates)
-            finalized = coordinator.finalize_week(context, feasible, budget)
-            week_workouts = [w for w in week_workouts if w.get("is_cardio")]
-            changes = []
-            for candidate in finalized:
-                effective, updates = self._effective_workouts(candidate)
-                week_workouts.extend(effective)
-                changes.extend(updates)
-            trace_by_week[str(week_num)] = coordinator.week_trace(week_num, changes)
+            strength_candidates.append(self._strength_session(
+                week_workouts[session_start:], main_lift_id,
+                range(assistance_start, assistance_end),
+            ))
 
-            self._add_stretch_routines(week_workouts)
+        run_workouts = self.running_planner.build_week_sessions(
+            week_number=week_num,
+            goal=running_goal,
+            health_metrics=health_metrics,
+            recent_runs=recent_runs,
+            plan_start_date=start_date,
+            observation_cutoff=observation_cutoff,
+        )
+        run_candidates = [self._run_candidate_from_workout(item) for item in run_workouts]
+        context = coordinator.assemble_context(
+            plan_start_date=start_date,
+            week_number=week_num,
+            goal_phase="deload" if is_deload_week else "build",
+            evidence=evidence,
+        )
+        budget = coordinator.compute_budget(context)
+        candidates = coordinator.generate_candidates(
+            context, budget, strength_candidates=strength_candidates, run_candidates=run_candidates
+        )
+        feasible = coordinator.apply_constraints(context, candidates)
+        finalized = coordinator.finalize_week(context, feasible, budget)
+        week_workouts = [w for w in week_workouts if w.get("is_cardio")]
+        changes = []
+        for candidate in finalized:
+            effective, updates = self._effective_workouts(candidate)
+            week_workouts.extend(effective)
+            changes.extend(updates)
+        trace_by_week[str(week_num)] = coordinator.week_trace(week_num, changes)
 
-            week_workouts.sort(key=self._workout_sort_key)
+        self._add_stretch_routines(week_workouts)
 
-            plan_weeks.append({"week_number": week_num, "workouts": week_workouts})
+        week_workouts.sort(key=self._workout_sort_key)
 
         return {
-            "start_date": start_date,
-            "weeks": weeks_in_plan,
-            "plan_weeks": plan_weeks,
+            "week_number": week_num,
+            "workouts": week_workouts,
             "metadata": {
                 "planner_version": "unified_load_coordinator_v2",
                 "planner_feature_flags": self.planner_feature_flags.to_dict(),
@@ -311,25 +306,6 @@ class PlanFactory:
             },
         }
 
-    def create_531_block_plan(
-        self,
-        start_date: date,
-        training_maxes: Dict[str, float],
-        *,
-        running_goal: RunningGoal | None = None,
-        health_metrics: List[Dict[str, Any]] | None = None,
-        recent_runs: List[Dict[str, Any]] | None = None,
-        slot_assignments: Mapping[str, StrengthSlotAssignment] | None = None,
-    ) -> Dict[str, Any]:
-        """Backward-compatible alias for unified 5/3/1 block planning."""
-        return self.create_unified_531_block_plan(
-            start_date,
-            training_maxes,
-            running_goal=running_goal,
-            health_metrics=health_metrics,
-            recent_runs=recent_runs,
-            slot_assignments=slot_assignments,
-        )
 
     def select_strength_slot_assignments(
         self,
@@ -680,51 +656,3 @@ class PlanFactory:
                 }
             )
         """Perform add stretch routines."""
-
-    def create_strength_test_plan(
-        self,
-        start_date: date,
-        training_maxes: Dict[str, float],
-        *,
-        running_goal: RunningGoal | None = None,
-        health_metrics: List[Dict[str, Any]] | None = None,
-        recent_runs: List[Dict[str, Any]] | None = None,
-        observation_cutoff: date | None = None,
-        profile_id: int | None = None,
-    ) -> Dict[str, Any]:
-        """Builds a 1-week AMRAP strength test plan. Returns a structured dictionary."""
-        week_workouts: List[Dict[str, Any]] = []
-
-        # Add Blaze entries
-        for dow, blaze_time in schedule_rules.BLAZE_TIMES.items():
-            week_workouts.append({
-                "day_of_week": dow, "exercise_id": schedule_rules.BLAZE_ID,
-                "sets": 1, "reps": 1, "is_cardio": True, "scheduled_time": blaze_time.strftime("%H:%M:%S")
-            })
-        
-        # Add AMRAP test main lifts
-        for dow, ex_id in zip([1, 2, 4, 5], schedule_rules.TEST_WEEK_LIFT_ORDER):
-            percent = schedule_rules.TEST_WEEK_PCTS[ex_id]
-            target_weight = self._get_target_weight(training_maxes, ex_id, percent, profile_id=profile_id)
-            week_workouts.append({
-                "day_of_week": dow, "exercise_id": ex_id, "sets": 1, "reps": 1, "slot": "main",
-                "percent_1rm": percent, "target_weight_kg": target_weight, "is_cardio": False,
-                "scheduled_time": schedule_rules.weight_slot_for_day(dow).strftime("%H:%M:%S"),
-                "comment": "AMRAP Test"
-            })
-
-        week_workouts.extend(
-            self.running_planner.build_week_sessions(
-                week_number=1,
-                goal=running_goal,
-                health_metrics=health_metrics,
-                recent_runs=recent_runs,
-                plan_start_date=start_date,
-                observation_cutoff=observation_cutoff,
-            )
-        )
-        self._add_stretch_routines(week_workouts)
-        week_workouts.sort(key=self._workout_sort_key)
-        
-        plan_week = {"week_number": 1, "workouts": week_workouts, "is_test": True}
-        return {"start_date": start_date, "weeks": 1, "plan_weeks": [plan_week]}

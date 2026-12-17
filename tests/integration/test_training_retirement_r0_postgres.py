@@ -144,7 +144,7 @@ def test_r1_replace_legacy_cardio_on_switched_previews(daily, monkeypatch):
     # Pin the unbound trainer to the same switched owner.
     monkeypatch.setattr(dal, "get_default_profile_id", lambda: db.a)
     trainer = Orchestrator(
-        container=build_stub_container(dal=dal, plan_service=object())
+        container=build_stub_container(dal=dal)
     )
     for phase in ("current", "stale", "rollback"):
         if phase == "rollback":

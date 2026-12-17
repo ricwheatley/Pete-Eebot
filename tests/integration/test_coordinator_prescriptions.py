@@ -5,7 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from pete_e.application.composition import provide_plan_service
+from tests.routine_samples import seed_routines
+from pete_e.domain.plan_factory import PlanFactory
 from pete_e.application.plan_read_model import PlanReadModel
 from pete_e.api_routes import web  # noqa: F401  # Initialize route dependencies.
 from pete_e.application.web_console import _aggregate_plan_preview_rows
@@ -22,7 +23,7 @@ START = date(2026, 9, 14)
 
 
 @pytest.mark.parametrize("stale", [False, True])
-def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale):
+def test_scoped_routine_evidence_through_persistence_and_preview(runtime, monkeypatch, stale):
     dal = PostgresDal(runtime.pool)
     source = support.source(runtime, runtime.a)
     commands = [
@@ -86,7 +87,7 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
         ]
 
     monkeypatch.setattr(dal, "get_training_max_evidence_for_profile", maxima)
-    service = provide_plan_service(dal=dal)
+    factory = PlanFactory(dal)
     from unittest.mock import Mock
 
     difficulty = Mock(wraps=dal.get_exercise_difficulty_cap)
@@ -113,8 +114,8 @@ def test_owned_generation_through_preview_and_export(runtime, monkeypatch, stale
             inventory=inventory,
         )
         with target_scope(command):
-            plan = service.create_and_persist_531_block(START)
-            assert service.create_and_persist_531_block(START) == plan
+            plan = seed_routines(factory, dal, owner, START)
+            assert dal.get_active_plan_for_profile(owner)["id"] == plan
         difficulty.assert_called_with(as_of_date=command.local_date, profile_id=owner)
         rows = dal.get_plan_week_rows(plan, 1)
         assert {r["plan_profile_id"] for r in rows} == {owner}

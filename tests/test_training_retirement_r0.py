@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 from datetime import date, timedelta
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,7 +19,7 @@ from pete_e.domain.coach_calendar import Calendar
 from pete_e.domain.command_target import CommandTarget, target_scope
 from tests import test_coach_adapter as endpoint
 from tests import test_coach_reports as reports
-from tests.test_sunday_review import build_orchestrator
+from pete_e.application.profile_command_dispatch import execute_saved
 
 adapter = endpoint.adapter
 local_clock = reports.local_clock
@@ -155,37 +154,13 @@ def test_moved_and_substituted_run_cannot_supply_run_guidance():
 
 
 @pytest.mark.parametrize("phase", ["jefit", "offline", "rollback", None])
-def test_sunday_four_week_boundary(monkeypatch, phase):
+def test_sunday_four_week_boundary(phase):
     # The fourth Sunday is also the last day of the month.
     sunday = date(2026, 5, 31)
     actor = {"workout_phase": phase + ":2026-05-04"} if phase else {}
     target = CommandTarget(
         "synthetic", 20, actor, "sunday_review", {}, "Europe/London", sunday, {}, ()
     )
-    attempts = []
-    with target_scope(target):
-        orch = build_orchestrator()
-
-        def active(owner):
-            assert owner == 20
-            return dict(id=11, profile_id=owner, start_date=date(2026, 5, 4), weeks=4)
-
-        def calibration(day, *, profile_id):
-            attempts.append(("calibrate", day, profile_id))
-            return SimpleNamespace(validation=None)
-
-        def rollover(day, **kwargs):
-            attempts.append(("rollover", day))
-
-        monkeypatch.setattr(
-            orch.dal, "get_active_plan_for_profile", active, raising=False
-        )
-        monkeypatch.setattr(orch, "run_weekly_calibration", calibration)
-        monkeypatch.setattr(orch, "run_cycle_rollover", rollover)
-        monkeypatch.setattr(
-            orch, "send_telegram_message", lambda *_: pytest.fail("unexpected send")
-        )
-        with pytest.raises(ConflictError) as rejected:
-            orch.run_end_to_end_week()
-        assert rejected.value.code == "programming_retired"
-    assert attempts == []
+    with target_scope(target), pytest.raises(ConflictError) as rejected:
+        execute_saved(target)
+    assert rejected.value.code == "programming_retired"

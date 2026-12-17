@@ -214,7 +214,6 @@ def _orchestrator_for(
 ):
     container = build_stub_container(
         dal=dal,
-        plan_service=SimpleNamespace(create_next_plan_for_cycle=lambda start_date: 1),
         extra_overrides={TelegramClient: lambda _c: telegram_client or _StubTelegram()},
     )
     orchestrator = Orchestrator(

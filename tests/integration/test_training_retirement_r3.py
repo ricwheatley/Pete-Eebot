@@ -231,6 +231,16 @@ def test_restore_upgrade_reconcile_and_retry(
         assert counts["retired_plans"] == counts["retired_episodes"] == 1
         assert counts["retained"] == 0 and counts["global_cycles"] == 1
         assert counts["relying"] == counts["unowned"] == counts["episodes"] == 1
+        from pete_e.infrastructure.strength_programme_repository import (
+            PostgresStrengthProgrammeRepository,
+        )
+
+        history = PostgresStrengthProgrammeRepository(pool)
+        assert history.get_active_for_profile(db.a) is None
+        assert history.get_for_profile(db.b, eid) is None
+        archived = history.get_for_profile(db.a, eid)
+        assert archived.episode.status.value == "cancelled"
+        assert archived.stage(1).generated_training_plan_id == plan
         dal = PostgresDal(pool)
         assert dal.get_plan_decision_trace_for_profile(db.a, plan, 4) == [
             {"stage": "old"}

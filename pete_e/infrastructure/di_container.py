@@ -9,14 +9,11 @@ from typing import Any, Callable, Dict, Type
 from pete_e.application.composition import (
     provide_apple_dropbox_client,
     provide_apple_health_ingestor,
-    provide_cycle_service,
     provide_daily_sync_service,
     provide_running_goal_repository,
     provide_running_goal_resolver,
     provide_plan_generation_context_assembler,
-    provide_plan_service,
     provide_profile_service,
-    provide_strength_programme_episode_service,
     provide_postgres_dal,
     provide_telegram_client,
     provide_telegram_notification_channel,
@@ -28,13 +25,10 @@ from pete_e.application.adapter_contracts import NotificationChannel
 from pete_e.application.plan_generation_context import PlanGenerationContextAssembler
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.application.services import PlanService
-from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
 from pete_e.config import settings as app_settings
 from pete_e.domain.configuration import DomainSettings, configure as configure_domain
-from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
 from pete_e.domain.planner_flags import parse_planner_feature_flags
 from pete_e.infrastructure.apple_dropbox_client import AppleDropboxClient
@@ -139,21 +133,6 @@ def _register_defaults(container: Container) -> None:
             running_goal_resolver=c.resolve(RunningGoalResolver),
         ),
     )
-    container.register(
-        PlanService,
-        factory=lambda c: provide_plan_service(
-            dal=c.resolve(PostgresDal),
-            context_assembler=c.resolve(PlanGenerationContextAssembler),
-        ),
-    )
-    container.register(
-        StrengthProgrammeEpisodeService,
-        factory=lambda c: provide_strength_programme_episode_service(
-            dal=c.resolve(PostgresDal),
-            plan_service=c.resolve(PlanService),
-            context_assembler=c.resolve(PlanGenerationContextAssembler),
-        ),
-    )
     container.register(UserService, factory=lambda c: provide_user_service(dal=c.resolve(PostgresDal)))
     container.register(
         DailySyncService,
@@ -165,7 +144,6 @@ def _register_defaults(container: Container) -> None:
         ),
     )
     container.register(ValidationService, factory=lambda c: provide_validation_service(dal=c.resolve(PostgresDal)))
-    container.register(CycleService, factory=lambda _c: provide_cycle_service())
 
 
 def _wrap_override(provider: Any) -> Factory:

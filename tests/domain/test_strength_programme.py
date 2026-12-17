@@ -7,10 +7,6 @@ import pytest
 
 from pete_e.domain.strength_programme import (
     PETE_531_STRENGTH_TEMPLATE,
-    CalendarStrengthStageTransitionPolicy,
-    StrengthEpisodeStage,
-    StrengthStageKind,
-    StrengthStageStatus,
 )
 
 
@@ -47,22 +43,3 @@ def test_template_planned_stage_dates_are_calendar_based() -> None:
         date(2026, 10, 12),
         date(2026, 11, 9),
     )
-
-
-def test_calendar_transition_policy_preserves_existing_sunday_semantics() -> None:
-    policy = CalendarStrengthStageTransitionPolicy()
-    stage = StrengthEpisodeStage(
-        id=1,
-        episode_id=1,
-        ordinal=2,
-        kind=StrengthStageKind.FIVE_THREE_ONE_BLOCK,
-        block_number=2,
-        planned_start_date=date(2026, 9, 7),
-        duration_weeks=4,
-        status=StrengthStageStatus.ACTIVE,
-        generated_training_plan_id=9,
-    )
-
-    assert policy.is_eligible(stage, date(2026, 9, 27)) is False
-    assert policy.is_eligible(stage, date(2026, 10, 3)) is False
-    assert policy.is_eligible(stage, date(2026, 10, 4)) is True

@@ -47,8 +47,9 @@ def test_upgrade_preserves_reps_and_rolls_back_invalid_dimension(
         ).fetchone() == (2, 8)
 
 
-def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch):
-    from pete_e.application.composition import provide_plan_service
+def test_retained_routines_use_reviewed_targets_per_profile(runtime, monkeypatch):
+    from tests.routine_samples import seed_routines
+    from pete_e.domain.plan_factory import PlanFactory
     from pete_e.domain import schedule_rules
     from pete_e.domain.command_target import target_scope
     from pete_e.application.plan_read_model import PlanReadModel
@@ -86,14 +87,14 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
             "operator",
         )
     )
-    service = provide_plan_service(dal=dal)
+    factory = PlanFactory(dal)
     monkeypatch.setattr(
-        service.factory,
+        factory,
         "_get_core_candidates",
         lambda *_: [dict(exercise_id=801, difficulty=1)],
     )
     monkeypatch.setattr(
-        service.factory,
+        factory,
         "_get_assistance_candidates",
         lambda *_: [
             dict(exercise_id=802, difficulty=1),
@@ -139,8 +140,8 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
         )
         target = equipment.commands.historical_target(runtime, profile=owner)
         with target_scope(target):
-            pid = service.create_and_persist_531_block(START)
-            assert service.create_and_persist_531_block(START) == pid
+            pid = seed_routines(factory, dal, owner, START)
+            assert dal.get_active_plan_for_profile(owner)["id"] == pid
             preview = _aggregate_plan_preview_rows(
                 PlanReadModel(dal).plan_for_week(START, profile_id=owner)["rows"]
             )
@@ -181,7 +182,7 @@ def test_owned_generation_uses_reviewed_targets_per_profile(runtime, monkeypatch
             overrides={},
         )
         with target_scope(target):
-            assert service.create_and_persist_531_block(START) == pid
+            assert dal.get_active_plan_for_profile(owner)["id"] == pid
             retained = dal.get_plan_week_rows(pid, 2)
             assert {
                 r["details"]["rest_policy"]["seconds"]

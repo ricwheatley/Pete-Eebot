@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
 from datetime import date
 from typing import Any, Dict, Iterable, Protocol, Sequence, Tuple
 
 from pete_e.application.validation_service import ValidationService
-from pete_e.domain.cycle_service import CycleService
 
 
 class DataAccessContract(Protocol):
-    def hold_plan_generation_lock(self) -> AbstractContextManager[Any]: ...
-
     def close(self) -> None: ...
 
     def get_active_plan(self) -> Dict[str, Any] | None: ...
@@ -34,29 +30,10 @@ class DataAccessContract(Protocol):
     ) -> Iterable[Any]: ...
 
 
-class PlanGenerationContract(Protocol):
-    def create_next_plan_for_cycle(self, *, start_date: date) -> int: ...
-
-    def create_and_persist_strength_test_week(self, start_date: date) -> int: ...
-
-    def check_target_repair_available(self, *, plan_id: int) -> None: ...
-
-    def repair_missing_percentage_targets(
-        self,
-        *,
-        plan_id: int,
-        weeks: int,
-        recalibrate_training_maxes: bool = True,
-    ) -> Dict[str, Any]: ...
-
-
-
-
 class SyncContract(Protocol):
     def run_full(self, *, days: int) -> Any: ...
 
     def run_withings_only(self, *, days: int) -> Any: ...
-
 
 
 class MessagingContract(Protocol):
@@ -71,16 +48,9 @@ class ValidationContract(Protocol):
     def validate_and_adjust_plan(self, reference_date: date) -> Any: ...
 
 
-class CycleContract(Protocol):
-    def check_and_rollover(self, active_plan: Dict[str, Any] | None, reference_date: date) -> bool: ...
-
-
 __all__ = [
-    "CycleContract",
-    "CycleService",
     "DataAccessContract",
     "MessagingContract",
-    "PlanGenerationContract",
     "SyncContract",
     "ValidationContract",
     "ValidationService",

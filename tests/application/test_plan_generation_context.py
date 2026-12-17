@@ -14,7 +14,6 @@ from pete_e.application.plan_generation_context import (
     PlanGenerationContextAssembler,
 )
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.application.services import PlanService
 from pete_e.domain.plan_generation_context import (
     AthleteReference,
     PlanGenerationContext,
@@ -573,12 +572,8 @@ def _test_context() -> PlanGenerationContext:
     )
 
 
-@pytest.mark.parametrize(
-    "method",
-    ["create_and_persist_531_block", "create_and_persist_strength_test_week"],
-)
-def test_new_owned_profile_cannot_bootstrap_percentage_plans_from_legacy_maxima(method):
-    from pete_e.domain.prescription_validation import PrescriptionValidationError
+def test_new_owned_profile_cannot_bootstrap_percentage_plans_from_legacy_maxima():
+    from pete_e.domain.prescription_validation import PrescriptionValidationError, validate_training_maxes
 
     class NoOwnedMaxima(ReadOnlyDataSource):
         def get_latest_training_maxes_for_profile(self, profile_id):
@@ -601,9 +596,7 @@ def test_new_owned_profile_cannot_bootstrap_percentage_plans_from_legacy_maxima(
     with pytest.raises(
         PrescriptionValidationError, match="missing or invalid training max"
     ):
-        getattr(PlanService(source, context_assembler=assembler), method)(
-            GENERATION_DATE, context=context, managed_profile_id=41
-        )
+        validate_training_maxes(context.copy_training_maxes())
 
 
 class StubAssembler:
@@ -621,100 +614,9 @@ class StubAssembler:
         return self.assemble(generation_date=generation_date)
 
 
-class PlanServiceDalGuard:
-    def __init__(self) -> None:
-        self.saved: dict[str, Any] | None = None
-
-    def get_latest_training_maxes(self) -> dict[str, float]:  # pragma: no cover - guard
-        raise AssertionError("PlanService must obtain training maxes from the context")
-
-    def get_historical_metrics(
-        self, _days: int
-    ) -> list[dict[str, Any]]:  # pragma: no cover - guard
-        raise AssertionError("PlanService must obtain health data from the context")
-
-    def get_recent_running_workouts(
-        self, **_kwargs: Any
-    ) -> list[dict[str, Any]]:  # pragma: no cover - guard
-        raise AssertionError("PlanService must obtain running data from the context")
-
-    def save_full_plan_for_profile(self, profile_id: int, payload: dict[str, Any]) -> int:
-        assert profile_id == 9
-        self.saved = payload
-        return 88
-
-
-@pytest.mark.parametrize(
-    ("service_method", "factory_method", "is_test"),
-    [
-        ("create_and_persist_531_block", "create_unified_531_block_plan", False),
-        ("create_and_persist_strength_test_week", "create_strength_test_plan", True),
-    ],
-)
-def test_plan_service_uses_injected_context_for_both_generation_routes(
-    monkeypatch: pytest.MonkeyPatch,
-    service_method: str,
-    factory_method: str,
-    is_test: bool,
-) -> None:
-    context = _test_context()
-    assembler = StubAssembler(context)
-    dal = PlanServiceDalGuard()
-    service = PlanService(
-        dal=dal,  # type: ignore[arg-type]
-        context_assembler=assembler,
-    )
-    captured: dict[str, Any] = {}
-
-    def build_plan(start_date: date, training_maxes: dict[str, float], **kwargs: Any):
-        captured.update(
-            {
-                "start_date": start_date,
-                "training_maxes": training_maxes,
-                **kwargs,
-            }
-        )
-        return {
-            "start_date": start_date,
-            "weeks": 1,
-            "plan_weeks": [{"week_number": 1, "is_test": is_test, "workouts": []}],
-        }
-
-    monkeypatch.setattr(service.factory, factory_method, build_plan)
-
-    assert getattr(service, service_method)(GENERATION_DATE, managed_profile_id=9) == 88
-    assert assembler.calls == [GENERATION_DATE]
-    assert captured.pop("start_date") == GENERATION_DATE
-    assert captured.pop("training_maxes") == TRAINING_MAXES
-    if not is_test:
-        assert captured == {"profile_id": 9, "snapshot": context}
-    else:
-        assert captured == {
-            "profile_id": 9,
-            "observation_cutoff": date(2026, 9, 6),
-            "running_goal": RunningGoal(target_race="10k"),
-            "health_metrics": [{"date": date(2026, 9, 6)}],
-            "recent_runs": [{"date": date(2026, 9, 5), "distance_km": 5.0}],
-        }
-    assert dal.saved is not None
-    metadata = dal.saved["metadata"]["plan_generation_context"]
-    assert metadata["snapshot_id"] == context.snapshot_id
-    assert metadata["version"] == 1
-    assert metadata["sources"]["health"]["source"] == (
-        "profile_scoped_health_observations"
-    )
-    assert metadata["scope"] == {
-        "health_recovery": "profile_scoped_authorized_source_rows",
-        "running_workouts": "profile_scoped_authorized_provider_rows",
-        "strength": "scoped_external_load_window",
-        "adherence": "unavailable_without_exact_comparison",
-        "exercise_difficulty": "scoped_reported_completion_or_episode_prescription",
-    }
-
-
 def test_container_injects_the_registered_context_assembler() -> None:
     assembler = StubAssembler(_test_context())
-    dal = PlanServiceDalGuard()
+    dal = object()
     container = build_container(
         overrides={
             PostgresDal: dal,
@@ -722,9 +624,7 @@ def test_container_injects_the_registered_context_assembler() -> None:
         }
     )
 
-    service = container.resolve(PlanService)
-
-    assert service.context_assembler is assembler
+    assert container.resolve(PlanGenerationContextAssembler) is assembler
 
 
 def test_container_composes_postgres_running_goal_read_boundary() -> None:
@@ -855,24 +755,6 @@ def test_empty_failed_and_unsupported_inputs_are_distinct():
     assert missing["running"]["freshness"] == "unknown"
 
 
-@pytest.mark.parametrize(
-    "method", ["create_and_persist_531_block", "create_and_persist_strength_test_week"]
-)
-def test_diagnostics_cannot_authorize_injected_generation(method):
-    from pete_e.application.exceptions import ConflictError
-
-    context = _test_context()
-    summary = context.diagnostics()
-    summary["athlete_ref"]["profile_id"] = 88
-    dal = PlanServiceDalGuard()
-    generate = getattr(PlanService(dal), method)
-    with pytest.raises(ConflictError, match="ownership"):
-        generate(GENERATION_DATE, context=context, managed_profile_id=88)
-    with pytest.raises(ConflictError, match="start date"):
-        generate(date(2026, 9, 8), context=context)
-    assert dal.saved is None
-
-
 def test_command_rejects_wrong_owner_before_read_and_caps_at_earlier_start():
     from pete_e.domain.command_target import CommandTarget, target_scope
 
@@ -897,13 +779,8 @@ def test_command_rejects_wrong_owner_before_read_and_caps_at_earlier_start():
     assert source.calls[1][-1] == command.timezone_name
     assert context.diagnostics()["sources"]["running_goal"]["status"] == "unavailable"
     assert context.diagnostics()["observation_scope"] == "owned_only"
-    from pete_e.application.exceptions import ConflictError
 
     assert "command_id" not in context.serialize()
-    with pytest.raises(ConflictError, match="different command"):
-        PlanService(PlanServiceDalGuard()).create_and_persist_strength_test_week(
-            GENERATION_DATE, context=context
-        )
 
 
 def test_snapshot_identity_includes_profile_zone_and_assessment_but_excludes_execution():

@@ -5,7 +5,9 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from psycopg.types.json import Json
+from tests.integration.test_profile_strength_evidence_integration import (
+    _create_managed_assessment,
+)
 from psycopg_pool import ConnectionPool
 
 from pete_e.domain.strength_programme import (
@@ -77,24 +79,41 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
     )
     repository = PostgresStrengthProgrammeRepository(pool=pool)
     try:
-        first = repository.create_episode(
-            profile_id=profile_id,
-            template=PETE_531_STRENGTH_TEMPLATE,
-            start_date=date(2026, 9, 7),
-            assignments=_assignments(exercise_ids),
-        )
-        second = repository.create_episode(
-            profile_id=second_profile_id,
-            template=PETE_531_STRENGTH_TEMPLATE,
-            start_date=date(2026, 9, 7),
-            assignments=_assignments(exercise_ids),
-        )
+        with pool.connection() as conn:
+            for owner in (profile_id, second_profile_id):
+                episode, _, _ = _create_managed_assessment(
+                    conn, profile_id=owner, start_date=date(2026, 9, 7)
+                )
+                conn.execute(
+                    """INSERT INTO strength_episode_stages
+                    (episode_id,ordinal,stage_kind,block_number,planned_start_date,duration_weeks)
+                    SELECT %s,i,'531_block',i,date '2026-09-14'+28*(i-1),4
+                    FROM generate_series(1,3) AS i""",
+                    (episode,),
+                )
+                for assignment in _assignments(exercise_ids):
+                    conn.execute(
+                        """INSERT INTO strength_slot_assignments
+                        (episode_id,slot_key,exercise_id,programmed_difficulty,difficulty_cap_used,
+                         selection_policy_version,candidate_pool_hash,eligible_candidate_count)
+                        VALUES (%s,%s,%s,1,2,'integration-v1','integration-candidates',3)""",
+                        (episode, assignment.slot_key, assignment.exercise_id),
+                    )
 
+        first = repository.get_active_for_profile(profile_id)
+        second = repository.get_active_for_profile(second_profile_id)
+        assert repository.get_for_profile(second_profile_id, first.episode.id) is None
+        assert repository.get_for_profile(profile_id, first.episode.id) == first
         assert len(first.stages) == 4
         assert len(first.assignments) == 12
         assert second.episode.profile_id != first.episode.profile_id
-        assert repository.get_active_for_profile(profile_id).episode.id == first.episode.id
-        assert repository.get_active_for_profile(second_profile_id).episode.id == second.episode.id
+        assert (
+            repository.get_active_for_profile(profile_id).episode.id == first.episode.id
+        )
+        assert (
+            repository.get_active_for_profile(second_profile_id).episode.id
+            == second.episode.id
+        )
 
         with psycopg.connect(postgres_test_dsn) as connection:
             with pytest.raises(psycopg.errors.UniqueViolation):
@@ -141,108 +160,24 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
                     ),
                 )
 
-        with pytest.raises(StrengthProgrammeRepositoryConflict, match="already has active"):
-            repository.create_episode(
-                profile_id=profile_id,
-                template=PETE_531_STRENGTH_TEMPLATE,
-                start_date=date(2027, 1, 4),
-                assignments=_assignments(exercise_ids),
-            )
-
-        stage_zero = first.stage(0)
-        metadata = {
-            "strength_lifecycle": {
-                "episode_id": first.episode.id,
-                "stage_id": stage_zero.id,
-                "stage_ordinal": 0,
-            }
-        }
-        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
-            connection.execute("UPDATE training_plans SET is_active = false")
-            null_owner_plan_id = int(
-                connection.execute(
-                    """
-                    INSERT INTO training_plans (
-                        start_date, weeks, is_active, metadata, profile_id
-                    ) VALUES (%s, 1, true, %s, NULL)
-                    RETURNING id
-                    """,
-                    (first.episode.start_date, Json(metadata)),
-                ).fetchone()[0]
-            )
-        with pytest.raises(
-            StrengthProgrammeRepositoryConflict,
-            match="not owned by profile",
-        ):
-            repository.link_stage_plan(
-                episode_id=first.episode.id,
-                stage_ordinal=0,
-                plan_id=null_owner_plan_id,
-                transition_source="integration-test",
-                transition_reason="must not adopt legacy ownership",
-            )
-
-        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+        plan_id = first.stage(0).generated_training_plan_id
+        assert plan_id is not None
+        assert first.stage(0).status is StrengthStageStatus.ACTIVE
+        assert repository.get_active_for_profile(profile_id) == first
+        assert not hasattr(repository, "link_stage_plan")
+        # Legacy schemas allow a mismatched plan owner. Never return its link.
+        with psycopg.connect(postgres_test_dsn) as connection:
             connection.execute(
-                "UPDATE training_plans SET is_active = false WHERE id = %s",
-                (null_owner_plan_id,),
+                "UPDATE training_plans SET profile_id=%s WHERE id=%s",
+                (second_profile_id, plan_id),
             )
-            wrong_owner_plan_id = int(
-                connection.execute(
-                    """
-                    INSERT INTO training_plans (
-                        start_date, weeks, is_active, metadata, profile_id
-                    ) VALUES (%s, 1, true, %s, %s)
-                    RETURNING id
-                    """,
-                    (first.episode.start_date, Json(metadata), second_profile_id),
-                ).fetchone()[0]
-            )
-        with pytest.raises(
-            StrengthProgrammeRepositoryConflict,
-            match="not owned by profile",
-        ):
-            repository.link_stage_plan(
-                episode_id=first.episode.id,
-                stage_ordinal=0,
-                plan_id=wrong_owner_plan_id,
-                transition_source="integration-test",
-                transition_reason="must not adopt another profile",
-            )
-
-        with psycopg.connect(postgres_test_dsn, autocommit=True) as connection:
+        with pytest.raises(StrengthProgrammeRepositoryConflict, match="ownership"):
+            repository.get_for_profile(profile_id, first.episode.id)
+        with psycopg.connect(postgres_test_dsn) as connection:
             connection.execute(
-                "UPDATE training_plans SET is_active = false WHERE id = %s",
-                (wrong_owner_plan_id,),
+                "UPDATE training_plans SET profile_id=%s WHERE id=%s",
+                (profile_id, plan_id),
             )
-            plan_id = int(
-                connection.execute(
-                    """
-                    INSERT INTO training_plans (
-                        start_date, weeks, is_active, metadata, profile_id
-                    ) VALUES (%s, 1, true, %s, %s)
-                    RETURNING id
-                    """,
-                    (first.episode.start_date, Json(metadata), profile_id),
-                ).fetchone()[0]
-            )
-        linked = repository.link_stage_plan(
-            episode_id=first.episode.id,
-            stage_ordinal=0,
-            plan_id=plan_id,
-            transition_source="integration-test",
-            transition_reason="assessment generated",
-        )
-        assert linked.stage(0).status is StrengthStageStatus.ACTIVE
-        assert linked.stage(0).generated_training_plan_id == plan_id
-        retried_link = repository.link_stage_plan(
-            episode_id=first.episode.id,
-            stage_ordinal=0,
-            plan_id=plan_id,
-            transition_source="integration-test-retry",
-            transition_reason="same assessment retried",
-        )
-        assert retried_link.stage(0).generated_training_plan_id == plan_id
 
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
             with psycopg.connect(postgres_test_dsn) as connection:
@@ -274,17 +209,26 @@ def test_strength_episode_constraints_profile_isolation_and_plan_linkage(
                 "DELETE FROM user_profiles WHERE id = %s",
                 (second_profile_id,),
             )
-            assert connection.execute(
-                "SELECT count(*) FROM strength_programme_episodes WHERE profile_id = %s",
-                (second_profile_id,),
-            ).fetchone()[0] == 0
-            assert connection.execute(
-                "SELECT count(*) FROM strength_episode_stages WHERE episode_id = %s",
-                (second.episode.id,),
-            ).fetchone()[0] == 0
-            assert connection.execute(
-                "SELECT count(*) FROM strength_slot_assignments WHERE episode_id = %s",
-                (second.episode.id,),
-            ).fetchone()[0] == 0
+            assert (
+                connection.execute(
+                    "SELECT count(*) FROM strength_programme_episodes WHERE profile_id = %s",
+                    (second_profile_id,),
+                ).fetchone()[0]
+                == 0
+            )
+            assert (
+                connection.execute(
+                    "SELECT count(*) FROM strength_episode_stages WHERE episode_id = %s",
+                    (second.episode.id,),
+                ).fetchone()[0]
+                == 0
+            )
+            assert (
+                connection.execute(
+                    "SELECT count(*) FROM strength_slot_assignments WHERE episode_id = %s",
+                    (second.episode.id,),
+                ).fetchone()[0]
+                == 0
+            )
     finally:
         pool.close()

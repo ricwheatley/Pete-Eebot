@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
 
 import pytest
 
-from pete_e.application.services import PlanService
 from pete_e.infrastructure.mappers import PlanMapper, PlanMappingError
 
 
@@ -84,49 +82,12 @@ def test_mapper_preserves_save_fields_and_its_precedence_rules() -> None:
     }
 
 
-def test_mapper_failure_occurs_before_repository_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class TrackingDal:
-        def __init__(self) -> None:
-            self.saved = False
-
-        def get_latest_training_maxes(self) -> dict[str, float]:
-            return {
-                "squat": 180.0,
-                "bench": 120.0,
-                "deadlift": 220.0,
-                "ohp": 70.0,
-            }
-
-        def get_historical_metrics(self, days: int) -> list[dict[str, Any]]:
-            return []
-
-        def get_recent_running_workouts(
-            self,
-            *,
-            days: int,
-            end_date: date,
-        ) -> list[dict[str, Any]]:
-            return []
-
-        def save_full_plan(self, plan_dict: dict[str, Any]) -> int:
-            self.saved = True
-            return 1
-
-    dal = TrackingDal()
-    service = PlanService(dal=dal)  # type: ignore[arg-type]
-    monkeypatch.setattr(
-        service.factory,
-        "create_unified_531_block_plan",
-        lambda *args, **kwargs: {
-            "start_date": date(2026, 8, 31),
-            "metadata": ["invalid"],
-            "plan_weeks": [{"week_number": 1, "workouts": []}],
-        },
-    )
-
+def test_mapper_rejects_invalid_metadata():
     with pytest.raises(PlanMappingError, match="metadata must be a mapping"):
-        service.create_and_persist_531_block(date(2026, 8, 31))
-
-    assert dal.saved is False
+        PlanMapper().from_dict(
+            {
+                "start_date": date(2026, 8, 31),
+                "metadata": ["invalid"],
+                "plan_weeks": [{"week_number": 1, "workouts": []}],
+            }
+        )

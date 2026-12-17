@@ -17,8 +17,6 @@ from pete_e.application.plan_generation_context import (
 )
 from pete_e.application.profile_service import ProfileService
 from pete_e.application.running_goal import RunningGoalRepository, RunningGoalResolver
-from pete_e.application.services import PlanService
-from pete_e.application.strength_programme import StrengthProgrammeEpisodeService
 from pete_e.application.user_service import UserService
 from pete_e.application.validation_service import ValidationService
 from pete_e.application.weekly_plan_message import (
@@ -30,7 +28,6 @@ from pete_e.application.weekly_plan_message import (
     select_legacy_weekly_plan_voice,
 )
 from pete_e.config import settings
-from pete_e.domain.cycle_service import CycleService
 from pete_e.domain.daily_sync import AppleHealthIngestor, DailySyncService
 from pete_e.domain.narrative_builder import NarrativeBuilder
 from pete_e.infrastructure import log_utils
@@ -40,9 +37,6 @@ from pete_e.infrastructure.ollama_client import OllamaChatClient
 from pete_e.infrastructure.postgres_dal import PostgresDal
 from pete_e.infrastructure.profile_repository import PostgresProfileRepository
 from pete_e.infrastructure.running_goal_repository import PostgresRunningGoalRepository
-from pete_e.infrastructure.strength_programme_repository import (
-    PostgresStrengthProgrammeRepository,
-)
 from pete_e.infrastructure.telegram_client import TelegramClient
 from pete_e.infrastructure.telegram_notification_channel import TelegramNotificationChannel
 from pete_e.infrastructure.user_repository import PostgresUserRepository
@@ -180,40 +174,6 @@ def provide_metrics_service(
     )
 
 
-def provide_plan_service(
-    *,
-    dal: PostgresDal,
-    context_assembler: PlanGenerationContextAssembler | None = None,
-) -> PlanService:
-    return PlanService(
-        dal,
-        context_assembler=(
-            context_assembler
-            if context_assembler is not None
-            else provide_plan_generation_context_assembler(dal=dal)
-        ),
-    )
-
-
-def provide_strength_programme_episode_service(
-    *,
-    dal: PostgresDal,
-    plan_service: PlanService,
-    context_assembler: PlanGenerationContextAssembler | None = None,
-) -> StrengthProgrammeEpisodeService:
-    resolved_context = (
-        context_assembler
-        if context_assembler is not None
-        else provide_plan_generation_context_assembler(dal=dal)
-    )
-    return StrengthProgrammeEpisodeService(
-        repository=PostgresStrengthProgrammeRepository(pool=dal.pool),
-        plan_service=plan_service,
-        context_assembler=resolved_context,
-        active_plan_source=dal,
-    )
-
-
 def provide_user_service(*, dal: PostgresDal) -> UserService:
     return UserService(PostgresUserRepository(pool=dal.pool))
 
@@ -248,10 +208,6 @@ def provide_validation_service(*, dal: PostgresDal) -> ValidationService:
         PostgresProfileRepository(pool=pool) if pool is not None else None
     )
     return ValidationService(dal, profile_source=profile_repository)
-
-
-def provide_cycle_service() -> CycleService:
-    return CycleService()
 
 
 def provide_narrative_builder() -> NarrativeBuilder:

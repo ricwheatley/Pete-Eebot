@@ -7,11 +7,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from pete_e.application.exceptions import ConflictError
-from pete_e.application.strength_test import (
-    ManagedStrengthTestContext,
-    StrengthTestService,
-)
 from pete_e.domain import schedule_rules
 from pete_e.infrastructure.postgres_dal import PostgresDal
 
@@ -89,41 +84,26 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             "ohp": 50.0,
             "deadlift": 170.0,
         }
-        for lift_code, tm_kg in legacy_values.items():
-            dal.upsert_training_max(
-                lift_code=lift_code,
-                tm_kg=tm_kg,
-                measured_at=date(2026, 8, 23),
-                source="LEGACY",
-            )
-        dal.upsert_training_max(
-            lift_code="bench",
-            tm_kg=82.5,
-            measured_at=date(2026, 8, 23),
-            source="LEGACY_RETRY",
-        )
 
-        dal.upsert_profile_training_max(
-            profile_id=profile_a,
-            lift_code="bench",
-            tm_kg=100.0,
-            measured_at=date(2026, 8, 22),
-            source="PROFILE_A",
-        )
-        dal.upsert_profile_training_max(
-            profile_id=profile_b,
-            lift_code="bench",
-            tm_kg=70.0,
-            measured_at=date(2026, 8, 22),
-            source="PROFILE_B",
-        )
-        dal.upsert_profile_training_max(
-            profile_id=profile_a,
-            lift_code="bench",
-            tm_kg=102.5,
-            measured_at=date(2026, 8, 22),
-            source="PROFILE_A_RETRY",
-        )
+        def maximum(profile_id, code, weight, measured):
+            postgres_connection.execute(
+                """INSERT INTO training_max(profile_id,lift_code,tm_kg,measured_at,source)
+                     VALUES (%s,%s,%s,%s,'synthetic')""",
+                (profile_id, code, weight, measured),
+            )
+
+        for code, weight in {**legacy_values, "bench": 82.5}.items():
+            maximum(None, code, weight, date(2026, 8, 23))
+        maximum(profile_a, "bench", 102.5, date(2026, 8, 22))
+        maximum(profile_b, "bench", 70, date(2026, 8, 22))
+        for owner, measured in (
+            (None, date(2026, 8, 23)),
+            (profile_a, date(2026, 8, 22)),
+        ):
+            with pytest.raises(
+                psycopg.errors.UniqueViolation
+            ), postgres_connection.transaction():
+                maximum(owner, "bench", 999, measured)
 
         assert dal.get_latest_training_maxes() == {
             **legacy_values,
@@ -151,14 +131,16 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             (date(2026, 8, 23),),
         ).fetchone() == (1,)
 
-        dal.insert_profile_strength_test_result(
-            profile_id=profile_a,
-            **_result_values(plan_a),
-        )
-        dal.insert_profile_strength_test_result(
-            profile_id=profile_a,
-            **_result_values(plan_a),
-        )
+        def result(owner, plan):
+            postgres_connection.execute(
+                """INSERT INTO strength_test_result
+                (profile_id,plan_id,week_number,lift_code,test_date,test_reps,test_weight_kg,e1rm_kg,tm_kg)
+                VALUES (%(profile_id)s,%(plan_id)s,%(week_number)s,%(lift_code)s,%(test_date)s,
+                %(test_reps)s,%(test_weight_kg)s,%(e1rm_kg)s,%(tm_kg)s)""",
+                dict(profile_id=owner, **_result_values(plan)),
+            )
+
+        result(profile_a, plan_a)
         assert postgres_connection.execute(
             """
             SELECT count(*), min(profile_id)
@@ -167,13 +149,11 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
             """,
             (plan_a,),
         ).fetchone() == (1, profile_a)
-        with pytest.raises(ValueError, match="ownership conflicts"):
-            dal.insert_strength_test_result(**_result_values(plan_a))
-
-        dal.insert_profile_strength_test_result(
-            profile_id=profile_b,
-            **_result_values(plan_b),
-        )
+        with pytest.raises(
+            psycopg.errors.UniqueViolation
+        ), postgres_connection.transaction():
+            result(None, plan_a)
+        result(profile_b, plan_b)
         postgres_connection.execute(
             "DELETE FROM training_plans WHERE id = %s",
             (plan_b,),
@@ -185,13 +165,7 @@ def test_profile_training_max_resolution_uniqueness_and_fk_cascades(
 
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
             with postgres_connection.transaction():
-                dal.upsert_profile_training_max(
-                    profile_id=9_999_999_999,
-                    lift_code="bench",
-                    tm_kg=100.0,
-                    measured_at=date(2026, 8, 24),
-                    source="INVALID",
-                )
+                maximum(9_999_999_999, "bench", 100, date(2026, 8, 24))
 
         postgres_connection.execute(
             "DELETE FROM user_profiles WHERE id = %s",
@@ -263,7 +237,7 @@ def _create_managed_assessment(
     return episode_id, stage_id, week_id
 
 
-def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
+def test_historical_assessment_retains_linkage_without_recomputation(
     postgres_connection,
 ) -> None:
     dal = PostgresDal(pool=_SingleConnectionPoolPort(postgres_connection))
@@ -335,60 +309,16 @@ def test_managed_evaluation_uses_authoritative_profile_plan_not_global_latest(
                 ],
             )
 
-        context = ManagedStrengthTestContext(
-            profile_id=profile_a,
-            episode_id=episode_a,
-            assessment_stage_id=stage_a,
-            assessment_plan_id=plan_a,
-        )
-        # Stage 4's formerly global evidence is deliberately insufficient after 14.
-        # The new owned-source success/retry path is exercised in test_wger_evidence_integration.
-        with pytest.raises(ConflictError) as missing_source:
-            StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(context)
-        assert missing_source.value.code == "managed_strength_evidence_unavailable"
-        assert dal.get_latest_test_week()["plan_id"] == legacy_plan
+        assert dal.get_strength_assessment_plan_context(profile_a, legacy_plan) is None
+        assert dal.get_strength_assessment_plan_context(profile_b, plan_a) is None
         assert dal.get_latest_training_maxes_for_profile(profile_a) == {}
         assert dal.get_latest_training_maxes_for_profile(profile_b) == {}
-        assert postgres_connection.execute("SELECT count(*) FROM strength_test_result WHERE plan_id=%s", (plan_a,)).fetchone() == (0,)
+        assert postgres_connection.execute(
+            "SELECT count(*) FROM strength_test_result WHERE plan_id=%s", (plan_a,)
+        ).fetchone() == (0,)
 
-        wrong_profile = ManagedStrengthTestContext(
-            profile_id=profile_b,
-            episode_id=episode_a,
-            assessment_stage_id=stage_a,
-            assessment_plan_id=plan_a,
-        )
-        with pytest.raises(ConflictError) as wrong:
-            StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(
-                wrong_profile
-            )
-        assert wrong.value.code == "strength_assessment_profile_conflict"
-
-        unlinked_plan = int(
-            postgres_connection.execute(
-                """
-                INSERT INTO training_plans (
-                    start_date, weeks, is_active, profile_id
-                ) VALUES (%s, 1, false, %s)
-                RETURNING id
-                """,
-                (date(2026, 9, 7), profile_a),
-            ).fetchone()[0]
-        )
-        postgres_connection.execute(
-            """
-            INSERT INTO training_plan_weeks (plan_id, week_number, is_test)
-            VALUES (%s, 1, true)
-            """,
-            (unlinked_plan,),
-        )
-        with pytest.raises(ConflictError) as unlinked:
-            StrengthTestService(dal).evaluate_managed_test_week_and_update_tms(
-                ManagedStrengthTestContext(
-                    profile_id=profile_a,
-                    episode_id=episode_a,
-                    assessment_stage_id=stage_a,
-                    assessment_plan_id=unlinked_plan,
-                )
-            )
-        assert unlinked.value.code == "strength_assessment_plan_unlinked"
-        assert episode_b != episode_a
+        record = dal.get_strength_assessment_plan_context(profile_a, plan_a)
+        assert record["plan_profile_id"] == record["episode_profile_id"] == profile_a
+        assert record["episode_id"] == episode_a != episode_b
+        assert record["stage_id"] == stage_a
+        assert not hasattr(dal, "persist_managed_strength_assessment")

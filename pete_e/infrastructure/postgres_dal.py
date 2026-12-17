@@ -37,7 +37,6 @@ from pete_e.domain.repositories import PlanRepository
 # --- Connection Pool Management ---
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
-_PLAN_GENERATION_LOCK_KEY = 7041917001
 
 _ASSISTANCE_METADATA_FLAG_BY_MAIN_LIFT = {
     schedule_rules.BENCH_ID: "eligible_bench_assistance",
@@ -132,29 +131,6 @@ class PostgresDal(PlanRepository):
         return bool(row[0])
         """Perform programming metadata table exists."""
 
-    @contextmanager
-    def hold_plan_generation_lock(self):
-        """Serialize plan generation and export across processes."""
-
-        if current_target() is not None:
-            # The outer durable execution holds the non-expiring profile barrier.
-            yield
-            return
-
-        with self.pool.connection() as conn:
-            conn.autocommit = True
-            with conn.cursor(row_factory=None) as cur:
-                log_utils.info("Waiting for plan generation lock.")
-                cur.execute("SELECT pg_advisory_lock(%s);", (_PLAN_GENERATION_LOCK_KEY,))
-                log_utils.info("Plan generation lock acquired.")
-                try:
-                    yield
-                finally:
-                    cur.execute(
-                        "SELECT pg_advisory_unlock(%s);",
-                        (_PLAN_GENERATION_LOCK_KEY,),
-                    )
-                    log_utils.info("Plan generation lock released.")
 
     # ----------------------------------------------
     # --- Plan & Block Management ---
@@ -969,35 +945,15 @@ class PostgresDal(PlanRepository):
         )
         return {"adjustment_id": adjustment_id, "created": created}
 
-    def get_latest_test_week(self) -> Optional[Dict[str, Any]]:
-        if current_target() is not None:
-            raise ValueError("Explicit profile commands cannot read global personal facts")
-        sql = """
-            SELECT
-                tw.id AS week_id,
-                tw.week_number,
-                tw.is_test,
-                tp.id AS plan_id,
-                tp.start_date,
-                tp.weeks
-            FROM training_plan_weeks tw
-            JOIN training_plans tp ON tp.id = tw.plan_id
-            WHERE tw.is_test = true
-              AND tp.profile_id IS NULL
-            ORDER BY tp.start_date DESC, tp.id DESC
-            LIMIT 1;
-        """
-        with self._get_cursor() as cur:
-            cur.execute(sql)
-            return cur.fetchone()
-        """Perform get latest test week."""
 
     def get_strength_assessment_plan_context(
         self,
+        profile_id: int,
         plan_id: int,
     ) -> Optional[Dict[str, Any]]:
         """Return authoritative episode/stage ownership for one assessment plan."""
 
+        self._require_profile_id(profile_id)
         sql = """
             SELECT
                 tp.id AS plan_id,
@@ -1017,134 +973,17 @@ class PostgresDal(PlanRepository):
             FROM training_plans AS tp
             LEFT JOIN training_plan_weeks AS tw
               ON tw.plan_id = tp.id
-            LEFT JOIN strength_episode_stages AS stage
+            JOIN strength_episode_stages AS stage
               ON stage.generated_training_plan_id = tp.id
-            LEFT JOIN strength_programme_episodes AS episode
+            JOIN strength_programme_episodes AS episode
               ON episode.id = stage.episode_id
-            WHERE tp.id = %s
+            WHERE tp.id = %s AND tp.profile_id = %s AND episode.profile_id=tp.profile_id
             GROUP BY tp.id, stage.id, episode.id
         """
         with self._get_cursor() as cur:
-            cur.execute(sql, (plan_id,))
+            cur.execute(sql, (plan_id, profile_id))
             return cur.fetchone()
 
-    def insert_strength_test_result(self, **kwargs) -> None:
-        """Idempotently persist legacy null-profile strength-test evidence."""
-        self._check_command_profile(None)
-
-        self._insert_strength_test_result(profile_id=None, values=kwargs)
-
-    def insert_profile_strength_test_result(
-        self,
-        *,
-        profile_id: int,
-        **kwargs: Any,
-    ) -> None:
-        """Idempotently persist strength-test evidence owned by one profile."""
-
-        if profile_id < 1:
-            raise ValueError("managed strength-test evidence requires a profile_id")
-        self._insert_strength_test_result(profile_id=profile_id, values=kwargs)
-
-    def _insert_strength_test_result(
-        self,
-        *,
-        profile_id: int | None,
-        values: Dict[str, Any],
-    ) -> None:
-        sql = """
-            INSERT INTO strength_test_result (
-                profile_id,
-                plan_id,
-                week_number,
-                lift_code,
-                test_date,
-                test_reps,
-                test_weight_kg,
-                e1rm_kg,
-                tm_kg
-            ) VALUES (
-                %(profile_id)s,
-                %(plan_id)s,
-                %(week_number)s,
-                %(lift_code)s,
-                %(test_date)s,
-                %(test_reps)s,
-                %(test_weight_kg)s,
-                %(e1rm_kg)s,
-                %(tm_kg)s
-            )
-            ON CONFLICT (plan_id, week_number, lift_code) DO UPDATE SET
-                test_date = EXCLUDED.test_date,
-                test_reps = EXCLUDED.test_reps,
-                test_weight_kg = EXCLUDED.test_weight_kg,
-                e1rm_kg = EXCLUDED.e1rm_kg,
-                tm_kg = EXCLUDED.tm_kg
-            WHERE strength_test_result.profile_id
-                  IS NOT DISTINCT FROM EXCLUDED.profile_id
-              AND strength_test_result.source_assessment_id IS NULL
-            RETURNING id
-        """
-        params = dict(values)
-        params["profile_id"] = profile_id
-        with self._get_cursor() as cur:
-            cur.execute(sql, params)
-            if cur.fetchone() is None:
-                raise ValueError(
-                    "strength-test result ownership conflicts with the existing row"
-                )
-
-    def upsert_training_max(self, lift_code: str, tm_kg: float, measured_at: date, source: str) -> None:
-        """Idempotently persist one legacy null-profile training max."""
-        self._check_command_profile(None)
-
-        sql = """
-            INSERT INTO training_max (
-                profile_id, lift_code, tm_kg, source, measured_at
-            )
-            VALUES (NULL, %s, %s, %s, %s)
-            ON CONFLICT (lift_code, measured_at)
-                WHERE profile_id IS NULL
-            DO UPDATE SET
-                tm_kg = EXCLUDED.tm_kg,
-                source = EXCLUDED.source
-        """
-        with self._get_cursor() as cur:
-            cur.execute(sql, (lift_code, tm_kg, source, measured_at))
-
-    def upsert_profile_training_max(
-        self,
-        *,
-        profile_id: int,
-        lift_code: str,
-        tm_kg: float,
-        measured_at: date,
-        source: str,
-    ) -> None:
-        """Idempotently persist one profile-owned training max."""
-
-        if profile_id < 1:
-            raise ValueError("managed training-max writes require a profile_id")
-        sql = """
-            INSERT INTO training_max (
-                profile_id, lift_code, tm_kg, source, measured_at
-            )
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (profile_id, lift_code, measured_at)
-                WHERE profile_id IS NOT NULL
-            DO UPDATE SET
-                tm_kg = EXCLUDED.tm_kg,
-                source = EXCLUDED.source
-            WHERE training_max.source_assessment_id IS NULL
-            RETURNING id
-        """
-        with self._get_cursor() as cur:
-            cur.execute(
-                sql,
-                (profile_id, lift_code, tm_kg, source, measured_at),
-            )
-            if cur.fetchone() is None:
-                raise ValueError("Unverified write cannot replace source-owned evidence")
 
     def get_latest_training_maxes(self) -> Dict[str, Optional[float]]:
         """Return only the deterministic legacy null-profile training maxes."""
@@ -1654,7 +1493,6 @@ class PostgresDal(PlanRepository):
         return payload, duplicate
 
 
-
     def get_nutrition_log_for_profile(
         self, profile_id: int | None, *, log_id: int | None, client_event_id: str | None,
     ) -> Dict[str, Any] | None:
@@ -1943,12 +1781,6 @@ class PostgresDal(PlanRepository):
             plan_id, exercise_ids=exercise_ids, start_date=start_date, end_date=end_date,
         )
 
-    def persist_managed_strength_assessment(self, evidence, *, plan_id, week_number, results):
-        self._require_wger_evidence_source(evidence.binding)
-        from pete_e.infrastructure.wger_evidence_repository import PostgresWgerEvidenceRepository
-        return PostgresWgerEvidenceRepository(self.pool).save_assessment(
-            evidence, plan_id=plan_id, week_number=week_number, results=results,
-        )
 
     def persist_wger_calibration(self, evidence, *, plan_id, updates):
         self._require_wger_evidence_source(evidence.binding)
