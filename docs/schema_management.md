@@ -1,6 +1,11 @@
 # Authoritative database schema management
 
-The current head is `20270101_native_talk` (revision 61). The additive
+The current head is `20270102_coaching_focus` (revision 62). This transactional
+change adds an optional focus to `talk_preferences` and requires at least one
+setting per row. Existing reply preferences, grants and backups carry forward.
+Check both fields on private restore. Repair forward on revision 62.
+
+Revision 61 was `20270101_native_talk`. The additive
 migration creates empty account and profile scoped conversation tables.
 The runtime role needs SELECT, INSERT and UPDATE on `talk_turns` and those
 privileges plus DELETE on `talk_preferences`. Include both in private
