@@ -750,8 +750,11 @@ Each issuance immediately replaces the old token. Paste the entire value
 Never include the token in a URL, screenshot, support message or log.
 
 Both automations send uncompressed JSON v2 via HTTPS POST to
-`/api/v1/health/ingest` with `Content-Type: application/json`. Select Previous
-7 Days and hourly runs. For Health Metrics use daily summaries. For Workouts
+`/api/v1/health/ingest` with `Content-Type: application/json`. Select the
+[Default date range](https://help.healthyapps.dev/en/health-auto-export/automations/rest-api/)
+for both hourly automations. This includes yesterday and today so morning
+reports can see last night's sleep. Previous 7 Days excludes today.
+Use Manual Upload for older gaps. Test with the phone unlocked. For Health Metrics use daily summaries. For Workouts
 include workout metrics grouped by minute and leave routes off. Start with
 batching off. Run each once manually, then refresh the page and check
 accepted times, counts, skipped rows and latest recorded days. Enable both
@@ -774,8 +777,16 @@ Daily summaries and derived scores refresh on the existing sync schedule.
   For 422 check the matching automation and JSON version. A partial import
   needs review before switching. A 503 indicates a write or service failure.
 * The application caps each upload at 8 MiB. The example proxy defaults to
-  1 MiB. For 413 use smaller batches or raise the size limit only for this
-  exact path, retaining the same TLS, forwarding and rate controls.
+  1 MiB. To match the application limit, copy the existing proxy location
+  inside the HTTPS server, change the copy to an exact match
+  `location = /api/v1/health/ingest` and add `client_max_body_size 8m;`
+  inside that copy. Retain all forwarding, timeout and rate controls.
+  Back up the original, test with `nginx -t` and reload nginx. Check nginx
+  errors for rejected sizes. For larger exports shorten the date range or
+  split batches. A 413 at nginx never reaches Pete. Identical replays can
+  refresh the receipt timestamp without advancing the observation day.
+  Use daily summaries for Health Metrics including sleep, and minute-level
+  samples for Workouts.
 * The 15-minute monitor uses the existing Telegram alert channel. Each issue
   is suppressed for 12 hours per feed. A day without delivery or metrics
   older than two local days warrants investigation. An empty workout array

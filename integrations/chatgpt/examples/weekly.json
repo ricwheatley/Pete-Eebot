@@ -2,23 +2,8 @@
   "next_seven": [
     {
       "date": "2026-06-15",
-      "plan_status": "partial",
-      "items": [
-        {
-          "date": "2026-06-15",
-          "time": null,
-          "discipline": "running",
-          "intent": "easy",
-          "name": "Easy run",
-          "targets": [
-            "30 min @ 9.0 km/h"
-          ],
-          "sets": null,
-          "reps": null,
-          "kg": null,
-          "optional": false
-        }
-      ],
+      "plan_status": "missing",
+      "items": [],
       "jefit": {
         "date": "2026-06-15",
         "status": "rest",
@@ -30,7 +15,7 @@
     },
     {
       "date": "2026-06-16",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-16",
@@ -43,7 +28,7 @@
     },
     {
       "date": "2026-06-17",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-17",
@@ -56,7 +41,7 @@
     },
     {
       "date": "2026-06-18",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-18",
@@ -69,7 +54,7 @@
     },
     {
       "date": "2026-06-19",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-19",
@@ -104,7 +89,7 @@
     },
     {
       "date": "2026-06-20",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-20",
@@ -117,7 +102,7 @@
     },
     {
       "date": "2026-06-21",
-      "plan_status": "partial",
+      "plan_status": "missing",
       "items": [],
       "jefit": {
         "date": "2026-06-21",
@@ -411,25 +396,10 @@
       "current_plan_view": {
         "start": "2026-06-01",
         "end": "2026-06-07",
-        "status": "partial",
-        "cycle_week": 1,
+        "status": "missing",
+        "cycle_week": null,
         "source": "active_plan",
-        "items": [
-          {
-            "date": "2026-06-01",
-            "time": null,
-            "discipline": "running",
-            "intent": "easy",
-            "name": "Easy run",
-            "targets": [
-              "30 min @ 9.0 km/h"
-            ],
-            "sets": null,
-            "reps": null,
-            "kg": null,
-            "optional": false
-          }
-        ]
+        "items": []
       },
       "original_plan": "unknown",
       "recorded": {
@@ -478,7 +448,7 @@
       "by_discipline": [
         {
           "discipline": "running",
-          "planned_slots": 1,
+          "planned_slots": null,
           "recorded_sessions": 1,
           "adherence": "unknown"
         },
@@ -825,25 +795,10 @@
       "current_plan_view": {
         "start": "2026-06-08",
         "end": "2026-06-14",
-        "status": "partial",
-        "cycle_week": 1,
+        "status": "missing",
+        "cycle_week": null,
         "source": "active_plan",
-        "items": [
-          {
-            "date": "2026-06-08",
-            "time": null,
-            "discipline": "running",
-            "intent": "easy",
-            "name": "Easy run",
-            "targets": [
-              "30 min @ 9.0 km/h"
-            ],
-            "sets": null,
-            "reps": null,
-            "kg": null,
-            "optional": false
-          }
-        ]
+        "items": []
       },
       "original_plan": "unknown",
       "recorded": {
@@ -908,7 +863,7 @@
       "by_discipline": [
         {
           "discipline": "running",
-          "planned_slots": 1,
+          "planned_slots": null,
           "recorded_sessions": 2,
           "adherence": "unknown"
         },
@@ -1431,25 +1386,10 @@
     "upcoming": {
       "start": "2026-06-15",
       "end": "2026-06-21",
-      "status": "partial",
-      "cycle_week": 1,
+      "status": "missing",
+      "cycle_week": null,
       "source": "active_plan",
-      "items": [
-        {
-          "date": "2026-06-15",
-          "time": null,
-          "discipline": "running",
-          "intent": "easy",
-          "name": "Easy run",
-          "targets": [
-            "30 min @ 9.0 km/h"
-          ],
-          "sets": null,
-          "reps": null,
-          "kg": null,
-          "optional": false
-        }
-      ]
+      "items": []
     }
   },
   "sleep_delivery": {

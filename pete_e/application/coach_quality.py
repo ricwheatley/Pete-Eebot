@@ -2,6 +2,7 @@
 
 from datetime import datetime, time, timedelta, timezone
 
+from pete_e.application.coach_sessions import dated_runs
 from pete_e.domain.jefit_routine import daily_slot
 
 DAY = timedelta(days=1)
@@ -94,7 +95,8 @@ def sleep_quality(night, events, now, feed):
         if wear == "partial":
             state = "partial_wear"
         night.update(
-            coverage=state, full_night_confirmed={"full": True, "partial_wear": False}.get(state)
+            coverage=state,
+            full_night_confirmed={"full": True, "partial_wear": False}.get(state),
         )
     return dict(status=state, expected_by=expected, wear=wear)
 
@@ -157,8 +159,18 @@ def source_status(dal, profile, status, rows, meal, now, events):
         if status.get("fresh_seconds"):
             return daily_slot(now.replace(second=0, microsecond=0), routine)
 
+    health = source(*feeds.get("metrics", ()), ttl=86400, expected=expected)
+    # A replay updates the HTTP receipt but cannot advance observation dates.
+    if health["status"] == "current":
+        if health["observed_date"] != now.date():
+            health["coverage"] = "stale" if health["observed_date"] else "missing"
+        elif any(
+            last(key) != now.date() for key in ("hr_resting", "hrv_sdnn_ms", "sleep_asleep_minutes")
+        ):
+            health["coverage"] = "partial"
+
     return dict(
-        apple_health=source(*feeds.get("metrics", ()), ttl=86400, expected=expected),
+        apple_health=health,
         apple_workouts=source(*feeds.get("workouts", ()), ttl=86400),
         jefit=source(
             status["state"],
@@ -227,9 +239,13 @@ def confidence(report, status, switched):
             reasons.append(name + "_overdue")
     if report["sleep_delivery"]["status"] != "full":
         reasons.append("sleep_" + report["sleep_delivery"]["status"])
-    if report["constraints"] or report["subjective"]["check_in"] in {"illness", "pain", "fatigue"}:
+    if report["constraints"] or report["subjective"]["check_in"] in {
+        "illness",
+        "pain",
+        "fatigue",
+    }:
         reasons.append("owner_caution")
-    if report["next_seven"][0]["plan_status"] == "missing":
+    if not switched and report["next_seven"][0]["plan_status"] == "missing":
         reasons.append("unknown_plan")
     if brief:
         if brief["pete"]["summary"]["data_reliability_flag"] != "high":
@@ -239,8 +255,10 @@ def confidence(report, status, switched):
                 reasons.append(metric["metric"] + "_insufficient")
     else:
         reasons.append("weekly_context_only")
-    planned_run = brief and any(
-        item["discipline"] == "running" for item in brief["fixed_plan"]["items"]
+    planned_run = brief and (
+        dated_runs(report["next_seven"][0]["jefit"])
+        if switched
+        else any(item["discipline"] == "running" for item in brief["fixed_plan"]["items"])
     )
     if planned_run and not brief["recent"]["run_n"]:
         reasons.append("running_history_missing")

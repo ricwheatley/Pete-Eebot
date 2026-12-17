@@ -628,6 +628,11 @@ class MetricsService(_DateParserMixin):
                 "schedule_changes",
             ],
             "coaching_notes": [
+                "last_sync_at is the latest primary observation, not an upload timestamp. "
+                "Latest observations: " + ", ".join(
+                    f"{key}={max((str(r['date']) for r in rows if r.get(key) is not None and r.get('date')), default='missing')}"
+                    for key in _PRIMARY_FIELDS
+                ),
                 "JEFIT saved sessions may be partial. Never infer missed sessions or lifetime records from missing observations.",
                 "Use wearable calories only as a relative trend, not as a direct calorie target.",
                 "Treat body composition percentages, body age, VO2max, and sleep stages as secondary context.",
