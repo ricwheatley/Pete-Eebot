@@ -3,7 +3,7 @@
 [Handoff](R0.md) · [Deployment runbook](../runtime_deploy_runbook.md) ·
 [Schema recovery](../schema_management.md) · [Deploy script](../../pete_e/resources/deploy.sh)
 
-**Production observations are pending.** [PR #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) adds the owner page below. Earlier versions lack these checks.
+**Production observations are pending.** [PR #199](https://github.com/ricwheatley/Pete-Eebot/pull/199) merged at `0a03e9cf` with the owner page below. Earlier versions lack these checks.
 Use this after a separately authorised merge. Record only times, revisions,
 outcomes and gaps. Keep credentials, webhook bodies, logs and personal evidence
 out of cloud tasks and GitHub.
@@ -87,7 +87,7 @@ cannot attest to private Telegram, installed jobs, backups or live data.
   inferring a queue length, identifying an owner from an aggregate, or
   automatically replaying a send. Latest jobs separates scheduler attempts
   from manual activity. Check every affected profile before global retirement.
-- A missing value or unavailable panel is an open check. Stop before R1 if
+- A missing value or unavailable panel is an open check. Hold R1 release if
   running revision or schedule evidence cannot be established. Record a
   redacted outcome in the handoff. No new owner credentials or server setup
   should be necessary for the ordinary pipeline.

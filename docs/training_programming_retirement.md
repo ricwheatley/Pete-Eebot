@@ -2,7 +2,7 @@
 
 Delivery plan · audit baseline `439802f` · 17 December 2026
 
-**Next sprint is R0.** No retirement sprint has shipped. PR #196 already removed
+**R1 is in development.** R0 merged in #198 and #199. Live checks remain open. PR #196 already removed
 Pete prescriptions from Holly's JEFIT-managed coaching reports. Recheck the
 current branch and merged PRs before starting.
 
