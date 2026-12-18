@@ -2,9 +2,9 @@
 
 from base64 import b64decode
 from hashlib import sha256
-from typing import Literal, Callable
+from typing import Annotated, Literal, Callable
 
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from pete_e.application.ai_service import AIService, MealEstimate
 from pete_e.application.exceptions import (
@@ -20,6 +20,20 @@ class Analyse(Command):
     action: Literal["estimate", "suggest"]
     description: str = Field(default="", max_length=4096, repr=False)
     jpeg: str | None = Field(default=None, max_length=4 * 1024 * 1024, repr=False)
+
+
+class UploadCheck(Command):
+    """Bounded synthetic data only. Never route a check to the provider."""
+
+    action: Literal["upload_check"]
+    padding: str = Field(
+        pattern="^A+$", min_length=1, max_length=224 * 1024, repr=False
+    )
+
+
+ESTIMATE_COMMAND = TypeAdapter(
+    Annotated[Analyse | UploadCheck, Field(discriminator="action")]
+)
 
 
 def meal_from_estimate(estimate: MealEstimate) -> Meal:

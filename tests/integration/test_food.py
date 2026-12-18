@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -277,6 +277,12 @@ def test_standard_and_read_only_view_cannot_write_food(monkeypatch, role):
     ) as client:
         assert client.post("/console/food", json={}).status_code == 403
         assert client.post("/console/food/preview", json={}).status_code == 403
+        assert (
+            client.post(
+                "/console/food/estimate", json={"action": "upload_check"}
+            ).status_code
+            == 403
+        )
         assert client.get("/console/food/products").status_code == 403
         assert client.get("/console/food").status_code == (
             303 if role == "owner" else 403
@@ -454,3 +460,53 @@ def test_lost_analysis_response_is_fenced_while_in_flight(runtime, browser, food
             release.set()
         assert request.result().status_code == 200
     assert len(food_ai.calls) == 1 and engine.day()["summary"]["meals_logged"] == 1
+
+
+def test_upload_check_uses_real_route_without_analysis_or_consumption(
+    runtime, browser, food_ai, monkeypatch
+):
+    from pete_e.api_routes.dependencies import CSRF_HEADER_NAME
+    from pete_e.application import composition
+    from pete_e.infrastructure.ai_usage import UsageLedger
+
+    path = "/console/food/estimate"
+    engine = service(runtime, runtime.a)
+    event = str(uuid4())
+    payload = dict(
+        action="upload_check", scope=engine.scope, event_id=event, padding="A"
+    )
+    monkeypatch.setattr(
+        composition, "provide_ai_service", lambda: pytest.fail("unexpected AI access")
+    )
+    for size in (4096, 224 * 1024):
+        response = browser.post(path, json=payload | {"padding": "A" * size})
+        assert response.status_code == 200
+        assert "no-store" in response.headers["cache-control"]
+        assert response.json() == dict(
+            action="upload_check", event_id=event, bytes=len(response.request.content)
+        )
+    for field in (
+        {"padding": "not allowed"},
+        {"padding": "A" * (224 * 1024 + 1)},
+        {"jpeg": "ignored?"},
+        {"action": "estimate"},
+        {"description": "anything"},
+    ):
+        assert browser.post(path, json=payload | field).status_code == 400
+    assert (
+        browser.post(
+            path, json=payload | {"scope": service(runtime, runtime.b).scope}
+        ).status_code
+        == 403
+    )
+    assert (
+        browser.post(
+            path, json=payload, headers={CSRF_HEADER_NAME: "wrong"}
+        ).status_code
+        == 403
+    )
+    assert not UsageLedger(runtime.pool).summary(runtime.a)
+    assert not engine.day()["entries"]
+    with pytest.raises(NotFoundError):
+        engine.execute(Check(scope=engine.scope, event_id=UUID(event), action="check"))
+    assert not food_ai.calls

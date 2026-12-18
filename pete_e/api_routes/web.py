@@ -18,7 +18,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pete_e.api_routes import dependencies
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
-from pete_e.application.exceptions import ApplicationError
+from pete_e.application.exceptions import ApplicationError, ForbiddenError
 from pete_e.application import release_diagnostics, telegram_setup, usage_report
 from pete_e.application.apple_dropbox_ingest import run_apple_health_ingest
 from pete_e.application.message_preview import (
@@ -1103,15 +1103,21 @@ def _food_authorize(request: Request, preview: bool):
 def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool, preview: bool):
     from pydantic import ValidationError
     from pete_e.application.food import COMMAND, Preview
-    from pete_e.application.food_estimates import Analyse, analyse
+    from pete_e.application.food_estimates import ESTIMATE_COMMAND, Analyse, UploadCheck, analyse
     from pete_e.application.composition import provide_ai_service
 
     try:
         if preview:
             result = _food_service(user).preview(Preview.model_validate_json(body))
             return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
-        command = Analyse.model_validate_json(body) if estimation else COMMAND.validate_json(body)
+        command = ESTIMATE_COMMAND.validate_json(body) if estimation else COMMAND.validate_json(body)
     except ValidationError as exc:
+        if estimation:
+            dependencies.audit_command_event(
+                request, command="food", outcome="failed", level="WARNING",
+                summary={"action": "invalid_estimate_request", "status_code": 400},
+            )
+            raise HTTPException(400, "Invalid estimate request. Reload Food and check your diary.") from None
         error = exc.errors(include_input=False, include_url=False)[0]
         message = "Check the meal name, quantities, units and nutrition values."
         if "label" in error["loc"]:
@@ -1120,6 +1126,15 @@ def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool
                 message = error["msg"].removeprefix("Value error, ")
         raise HTTPException(400, message) from None
     try:
+        if isinstance(command, UploadCheck):
+            # Use the real upload route and browser protections, without doing inference.
+            if command.scope != _food_service(user).scope:
+                raise ForbiddenError("Reload Food for your current profile.")
+            _audit_command_success(request, "food", {"action": command.action, "bytes": len(body)})
+            return JSONResponse(
+                {"action": command.action, "event_id": str(command.event_id), "bytes": len(body)},
+                headers={"Cache-Control": "private, no-store"},
+            )
         if isinstance(command, Analyse):
             def resolve():
                 return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True))
