@@ -8,7 +8,6 @@ import sys
 from typing import Any, Callable
 from urllib.parse import quote
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fastapi
 from fastapi import HTTPException, Request
@@ -16,6 +15,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from pete_e.api_routes import dependencies
+from pete_e.api_routes.dependencies import operator_today as _operator_today
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_routes.dependencies import current_user_from_session, require_browser_user, require_role
 from pete_e.application.exceptions import ApplicationError, ForbiddenError
@@ -35,7 +35,6 @@ from pete_e.application.retired_programming import (
 from pete_e.application.sync import run_sync_with_retries, run_withings_only_with_retries
 from pete_e.application.web_console import WebConsoleReadModel
 from pete_e.cli.status import DEFAULT_TIMEOUT_SECONDS
-from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal, AuthUser, ROLE_OPERATOR, ROLE_OWNER, ROLE_READ_ONLY, RoleName
 from pete_e.domain.daily_sync import AppleHealthIngestResult
 from pete_e.package_resources import package_resource, package_resource_directory
@@ -455,14 +454,6 @@ def _command_cards() -> list[dict[str, object]]:
     ]
 
 
-def _operator_today() -> date:
-    try:
-        timezone = ZoneInfo(str(getattr(settings, "USER_TIMEZONE", "Europe/London")))
-    except ZoneInfoNotFoundError:
-        return date.today()
-    return datetime.now(timezone).date()
-
-
 def _payload_value(payload: dict[str, Any] | None, key: str, default: Any = None) -> Any:
     if not isinstance(payload, dict):
         return default
@@ -846,7 +837,12 @@ def login_page(request: Request):
 
 
 @router.get("/console")
-def console_index(request: Request):
+def console_index(request: Request, background_tasks: fastapi.BackgroundTasks = None):
+    def launch(user: AuthUser) -> dict[str, object]:
+        if background_tasks is not None:
+            background_tasks.add_task(dependencies.warm_trends, user)
+        return {}
+
     def today_context(user: AuthUser) -> dict[str, object]:
         model = _console_read_model()
         principal = AuthenticatedPrincipal.for_user(user)
@@ -869,7 +865,7 @@ def console_index(request: Request):
     # An authenticated launch must not wait for optional training and health reads.
     full = request.query_params.get("view") == "full"
     response = _render_console(
-        request, "dashboard", context_loader=today_context if full else None,
+        request, "dashboard", context_loader=today_context if full else launch,
         loading_today=not full,
     )
     response.headers["Cache-Control"] = "private, no-store"

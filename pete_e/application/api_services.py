@@ -12,6 +12,7 @@ from typing import Any, Dict, Mapping
 
 from pete_e.domain.workout_switch import switch_for
 from pete_e.application.dated_training import read_training
+from pete_e.application.trend_history import HISTORY_DAYS, TrendHistory
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
@@ -215,6 +216,7 @@ class MetricsService(_DateParserMixin):
     ):
         self._dal = dal
         self._profile_service = profile_service or ProfileService()
+        self._trend_history = TrendHistory()
         self._running_goal_resolver = running_goal_resolver or RunningGoalResolver(
             settings_source=settings
         )
@@ -349,6 +351,7 @@ class MetricsService(_DateParserMixin):
         *,
         principal: AuthenticatedPrincipal,
         profile_slug: str | None = None,
+        warm: bool = False,
     ) -> list[dict[str, Any]]:
         """Return profile-authorized health history for an internal consumer."""
 
@@ -356,13 +359,24 @@ class MetricsService(_DateParserMixin):
             profile_slug,
             principal=principal,
         )
-        try:
+
+        def load():
             return ProfileHealthReader(
                 self._dal,
                 profile,
                 target_date=end_date,
                 include_global_strength=True,
             ).get_historical_data(start_date, end_date)
+
+        from pete_e.domain.command_target import current_target
+
+        try:
+            if (
+                profile.id is None or not profile.is_active or current_target() is not None
+                or not principal.user or (end_date - start_date).days != HISTORY_DAYS
+            ):
+                return [] if warm else load()
+            return self._trend_history.read((profile, start_date, end_date), load, warm=warm)
         except Exception as exc:
             raise DataAccessError("Failed to load profile health history.") from exc
 

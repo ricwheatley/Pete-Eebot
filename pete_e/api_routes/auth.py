@@ -20,6 +20,7 @@ from pete_e.api_routes.dependencies import (
     require_browser_user,
     session_token_from_request,
     set_session_cookies,
+    warm_trends,
 )
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_logging import session_fingerprint
@@ -136,6 +137,7 @@ def login(
     request: Request,
     response: Response,
     payload: Annotated[dict[str, Any], fastapi.Depends(_login_payload)],
+    background_tasks: fastapi.BackgroundTasks = None,
 ):
     payload = payload or {}
     login_value = payload.get("login") or payload.get("username") or payload.get("email")
@@ -205,6 +207,9 @@ def login(
         roles=list(user.roles),
         session_id=session_fingerprint(created.token),
     )
+
+    if background_tasks is not None and request.scope["path"] == "/auth/login":
+        background_tasks.add_task(warm_trends, user)
 
     return {
         "authenticated": True,

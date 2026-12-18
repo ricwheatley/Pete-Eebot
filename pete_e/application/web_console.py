@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
+from pete_e.application.trend_history import HISTORY_DAYS
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.infrastructure.cron_manager import CRON_CSV
@@ -444,7 +445,7 @@ class WebConsoleReadModel:
             lambda: {
                 "rows": list(
                     self._metrics_service.health_history_for_profile(
-                        target_date - timedelta(days=365),
+                        target_date - timedelta(days=HISTORY_DAYS),
                         target_date,
                         principal=principal,
                     )
@@ -474,11 +475,20 @@ class WebConsoleReadModel:
                 series.append(entry)
         series.sort(key=lambda item: str(item["date"]))
 
+        catalog = _build_metric_catalog(series)
+        # Avoid repeating long metric names on every day of a dense chart.
+        chart = {"series": series, "metrics": catalog}
+        if len(series) > 28 and sum(len(row) - 1 for row in series) > len(series) * len(catalog) / 3:
+            chart = {
+                "metrics": catalog,
+                "days": [[row["date"], *(row.get(m["key"]) for m in catalog)] for row in series],
+            }
         return {
             **self.snapshots(target_date=target_date, principal=principal),
             "series": series,
+            "chart": chart,
             "history_unavailable": bool(history.get("error")),
-            "metric_catalog": _build_metric_catalog(series),
+            "metric_catalog": catalog,
         }
 
     def nutrition(
