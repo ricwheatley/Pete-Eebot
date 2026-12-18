@@ -11,6 +11,26 @@
   let pending;
   let busy = false;
 
+  // Some iOS Home Screen launches exclude the status bar from 100dvh even
+  // though viewport-fit=cover already places the header under that bar.
+  if (navigator.standalone && typeof ResizeObserver !== "undefined") {
+    const page = document.documentElement;
+    page.classList.add("talk-standalone");
+    function fitScreen() {
+      const inset = parseFloat(getComputedStyle(page).getPropertyValue("--talk-top-inset"));
+      const missing = screen.height - page.getBoundingClientRect().height;
+      page.classList.toggle("fill-inset", inset > 0 && innerWidth === screen.width &&
+        Math.abs(missing - inset) <= 1);
+    }
+    fitScreen();
+    window.addEventListener("pageshow", fitScreen);
+    // Rotation can update the safe area after the window resize. Observe
+    // the inset-padded header and the unadjusted viewport, never the tray.
+    const sizes = new ResizeObserver(fitScreen);
+    sizes.observe(page);
+    sizes.observe(document.querySelector(".topbar"), {box: "border-box"});
+  }
+
   function remember(id) {
     pending = id;
     try {

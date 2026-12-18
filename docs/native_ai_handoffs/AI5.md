@@ -120,3 +120,18 @@ required to start a request. Unexpected HTTP statuses log only the status
 and local request ID. No changes to limits, retries, profile permissions,
 migrations or feature defaults. See the [chat switch](../native_ai_server.md#ai3-talk)
 and [holds](../native_ai_server.md#interpreting-budget-holds).
+
+### Pete on the iPhone Home Screen
+
+`feature/pete-mobile-viewport` starts at `a81710ea`. On the installed
+iOS chat page, anchor the tray to the same container as the composer.
+If the reported page height falls short of the full screen by one top
+safe area at full width, restore that height. Keep the home indicator
+padding. Recheck after rotation and when the header inset settles.
+Browser tabs and other pages keep the shared layout.
+
+Run `node --test tests/browser/talk_viewport.test.cjs`. The local browser
+check simulated the reported gap in Chromium. After release open Pete
+from the iPhone Home Screen, check the tray before typing, open and close
+the keyboard, rotate, then switch to Food and back. No AI call or server
+configuration change is needed for this check.
