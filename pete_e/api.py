@@ -2,6 +2,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import Response
+from starlette.types import Scope
 
 from pete_e.api_routes import (
     auth_router,
@@ -27,7 +30,7 @@ from pete_e.api_routes.status_sync import sync as sync
 from pete_e.config import settings as _settings
 from pete_e.cli.status import DEFAULT_TIMEOUT_SECONDS, render_results
 from pete_e.domain.auth import ROLE_OPERATOR
-from pete_e.api_routes.web import STATIC_DIR
+from pete_e.api_routes.web import CONSOLE_ASSETS, STATIC_DIR
 from pete_e.api_routes.apple_push import router as apple_push_router
 
 settings = _settings  # Backward-compatible module export for tests/consumers.
@@ -78,10 +81,22 @@ install_api_error_handlers(app)
 install_request_logging_middleware(app)
 
 
-def mount_static_assets(api_app: FastAPI) -> None:
-    """Mount browser assets."""
+class ConsoleAssets(StaticFiles):
+    """Only the installed, content-versioned URLs can skip revalidation."""
 
-    api_app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        query = scope["query_string"].decode("latin-1")
+        if response.status_code in (200, 304) and f"/static/{path}?{query}" in CONSOLE_ASSETS.values():
+            response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        return response
+
+
+def mount_static_assets(api_app: FastAPI) -> None:
+    # Restrict compression to packaged assets. Never compress session pages
+    # or API responses containing secrets alongside user-controlled content.
+    assets = ConsoleAssets(directory=str(STATIC_DIR))
+    api_app.mount("/static", GZipMiddleware(assets, compresslevel=5), name="static")
 
 
 def include_api_routers(api_app: FastAPI) -> None:
