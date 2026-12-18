@@ -425,7 +425,4 @@
   // Persist only the opaque ID. Recover by reading the receipt, never replay a write.
   try { pending = sessionStorage.getItem(storageKey); } catch { /* Optional storage. */ }
   if (pending) submit({action:"check"});
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) location.reload();
-  });
 })();
