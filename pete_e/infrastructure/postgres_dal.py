@@ -1139,7 +1139,7 @@ class PostgresDal(PlanRepository):
                 """
                 SELECT * FROM nutrition_log
                 WHERE profile_id IS NOT DISTINCT FROM %s::bigint
-                  AND (id = %s::bigint OR client_event_id = %s::text)
+                  AND deleted_at IS NULL AND (id = %s::bigint OR client_event_id = %s::text)
                 """,
                 (profile_id, log_id, client_event_id),
             )
@@ -1160,7 +1160,7 @@ class PostgresDal(PlanRepository):
         """Lock and update only an exact owner match, including null-only maintenance."""
 
         self._check_command_profile(profile_id)
-        ownership_sql = "id = %(id)s AND profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint"
+        ownership_sql = "id = %(id)s AND profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint AND deleted_at IS NULL"
         params = {"id": log_id, "profile_id": profile_id}
         if not patch:
             with self._get_cursor() as cur:
@@ -1250,7 +1250,7 @@ class PostgresDal(PlanRepository):
             WITH entries AS (
                 SELECT nl.*
                 FROM nutrition_log AS nl
-                WHERE nl.local_date = %(target_date)s
+                WHERE nl.deleted_at IS NULL AND nl.local_date = %(target_date)s
                   AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
             )
             SELECT
@@ -1311,7 +1311,7 @@ class PostgresDal(PlanRepository):
         sql_text = """
             SELECT nl.*
             FROM nutrition_log AS nl
-            WHERE nl.local_date = %(target_date)s
+            WHERE nl.deleted_at IS NULL AND nl.local_date = %(target_date)s
               AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
             ORDER BY nl.eaten_at DESC, nl.id DESC
             LIMIT %(limit)s
@@ -1359,7 +1359,7 @@ class PostgresDal(PlanRepository):
                     SUM(nl.calories_est)::numeric AS calories_est,
                     COUNT(*)::int AS meals_logged
                 FROM nutrition_log AS nl
-                WHERE nl.local_date BETWEEN %(start_date)s AND %(end_date)s
+                WHERE nl.deleted_at IS NULL AND nl.local_date BETWEEN %(start_date)s AND %(end_date)s
                   AND nl.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
                 GROUP BY nl.local_date
             )
