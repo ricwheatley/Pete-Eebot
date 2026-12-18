@@ -92,7 +92,8 @@ def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS, *, profile_id=None) 
 
 
 def check_apple_health(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
-    from pete_e.infrastructure.apple_push import FEEDS, health_sources
+    from pete_e.domain.apple_delivery import FEEDS, delivery_ok, detail
+    from pete_e.infrastructure.apple_push import health_sources
     from pete_e.infrastructure.postgres_dal import get_pool
 
     start = perf_counter()
@@ -108,10 +109,12 @@ def check_apple_health(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
         return check_dropbox(timeout, profile_id=fallback)
 
     profiles = {row["id"] for row in feeds}
-    ok = len(feeds) == len(profiles) * len(FEEDS) and all(row["state"] == "current" for row in feeds)
+    ok = len(feeds) == len(profiles) * len(FEEDS) and all(
+        delivery_ok(row["feed"], row["state"]) for row in feeds
+    )
     details = []
     for key, label in FEEDS.items():
-        states = sorted({row["state"] for row in feeds if row["feed"] == key})
+        states = sorted({detail(key, row["state"]) for row in feeds if row["feed"] == key})
         details.append(f"{label} · {', '.join(states) or 'unavailable'}")
     _record_result("Apple Health API", ok, start, kind="database")
     if fallback is not None:

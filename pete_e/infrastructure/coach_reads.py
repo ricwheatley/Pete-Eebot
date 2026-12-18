@@ -2,14 +2,14 @@
 
 from psycopg.rows import dict_row
 
-from pete_e.infrastructure.apple_push import overview
+from pete_e.infrastructure.apple_push import receipt_overview
 
 
 def syncs(pool, profile_id):
     with pool.connection() as conn:
         feeds = {
             row["feed"]: (row["state"], row["accepted_at"], row["latest_day"], row["records"])
-            for row in overview(conn, profile_id)
+            for row in receipt_overview(conn, profile_id)
             if row["direct"] and row["id"] == profile_id
         }
         # Do not turn a disconnected or superseded source into live telemetry.

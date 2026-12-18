@@ -40,7 +40,7 @@
   <div class="command-grid">
   {% for f in rows %}
     <article class="panel command-panel">
-      <h3>{{ labels[f.feed] }} · {{ f.state }}</h3>
+      <h3>{{ labels[f.feed] }} · {{ delivery_detail(f.feed, f.state) }}</h3>
       <dl>
         {% for label, stamp in [('Last attempt', f.attempted_at), ('Last accepted', f.accepted_at)] %}
         <dt>{{ label }}</dt><dd>{{ stamp.strftime('%d %b %Y %H:%M') if stamp else 'None' }}</dd>
@@ -49,7 +49,7 @@
         <dt>Last accepted export</dt><dd>{% if f.records is not none %}{{ f.records }} records · {{ f.skipped }} skipped{% else %}None{% endif %}</dd>
       </dl>
       {% if f.error %}<p role="alert">{{ f.error }}</p>{% endif %}
-      {% if f.feed=='workouts' %}<p>An empty workout export counts as a delivery.</p>{% endif %}
+      {% if f.feed=='workouts' %}<p>Your phone may skip uploads when there are no new workouts. An empty export counts as a delivery.</p>{% endif %}
       <details class="routine-exercise">
         <summary>{{ 'Replace' if f.enabled else 'Create' }} {{ labels[f.feed] }} token</summary>
         <p>Issuing a new token invalidates the previous one immediately. Copy it before leaving this page.</p>

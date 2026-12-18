@@ -1713,7 +1713,8 @@ def console_manage_nutrition_reader(request: Request, payload: dict[str, Any] | 
 
 @router.get("/console/maintenance/apple")
 def console_apple_push(request: Request):
-    from pete_e.infrastructure.apple_push import FEEDS, overview
+    from pete_e.domain.apple_delivery import FEEDS, detail
+    from pete_e.infrastructure.apple_push import overview
     from pete_e.infrastructure.postgres_dal import get_pool
 
     def context(_user):
@@ -1722,7 +1723,7 @@ def console_apple_push(request: Request):
                 rows = overview(conn)
         except Exception:
             rows = None
-        return {"feeds": rows, "labels": FEEDS}
+        return {"feeds": rows, "labels": FEEDS, "delivery_detail": detail}
 
     return _render_console(
         request, "maintenance", min_role=ROLE_OWNER,

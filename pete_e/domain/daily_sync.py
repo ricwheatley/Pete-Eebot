@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any, Callable, Mapping, Protocol, Sequence, cast
 
 from pete_e.domain import logging as domain_logging
+from pete_e.domain.apple_delivery import direct_ok
 from pete_e.domain.auth import trusted_profile_reader
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.workout_evidence import WorkoutEvidence
@@ -375,7 +376,7 @@ class DailySyncService:
                     # Retained data still feeds the summary refresh on late deliveries.
                     return AppleHealthIngestResult(
                         success=True,
-                        statuses={"Apple Health": "direct" if all(v == "current" for v in feeds.values()) else "degraded", **feeds},
+                        statuses={"Apple Health": "direct" if direct_ok(feeds) else "degraded", **feeds},
                     )
             if getattr(self._apple, "binding", None) is not None:
                 return self._apple.ingest()

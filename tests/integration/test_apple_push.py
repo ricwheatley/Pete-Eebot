@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from pete_e import api
 from pete_e.api_routes import apple_push, dependencies
 from pete_e.application import alerts
-from pete_e.infrastructure import apple_push as store, postgres_dal
+from pete_e.cli import status
+from pete_e.infrastructure import apple_push as store, coach_reads, postgres_dal
 from pete_e.domain.daily_sync import DailySyncService
 from tests.integration import test_provider_connections_integration as support
 
@@ -214,8 +215,19 @@ def test_failures_and_monitor(client, runtime, monkeypatch):
             "UPDATE apple_push_feeds SET issued_at=now()-interval '40 hours', accepted_at=now()-interval '30 hours' WHERE feed='workouts'"
         )
     store.monitor(runtime.pool)
+    assert emit.call_count == 1
+    assert emit.call_args.args[0].title == "Apple Health Metrics · failed"
+    # A genuine upload failure still reaches Telegram, including straight after
+    # an old silence warning from a previous release.
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE apple_push_feeds SET alerted_at=now() WHERE feed='workouts'"
+        )
+    assert client.post(URL, headers=w, json=metrics()).status_code == 413
+    store.monitor(runtime.pool)
+    store.monitor(runtime.pool)
     assert emit.call_count == 2
-    assert "no delivery" in emit.call_args.args[0].title
+    assert emit.call_args.args[0].title == "Apple Health Workouts · failed"
 
 
 def test_direct_overlaps_existing_import_and_distinguishes_stale_metrics(
@@ -258,3 +270,122 @@ def test_direct_overlaps_existing_import_and_distinguishes_stale_metrics(
             "UPDATE user_profiles SET is_active=false WHERE id=%s", (runtime.b,)
         )
     assert manage(client, runtime.b, "issue", "metrics").status_code == 404
+
+
+def test_quiet_workouts_keep_receipts_strict_and_recover(client, runtime, monkeypatch):
+    emit = Mock()
+    monkeypatch.setattr(alerts, "emit_alert", emit)
+    m = issue(client, runtime.a, "metrics")
+    w = issue(client, runtime.a, "workouts")
+    empty = {"data": {"workouts": []}}
+    assert client.post(URL, headers=m, json=metrics()).status_code == 200
+    assert client.post(URL, headers=w, json=empty).status_code == 200
+    assert manage(client, runtime.a, "direct").status_code == 200
+    with runtime.pool.connection() as conn:
+        # now() is fixed for the transaction, including the exact boundaries.
+        for age, expected in (
+            ("23:59:59", "current"),
+            ("24 hours", "quiet"),
+            ("167 hours 59 minutes 59 seconds", "quiet"),
+            ("168 hours", "advisory"),
+        ):
+            conn.execute(
+                """UPDATE apple_push_feeds SET issued_at=now()-interval '9 days',
+                accepted_at=now()-%s::interval WHERE profile_id=%s AND feed='workouts'""",
+                (age, runtime.a),
+            )
+            assert store.overview(conn, runtime.a)[1]["state"] == expected
+    store.monitor(runtime.pool)
+    emit.assert_not_called()
+    assert coach_reads.syncs(runtime.pool, runtime.a)["workouts"][0] == "no delivery"
+    check = status.check_apple_health()
+    assert check.ok and "Advisory · No workout uploads for 7 days" in check.detail
+    assert "Advisory · No workout uploads" in client.get(PAGE).text
+    sync = DailySyncService(
+        repository=postgres_dal.PostgresDal(runtime.pool),
+        withings_source=Mock(),
+        apple_ingestor=Mock(),
+        profile_service=Mock(),
+    )
+    summary = sync._ingest_apple(profile=Mock(id=runtime.a)).statuses
+    assert summary["Apple Health"] == "direct" and summary["Workouts"] == "advisory"
+    assert manage(client, runtime.a, "direct").status_code == 409
+    with runtime.pool.connection() as conn:
+        assert conn.execute(
+            "SELECT alerted_at FROM apple_push_feeds WHERE profile_id=%s AND feed='workouts'",
+            (runtime.a,),
+        ).fetchone() == (None,)
+    assert client.post(URL, headers=w, json=empty).json()["duplicate"]
+    assert store.direct_status(runtime.pool, runtime.a)["Workouts"] == "current"
+    assert "Advisory" not in status.check_apple_health().detail
+
+
+def test_missing_metrics_one_p2_per_profile_even_when_both_feeds_quiet(
+    client, runtime, monkeypatch
+):
+    emit = Mock()
+    monkeypatch.setattr(alerts, "emit_alert", emit)
+    for profile in (runtime.a, runtime.b):
+        m = issue(client, profile, "metrics")
+        w = issue(client, profile, "workouts")
+        assert client.post(URL, headers=m, json=metrics()).status_code == 200
+        assert (
+            client.post(URL, headers=w, json={"data": {"workouts": []}}).status_code
+            == 200
+        )
+        assert manage(client, profile, "direct").status_code == 200
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            """UPDATE apple_push_feeds SET issued_at=now()-interval '3 days',
+          accepted_at=now()-interval '24 hours' WHERE feed='metrics' OR profile_id=%s""",
+            (runtime.a,),
+        )
+        assert store.overview(conn, runtime.b)[0]["state"] == "no delivery"
+    store.monitor(runtime.pool)
+    store.monitor(runtime.pool)
+    assert emit.call_count == 2
+    assert {
+        call.args[0].dedupe_key: (call.args[0].severity, call.args[0].title)
+        for call in emit.call_args_list
+    } == {
+        f"apple-push-{runtime.a}-metrics-no delivery": (
+            "P2",
+            "Apple Health Metrics and Workouts · no delivery",
+        ),
+        f"apple-push-{runtime.b}-metrics-no delivery": (
+            "P2",
+            "Apple Health Metrics · no delivery",
+        ),
+    }
+    assert not status.check_apple_health().ok
+
+
+def test_unverified_workout_token_does_not_inherit_previous_success(
+    client, runtime, monkeypatch
+):
+    emit = Mock()
+    monkeypatch.setattr(alerts, "emit_alert", emit)
+    m = issue(client, runtime.a, "metrics")
+    w = issue(client, runtime.a, "workouts")
+    assert client.post(URL, headers=m, json=metrics()).status_code == 200
+    assert (
+        client.post(URL, headers=w, json={"data": {"workouts": []}}).status_code == 200
+    )
+    assert manage(client, runtime.a, "direct").status_code == 200
+    issue(client, runtime.a, "workouts")
+    assert store.direct_status(runtime.pool, runtime.a)["Workouts"] == "waiting"
+    store.monitor(runtime.pool)
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            """UPDATE apple_push_feeds SET issued_at=now()-interval '8 days',
+           accepted_at=now()-interval '9 days' WHERE profile_id=%s AND feed='workouts'""",
+            (runtime.a,),
+        )
+    store.monitor(runtime.pool)
+    emit.assert_not_called()
+    assert store.direct_status(runtime.pool, runtime.a)["Workouts"] == "unverified"
+    assert manage(client, runtime.a, "direct").status_code == 409
+    assert manage(client, runtime.a, "revoke", "workouts").status_code == 200
+    store.monitor(runtime.pool)
+    emit.assert_called_once()
+    assert emit.call_args.args[0].title == "Apple Health Workouts · disabled"
