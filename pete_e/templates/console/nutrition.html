@@ -88,7 +88,7 @@
   </details>
 </section>
 
-{% if user.can_operate %}
+{% if user.can_operate and not personal_view %}
 <section class="panel-grid action-section" aria-label="Nutrition mutation controls">
   <details class="panel panel-wide">
     <summary>Add Nutrition Log</summary>
@@ -123,7 +123,7 @@
         <span>{{ log.eaten_at | display_datetime("-") }} · {{ log.confidence or "medium" }} confidence</span>
       </div>
       <p>Protein {{ log.protein_g }} g · Carbs {{ log.carbs_g }} g · Fat {{ log.fat_g }} g</p>
-      {% if user.can_operate %}
+      {% if user.can_operate and not personal_view %}
       <details>
         <summary>Edit meal</summary>
             <form class="command-form compact-form" data-command-form data-endpoint="/console/nutrition/logs/{{ log.id }}" data-requires-confirmation="false" data-refresh-on-success="true">

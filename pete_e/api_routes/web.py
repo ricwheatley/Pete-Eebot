@@ -562,7 +562,9 @@ def _query_int(request: Request, key: str, default: int, *, min_value: int, max_
 
 def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
-        user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True)
+        user = _require_console_role(
+            request, ROLE_OPERATOR, require_csrf=True, personal=command in {"food", "talk"},
+        )
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
         # Retired profile routes still check the original assignment before denial.
         if not retired(command) and command not in PROFILE_OPERATIONS | {
@@ -766,13 +768,23 @@ def _apple_ingest_failure_details(result: AppleHealthIngestResult) -> list[dict[
     ]
 
 
-def _standard_view(request: Request, user: AuthUser) -> bool:
-    return user.is_owner and request.cookies.get("pete_standard_view") == str(user.id)
+def _console_view(request: Request, user: AuthUser) -> str:
+    # Preserve existing read-only sessions. A view preference never grants a role.
+    if user.is_owner:
+        choice = request.cookies.get("pete_standard_view")
+        if choice == str(user.id):
+            return "preview"
+        if choice == f"personal-{user.id}":
+            return "personal"
+    return "normal"
 
 
-def _require_console_role(request: Request, role: RoleName, *, require_csrf: bool = False) -> AuthUser:
+def _require_console_role(
+    request: Request, role: RoleName, *, require_csrf: bool = False, personal: bool = False,
+) -> AuthUser:
     user = require_role(request, role, require_csrf=require_csrf)
-    if _standard_view(request, user):
+    view = _console_view(request, user)
+    if view == "preview" or (view == "personal" and not personal):
         raise HTTPException(status_code=403, detail="Switch back to owner view to use this tool")
     return user
 
@@ -794,8 +806,10 @@ def _render_console(
         raise
 
     owner_id = user.id if user.is_owner else None
-    standard_view = _standard_view(request, user)
-    if standard_view:
+    view = _console_view(request, user)
+    if view == "personal" and not any(item.key == page_key for item in PRIMARY_NAV):
+        return RedirectResponse("/console", status_code=303)
+    if view == "preview":
         if min_role != ROLE_READ_ONLY:
             return RedirectResponse("/console", status_code=303)
         user = replace(user, roles=(ROLE_READ_ONLY,))
@@ -814,13 +828,14 @@ def _render_console(
         template_name,
         active_nav="account" if page_key == "usage" or any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
         owner_id=owner_id,
-        standard_view=standard_view,
+        standard_view=view == "preview",
+        personal_view=view == "personal",
         nav_items=tuple(item for item in PRIMARY_NAV if _role_visible(user, item.min_role)),
         page=page,
         request_path=_request_path(request),
         user=user,
         user_display_name=_display_name(user),
-        break_glass_links=_operator_reference_links(user),
+        break_glass_links=_operator_reference_links(user) if view == "normal" else (),
         **context,
     )
 
@@ -879,7 +894,7 @@ def console_account(request: Request):
         "account",
         template_name="console/account.html",
         context_loader=lambda user: {
-            "account_tools": visible_account_tools(user),
+            "account_tools": [] if _console_view(request, user) == "personal" else visible_account_tools(user),
             "connections": _console_read_model().connections(AuthenticatedPrincipal.for_user(user)),
         },
     )
@@ -1081,7 +1096,7 @@ def console_food(request: Request, day: date | None = None):
 def food_products(request: Request):
     if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
         raise HTTPException(403, "Browser session required.")
-    user = _require_console_role(request, ROLE_OPERATOR)
+    user = _require_console_role(request, ROLE_OPERATOR, personal=True)
     return JSONResponse(_food_service(user).catalogue(), headers={"Cache-Control": "private, no-store"})
 
 
@@ -1133,7 +1148,7 @@ def _food_submit(request: Request, user: AuthUser, body: bytes, estimation: bool
             )
         if isinstance(command, Analyse):
             def resolve():
-                return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True))
+                return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True, personal=True))
             receipt = analyse(command, provide_ai_service(), resolve)
         else:
             receipt = _food_service(user).execute(command)
@@ -1198,7 +1213,7 @@ def _talk_service(request: Request, user: AuthUser):
         return metrics.browser_coach_report(kind, principal=principal, profile_id=food.profile_id)
 
     def resolve():
-        return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True))
+        return _food_service(_require_console_role(request, ROLE_OPERATOR, require_csrf=True, personal=True))
 
     return TalkService(TalkRepository(dal.pool, food.profile_id, user.id), food,
                        composition.provide_ai_service(), report, resolve)
@@ -1231,7 +1246,7 @@ def _talk_submit(request: Request, body: bytes):
         command = COMMAND.validate_json(body)
     except ValidationError:
         raise HTTPException(400, "Check the message and attachment.") from None
-    user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True)
+    user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True, personal=True)
     try:
         result = _talk_service(request, user).execute(command)
     except ApplicationError as exc:

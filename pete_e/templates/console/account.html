@@ -2,7 +2,7 @@
 {% import "console/components.html" as ui %}
 {% block content %}
 <h1>Account</h1>
-{% if user.can_operate %}
+{% if user.can_operate and not personal_view %}
 <a class="usage-link" href="/console/ai-usage">
   {{ ui.icon("Volume") }}<span>AI usage<small>Costs, requests and availability</small></span>{{ ui.icon("arrow") }}
 </a>
@@ -19,8 +19,13 @@
       <div><dt>Two-factor authentication</dt><dd>{{ "On" if user.mfa_enabled else "Off" }}</dd></div>
     </dl>
     {% if owner_id is not none %}
-    <button type="button" role="switch" aria-checked="{{ 'true' if standard_view else 'false' }}"
-            data-view-owner="{{ owner_id }}" class="view-switch">User view<span></span></button>
+    <button type="button" role="switch" aria-checked="{{ 'true' if personal_view else 'false' }}"
+            data-view-owner="personal-{{ owner_id }}" class="view-switch">User view<span></span></button>
+    {% if standard_view %}
+    <button type="button" role="switch" aria-checked="true" data-view-owner="{{ owner_id }}"
+            class="view-switch">Read-only preview<span></span></button>
+    <p class="sync-note">Turn on User view to log food and talk to Pete.</p>
+    {% endif %}
     {% endif %}
   </section>
 
@@ -61,6 +66,9 @@
       {% for item in account_tools %}
       <a class="nav-link" href="{{ item.href }}">{{ item.label }} {{ ui.icon("arrow") }}</a>
       {% endfor %}
+      {% if owner_id is not none %}
+      <button type="button" class="nav-link" data-view-owner="{{ owner_id }}">Read-only preview</button>
+      {% endif %}
     </div>
   </section>
   {% endif %}

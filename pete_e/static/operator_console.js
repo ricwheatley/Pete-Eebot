@@ -588,8 +588,7 @@ window.addEventListener("pagehide", () => {
   });
 });
 
-const viewSwitch = document.querySelector("[data-view-owner]");
-if (viewSwitch) {
+for (const viewSwitch of document.querySelectorAll("[data-view-owner]")) {
   viewSwitch.addEventListener("click", () => {
     const enabled = viewSwitch.getAttribute("aria-checked") === "true";
     const value = enabled ? "; Max-Age=0" : viewSwitch.dataset.viewOwner;

@@ -927,13 +927,14 @@ details[open] > summary { margin-bottom: 16px; }
 .source-row .glyph { color: var(--accent); }
 .source-row small { grid-column: 2 / -1; color: var(--muted); font-size: .82rem; line-height: 1.4; }
 .tool-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
-.tool-links a { justify-content: space-between; background: var(--surface-muted); color: var(--text); }
+.tool-links .nav-link { justify-content: space-between; background: var(--surface-muted); color: var(--text); }
+.tool-links button { border: 0; cursor: pointer; text-align: left; }
 .tool-links .arrow { color: var(--accent); }
 .sign-out { color: var(--danger); font-weight: 600; }
 @media (max-width: 400px) {
   .source-row { font-size: .84rem; gap: 7px; }
   .tool-links { grid-template-columns: 1fr 1fr; }
-  .tool-links a { padding: 12px 8px; font-size: .82rem; }
+  .tool-links .nav-link { padding: 12px 8px; font-size: .82rem; }
 }
 
 .routine-grid {
