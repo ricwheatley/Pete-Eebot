@@ -25,13 +25,21 @@
         <b>{{ ui.icon('talk') }} Pete Eebot</b>
         {% set answer = turn.answer %}
         {% if answer %}
-          {% if answer.topic in ['logged','amended'] %}<span class="verified">✓ Food receipt</span>{% endif %}
+          {% if answer.topic in ['logged','amended','deleted','restored'] %}<span class="verified">✓ Food receipt</span>{% endif %}
           <p>{{ answer.text }}</p>
+          {% if loop.last and not older and talk.enabled and turn.current %}
+            {% if answer.topic == 'delete_preview' %}
+            <button data-meal-action="cancel_delete">Cancel</button>
+            <button class="remove" data-meal-action="confirm_delete">Delete meal</button>
+            {% elif answer.topic == 'deleted' %}
+            <button data-meal-action="undo_delete">Undo</button>
+            {% endif %}
+          {% endif %}
           {% if answer.source %}<small>{{ answer.source }} · {{ answer.day }}</small>{% endif %}
           {% if loop.last and not older and talk.enabled and answer.topic in ['recovery','training','compare','workouts'] and not answer.explain %}
           <button class="explain" data-ask="Explain that">Explain that {{ ui.icon('arrow') }}</button>
           {% endif %}
-          {% if answer.topic in ['logged','amended'] %}
+          {% if answer.topic in ['logged','amended','deleted','restored','delete_preview'] %}
           <a class="link" href="/console/food?day={{ answer.local_date }}">View in Food {{ ui.icon('arrow') }}</a>
           {% endif %}
         {% else %}
