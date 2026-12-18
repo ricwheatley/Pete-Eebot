@@ -500,7 +500,7 @@ separately, including credits. Refresh does not probe or spend.
 ### Phone acceptance
 
 1. In Safari use Share → Add to Home Screen. Launch, sign in and check
-   Today, Talk, Food, Plan, Trends and Account. Test portrait, landscape,
+   Today, Pete, Food, Plan, Trends and Account. Test portrait, landscape,
    the keyboard and VoiceOver. Shortcut support varies by browser.
 2. Without a policy, expect AI off and existing manual and saved food
    controls available. Check the usage page with the assigned profile.
@@ -523,7 +523,29 @@ against the backup time. A backup can contain data deleted after that
 time. Reconcile deletions and newer writes before any return to service.
 Never point a rehearsal at the live database.
 
-For a UI regression use the normal release rollback to AI4 on schema 62.
+Only while still on schema 62 can the AI5 UI roll back to AI4.
 For an AI incident with configured policies use the earlier
 `pete_talk_policy off` and `pete_food_policy off` procedures and verify
 readiness and disabled states. No database reversal is needed for AI5.
+
+## Meal deletion and Undo after AI5
+
+The approved pipeline installs revision 63 (`20270103_meal_visibility`).
+No extra credentials, dependencies, grants or service changes are required
+with the documented table privileges. Check **Account → Release checks**
+in Owner view for the merge SHA, revision 63, zero pending, healthy
+readiness, backup and matched schedule. Use the AI5 verification commands
+above if working from the server.
+
+On a disposable profile, log a saved meal. Select **Food → Edit → Delete meal**,
+check the name, local date, time and calories and confirm once. Check the
+meal count, totals and saved button, then **Undo**. Repeat after a reload
+using **Deleted meals → Restore** on the meal's day. In an enabled
+conversation, try “Delete my last meal”, check the preview, then Cancel.
+These explicit commands need no provider request.
+
+See [meal behaviour](native_ai_handoffs/AI2.md#meal-deletion-and-undo).
+If a problem occurs after migration, restrict writes and repair forward on
+revision 63. Do not revert to a reader that counts deleted entries. Rehearse
+recovery privately and reconcile later deletions before returning a backup
+to service.

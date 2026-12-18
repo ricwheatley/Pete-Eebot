@@ -1,6 +1,16 @@
 # Authoritative database schema management
 
-The current head is `20270102_coaching_focus` (revision 62). This transactional
+The current head is `20270103_meal_visibility` (revision 63). This transactional
+migration adds a deletion timestamp and saved slot ownership to `nutrition_log`.
+It copies the original slot and date from existing log receipts without
+changing revisions. The unique daily slot index now applies to active meals.
+Deletion and restoration append receipts with the actor and prior revision.
+Keep both tables together in private backups. Existing table grants suffice.
+Check the active totals, deleted list and restoration of a synthetic meal
+on a private clone. Repair forward on revision 63. An older reader could
+include deleted food in totals and rejects the new ledger.
+
+Revision 62 was `20270102_coaching_focus`. This transactional
 change adds an optional focus to `talk_preferences` and requires at least one
 setting per row. Existing reply preferences, grants and backups carry forward.
 Check both fields on private restore. Repair forward on revision 62.
