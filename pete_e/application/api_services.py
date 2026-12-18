@@ -12,6 +12,7 @@ from typing import Any, Dict, Mapping
 
 from pete_e.domain.workout_switch import switch_for
 from pete_e.application.dated_training import read_training
+from pete_e.application.trend_history import HISTORY_DAYS, TrendHistory
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e.application import alerts
@@ -215,6 +216,7 @@ class MetricsService(_DateParserMixin):
     ):
         self._dal = dal
         self._profile_service = profile_service or ProfileService()
+        self._trend_history = TrendHistory()
         self._running_goal_resolver = running_goal_resolver or RunningGoalResolver(
             settings_source=settings
         )
@@ -349,6 +351,7 @@ class MetricsService(_DateParserMixin):
         *,
         principal: AuthenticatedPrincipal,
         profile_slug: str | None = None,
+        warm: bool = False,
     ) -> list[dict[str, Any]]:
         """Return profile-authorized health history for an internal consumer."""
 
@@ -356,13 +359,24 @@ class MetricsService(_DateParserMixin):
             profile_slug,
             principal=principal,
         )
-        try:
+
+        def load():
             return ProfileHealthReader(
                 self._dal,
                 profile,
                 target_date=end_date,
                 include_global_strength=True,
             ).get_historical_data(start_date, end_date)
+
+        from pete_e.domain.command_target import current_target
+
+        try:
+            if (
+                profile.id is None or not profile.is_active or current_target() is not None
+                or not principal.user or (end_date - start_date).days != HISTORY_DAYS
+            ):
+                return [] if warm else load()
+            return self._trend_history.read((profile, start_date, end_date), load, warm=warm)
         except Exception as exc:
             raise DataAccessError("Failed to load profile health history.") from exc
 
@@ -1036,6 +1050,21 @@ class StatusService:
             self._status_cache_results = tuple(results)
             self._status_cache_expires_at = time.monotonic() + max(0.0, float(cache_seconds))
             return results
+
+    def health_deliveries(self, profile: UserProfile, *, principal: AuthenticatedPrincipal):
+        require_global_read(principal)
+        if profile.id is None or not profile.is_active:
+            raise DataAccessError("No active profile")
+        evidence = self._dal.health_delivery_evidence(profile.id)
+        job = evidence.pop("job")
+        if job:
+            summary = _parse_sync_summary_line(job["result_summary"] or "") or {}
+            outcome = summary.get("source_statuses", {}).get("Withings")
+            if not outcome and job["operation"] in {"withings_sync", "withings-sync"}:
+                outcome = {"failed": "failed", "timeout": "failed"}.get(job["status"])
+            if outcome in {"ok", "failed"}:
+                evidence.update(outcome=outcome, completed=job["completed_at"])
+        return evidence
 
     def last_sync_outcome(self, lines: int = 500) -> Dict[str, Any]:
         """Return the latest persisted sync summary from logs or durable sync jobs."""

@@ -26,10 +26,13 @@
 
   <section class="panel">
     <h2>Connections</h2>
-    <p class="sync-note">Last sync · {{ connections.ran_at | display_datetime("No sync recorded") }}</p>
     {% for source in connections.rows %}
     <div class="source-row">
-      {{ ui.icon(source.icon) }}<strong>{{ source.name }}</strong>{{ ui.badge(source.label, source.tone) }}
+      {{ ui.icon(source.icon) }}
+      <strong>{{ source.name }}</strong>
+      {{ ui.badge(source.label, source.tone) }}
+      {% if source.synced %}<small>Synced {{ source.synced | display_datetime }}</small>{% endif %}
+      {% for detail in source.details %}<small>{{ detail }}</small>{% endfor %}
     </div>
     {% endfor %}
   </section>

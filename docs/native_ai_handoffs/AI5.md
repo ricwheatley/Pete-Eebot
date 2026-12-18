@@ -63,3 +63,19 @@ latency and 125,000 bytes/s download recorded 92,911 → 28,294 bytes for
 Food's seven scripts and styles on first visit (Resource Timing transfer
 sizes). Repeat visits already reused those files in this browser. Verify
 on the phone after release. No configuration, schema or credential changes.
+
+## Trends and connection evidence after #216
+
+Branch `feature/trends-warmup-and-sync-status` from `f21e286b`. Successful
+browser login and authenticated Today launch schedule a best-effort history
+read after the response. Reuse is local to the running API process, limited
+to 16 chart histories for two minutes and keyed by resolved profile and
+date range. Each visit rechecks access. Concurrent reads share a fill,
+and a failed fill can retry on the next visit. The history never supplies
+coaching decisions. Readiness stays live. No browser storage, migration,
+scheduled command, credential change or new service is needed.
+
+On a disposable database with 366 synthetic days, Today and repeated
+Trends visits used one annual read. Check sign-in, then Trends and its
+12-month range, then Account on the phone. Compare [delivery evidence](../runtime_deploy_runbook.md#direct-apple-health-delivery)
+against Apple Health uploads. No manual sync, test meal or upload is needed.

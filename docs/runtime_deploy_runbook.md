@@ -785,6 +785,20 @@ that profile. It does not change manual Dropbox import or database backups.
 To roll back, resume the old exports and choose Resume scheduled Dropbox
 imports. Revoke the two tokens separately to stop direct delivery.
 
+For direct delivery, **System Status → Apple Health API** reads the same
+local feed states as the uploads page. Both Metrics and Workouts must be
+current. The existing Dropbox probe runs only when the active profile
+bound to that legacy check still uses scheduled Dropbox imports. A
+database error does not trigger a fallback probe. Allow the existing
+status cache to expire after a change.
+
+**Account → Connections** shows JEFIT sync time and, for owners, the
+selected profile’s Apple receipts and latest Withings measurement. A
+reading today is independent of a successful job. An empty daily Withings
+row does not count. The optional Withings sync line requires an explicit
+outcome on a matching profile job. A global log entry or successful
+reachability check cannot establish when that profile last synced.
+
 The endpoint accepts the Health Auto Export data.metrics or data.workouts
 array for the token. A successful reply reports the feed, duplicate flag,
 record count and skipped rows. The receipt and upserts commit together.

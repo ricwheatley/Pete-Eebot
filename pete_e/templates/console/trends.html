@@ -56,6 +56,7 @@
   {% elif not trends_view.series %}
   <p>No measurements found for this profile in the last year.</p>
   {% else %}
+  <p class="sync-note">Chart history may take up to two minutes to refresh.</p>
   <div class="controls-row">
     <select id="metric-a" class="metric-select" aria-label="Metric A">
       <option value="">Metric A</option>
@@ -86,5 +87,5 @@
   {% endif %}
 </section>
 
-<script type="application/json" id="trend-data">{{ {"series": trends_view.series, "metrics": trends_view.metric_catalog} | tojson }}</script>
+<script type="application/json" id="trend-data">{{ trends_view.chart | tojson }}</script>
 {% endblock %}

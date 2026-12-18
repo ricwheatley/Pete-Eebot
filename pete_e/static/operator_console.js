@@ -363,7 +363,16 @@ function initTrendChart() {
   const canvas = document.getElementById("trend-canvas");
   const data = document.getElementById("trend-data");
   if (!data) return;
-  const { series, metrics: catalogData } = JSON.parse(data.textContent);
+  const chart = JSON.parse(data.textContent);
+  const catalogData = chart.metrics;
+  const series = chart.series ?? chart.days.map(([date, ...values]) => {
+    const row = Object.create(null);
+    row.date = date;
+    values.forEach((value, index) => {
+      if (Number.isFinite(value)) row[catalogData[index].key] = value;
+    });
+    return row;
+  });
   if (!canvas || !Array.isArray(series) || !Array.isArray(catalogData)) {
     return;
   }

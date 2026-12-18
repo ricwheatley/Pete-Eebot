@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import re
 import secrets
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +19,7 @@ from fastapi import Header, HTTPException, Request
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_logging import session_fingerprint
 from pete_e.client_identity import client_identity
+from pete_e.application.trend_history import HISTORY_DAYS
 from pete_e.application.api_services import MetricsService, PlanService, StatusService
 from pete_e.application.composition import provide_metrics_service
 from pete_e.application import alerts
@@ -313,6 +316,26 @@ def get_dal() -> PostgresDal:
     if _dal is None:
         _dal = PostgresDal()
     return _dal
+
+
+def operator_today() -> date:
+    try:
+        timezone = ZoneInfo(str(getattr(settings, "USER_TIMEZONE", "Europe/London")))
+    except ZoneInfoNotFoundError:
+        return date.today()
+    return datetime.now(timezone).date()
+
+
+def warm_trends(user: AuthUser) -> None:
+    """Optional read after the response. Do not enqueue a durable operation."""
+    try:
+        today = operator_today()
+        get_metrics_service().health_history_for_profile(
+            today - timedelta(days=HISTORY_DAYS), today,
+            principal=AuthenticatedPrincipal.for_user(user), warm=True,
+        )
+    except Exception:
+        log_utils.log_event(event="trends_warmup", outcome="unavailable", level="WARNING")
 
 
 def get_metrics_service() -> MetricsService:

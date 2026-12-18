@@ -1786,6 +1786,41 @@ class PostgresDal(PlanRepository):
         from pete_e.infrastructure.coach_reads import reported_strength
         return reported_strength(self.pool, self._require_profile_id(profile_id), start, end)
 
+    def health_delivery_evidence(self, profile_id: int) -> dict[str, Any]:
+        """Use only this profile's delivery ledger, observations and targeted jobs."""
+        from pete_e.infrastructure.apple_push import overview
+
+        self._require_profile_id(profile_id)
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            feeds = overview(conn, profile_id)
+            if not feeds:
+                raise ValueError("Inactive profile")
+            # Withings writes a dated, all-null placeholder on a no-measurement day.
+            observed = cur.execute(
+                """
+                SELECT (SELECT max(date) FROM withings_daily WHERE profile_id=%(id)s
+                          AND coalesce(weight_kg,body_fat_pct,muscle_pct,water_pct,
+                              fat_free_mass_kg,fat_mass_kg,muscle_mass_kg,water_mass_kg,
+                              bone_mass_kg,visceral_fat_index,bmr_kcal_day,
+                              nerve_health_score_feet,metabolic_age_years) IS NOT NULL) AS day,
+                       (SELECT max(measured_at) FROM withings_measure_groups
+                          WHERE profile_id=%(id)s) AS measured,
+                       (SELECT last_file_processed_at FROM provider_connections c
+                          JOIN provider_source_checkpoints s ON s.connection_id=c.id
+                          WHERE c.profile_id=%(id)s AND c.provider='dropbox' AND c.connected) AS checkpoint,
+                       (SELECT connected FROM provider_connections
+                          WHERE profile_id=%(id)s AND provider='withings') AS connected
+                """, {"id": profile_id},
+            ).fetchone()
+            job = cur.execute(
+                """SELECT j.completed_at, j.result_summary, j.status, j.operation
+                   FROM application_jobs j JOIN profile_command_targets t ON t.id=j.command_target_id
+                   WHERE t.profile_id=%s AND j.operation IN ('sync','withings_sync','withings-sync')
+                     AND j.completed_at IS NOT NULL
+                   ORDER BY j.completed_at DESC LIMIT 1""", (profile_id,),
+            ).fetchone()
+        return {"feeds": feeds, "withings": observed, "job": job}
+
     def apple_direct_status(self, profile_id):
         from pete_e.infrastructure.apple_push import direct_status
 

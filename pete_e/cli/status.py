@@ -76,22 +76,49 @@ def check_database(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     """Perform check database."""
 
 
-def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
+def check_dropbox(timeout: float = DEFAULT_TIMEOUT_SECONDS, *, profile_id=None) -> CheckResult:
     start = perf_counter()
     try:
-        client = provide_apple_dropbox_client(request_timeout=timeout)
-        detail = client.ping()
+        client = provide_apple_dropbox_client(profile_id=profile_id, request_timeout=timeout)
+        client.ping()
     except Exception as exc:  # pragma: no cover - handled via result
-        from pete_e.domain.provider_connection import ConnectionUnavailable
-        detail = str(exc) if isinstance(exc, ConnectionUnavailable) else "Dropbox connection unavailable"
+        detail = "Dropbox connection unavailable"
         _record_result("Dropbox", False, start, kind="external_api")
-        alerts.emit_auth_expiry_if_needed(provider="Dropbox", detail=detail)
+        marker = next((m for m in alerts.AUTH_EXPIRY_MARKERS if m in str(exc).lower()), "")
+        alerts.emit_auth_expiry_if_needed(provider="Dropbox", detail=marker)
         return CheckResult(name="Apple Health Dropbox", ok=False, detail=detail)
-    if not detail:
-        detail = _format_duration(start)
     _record_result("Dropbox", True, start, kind="external_api")
-    return CheckResult(name="Apple Health Dropbox", ok=True, detail=detail)
-    """Perform check dropbox."""
+    return CheckResult(name="Apple Health Dropbox", ok=True, detail="Connection verified")
+
+
+def check_apple_health(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
+    from pete_e.infrastructure.apple_push import FEEDS, health_sources
+    from pete_e.infrastructure.postgres_dal import get_pool
+
+    start = perf_counter()
+    try:
+        feeds, fallback = health_sources(get_pool())
+    except Exception:
+        _record_result("Apple Health", False, start, kind="database")
+        return CheckResult("Apple Health", False, "Delivery status unavailable")
+
+    if not feeds:
+        if fallback is None:
+            return CheckResult("Apple Health", False, "No active delivery source")
+        return check_dropbox(timeout, profile_id=fallback)
+
+    profiles = {row["id"] for row in feeds}
+    ok = len(feeds) == len(profiles) * len(FEEDS) and all(row["state"] == "current" for row in feeds)
+    details = []
+    for key, label in FEEDS.items():
+        states = sorted({row["state"] for row in feeds if row["feed"] == key})
+        details.append(f"{label} · {', '.join(states) or 'unavailable'}")
+    _record_result("Apple Health API", ok, start, kind="database")
+    if fallback is not None:
+        legacy = check_dropbox(timeout, profile_id=fallback)
+        details.append(f"Dropbox · {legacy.detail}")
+        ok = ok and legacy.ok
+    return CheckResult("Apple Health API" if fallback is None else "Apple Health", ok, " · ".join(details))
 
 
 def check_withings(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
@@ -174,7 +201,7 @@ def run_status_checks(
     if checks is None:
         checks = (
             lambda: check_database(timeout),
-            lambda: check_dropbox(timeout),
+            lambda: check_apple_health(timeout),
             lambda: check_withings(timeout),
             lambda: check_telegram(timeout),
             lambda: check_jefit(timeout),
