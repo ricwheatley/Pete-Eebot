@@ -52,7 +52,7 @@
       if (status===200 && verified(data,pending)) return openThread(data);
       if (status===404) {
         remember(null);
-        notice.textContent = "No reply found. Review Talk and Food before logging again.";
+        notice.textContent = "No reply found. Check your conversation and Food before logging again.";
         lock(false);
         return;
       }
@@ -88,7 +88,7 @@
           data.position===current.version+1) return openThread(data);
       if (status>=400 && status<500 && data.error) {
         remember(null);
-        notice.textContent = data.error.message || "Check your message or reload Talk.";
+        notice.textContent = data.error.message || "Check your message or reload the conversation.";
         lock(false);
         return;
       }

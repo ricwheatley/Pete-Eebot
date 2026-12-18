@@ -6,14 +6,16 @@
 <p class="empty-state">{{ message }}</p>
 {%- endmacro %}
 
-{% macro icon(name) %}
+{% macro icon(name) -%}
+{% if name == "talk" -%}
+<span class="glyph pete-avatar" aria-hidden="true"><img src="{{ console_assets.touch }}" alt=""></span>
+{%- else %}
 {% set paths = {
 'dashboard':'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
 'barcode':'M3 4v16M6 4v16M11 4v16M14 4v16M19 4v16M22 4v16',
 'camera':'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
 'photo':'M3 3h18v18H3zM3 18l6-6 4 4 3-3 5 5M16 8h.1',
 'describe':'M4 5h16M4 10h10M4 15h6m4 1 6-6 2 2-6 6-4 2Z',
-'talk':'M4 4h16v12H9l-5 4zM8 9h8M8 12h5',
 'calendar':'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16',
 'plan':'M3 9v6m3-9v12m12-12v12m3-9v6M2 12h20',
 'trends':'M2 18l7-8 5 4 8-10m-7 0h7v7',
@@ -26,8 +28,9 @@
 'Volume':'M5 17v3m7-10v10m7-17v17',
 'arrow':'M4 12h16m-6-6 6 6-6 6'
 } %}
-<svg class="glyph {{ "conversation" if name == "talk" else name }}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths[name] }}"/></svg>
-{% endmacro %}
+<svg class="glyph {{ name }}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths[name] }}"/></svg>
+{% endif -%}
+{%- endmacro %}
 
 {% macro fuel(food) %}
 {% set grams = [food.total_protein_g|default(0)|float, food.total_carbs_g|default(0)|float, food.total_fat_g|default(0)|float] %}
@@ -59,7 +62,7 @@
     {% if day.provisional %} · Provisional{% endif %}
   </p>
   {% if details and session.exercises %}
-  <details>
+  <details class="session-targets">
     <summary>Session targets</summary>
     <ul>{% for exercise in session.exercises %}
       <li>{{ exercise.name or "Exercise" }} · {{ exercise.targets|join(", ") or "Targets unavailable" }}</li>

@@ -79,3 +79,17 @@ On a disposable database with 366 synthetic days, Today and repeated
 Trends visits used one annual read. Check sign-in, then Trends and its
 12-month range, then Account on the phone. Compare [delivery evidence](../runtime_deploy_runbook.md#direct-apple-health-delivery)
 against Apple Health uploads. No manual sync, test meal or upload is needed.
+
+## User view and Plan follow-up to #217
+
+The old owner switch simulated a read-only account. Existing selections
+stay read-only and now say **Read-only preview**. After release, turn on
+**Account → User view** once to switch to everyday use. Check the Food
+camera, the **Pete** tab and all three connection rows. Turn User view off for Tools,
+including the read-only preview. Actual read-only accounts keep their
+permissions. No migration or server configuration change is needed.
+
+On Plan, open **Session targets** under Next seven days. Its label and
+arrow have separate columns. Only numbered exercises reserve space for
+a number. Checked all three views in Chromium at widths of 320, 390,
+430 and 1024 CSS pixels with synthetic data. Verify on the phone after release.

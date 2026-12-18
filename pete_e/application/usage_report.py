@@ -8,7 +8,7 @@ from pete_e.domain.ai import UseCase
 from pete_e.domain.auth import AuthenticatedPrincipal
 
 NAMES = {
-    "conversation": "Talk",
+    "conversation": "Pete",
     "nutrition": "Food",
     "probe": "Connection test",
     "coach": "Coaching",

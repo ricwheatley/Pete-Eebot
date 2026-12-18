@@ -22,7 +22,8 @@
 .welcome { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: 10px 0; }
 .signal { color: var(--accent); border-radius: 50%; width: 66px; height: 66px; background: var(--tint); display: grid; place-items: center; margin-bottom: 18px; box-shadow: 0 0 38px var(--tint); }
 .talk .glyph.HRV { background: transparent; color: var(--accent); }
-.signal svg { width: 36px; height: 36px; }
+.signal .pete-avatar { width: 100%; height: 100%; border-radius: 50%; }
+.signal img { transform: none; }
 .welcome p { margin: 6px 0 14px; font-size: .91rem; color: var(--muted); }
 .questions { width: min(100%, 420px); display: grid; gap: 9px; }
 .questions button { background: var(--surface); border: 1px solid var(--border); padding: 12px; gap: 12px; }
