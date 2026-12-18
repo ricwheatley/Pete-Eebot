@@ -239,6 +239,33 @@ systemctl is-active peteeebot.service
 curl -fsS http://127.0.0.1:8000/readyz
 ```
 
+### Test the photo connection without spending credits
+
+On today's Food page, open **Photo upload help → Test upload** under the
+diary. On an AI-enabled profile this sends two synthetic requests on the
+normal authenticated estimate route. Each carries padding, the profile
+scope and a fresh test ID. No photo, description, AI request, consumption
+record or pending receipt is involved. The usual command rate limits and
+audit trail apply.
+
+Expect **Received by Pete** for 4 KiB and 224 KiB. The second check is
+slightly larger than a typical maximum browser photo submission after JSON
+encoding. Compare Wi-Fi with mobile data if necessary. Stop on failure and
+record the time, size and displayed reason. Avoid sharing full logs,
+headers, private details or images.
+
+- Failure on the first check calls for checking sign-in, connectivity,
+  proxy and application status before assuming a size limit.
+- If only the larger check fails, investigate request buffering, limits
+  and transfer interruptions along the actual route. A 413 indicates a
+  size rejection. A 400 with zero response bytes alone cannot establish
+  which component ended the upload or how many bytes it received.
+- Passing both confirms the synthetic transfers only. It cannot verify
+  camera conversion, recognition, quota, or persistence.
+- After a lost photo response, verify the diary before logging anything
+  again. An automatic check reads the original event ID without resending
+  the image. An uncertain check leaves **Check receipt** available.
+
 ### AI2C photo acceptance
 
 AI2C stays on revision 60. No new settings, credentials, dependencies or

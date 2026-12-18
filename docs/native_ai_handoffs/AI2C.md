@@ -23,7 +23,7 @@ fallbacks. Keep this priority when adding Talk.
   leaves **Check receipt** available. Only the pending UUID goes into
   session storage.
 - The browser decodes an image up to 16 MiB, draws at most 1536 pixels
-  per side, and sends a JPEG up to 3 MiB. The existing server image
+  per side, and originally sent a JPEG up to 3 MiB. The existing server image
   checks, budget and profile policy still apply. Pete keeps no photo.
   Phone library storage and provider handling are separate concerns.
 
@@ -51,7 +51,26 @@ or HEIC behaviour, live quality, cost or latency. Follow the
 [operator checks](../native_ai_server.md#ai2c-photo-acceptance) after
 separate approval and provisioning.
 
-### Suggested next prompt
+## Post-AI5 photo reliability
+
+Branch `feature/photo-upload-recovery` starts at `d6e4f317`. Two uploads
+returned HTTP 400 with zero response bytes followed by 404 on receipt
+lookup. The first had no corresponding new AI ledger entry. A local
+empty-response simulation reproduced the missing explanation. The origin
+of the interrupted live requests remains unconfirmed.
+
+- `91825c6` adds a strict upload check action on the existing authenticated
+  route. It validates the current profile scope and returns the matching
+  test ID and byte count. It bypasses estimation and diary operations.
+- `cdf075c` reduces larger images in steps to fit a 160 KiB JPEG before
+  transmission. The same helper serves Food and Talk. Compression can
+  lose fine detail. Food retains the observed transfer failure while
+  checking the receipt. No automatic write replay or new image storage.
+- No migration, credentials, provider, proxy or service change. After
+  review, follow the [connection check](../native_ai_server.md#test-the-photo-connection-without-spending-credits)
+  before testing an actual photo. Live iPhone acceptance remains open.
+
+### Original suggested next prompt
 
 Review photo-first Food acceptance before AI3. Preserve camera-first rough
 estimation and optional corrections. Start Talk on a dedicated branch from

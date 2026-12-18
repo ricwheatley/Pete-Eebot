@@ -160,3 +160,12 @@ def test_camera_first_only_today_and_with_consent(runtime, browser, food_ai):
     assert browser.post(PATH, json=portion(engine, receipt, 50)).status_code == 200
     assert engine.day()["summary"]["total_estimated_calories"] == 69
     assert len(food_ai.calls) == 1
+
+
+def test_browser_photo_upload_recovery():
+    """Exercise the actual shipped event handlers with synthetic HTTP responses."""
+    import subprocess
+
+    subprocess.run(
+        ["node", "tests/browser/food_upload.test.cjs"], check=True, timeout=20
+    )
