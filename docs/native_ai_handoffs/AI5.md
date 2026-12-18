@@ -93,3 +93,15 @@ On Plan, open **Session targets** under Next seven days. Its label and
 arrow have separate columns. Only numbered exercises reserve space for
 a number. Checked all three views in Chromium at widths of 320, 390,
 430 and 1024 CSS pixels with synthetic data. Verify on the phone after release.
+
+### Today artwork
+
+`feature/pete-gym-poses` replaces the landscape beside the greeting with
+eight packaged WebP illustrations. Each visit selects one pose locally.
+The browser saves only the last displayed asset URL to avoid an immediate
+repeat. If storage is blocked, random selection still works. With scripting
+disabled the full dashboard shows the curl. No runtime AI, server
+configuration or database changes are needed.
+
+After release, open Today, switch days, visit Plan and return to Today.
+Check that the pose stays put while switching days and changes on return.

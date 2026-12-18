@@ -10,13 +10,13 @@
 </section>
 {% else %}
 <section class="hero">
-  {% include "console/landscape.html" %}
-  <div>
-    <p class="eyebrow">{{ today.strftime('%A, %d %B') }}</p>
+  <p class="eyebrow">{{ today.strftime('%A, %d %B') }}</p>
+  <div class="hero-copy">
     <h1>Hi, {{ user_display_name.split()|first }}!</h1>
     <p>{{ plan_view.routine.name if plan_view.routine else "Your training and recovery" }}</p>
     <a href="/console/plan">View routine {{ ui.icon('arrow') }}</a>
   </div>
+  <div class="hero-pete" data-pete-poses="{{ pete_poses|join(' ') }}" aria-hidden="true"></div>
 </section>
 
 <div class="daily">
