@@ -25,7 +25,14 @@ class Scoped(Input):
 
 
 class Send(Scoped):
-    action: Literal["send", "log_photo", "estimate_photo"]
+    action: Literal[
+        "send",
+        "log_photo",
+        "estimate_photo",
+        "confirm_delete",
+        "undo_delete",
+        "cancel_delete",
+    ]
     thread_id: UUID
     version: int = Field(ge=0, lt=2147483646)
     event_id: UUID
@@ -39,6 +46,9 @@ class Send(Scoped):
         if self.action == "send":
             if self.jpeg is not None or not self.text:
                 raise ValueError("Message required")
+        elif self.action in ("confirm_delete", "undo_delete", "cancel_delete"):
+            if self.jpeg is not None or self.text or not self.version:
+                raise ValueError("Use the button on the last message.")
         elif not self.jpeg or self.text:
             raise ValueError("Select just the food photo")
         if "\x00" in self.text:
@@ -108,7 +118,7 @@ def context(recent, question, day):
         topic = answer.get("topic")
         if topic in TOPICS:
             topics.append({k: answer[k] for k in ("topic", "focus", "period", "day")})
-        elif topic in ("logged", "amended"):
+        elif topic in ("logged", "amended", "deleted", "restored"):
             topics.append(
                 {
                     "topic": "entries",
@@ -192,10 +202,15 @@ class TalkService:
 
     def _send(self, command):
         digest = sha256(command.model_dump_json().encode()).hexdigest()
-        question = command.text or (
-            "Log food photo"
-            if command.action == "log_photo"
-            else "Estimate food photo only"
+        question = (
+            command.text
+            or {
+                "confirm_delete": "Delete meal",
+                "undo_delete": "Undo deletion",
+                "cancel_delete": "Cancel deletion",
+                "log_photo": "Log food photo",
+                "estimate_photo": "Estimate food photo only",
+            }[command.action]
         )
         row, recent, detail = self.store.begin(command, digest, question)
         if row:
@@ -262,7 +277,8 @@ class TalkService:
                 return dict(topic="safety", text=pete_voice.STOP)
             if (
                 not data["recent"]
-                or previous.get("topic") not in TOPICS | {"logged", "amended"}
+                or previous.get("topic")
+                not in TOPICS | {"logged", "amended", "deleted", "restored"}
                 or data["recent"][-1]["day"] != day.isoformat()
             ):
                 return dict(

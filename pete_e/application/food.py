@@ -95,6 +95,20 @@ class Amend(Command):
     meal: Meal
 
 
+class MealTarget(Command):
+    log_id: int = Field(gt=0, lt=2**63)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class DeleteMeal(MealTarget):
+    action: Literal["delete"]
+    confirmation: Literal["DELETE MEAL"]
+
+
+class RestoreMeal(MealTarget):
+    action: Literal["restore"]
+
+
 class PhotoPortion(Command):
     """Absolute share of the photographed meal, never of the last correction."""
 
@@ -110,7 +124,15 @@ class Check(Command):
 
 COMMAND = TypeAdapter(
     Annotated[
-        Save | Log | Add | Amend | PhotoPortion | Check | Product,
+        Save
+        | Log
+        | Add
+        | Amend
+        | PhotoPortion
+        | Check
+        | Product
+        | DeleteMeal
+        | RestoreMeal,
         Field(discriminator="action"),
     ]
 )
@@ -222,6 +244,11 @@ class FoodService:
             nutrition = NutritionService(session.dal)
             summary = nutrition.daily_summary_for_profile(self.profile_id, day)
             entries = nutrition.daily_logs_for_profile(self.profile_id, day, limit=100)
+            deleted = session.deleted(day)
+            for item in deleted:
+                item["time"] = (
+                    item.pop("eaten_at").astimezone(self.zone).strftime("%H:%M")
+                )
             snapshots = session.snapshots([entry["id"] for entry in entries])
             for entry in entries:
                 snapshot = snapshots.get((entry["id"], entry["revision"]), {})
@@ -242,6 +269,7 @@ class FoodService:
                 saved=session.saved(today),
                 summary=summary,
                 entries=entries,
+                deleted=deleted,
             )
 
     def catalogue(self):
@@ -328,7 +356,15 @@ class FoodService:
 
     def execute(
         self,
-        command: Save | Log | Add | Amend | PhotoPortion | Check | Product,
+        command: Save
+        | Log
+        | Add
+        | Amend
+        | PhotoPortion
+        | Check
+        | Product
+        | DeleteMeal
+        | RestoreMeal,
         *,
         now=None,
     ):
@@ -396,6 +432,8 @@ class FoodService:
 
     def _apply(self, session, command, digest, now, estimate):
         today = now.astimezone(self.zone).date()
+        if isinstance(command, (DeleteMeal, RestoreMeal)):
+            return session.change_visibility(command, digest, self.user_id)
         if isinstance(command, Product):
             return self._save_product(session, command, digest, today)
         photo = None

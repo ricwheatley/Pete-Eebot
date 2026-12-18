@@ -82,6 +82,8 @@ class NutritionService:
         except Exception as exc:
             raise DataAccessError("Failed to persist nutrition log.") from exc
 
+        if duplicate and row.get("deleted_at") is not None:
+            raise ConflictError("This meal was deleted. Review Food.", code="nutrition_conflict")
         if strict_replay and duplicate and any(
             row.get(key) != value for key, value in record.as_insert_dict().items()
             if key not in {"raw_payload_json", "dedupe_fingerprint"}

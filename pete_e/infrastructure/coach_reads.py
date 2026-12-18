@@ -46,10 +46,10 @@ def nutrition_days(pool, profile_id, start, end):
                    CASE WHEN count(fiber_g)=count(*) THEN sum(fiber_g) END AS fiber_g,
                    CASE WHEN count(alcohol_g)=count(*) THEN sum(alcohol_g) END AS alcohol_g
             FROM nutrition_log
-            WHERE profile_id=%(owner)s AND local_date <= %(end)s
+            WHERE profile_id=%(owner)s AND deleted_at IS NULL AND local_date <= %(end)s
               AND (local_date >= %(start)s OR local_date=(
                 SELECT max(local_date) FROM nutrition_log
-                WHERE profile_id=%(owner)s AND local_date <= %(end)s))
+                WHERE profile_id=%(owner)s AND deleted_at IS NULL AND local_date <= %(end)s))
             GROUP BY local_date ORDER BY local_date
             """,
             {"owner": profile_id, "start": start, "end": end},

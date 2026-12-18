@@ -198,7 +198,7 @@ def test_nutrition_profile_migration_preserves_legacy_rows_and_enforces_schema(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20270102_coaching_focus"
+    assert upgraded.current_revision == "20270103_meal_visibility"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT profile_id FROM nutrition_log WHERE id = %s",
@@ -953,7 +953,7 @@ def test_structured_running_migration_preserves_legacy_rows_and_adds_owner(
     upgraded = upgrade_database(dsn)
 
     assert upgraded.compatible is True
-    assert upgraded.current_revision == "20270102_coaching_focus"
+    assert upgraded.current_revision == "20270103_meal_visibility"
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             'SELECT profile_id FROM "Workout" WHERE workout_id = %s',

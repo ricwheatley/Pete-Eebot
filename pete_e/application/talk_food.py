@@ -6,7 +6,15 @@ import re
 from uuid import NAMESPACE_URL, uuid5
 
 from pete_e.application.exceptions import BadRequestError
-from pete_e.application.food import Amend, Check, Log, Meal, PhotoPortion
+from pete_e.application.food import (
+    Amend,
+    Check,
+    DeleteMeal,
+    Log,
+    Meal,
+    PhotoPortion,
+    RestoreMeal,
+)
 from pete_e.application.food_estimates import Analyse, analyse
 from pete_e.application.talk_reads import label, number
 from pete_e.domain.nutrition import estimate_calories
@@ -42,6 +50,17 @@ def food_event(food, event_id):
 
 def receipt_result(receipt):
     meal = receipt["meal"]
+    if receipt["action"] in ("delete", "restore"):
+        removed = receipt["action"] == "delete"
+        return dict(
+            topic="deleted" if removed else "restored",
+            text=("Deleted " if removed else "Restored ")
+            + label(meal["meal_label"])
+            + f" · {receipt['local_date']} · {number(meal['calories_est'],'kcal')}",
+            log_id=receipt["log_id"],
+            revision=receipt["revision"],
+            local_date=str(receipt["local_date"]),
+        )
     updated = receipt["action"] == "amend"
     if not updated and receipt["action"] not in ("add", "log"):
         raise BadRequestError("Check the receipt in Food.")
@@ -197,9 +216,103 @@ def _correct(food, recent, event, change, ai, resolve):
     return Amend(**target, action="amend", meal=meal)
 
 
+DELETE = re.compile(
+    r"(?:please )?(?:delete|remove) (?:my |the )?([^?!;\n]{1,100}?)(?: (?:from )?(today|yesterday))?[.!]?",
+    re.I,
+)
+NO_MATCH = "I can’t identify one meal safely. Nothing deleted. In Food, choose the day, then Edit → Delete meal."
+
+
+def _delete_preview(food, recent, match):
+    # A preview has no write authority. Pin the displayed entry and its revision.
+    name, when = match.groups()
+    name = name.casefold().strip()
+    day = datetime.now(food.zone).date()
+    if when and when.casefold() == "yesterday":
+        day -= timedelta(days=1)
+    view = food.day(day)
+    entries = view["entries"]
+    if name in ("that", "it", "that meal", "that entry", "this meal"):
+        prior = recent[-1] if recent else {}
+        previous = prior.get("answer") or {}
+        if previous.get("topic") not in (
+            "logged",
+            "amended",
+            "restored",
+        ) or datetime.now(timezone.utc) - prior["started_at"] > timedelta(minutes=30):
+            raise BadRequestError(NO_MATCH)
+        matches = [
+            e
+            for e in entries
+            if e["id"] == previous["log_id"] and e["revision"] == previous["revision"]
+        ]
+    elif name in ("last meal", "last entry", "last food entry", "most recent meal"):
+        matches = entries[:1]
+    elif view["summary"]["meals_logged"] == len(entries):
+        matches = [
+            e
+            for e in entries
+            if name
+            and (
+                name == (e["meal_label"] or "").casefold()
+                or (
+                    name in ("breakfast", "lunch", "dinner", "snack")
+                    and name == (e["context"] or "").casefold()
+                )
+            )
+        ]
+    else:
+        matches = []
+    if len(matches) != 1:
+        raise BadRequestError(NO_MATCH)
+    entry = matches[0]
+    return dict(
+        topic="delete_preview",
+        log_id=entry["id"],
+        revision=entry["revision"],
+        local_date=view["date"],
+        text=f"Delete {label(entry['meal_label'] or 'Meal')} from {view['date']} at {entry['time']} · {number(entry['calories_est'],'kcal')}? No change yet.",
+    )
+
+
+def _apply_button(command, recent, resolve):
+    prior = recent[-1] if recent else {}
+    preview = prior.get("answer") or {}
+    undo = command.action == "undo_delete"
+    expected = "deleted" if undo else "delete_preview"
+    if (
+        preview.get("topic") != expected
+        or prior["position"] != command.version
+        or not prior["current"]
+    ):
+        raise BadRequestError(
+            "That action is no longer available. Review the meal in Food."
+        )
+    if command.action == "cancel_delete":
+        return dict(topic="cancelled", text="Cancelled. I haven’t changed the meal.")
+    food = resolve()
+    target = dict(
+        scope=food.scope,
+        event_id=food_event(food, command.event_id),
+        log_id=preview["log_id"],
+        revision=preview["revision"],
+    )
+    action = (
+        RestoreMeal(action="restore", **target)
+        if undo
+        else DeleteMeal(action="delete", confirmation="DELETE MEAL", **target)
+    )
+    return receipt_result(food.execute(action))
+
+
 def explicit_food(command, recent, ai, resolve):
     """Return None for questions. Never reinterpret a refused write as a read."""
+    if command.action in ("confirm_delete", "undo_delete", "cancel_delete"):
+        return _apply_button(command, recent, resolve)
     text = command.text
+    deletion = DELETE.fullmatch(text)
+    if deletion:
+        return _delete_preview(resolve(), recent, deletion)
     saved = SAVED.fullmatch(text)
     change = GRAMS.fullmatch(text) or REPLACE.fullmatch(text)
     half = HALF.fullmatch(text)

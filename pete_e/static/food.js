@@ -37,6 +37,9 @@
     find("#editor-title").textContent = entry ? "Correct meal" : slot ? "Usual " + slot : "Add a meal";
     find("#food-save").textContent = entry ? "Save correction" : slot ? "Save " + slot : "Log meal";
     find("#half-portion").hidden = !entry;
+    find("#delete-meal").hidden = !entry;
+    if (entry) find("#delete-target").textContent =
+      (entry.meal_label || "Meal") + " · " + food.date + " at " + entry.time + " · " + entry.calories_est + " kcal";
     find("#food-error").textContent = "";
     form.reset();
     if (find("#estimate-notes")) find("#estimate-notes").textContent = "Sends the ingredient list to OpenAI. You can override the estimate.";
@@ -266,6 +269,25 @@
         else announce("Saved product · " + data.label.name);
         return;
       }
+      if (data.action === "delete" || data.action === "restore") {
+        if (status !== 200 || data.event_id !== event || !data.meal?.meal_label ||
+            !Number.isSafeInteger(data.log_id) || !/^[a-f0-9]{64}$/.test(data.revision) ||
+            (!checking && (data.action !== expected || data.log_id !== command.log_id ||
+                           data.revision === command.revision))) throw new Error();
+        remember(null);
+        const removed = data.action === "delete";
+        announce((removed ? "Deleted " : "Restored ") + data.meal.meal_label + " · " + data.local_date);
+        if (removed) {
+          const undo = document.createElement("button");
+          undo.type = "button";
+          undo.textContent = "Undo";
+          undo.onclick = () => submit({action:"restore", log_id:data.log_id, revision:data.revision});
+          notice.append(undo);
+        }
+        try { await refresh(); }
+        catch { notice.append(" Reload to see the latest totals."); }
+        return;
+      }
       const photoResult = data.meal?.estimate?.source === "photo_estimate" || Boolean(data.meal?.photo_percent);
       if (status !== 200 || data.event_id !== event || (!checking && data.action !== expected)
           || (photo && !photoResult)
@@ -378,6 +400,17 @@
   check.onclick = () => submit({action:"check"});
   find("#add-portion").onclick = () => { portion().focus(); products.review(); };
   find("[data-close]").onclick = () => editor.close();
+  const confirmDelete = find("#confirm-delete");
+  find("#delete-meal").onclick = () => {
+    if (!busy && !pending && draft.action === "amend") confirmDelete.showModal();
+  };
+  find("#keep-meal").onclick = () => confirmDelete.close();
+  find("#confirm-meal").onclick = () => {
+    if (busy || pending || !confirmDelete.open || draft.action !== "amend") return;
+    confirmDelete.close();
+    editor.close();
+    submit({action:"delete", confirmation:"DELETE MEAL", log_id:draft.log_id, revision:draft.revision});
+  };
   find("#half-portion").onclick = () => {
     for (const field of form.querySelectorAll("input[type=number]")) {
       if (!field.value || field.readOnly) continue;
@@ -395,6 +428,10 @@
     const button = event.target.closest("#food-view button, #food-status [data-percent]");
     if (!button || busy || pending) return;
     if (button.id === "test-upload") return testUpload(button);
+    if (button.hasAttribute("data-restore")) {
+      const item = state().deleted[button.dataset.restore];
+      return submit({action:"restore", log_id:item.id, revision:item.revision});
+    }
     if (button.dataset.percent) {
       const {logId,revision} = button.closest(".photo-adjust").dataset;
       return submit({action:"photo_portion", log_id:Number(logId), revision,

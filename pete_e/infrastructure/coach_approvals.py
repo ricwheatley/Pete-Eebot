@@ -58,7 +58,7 @@ def approve(pool, owner_id, profile_id, approval):
             # A correction can move a meal off the day without changing the
             # latest timestamp of any remaining row.
             count = conn.execute(
-                "SELECT count(*) FROM nutrition_log WHERE profile_id=%s AND local_date=%s",
+                "SELECT count(*) FROM nutrition_log WHERE deleted_at IS NULL AND profile_id=%s AND local_date=%s",
                 (profile_id, approval.event.date),
             ).fetchone()[0]
             if not count:

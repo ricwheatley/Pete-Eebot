@@ -79,3 +79,29 @@ manual overrides and immutable consumption snapshots. Use only synthetic
 fixtures. Then connect these operations to AI3 Talk with explicit intent,
 revision-safe corrections, bounded history and deletion controls. Preserve
 MCP confirmations and JEFIT authority. No paid calls, merge or deployment.
+
+## Meal deletion and Undo
+
+Branch `feature/meal-deletion-and-undo` from `3b4f4376` after #218.
+The [server checklist](../native_ai_server.md#meal-deletion-and-undo-after-ai5)
+covers schema 63 and recovery.
+
+- **Food → Edit → Delete meal** shows the original entry before a single
+  confirmation. **Undo** restores the same ID and portions. The selected
+  day's **Deleted meals** also offers Restore for the latest 100 deletions.
+  Deleting consumption leaves saved templates and product labels alone.
+  A saved slot can be logged again. Restore refuses to double-count it.
+- In **Pete**, “Delete my last meal” uses today's latest entry by meal time.
+  “Remove breakfast yesterday” or an exact meal label must match one
+  entry. “Delete that” requires a recent matching conversation receipt.
+  Check the displayed day, time, name and calories before tapping Delete
+  meal. Only the latest turn has buttons, valid for three minutes. Use
+  Food if the match is ambiguous or the action expires.
+- Food checks the profile, locked row and expected revision and commits
+  a new receipt with the change. On uncertainty use Check receipt or
+  Check reply. No automated write retries. Neither model output nor the
+  ChatGPT integration can trigger deletion.
+- This is reversible removal from current consumption and recalculated
+  reports. PostgreSQL retains the entry, event ID, timestamps and receipt
+  history. Previous conversation replies, sent reports and private backups
+  remain historical records. Clearing a conversation leaves meals alone.

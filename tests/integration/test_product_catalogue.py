@@ -44,7 +44,7 @@ def add(engine, value):
 
 @pytest.mark.parametrize("runtime", ["20261230_food"], indirect=True)
 def test_receipt_snapshot_and_revision_safe_recalculation(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20270102_coaching_focus"
+    assert upgrade_database(runtime.dsn).current_revision == "20270103_meal_visibility"
     engine = food.service(runtime, runtime.a)
     create = product(engine)
     first = engine.execute(create)

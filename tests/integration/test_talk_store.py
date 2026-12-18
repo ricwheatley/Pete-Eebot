@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("runtime", ["20261231_product_labels"], indirect=True)
 def test_upgrade_private_threads_bounded_context_and_erasure(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20270102_coaching_focus"
+    assert upgrade_database(runtime.dsn).current_revision == "20270103_meal_visibility"
     with runtime.pool.connection() as conn:
         conn.execute("""INSERT INTO auth_users(id,username,username_normalized,password_hash)
                       VALUES(1,'demo','demo','fake'),(2,'other','other','fake')""")
@@ -69,7 +69,7 @@ def test_existing_reply_setting_survives_focus_upgrade(runtime):
         conn.execute("""INSERT INTO auth_users(id,username,username_normalized,password_hash)
                       VALUES(1,'demo','demo','fake'),(2,'other','other','fake')""")
         conn.execute("INSERT INTO talk_preferences VALUES (%s,1,'brief')", (runtime.a,))
-    assert upgrade_database(runtime.dsn).current_revision == "20270102_coaching_focus"
+    assert upgrade_database(runtime.dsn).current_revision == "20270103_meal_visibility"
     a = TalkRepository(runtime.pool, runtime.a, 1)
     assert a.history()["detail"] == "brief" and a.focus() is None
     assert a.preference("protein", field="focus") == "protein"

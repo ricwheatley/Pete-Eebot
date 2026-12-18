@@ -373,6 +373,12 @@
       "filename": "20270102_coaching_focus.sql",
       "sha256": "7b215b77ad43511dfdc3d12d31e81d0010919a9ed1f7d2c0aa43a8bb9df45aed",
       "transactional": true
+    },
+    {
+      "revision": "20270103_meal_visibility",
+      "filename": "20270103_meal_visibility.sql",
+      "sha256": "8ec4387eb2baccefa785805f0ea75235590156443e0aa55b472326e2aec92033",
+      "transactional": true
     }
   ]
 }

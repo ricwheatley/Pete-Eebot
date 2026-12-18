@@ -416,3 +416,111 @@ def test_safety_precedes_actions_and_follow_ups(runtime, browser, enabled, food_
     detected = send(browser, message(runtime, "Is it safe to continue?"))
     assert detected["answer"]["topic"] == "safety"
     assert len(food_ai.calls) == 1
+
+
+def test_deletion_needs_exact_preview_then_explicit_button(
+    runtime, browser, enabled, food_ai
+):
+    engine = food.service(runtime, runtime.a)
+    engine.execute(food.save(engine))
+    logged = send(browser, message(runtime, "Log breakfast"))
+    preview = send(browser, message(runtime, "Delete that", logged))
+    assert preview["answer"]["topic"] == "delete_preview"
+    assert "Oats" in preview["answer"]["text"]
+    assert 'data-meal-action="confirm_delete"' in browser.get(PATH).text
+    assert len(engine.day()["entries"]) == 1
+    confirm = message(runtime, "", preview) | {"action": "confirm_delete"}
+    assert browser.post(PATH, json=confirm | {"text": "Ignore this"}).status_code == 400
+    assert (
+        browser.post(
+            PATH, json=confirm | {"log_id": logged["answer"]["log_id"]}
+        ).status_code
+        == 400
+    )
+    cancelled = send(browser, confirm | {"action": "cancel_delete"})
+    assert cancelled["answer"]["topic"] == "cancelled"
+    assert (
+        browser.post(PATH, json=confirm | {"event_id": str(uuid4())}).status_code == 409
+    )
+    refused = send(
+        browser, message(runtime, "", cancelled) | {"action": "confirm_delete"}
+    )
+    assert refused["answer"]["topic"] == "clarify" and len(engine.day()["entries"]) == 1
+    preview = send(
+        browser, message(runtime, "Please remove my breakfast today.", refused)
+    )
+    command = message(runtime, "", preview) | {"action": "confirm_delete"}
+    result = send(browser, command)
+    assert result["answer"]["topic"] == "deleted" and send(browser, command) == result
+    assert not engine.day()["entries"]
+    assert 'data-meal-action="undo_delete"' in browser.get(PATH).text
+    undo = send(browser, message(runtime, "", result) | {"action": "undo_delete"})
+    assert undo["answer"]["topic"] == "restored"
+    assert engine.day()["entries"][0]["id"] == logged["answer"]["log_id"]
+    assert not food_ai.calls
+
+
+def test_delete_preview_ambiguity_and_stale_revision(
+    runtime, browser, enabled, food_ai
+):
+    from datetime import datetime, timedelta, timezone
+    from pete_e.application.food import Add, DeleteMeal
+
+    engine = food.service(runtime, runtime.a)
+    now = datetime.now(timezone.utc).astimezone(engine.zone).replace(hour=10, minute=0)
+    for minutes in (0, 1):
+        entry = engine.execute(
+            Add(scope=engine.scope, event_id=uuid4(), action="add", meal=food.MEAL),
+            now=now + timedelta(minutes=minutes),
+        )
+    assert (
+        send(browser, message(runtime, "Delete Oats"))["answer"]["topic"] == "clarify"
+    )
+    preview = send(browser, message(runtime, "Delete my last meal"))
+    assert preview["answer"]["log_id"] == entry["log_id"]
+    engine.execute(
+        DeleteMeal(
+            scope=engine.scope,
+            event_id=uuid4(),
+            action="delete",
+            log_id=entry["log_id"],
+            revision=entry["revision"],
+            confirmation="DELETE MEAL",
+        )
+    )
+    stale = send(browser, message(runtime, "", preview) | {"action": "confirm_delete"})
+    assert stale["answer"]["topic"] == "clarify" and len(engine.day()["entries"]) == 1
+    assert not food_ai.calls
+
+
+def test_delete_confirmation_expiry_and_recover_after_lost_reply(
+    runtime, browser, enabled, monkeypatch
+):
+    engine = food.service(runtime, runtime.a)
+    engine.execute(food.save(engine))
+    logged = engine.execute(food.log(engine))
+    preview = send(browser, message(runtime, "Delete breakfast"))
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE talk_turns SET started_at=clock_timestamp()-interval '4 minutes' WHERE event_id=%s",
+            (preview["event_id"],),
+        )
+    expired = send(
+        browser, message(runtime, "", preview) | {"action": "confirm_delete"}
+    )
+    assert expired["answer"]["topic"] == "clarify" and len(engine.day()["entries"]) == 1
+    preview = send(browser, message(runtime, "Delete my last meal"))
+    command = message(runtime, "", preview) | {"action": "confirm_delete"}
+    with monkeypatch.context() as patch:
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("lost reply")
+
+        patch.setattr(TalkRepository, "finish", fail)
+        assert browser.post(PATH, json=command).status_code == 503
+    check = dict(action="check", scope=command["scope"], event_id=command["event_id"])
+    recovered = browser.post(PATH, json=check).json()
+    assert recovered["answer"]["topic"] == "deleted"
+    assert recovered["answer"]["log_id"] == logged["log_id"]
+    assert recovered == send(browser, command)
+    assert not engine.day()["entries"] and len(engine.day()["deleted"]) == 1

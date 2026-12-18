@@ -67,6 +67,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20261231_product_labels",
     "20270101_native_talk",
     "20270102_coaching_focus",
+    "20270103_meal_visibility",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -849,6 +850,16 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
             WHERE table_schema='public' AND table_name='talk_preferences' AND column_name='focus')
           AND EXISTS (SELECT FROM pg_constraint WHERE conname='talk_preference_present'
             AND conrelid=to_regclass('public.talk_preferences'))""",
+    ),
+    SchemaProbe(
+        "20270103_meal_visibility",
+        "Meal deletion, restore and active saved slots",
+        """SELECT EXISTS (SELECT FROM pg_constraint WHERE conname='food_visibility_actor'
+              AND conrelid=to_regclass('public.food_receipts'))
+          AND EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.food_daily_slot')
+              AND indrelid=to_regclass('public.nutrition_log') AND indisunique AND indisvalid)
+          AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+              AND table_name='nutrition_log' AND column_name IN ('deleted_at','saved_on','saved_slot'))=3""",
     ),
 )
 

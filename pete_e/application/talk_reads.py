@@ -7,7 +7,7 @@ from pete_e.application.dated_training import describe
 
 HELP = (
     "Ask me about recovery, today’s JEFIT plan, workouts, goals or food. "
-    "Try “Compare the last two weeks” or “How much protein today?”"
+    "Try “Compare the last two weeks” or “How much protein today?” To remove an entry, say “Delete my last meal” and check it before confirming."
 )
 UNKNOWN = "I can’t verify that from your records. Try a different question or check the source."
 DAY = timedelta(days=1)

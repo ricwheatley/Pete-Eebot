@@ -142,6 +142,9 @@
       event.preventDefault();
       if (input.value.trim()) send("send",input.value.trim());
     };
+    root.querySelectorAll("[data-meal-action]").forEach(button => {
+      button.onclick = () => send(button.dataset.mealAction);
+    });
     root.querySelectorAll("[data-ask]").forEach(button => {
       button.onclick = () => send("send",button.dataset.ask);
     });
