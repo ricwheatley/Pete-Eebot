@@ -96,6 +96,10 @@ def analyse(command: Analyse, ai: AIService, resolve: Callable[[], FoodService])
         errors = {
             "invalid_image": "Nothing logged. Try another photo in good light.",
             "limited": "AI spending limit reached. Nothing logged. Saved meals still work.",
+            "unavailable": (
+                "The AI service didn’t return an estimate. Nothing logged. "
+                "Pete has set aside budget because the cost is unknown."
+            ),
         }
         raise BadRequestError(
             errors.get(result.status, "Estimate unavailable. No meal was logged.")

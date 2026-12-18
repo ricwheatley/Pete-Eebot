@@ -11,7 +11,7 @@
       <span>
         {% if row.outcome == 'limited' %}No call{% elif row.estimated_nusd is not none or not row.held_nusd %}{{ row.estimated_nusd|usd }}{% endif %}
         {% if row.held_nusd %}<small class="held">{{ row.held_nusd|usd }} held</small>{% endif %}
-        <small>{{ row.outcome|replace('_',' ')|capitalize }}</small>
+        <small>{% if row.use_case == 'nutrition' and row.outcome == 'success' %}AI replied{% else %}{{ row.outcome|replace('_',' ')|capitalize }}{% endif %}</small>
       </span>
     </summary>
     <dl>
@@ -39,19 +39,18 @@
   {% else %}
     <p>{{ usage.name }} · {{ usage.as_of.strftime('%d %b %Y, %H:%M') }} UTC</p>
     <section class="panel costs" aria-label="Estimated costs">
+      <h2>Estimated spend</h2>
       <div class="totals">
         {% for title, period in [('Today',usage.today),('This month',usage.month)] %}
         <div>
-          <h2>{{ title }}</h2>
+          <h3>{{ title }}</h3>
           <strong>{{ period.estimate|usd }}</strong>
           <small>{{ count(period.requests) }} {{ "request" if period.requests == 1 else "requests" }}</small>
-          {% if period.held %}<small class="held">{{ period.held|usd }} held</small>{% endif %}
           {% if period.limited %}<small class="held">{{ period.limited }} blocked by budget</small>{% endif %}
         </div>
         {% endfor %}
       </div>
-      <p>Estimates in USD before credits. Your bill may differ. Days and months start at midnight UTC.</p>
-      {% if usage.month.held %}<p>Held amounts cover pending or uncertain costs. They count towards limits separately from estimates.</p>{% endif %}
+      <p>Based on reported usage in USD before credits. Excludes budget holds. Your bill may differ.</p>
       <div class="states">
         {% if usage.status %}{{ ui.badge("Provider · " ~ usage.status) }}{% endif %}
         {% for title, enabled in [('Food AI',usage.food),('Pete',usage.talk)] %}
@@ -60,25 +59,49 @@
       </div>
       <small>These settings show what’s enabled. No live connection test runs here.</small>
     </section>
+    {% if usage.holds %}
+    <section class="panel">
+      <h2>Budget holds</h2>
+      <p>Pete sets aside the maximum while a cost is unknown. A hold reduces your available budget. Only the provider can confirm a charge.</p>
+      <small>Today · {{ usage.today.held|usd }} held</small>
+      <small>This month · {{ usage.month.held|usd }} held, including today</small>
+      {% for row in usage.holds %}
+      <details class="request">
+        <summary>
+          <span>{{ usage.names.get(row.use_case, row.use_case) }} · {{ row.outcome|replace('_',' ')|capitalize }}
+            <small>{{ row.started_at.strftime('%d %b · %H:%M:%S') }} UTC</small>
+          </span>
+          <span class="held">{{ row.held_nusd|usd }}</span>
+        </summary>
+        <p>{{ row.reason }}</p>
+        <dl>
+          <div><dt>Latency</dt><dd>{{ count(row.latency_ms) }}{{ ' ms' if row.latency_ms is not none }}</dd></div>
+          <div><dt>Request ID</dt><dd>{{ row.request_id }}</dd></div>
+        </dl>
+      </details>
+      {% endfor %}
+      <p>Up to 10 recent holds. Unresolved holds stop counting at midnight UTC for the daily limit and on the first of next month for the monthly limit.</p>
+    </section>
+    {% endif %}
     {% if usage.budget %}
     <section class="panel">
       <h2>Shared budget</h2>
-      <p>All profiles, including held amounts. Only owners see this section.</p>
+      <p>All profiles · Limits reset at midnight UTC each day and on the first of each month.</p>
       {% for w in usage.budget.windows %}
       <div class="limit">
         <label for="limit-{{ loop.index }}">{{ w.title }} <b>{{ w.left|usd }} left</b></label>
         <progress id="limit-{{ loop.index }}" max="{{ w.limit }}" value="{{ [w.used,w.limit]|min }}"></progress>
-        <small>{{ w.used|usd }} of {{ w.limit|usd }}</small>
+        <small>{{ w.estimate|usd }} estimated{% if w.held %} + {{ w.held|usd }} held{% endif %} · {{ w.limit|usd }} limit</small>
       </div>
       {% endfor %}
       {% for route in usage.budget.routes %}
         <div class="route">
-          <b>{{ route.name }}</b> · {{ route.reservation|usd }} per request reserved
+          <b>{{ route.name }}</b> · Needs {{ route.reservation|usd }} available to start
           <small>{{ route.model }} · {{ route.pricing }}</small>
           {% if route.blocked %}<strong class="held">Insufficient budget for the next request</strong>{% endif %}
         </div>
       {% endfor %}
-      <small>Limits and maximum reservations come from the protected server policy.</small>
+      <small>Pete checks the maximum possible cost before each request. When token counts arrive, the estimated cost replaces the hold.</small>
     </section>
     {% endif %}
     {% if usage.recent %}
@@ -108,7 +131,7 @@
     </section>
     <section class="panel">
       <h2>Latest requests</h2>
-      <p>Up to 20 requests. These results describe AI processing. Check Food for a saved meal receipt.</p>
+      <p>Up to 20 requests. An AI reply can cost money even if Pete couldn’t identify the food. Check Food for a saved meal receipt.</p>
       {% for row in usage.recent %}{{ breakdown(row,true) }}{% endfor %}
     </section>
     {% else %}

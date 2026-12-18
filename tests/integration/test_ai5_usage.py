@@ -85,6 +85,8 @@ def test_private_costs_shared_admission_and_unknown_amounts(runtime, browser):
         if role == ROLE_OWNER:
             budget = report["budget"]
             assert budget["windows"][0]["left"] == 620
+            assert budget["windows"][0]["estimate"] == 180
+            assert budget["windows"][0]["held"] == 3200
             assert budget["routes"][0]["blocked"]
         else:
             assert report["budget"] is None
@@ -130,6 +132,52 @@ def test_utc_boundaries_history_and_disabled_provider(runtime, browser):
 
 
 PATH = "/console/ai-usage"
+
+
+def test_unavailable_food_hold_survives_recent_list_and_stays_private(
+    runtime, browser, food_ai, monkeypatch
+):
+    from pete_e.application import composition
+    from tests.integration.test_photo_food import photo
+
+    ai = composition.provide_ai_service()
+    ledger = UsageLedger(runtime.pool)
+    other = record(ledger, runtime.b, configured(runtime), Reply("timeout"))
+    engine = food.service(runtime, runtime.a)
+    calls = []
+
+    def unavailable(request):
+        calls.append(request.id)
+        return Reply("unavailable")
+
+    monkeypatch.setattr(food_ai, "respond", unavailable)
+    failed = browser.post("/console/food/estimate", json=photo(engine))
+    assert failed.status_code == 400 and "cost is unknown" in failed.text
+    assert not engine.day()["entries"]
+    (held,) = calls
+    for _ in range(21):
+        record(
+            ledger,
+            runtime.a,
+            ai,
+            Reply(
+                "success", usage=Usage(input_tokens=1, cached_tokens=0, output_tokens=1)
+            ),
+        )
+    html = browser.get(PATH).text
+    totals, holds = html.split("Budget holds", 1)
+    assert "Estimated spend" in totals and usd(21 * 30) in totals
+    assert usd(ROUTE.reservation) not in totals
+    assert str(held) in holds and str(other) not in html
+    assert "unexpected status" in holds and "AI replied" in html
+    assert str(held) not in html.split("Latest requests", 1)[1]
+    assert calls == [held]
+    with runtime.pool.connection() as conn:
+        conn.execute(
+            "UPDATE ai_usage SET started_at=started_at-interval '2 months' WHERE request_id=%s",
+            (held,),
+        )
+    assert "Budget holds" not in browser.get(PATH).text
 
 
 def test_page_is_scoped_escaped_and_never_contacts_ai(
@@ -188,6 +236,7 @@ def test_page_is_scoped_escaped_and_never_contacts_ai(
         ) as client:
             html = client.get(PATH).text
             assert "Shared budget" in html and "Provider · Configured" in html
+            assert "available to start" in html and "estimated + " in html
             assert str(other) not in html and "Transport error" not in html
     assert not food_ai.calls
     monkeypatch.setattr(

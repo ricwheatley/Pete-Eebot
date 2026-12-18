@@ -14,6 +14,14 @@ NAMES = {
     "coach": "Coaching",
 }
 
+HOLD_REASONS = {
+    "pending": "Pete has no final result yet. The request may still be running.",
+    "timeout": "Pete timed out before receiving token usage.",
+    "transport_error": "The connection failed before Pete could verify usage.",
+    "invalid_response": "Pete couldn’t verify the token counts in the response.",
+    "unavailable": "The provider returned an unexpected status without confirmed token usage.",
+}
+
 
 def usd(nusd):
     """Keep even a single billionth visible. None is an unknown charge."""
@@ -49,8 +57,16 @@ def _budget(usage, policy, profile_id):
         ("month", "This month", policy.monthly_nusd),
     ):
         used = int(usage[key])
+        held = int(usage[f"{key}_held"])
         windows.append(
-            dict(title=title, limit=limit, used=used, left=max(0, limit - used))
+            dict(
+                title=title,
+                limit=limit,
+                used=used,
+                left=max(0, limit - used),
+                estimate=used - held,
+                held=held,
+            )
         )
     routes = []
     if profile_id in policy.profiles:
@@ -110,12 +126,21 @@ def usage_view(user, profiles, ledger, ai):
         dict(row, started_at=row["started_at"].astimezone(timezone.utc))
         for row in snapshot["recent"]
     ]
+    holds = [
+        dict(
+            row,
+            started_at=row["started_at"].astimezone(timezone.utc),
+            reason=HOLD_REASONS.get(row["outcome"], "Pete couldn’t confirm usage."),
+        )
+        for row in snapshot["holds"]
+    ]
     return dict(
         unavailable=False,
         name=profile.display_name,
         as_of=stamp,
         days=days,
         recent=recent,
+        holds=holds,
         peak=max(1, max(d["estimate"] for d in days)),
         today=_period(snapshot["summary"], "day"),
         month=_period(snapshot["summary"], "month"),
