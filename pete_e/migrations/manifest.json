@@ -379,6 +379,12 @@
       "filename": "20270103_meal_visibility.sql",
       "sha256": "8ec4387eb2baccefa785805f0ea75235590156443e0aa55b472326e2aec92033",
       "transactional": true
+    },
+    {
+      "revision": "20270104_body_measurements",
+      "filename": "20270104_body_measurements.sql",
+      "sha256": "6f9380c6c02210e5633388600668a8ffa6f49c27ed5d0c2676ae4ae7f60fe824",
+      "transactional": true
     }
   ]
 }

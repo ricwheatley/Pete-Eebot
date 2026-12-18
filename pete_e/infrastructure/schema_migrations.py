@@ -68,6 +68,7 @@ LEGACY_RESET_MISSING_REVISIONS = (
     "20270101_native_talk",
     "20270102_coaching_focus",
     "20270103_meal_visibility",
+    "20270104_body_measurements",
 )
 
 _TRANSACTION_CONTROL = re.compile(
@@ -860,6 +861,12 @@ SCHEMA_PROBES: tuple[SchemaProbe, ...] = (
               AND indrelid=to_regclass('public.nutrition_log') AND indisunique AND indisvalid)
           AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
               AND table_name='nutrition_log' AND column_name IN ('deleted_at','saved_on','saved_slot'))=3""",
+    ),
+    SchemaProbe(
+        "20270104_body_measurements",
+        "Profile tape and three-site skinfold readings",
+        """SELECT EXISTS (SELECT FROM pg_constraint WHERE conname='body_measurements_jp3'
+            AND conrelid=to_regclass('public.body_measurements'))""",
     ),
 )
 

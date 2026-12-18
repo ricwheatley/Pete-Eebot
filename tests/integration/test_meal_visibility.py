@@ -144,7 +144,7 @@ def test_upgrade_backfills_active_saved_slot_without_changing_old_revision(runti
         )
     for _ in range(2):
         assert (
-            upgrade_database(runtime.dsn).current_revision == "20270103_meal_visibility"
+            upgrade_database(runtime.dsn).current_revision == "20270104_body_measurements"
         )
     with runtime.pool.connection() as conn:
         assert conn.execute(
