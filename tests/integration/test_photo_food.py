@@ -25,6 +25,62 @@ def photo(engine):
     )
 
 
+@pytest.mark.parametrize("camera", [False, True])
+def test_single_snack_with_assumed_weight(runtime, browser, food_ai, camera):
+    from pete_e.application.ai_service import Ingredient, MealEstimate
+
+    engine = food.service(runtime, runtime.a)
+    request = photo(engine)
+    if not camera:
+        del request["jpeg"]
+        request["description"] = "Milk chocolate & biscuit advent calendar piece"
+    # Synthetic portion only. Calories must come from the macros, not the model.
+    food_ai.value = MealEstimate(
+        confidence="medium",
+        assumptions="Assumed one small 6 g piece of generic filled chocolate.",
+        ingredients=[
+            Ingredient(
+                name="Filled chocolate",
+                grams=6,
+                kcal=100,
+                protein_g=0.4,
+                carbs_g=3.1,
+                fat_g=2,
+            )
+        ],
+    )
+    response = browser.post(PATH + "/estimate", json=request)
+    assert response.status_code == 200, response.text
+    assert browser.post(PATH + "/estimate", json=request).json() == response.json()
+    (call,) = food_ai.calls
+    assert (
+        "singular piece" in call.instructions and "rough estimate" in call.instructions
+    )
+    assert call.text == (
+        "Estimate the visible food." if camera else request["description"]
+    )
+    assert bool(call.jpeg) == camera
+    (entry,) = engine.day()["entries"]
+    assert entry["source"] == ("photo_estimate" if camera else "text_estimate")
+    assert entry["ingredients"][0]["quantity"] == 6
+    assert entry["notes"] == food_ai.value.assumptions
+    assert engine.day()["summary"]["total_estimated_calories"] == 32
+
+
+@pytest.mark.parametrize("camera", [False, True])
+def test_no_identifiable_food_stops_after_one_call(runtime, browser, food_ai, camera):
+    engine = food.service(runtime, runtime.a)
+    request = photo(engine)
+    if not camera:
+        del request["jpeg"]
+        request["description"] = "Something in a wrapper"
+    food_ai.value = food_ai.value.model_copy(update={"ingredients": []})
+    response = browser.post(PATH + "/estimate", json=request)
+    assert response.status_code == 400
+    assert "Nothing logged" in response.json()["error"]["message"]
+    assert not engine.day()["entries"] and len(food_ai.calls) == 1
+
+
 def portion(engine, receipt, percent):
     return dict(
         action="photo_portion",

@@ -407,8 +407,12 @@ pete_ai_check usage --profile "$PROFILE"
 curl -fsS http://127.0.0.1:8000/readyz
 ```
 
-Check for the conversation route. In Talk check the profile name, tap a
-quick question and compare the dated reply against the source. Reload
+Check for the conversation route. The web app reads the protected
+policy on each request. When Food already uses this file, no restart,
+new credential or systemd change is needed. Refresh **Account → AI usage**
+and check **Pete on** and **Food AI on**. Open **Pete**, check the profile,
+tap **How much protein today?** and compare with Food. This exact shortcut
+runs locally. Reload
 on a second signed-in device. After authorising one paid request, ask
 “How much protein did I log yesterday?” Compare with Food and check
 `pete_ai_check usage --profile "$PROFILE"` again. On a disposable profile
@@ -496,6 +500,22 @@ consume the shared budget. Owners can compare available funds with the
 reservation for each enabled route. Leave uncertain records intact and
 investigate using request IDs. Reconcile against provider statements
 separately, including credits. Refresh does not probe or spend.
+
+### Interpreting budget holds
+
+**Estimated spend** reflects reported usage. Each request first needs
+enough budget for the configured maximum input and output. When usage
+arrives Pete replaces that reservation with the estimate. If the cost
+is unknown, **Budget holds** shows the latest ten such requests for
+the active profile this UTC month. Today's holds are included in the
+month. The shared limits apply across all authorised profiles.
+
+For an unavailable response, match the request ID to the local
+`AI provider unavailable` warning to check the HTTP status. Older builds
+recorded only the outcome. Check provider usage separately. Never resend
+an uncertain write or clear a hold based on the absence of a meal.
+A valid AI response can still contain no identifiable food. Only a
+matching Food receipt confirms a write.
 
 ### Phone acceptance
 

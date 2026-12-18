@@ -12,7 +12,7 @@
 .usage .costs { background: linear-gradient(135deg,var(--tint),var(--surface) 70%); }
 .totals { align-items: start; flex-wrap: wrap; margin-bottom: 16px; }
 .totals div { flex: 1 1 119px; min-width: min-content; }
-.totals h2 { font-size: .93rem; }
+.totals h3 { font-size: .93rem; margin-top: 12px; }
 .totals strong { display: block; color: var(--accent); font-size: clamp(1.3rem,5.8vw,2rem); margin: 5px 0; }
 .usage .held { color: var(--tertiary); }
 .states { gap: 6px; flex-wrap: wrap; justify-content: start; margin-bottom: 8px; }

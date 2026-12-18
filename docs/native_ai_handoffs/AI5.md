@@ -105,3 +105,18 @@ configuration or database changes are needed.
 
 After release, open Today, switch days, visit Plan and return to Today.
 Check that the pose stays put while switching days and changes on return.
+
+### Single snacks and AI costs
+
+`feature/food-snacks-and-ai-costs` starts at `320e3a46`. Food and explicit
+Pete food requests share one estimation instruction for photographs and
+text. Use a typical serving when identifiable, record assumptions and
+preserve low-confidence and empty-result rejection. No catalogue values
+are inferred as verified. Mocks exercise acceptance, calorie calculation,
+replay and rejection. Actual model recognition still needs a phone check.
+
+Separate reported estimates, unresolved reservations and the amount
+required to start a request. Unexpected HTTP statuses log only the status
+and local request ID. No changes to limits, retries, profile permissions,
+migrations or feature defaults. See the [chat switch](../native_ai_server.md#ai3-talk)
+and [holds](../native_ai_server.md#interpreting-budget-holds).

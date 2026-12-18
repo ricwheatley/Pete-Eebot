@@ -298,6 +298,18 @@ def test_no_ambiguous_retries_or_error_disclosure(error, outcome, monkeypatch, c
     assert "private" not in caplog.text
 
 
+def test_unavailable_diagnostics_exclude_provider_content(monkeypatch, caplog):
+    failure = response(503, {"error": {"message": "private body"}})
+    failure.headers["X-Request-Id"] = "private header"
+    post = Mock(return_value=failure)
+    monkeypatch.setattr(requests.Session, "post", post)
+    reply = transport.OpenAIResponses(SecretStr("private key")).respond(REQUEST)
+    post.assert_called_once()
+    assert reply == Reply("unavailable")
+    assert str(REQUEST.id) in caplog.text and "http_status=503" in caplog.text
+    assert "private" not in caplog.text
+
+
 def test_operator_guard(monkeypatch, capsys):
     engine, provider, _ = service(Probe(result="ok"))
     monkeypatch.setattr(ai, "provide_ai_service", lambda: engine)

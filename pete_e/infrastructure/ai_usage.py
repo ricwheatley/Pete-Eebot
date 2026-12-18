@@ -12,7 +12,10 @@ _BUDGET = """
     SELECT coalesce(%(at)s::timestamptz,statement_timestamp()) AS as_of,
       coalesce(sum(coalesce(estimated_nusd,held_nusd)) FILTER
         (WHERE started_at >= date_trunc('day',coalesce(%(at)s::timestamptz,statement_timestamp()),'UTC')),0) AS day,
-      coalesce(sum(coalesce(estimated_nusd,held_nusd)),0) AS month
+      coalesce(sum(coalesce(estimated_nusd,held_nusd)),0) AS month,
+      coalesce(sum(held_nusd) FILTER
+        (WHERE started_at >= date_trunc('day',coalesce(%(at)s::timestamptz,statement_timestamp()),'UTC')),0) AS day_held,
+      coalesce(sum(held_nusd),0) AS month_held
     FROM ai_usage WHERE started_at >= date_trunc('month',coalesce(%(at)s::timestamptz,statement_timestamp()),'UTC')
 """
 
@@ -36,10 +39,11 @@ class UsageLedger:
             ).fetchone():
                 raise PermissionError
             # Take the timestamp after acquiring the lock, in the same snapshot as the sums.
-            now, day, month = conn.execute(_BUDGET, {"at": None}).fetchone()
+            with conn.cursor(row_factory=dict_row) as cur:
+                budget = cur.execute(_BUDGET, {"at": None}).fetchone()
             allowed = (
-                day + route.reservation <= policy.daily_nusd
-                and month + route.reservation <= policy.monthly_nusd
+                budget["day"] + route.reservation <= policy.daily_nusd
+                and budget["month"] + route.reservation <= policy.monthly_nusd
             )
             conn.execute(
                 """
@@ -50,7 +54,7 @@ class UsageLedger:
                 (
                     request_id,
                     profile_id,
-                    now,
+                    budget["as_of"],
                     route.model,
                     use_case.value,
                     route.pricing_version,
@@ -151,6 +155,17 @@ class UsageLedger:
                 (profile_id,),
             )
             days = cur.fetchall()
+            # A current hold can predate the latest 20 requests.
+            cur.execute(
+                """
+                SELECT request_id, started_at, use_case, outcome, held_nusd, latency_ms
+                FROM ai_usage WHERE profile_id=%s AND held_nusd > 0
+                  AND started_at >= date_trunc('month', transaction_timestamp(), 'UTC')
+                ORDER BY started_at DESC, request_id DESC LIMIT 10
+                """,
+                (profile_id,),
+            )
+            holds = cur.fetchall()
             cur.execute(
                 """
                 SELECT request_id, started_at, model, use_case, pricing_version,
@@ -166,6 +181,7 @@ class UsageLedger:
                 as_of=active["as_of"],
                 summary=summary,
                 days=days,
+                holds=holds,
                 recent=cur.fetchall(),
                 budget=budget,
             )

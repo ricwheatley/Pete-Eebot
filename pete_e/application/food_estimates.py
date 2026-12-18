@@ -36,11 +36,15 @@ ESTIMATE_COMMAND = TypeAdapter(
 )
 
 
-def meal_from_estimate(estimate: MealEstimate) -> Meal:
+def meal_from_estimate(estimate: MealEstimate, *, photo: bool = False) -> Meal:
     items = estimate.ingredients
     if estimate.confidence == "low" or not items:
         raise BadRequestError(
-            "I couldn’t identify the meal confidently. Add a portion or describe the ingredients."
+            "Nothing logged. I couldn’t identify the food. Try another photo up close "
+            "or use Describe with the food and number of pieces."
+            if photo
+            else "Nothing logged. Try a simple food name and quantity, like “one small "
+            "milk chocolate”. A weight or brand is optional."
         )
     if any(
         item.protein_g + item.carbs_g + item.fat_g > item.grams + 1 for item in items
@@ -92,15 +96,15 @@ def analyse(command: Analyse, ai: AIService, resolve: Callable[[], FoodService])
         errors = {
             "invalid_image": "Nothing logged. Try another photo in good light.",
             "limited": "AI spending limit reached. Nothing logged. Saved meals still work.",
+            "unavailable": (
+                "The AI service didn’t return an estimate. Nothing logged. "
+                "Pete has set aside budget because the cost is unknown."
+            ),
         }
         raise BadRequestError(
             errors.get(result.status, "Estimate unavailable. No meal was logged.")
         )
-    if image and (result.value.confidence == "low" or not result.value.ingredients):
-        raise BadRequestError(
-            "I couldn’t identify the meal. Nothing logged. Try another photo with the whole plate in view."
-        )
-    meal = meal_from_estimate(result.value)
+    meal = meal_from_estimate(result.value, photo=image is not None)
     # Recheck the current session and assignment after a potentially slow external request.
     current = resolve()
     if food.scope != current.scope:

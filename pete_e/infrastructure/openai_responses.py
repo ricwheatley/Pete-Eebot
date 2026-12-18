@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from base64 import b64encode
 import json
+import logging
 from math import isfinite
 from time import monotonic, sleep
 
@@ -148,6 +149,12 @@ class OpenAIResponses:
                         elif code in (400, 401, 403, 404, 413, 422):
                             return Reply("rejected", attempt)
                         elif code != 200:
+                            # Never include response bodies, headers or meal data.
+                            logging.getLogger(__name__).warning(
+                                "AI provider unavailable request_id=%s http_status=%d",
+                                request.id,
+                                code,
+                            )
                             return Reply("unavailable", attempt)
                         else:
                             data = bytearray()
