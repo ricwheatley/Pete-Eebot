@@ -28,6 +28,7 @@ class _UserService:
         self.mfa_code: str | None = None
         self.authenticate_calls: list[tuple[str, str]] = []
         self.mfa_calls: list[str] = []
+        self.warmed: list[AuthUser] = []
 
     def authenticate_user(self, login: str, password: str):
         self.authenticate_calls.append((login, password))
@@ -70,6 +71,7 @@ def auth_boundary(monkeypatch: pytest.MonkeyPatch):
     repository = InMemoryEdgeSecurityRepository()
     events: list[dict[str, object]] = []
     monkeypatch.setattr(auth, "get_user_service", lambda: service)
+    monkeypatch.setattr(auth, "warm_trends", service.warmed.append)
     monkeypatch.setattr(
         dependencies, "get_edge_security_repository", lambda: repository
     )
@@ -99,6 +101,7 @@ def test_urlencoded_login_reaches_authentication_and_sets_session(
     assert response.json()["authenticated"] is True
     assert response.json()["user"]["username"] == _LOGIN
     assert service.authenticate_calls == [(_LOGIN, _PASSWORD)]
+    assert service.warmed == [service.user]
     assert dependencies.session_cookie_name() in response.cookies
     assert dependencies.csrf_cookie_name() in response.cookies
 
@@ -114,6 +117,7 @@ def test_json_login_contract_remains_supported(auth_boundary) -> None:
     assert response.status_code == 200
     assert response.json()["authenticated"] is True
     assert service.authenticate_calls == [(_LOGIN, _PASSWORD)]
+    assert service.warmed == [service.user]
 
 
 def test_login_openapi_documents_only_evidenced_media_types(auth_boundary) -> None:
@@ -144,6 +148,7 @@ def test_urlencoded_invalid_credentials_return_401_without_secret_echo(
     assert response.json()["error"]["code"] == "unauthorized"
     assert response.json()["error"]["message"] == "Invalid login or password"
     assert service.authenticate_calls == [(_LOGIN, invalid_password)]
+    assert service.warmed == []
     assert invalid_password not in response.text
     assert invalid_password not in json.dumps(events)
 
@@ -158,6 +163,7 @@ def test_urlencoded_mfa_challenge_and_valid_code_preserve_session_semantics(
         "/auth/login",
         data={"login": _LOGIN, "password": _PASSWORD, "mfa_code": ""},
     )
+    assert service.warmed == []
     authenticated = client.post(
         "/auth/login",
         data={"login": _LOGIN, "password": _PASSWORD, "mfa_code": _MFA_CODE},
@@ -170,6 +176,7 @@ def test_urlencoded_mfa_challenge_and_valid_code_preserve_session_semantics(
     assert authenticated.status_code == 200
     assert authenticated.json()["authenticated"] is True
     assert service.mfa_calls == [_MFA_CODE]
+    assert service.warmed == [service.user]
 
 
 def test_urlencoded_invalid_mfa_code_returns_401(auth_boundary) -> None:
