@@ -569,3 +569,32 @@ If a problem occurs after migration, restrict writes and repair forward on
 revision 63. Do not revert to a reader that counts deleted entries. Rehearse
 recovery privately and reconcile later deletions before returning a backup
 to service.
+
+## Brew and manual measurements
+
+The approved deployment installs revision 64 (`20270104_body_measurements`).
+No new dependencies, secrets, AI settings or scheduled jobs are needed.
+The runtime needs SELECT and INSERT on the new table. Verify the running
+build, schema 64, zero pending, healthy readiness, matched schedule and a
+recent private backup in **Account → Release checks**. Repair forward on
+this schema. See [schema management](schema_management.md) for restore checks.
+
+Use a disposable profile to check the following in User view.
+
+- **Food → Quick log → Log a brew** records a single cup using the generic
+  semi-skimmed milk estimate (89 ml at 49 kcal per 100 ml, approximately
+  44 kcal). Tea or coffee contributes no allowance for sugar or other extras.
+  Edit or delete the diary entry as usual. No AI request is made.
+- **Trends → Body measurements** accepts partial tape readings in cm.
+  Choose the date before filling in the form. Save, reopen from history,
+  correct a reading and verify one current entry for that date.
+- For callipers enter all three right-side skinfolds in mm. The men's
+  equation uses chest, abdomen and thigh (Jackson & Pollock, 1978).
+  The women's uses triceps, suprailiac and thigh (Jackson, Pollock & Ward,
+  1980). Pete uses completed years on that date from the profile or asks
+  for age if missing. With age 40 and 12, 20 and 16 mm respectively,
+  expect 15.6% for men and 20.7% for women after the Siri conversion.
+  Estimates beyond the study age ranges carry a warning. These readings
+  are separate from Withings, Apple Health and coaching. Corrections retain
+  prior revisions in PostgreSQL. The latest equation for that profile up to
+  the selected date is offered next time.

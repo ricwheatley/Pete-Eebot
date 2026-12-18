@@ -1,0 +1,103 @@
+{% extends "console/base.html" %}
+{% block title %}Body measurements{% endblock %}
+{% block assets %}
+<link rel="stylesheet" href="{{ console_assets.measurements_css }}">
+<script src="{{ console_assets.measurements_js }}" defer></script>
+{% endblock %}
+{% block content %}
+{% set m = measurements %}
+{% set saved = m.current %}
+{% set tape = saved.get('tape_cm', {}) %}
+{% set folds = saved.get('skinfolds_mm', {}) %}
+{% macro tape_fields(keys) %}
+<div class="reading-grid">
+  {% for site in keys %}
+  <label>{{ m.tape[site] }}
+    <input type="number" inputmode="decimal" min="0.1" max="300" step="0.1" data-tape="{{ site }}" value="{{ tape.get(site, '') }}">
+  </label>
+  {% endfor %}
+</div>
+{% endmacro %}
+<div class="measurements">
+  <div class="panel-heading"><a href="/console/trends">‹ Trends</a><small>{{ m.profile_name }}</small></div>
+  <h1>Body measurements</h1>
+  <div class="measure-date">
+    <label>Measurement date
+      <input id="measurement-date" type="date" autocomplete="off" value="{{ m.day }}" max="{{ m.today }}" required>
+    </label>
+    {% if m.day != m.today %}<a href="/console/measurements">Today</a>{% endif %}
+  </div>
+  {% if saved %}
+  <section class="panel measurement-result" aria-label="Saved measurements">
+    <strong>Saved · {{ m.day.strftime('%d %b %Y') }}</strong>
+    {% if folds %}
+    <h2>{{ saved.body_fat_pct }}% estimated body fat</h2>
+    <p>Jackson–Pollock · {{ saved.equation }} · age {{ saved.age_years }} · {{ '%g'|format(folds.values()|sum) }} mm total</p>
+    {% if saved.age_years > m.study_max[saved.equation] %}
+    <p>Above the study age range of 18–{{ m.study_max[saved.equation] }}. This estimate is less certain.</p>
+    {% endif %}
+    {% endif %}
+    <p>Edit the readings below to correct this day.</p>
+  </section>
+  {% endif %}
+  <noscript>Turn on JavaScript to save measurements.</noscript>
+  <form id="measurements" method="post" autocomplete="off" data-scope="{{ m.scope }}" data-date="{{ m.day }}" data-revision="{{ saved.get('revision', 0) }}">
+    <section class="panel">
+      <h2>Tape <small>cm</small></h2>
+      <p>Fill in just the measurements you took.</p>
+      {{ tape_fields(['chest', 'waist', 'hips', 'neck', 'left_thigh', 'right_thigh']) }}
+      {% set extra = ['left_arm', 'right_arm', 'left_forearm', 'right_forearm', 'left_calf', 'right_calf', 'shoulders'] %}
+      <details {% if extra|select('in', tape)|list %}open{% endif %}>
+        <summary>Arms, calves and shoulders</summary>
+        {{ tape_fields(extra) }}
+      </details>
+    </section>
+    <section class="panel">
+      <h2>Skinfolds <small>mm</small></h2>
+      <p>Jackson–Pollock three-site with the Siri conversion. Your estimate stays separate from Withings.</p>
+      <label>Equation
+        <select id="equation">
+          <option value="" {% if folds %}disabled{% endif %}>Choose an equation</option>
+          {% for key in m.sites %}
+          <option value="{{ key }}" {% if m.equation == key %}selected{% endif %}>{{ key|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div id="callipers" {% if not m.equation %}hidden{% endif %}>
+        {% if m.age is none %}
+        <label>Age on this date
+          <input id="measure-age" type="number" inputmode="numeric" min="18" max="120" value="{{ saved.age_years or '' }}">
+        </label>
+        {% else %}
+        <p>Age on this date · {{ m.age }} (from profile)</p>
+        {% endif %}
+        <p>Measure on the right side. Enter all three readings for an estimate when you save.</p>
+        <div class="reading-grid">
+          {% for site in (m.sites.men + m.sites.women)|unique %}
+          <label {% if site not in m.sites.get(m.equation, ()) %}hidden{% endif %}>{{ site|capitalize }}
+            <input type="number" inputmode="decimal" min="0.1" max="100" step="0.1" data-fold="{{ site }}"
+              data-equations="{% for key, sites in m.sites.items() if site in sites %}{{ key }}{{ ' ' if not loop.last }}{% endfor %}"
+              value="{{ folds.get(site, '') }}">
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    <div role="status" id="measurement-status"></div>
+    <button class="primary-button" type="submit" disabled>{{ 'Update' if saved else 'Save' }} measurements</button>
+  </form>
+  {% if m.history %}
+  <section class="panel">
+    <h2>History</h2>
+    {% for entry in m.history %}
+    <a class="reading" href="/console/measurements?day={{ entry.local_date }}">
+      <strong>{{ entry.local_date.strftime('%d %b %Y') }} ›</strong>
+      {% if entry.body_fat_pct %}<span>{{ entry.body_fat_pct }}% estimated · {{ entry.equation }} · age {{ entry.age_years }}</span>{% endif %}
+      {% if entry.tape_cm %}<span>{% for key, label in m.tape.items() if key in entry.tape_cm %}{{ label }} {{ '%g'|format(entry.tape_cm[key]) }} cm{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}
+      {% if entry.skinfolds_mm %}<span>{% for site in m.sites[entry.equation] %}{{ site|capitalize }} {{ '%g'|format(entry.skinfolds_mm[site]) }} mm{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -118,6 +118,7 @@ CONSOLE_ASSETS = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
         ("usage_css", "usage.css"), ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
+        ("measurements_css", "measurements.css"), ("measurements_js", "measurements.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
         ("talk_js", "talk.js"), ("talk_css", "talk.css"), ("photo", "food_photo.js"),
         *((pose, f"pete-{pose}.webp") for pose in PETE_POSES),
@@ -569,12 +570,12 @@ def _query_int(request: Request, key: str, default: int, *, min_value: int, max_
 def _require_operator_command_user(request: Request, command: str) -> AuthUser:
     try:
         user = _require_console_role(
-            request, ROLE_OPERATOR, require_csrf=True, personal=command in {"food", "talk"},
+            request, ROLE_OPERATOR, require_csrf=True, personal=command in {"food", "talk", "measurements"},
         )
         from pete_e.application.profile_commands import PROFILE_OPERATIONS
         # Retired profile routes still check the original assignment before denial.
         if not retired(command) and command not in PROFILE_OPERATIONS | {
-            "nutrition_log_create", "nutrition_log_update", "food", "talk", "mfa_start", "mfa_confirm"
+            "nutrition_log_create", "nutrition_log_update", "food", "talk", "measurements", "mfa_start", "mfa_confirm"
         }:
             dependencies.require_global_command(AuthenticatedPrincipal.for_user(user))
         return user
@@ -1060,6 +1061,63 @@ def console_trends(request: Request):
             )
         },
     )
+
+
+def _measurements(user: AuthUser):
+    from pete_e.application.body_measurements import Measurements
+    from pete_e.infrastructure.measurement_repository import MeasurementRepository
+
+    profile = dependencies.get_profile_service().resolve_profile(
+        None, principal=AuthenticatedPrincipal.for_user(user),
+    )
+    return Measurements(MeasurementRepository(dependencies.get_dal().pool), profile, user.id)
+
+
+@router.get("/console/measurements", include_in_schema=False)
+def console_measurements(request: Request, day: date | None = None):
+    if "authorization" in request.headers or "x-api-key" in request.headers or set(request.query_params) - {"day"}:
+        raise HTTPException(403, "Browser session required.")
+    response = _render_console(
+        request, "trends", min_role=ROLE_OPERATOR,
+        template_name="console/measurements.html",
+        context_loader=lambda user: {"measurements": _measurements(user).view(day)},
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _save_measurements(request: Request, body: bytes):
+    from pydantic import ValidationError
+    from pete_e.application.body_measurements import Reading
+
+    try:
+        reading = Reading.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(400, "Check the date, age and measurements. Use at most one decimal place.") from None
+    user = _require_console_role(request, ROLE_OPERATOR, require_csrf=True, personal=True)
+    try:
+        revision = _measurements(user).save(reading)
+    except ApplicationError as exc:
+        dependencies.audit_command_event(request, command="measurements", outcome="failed", level="WARNING",
+                                         summary={"status_code": exc.http_status})
+        raise
+    except Exception:
+        raise HTTPException(503, "Unable to verify the save. Reload to check your measurements.") from None
+    _audit_command_success(request, "measurements", {"user_id": user.id})
+    return JSONResponse({"day": reading.day.isoformat(), "revision": revision},
+                        headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/console/measurements", include_in_schema=False)
+async def measurements_command(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+    await run_in_threadpool(_require_operator_command_user, request, "measurements")
+    await run_in_threadpool(dependencies.enforce_command_rate_limit, request, "measurements")
+    body = await _browser_json(request, image=False)
+    return await run_in_threadpool(_save_measurements, request, body)
 
 
 def _food_service(user: AuthUser):
