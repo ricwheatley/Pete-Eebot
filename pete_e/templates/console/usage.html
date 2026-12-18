@@ -54,7 +54,7 @@
       {% if usage.month.held %}<p>Held amounts cover pending or uncertain costs. They count towards limits separately from estimates.</p>{% endif %}
       <div class="states">
         {% if usage.status %}{{ ui.badge("Provider · " ~ usage.status) }}{% endif %}
-        {% for title, enabled in [('Food AI',usage.food),('Talk',usage.talk)] %}
+        {% for title, enabled in [('Food AI',usage.food),('Pete',usage.talk)] %}
           {{ ui.badge(title ~ (" on" if enabled else " off"), "ok" if enabled else "neutral") }}
         {% endfor %}
       </div>

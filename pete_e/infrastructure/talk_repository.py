@@ -130,7 +130,7 @@ class TalkRepository:
             row["position"] if row else 0
         ) != version:
             raise ConflictError(
-                "This conversation changed or is still processing. Reload Talk."
+                "This conversation changed or is still processing. Reload the conversation."
             )
 
     def begin(self, command, digest, question):
@@ -180,4 +180,4 @@ class TalkRepository:
                 (*self.owner, thread_id),
             )
             if cur.rowcount != version:
-                raise ConflictError("Conversation changed. Reload Talk.")
+                raise ConflictError("Conversation changed. Reload the conversation.")

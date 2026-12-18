@@ -131,7 +131,7 @@ class NavItem:
 
 PRIMARY_NAV: tuple[NavItem, ...] = (
     NavItem("dashboard", "Today", "/console", ROLE_READ_ONLY),
-    NavItem("talk", "Talk", "/console/talk", ROLE_OPERATOR),
+    NavItem("talk", "Pete", "/console/talk", ROLE_OPERATOR),
     NavItem("nutrition", "Nutrition", "/console/nutrition", ROLE_READ_ONLY),
     NavItem("plan", "Plan", "/console/plan", ROLE_READ_ONLY),
     NavItem("trends", "Trends", "/console/trends", ROLE_READ_ONLY),
@@ -1254,7 +1254,7 @@ def _talk_submit(request: Request, body: bytes):
                                          summary={"action": command.action, "status_code": exc.http_status})
         raise
     except Exception:
-        raise HTTPException(503, "Talk is unavailable. Check your history before trying again.") from None
+        raise HTTPException(503, "Chat is unavailable. Check your history before trying again.") from None
     _audit_command_success(request, "talk", {"user_id":user.id, "action":command.action})
     return JSONResponse(fastapi.encoders.jsonable_encoder(result), headers={"Cache-Control":"private, no-store"})
 

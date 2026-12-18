@@ -22,7 +22,7 @@
     <article class="exchange">
       <div class="question"><small>You · {{ turn.time }}</small><p>{{ turn.question }}</p></div>
       <div class="reply">
-        <b>{{ ui.icon('HRV') }} Pete Eebot</b>
+        <b>{{ ui.icon('talk') }} Pete Eebot</b>
         {% set answer = turn.answer %}
         {% if answer %}
           {% if answer.topic in ['logged','amended'] %}<span class="verified">✓ Food receipt</span>{% endif %}
@@ -42,7 +42,7 @@
     </article>
     {% else %}
     <div class="welcome">
-      <div class="signal">{{ ui.icon('HRV') }}</div>
+      <div class="signal">{{ ui.icon('talk') }}</div>
       {% if talk.enabled %}
       <h2>What’s on your mind?</h2>
       <p>Ask about your training, recovery or food.</p>
@@ -56,7 +56,7 @@
         {% endfor %}
       </div>
       {% else %}
-      <h2>Talk is off for this profile</h2>
+      <h2>Chat is off for this profile</h2>
       <p>You can still review or clear your conversations and use Food.</p>
       <a href="/console/food" class="link">Open Food {{ ui.icon('arrow') }}</a>
       {% endif %}
@@ -83,7 +83,7 @@
     </form>
     <small>OpenAI interprets questions{% if talk.photos %} and photos{% endif %}. “Log” records food immediately.</small>
   </footer>
-  {% else %}{% if talk.turns %}<small>Talk is off. Your history is still available.</small>{% endif %}{% endif %}
+  {% else %}{% if talk.turns %}<small>Chat is off. Your history is still available.</small>{% endif %}{% endif %}
   <dialog id="conversations" aria-labelledby="history-heading">
     <header><h2 id="history-heading">Conversations</h2><button data-dismiss>Close</button></header>
     <label for="detail">Reply preference</label>
@@ -109,7 +109,7 @@
   </dialog>
   <dialog id="confirm-clear" aria-labelledby="clear-heading">
     <h2 id="clear-heading">Clear this conversation?</h2>
-    <p>This permanently removes its messages and replies from Talk on all your devices. Your meals, training and preferences stay in place.</p>
+    <p>This permanently removes its messages and replies on all your devices. Your meals, training and preferences stay in place.</p>
     <header><button data-dismiss>Cancel</button><button class="remove" id="clear">Clear conversation</button></header>
   </dialog>
   <noscript>Enable JavaScript to send messages or manage history.</noscript>

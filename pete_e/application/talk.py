@@ -153,7 +153,7 @@ class TalkService:
 
     def execute(self, command):
         if self.scope != command.scope:
-            raise ConflictError("Your profile changed. Reload Talk.")
+            raise ConflictError("Your profile changed. Reload the conversation.")
         if isinstance(command, Clear):
             self.store.clear(command.thread_id, command.version)
             return dict(cleared=True)
@@ -164,7 +164,7 @@ class TalkService:
         if isinstance(command, Check):
             return self._check(self.store.event(command.event_id))
         if not self.enabled:
-            raise ForbiddenError("Talk is off for this profile.")
+            raise ForbiddenError("Chat is off for this profile.")
         if command.jpeg and not self.ai.allows_food(self.food.profile_id):
             raise ForbiddenError("Photo estimates are off.")
         return self._send(command)
@@ -187,7 +187,7 @@ class TalkService:
     def _fresh(self):
         current = self.resolve_food()
         if current.scope != self.food.scope:
-            raise ForbiddenError("Your profile changed. Reload Talk.")
+            raise ForbiddenError("Your profile changed. Reload the conversation.")
         return current
 
     def _send(self, command):

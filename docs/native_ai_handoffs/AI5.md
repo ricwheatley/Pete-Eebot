@@ -85,7 +85,7 @@ against Apple Health uploads. No manual sync, test meal or upload is needed.
 The old owner switch simulated a read-only account. Existing selections
 stay read-only and now say **Read-only preview**. After release, turn on
 **Account → User view** once to switch to everyday use. Check the Food
-camera, Talk and all three connection rows. Turn User view off for Tools,
+camera, the **Pete** tab and all three connection rows. Turn User view off for Tools,
 including the read-only preview. Actual read-only accounts keep their
 permissions. No migration or server configuration change is needed.
 

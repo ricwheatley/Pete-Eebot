@@ -79,3 +79,17 @@ def test_view_cookie_does_not_grant_roles(monkeypatch):
         for path in ["/console/food", "/console/talk"]:
             assert browser.get(path).status_code == 403
             assert browser.post(path, json={}).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "role,view", [("owner", ""), ("owner", "personal-1"), ("operator", "")]
+)
+def test_pete_tab_reuses_app_icon_and_conversation_route(monkeypatch, role, view):
+    _, request = session(monkeypatch, role)
+    request.cookies["pete_standard_view"] = view
+    with TestClient(api.app, cookies=request.cookies, headers=request.headers) as client:
+        page = client.get("/console/account")
+        assert page.status_code == 200
+        tab = page.text.split('href="/console/talk"', 1)[1].split("</a>", 1)[0]
+        assert f'src="{web.CONSOLE_ASSETS["touch"]}" alt=""' in tab
+        assert tab.split("</span>", 1)[1].strip() == "Pete"
