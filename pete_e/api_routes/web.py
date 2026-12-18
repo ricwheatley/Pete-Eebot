@@ -1079,9 +1079,11 @@ def console_food(request: Request, day: date | None = None):
 
     def context(user: AuthUser):
         from pete_e.application.composition import provide_ai_service
+        from pete_e.application.food import brew
 
         service = _food_service(user)
         view = service.day(day)
+        view["brew"] = brew().model_dump()
         view["estimation"] = provide_ai_service().allows_food(service.profile_id)
         selected = date.fromisoformat(view["date"])
         if selected > date.fromisoformat(view["today"]) or selected == date.min:

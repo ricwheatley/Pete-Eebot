@@ -437,6 +437,7 @@
       return submit({action:"photo_portion", log_id:Number(logId), revision,
         percent:Number(button.dataset.percent)});
     }
+    if (button.id === "add-brew") return submit({action:"add", meal:state().brew});
     if (button.id === "open-products") return products.open(false);
     if (button.dataset.photo) return find("#" + button.dataset.photo).click();
     if (button.id === "show-description") {
