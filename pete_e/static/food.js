@@ -10,6 +10,7 @@
   const scope = state().scope;
   const storageKey = "pete-food-" + scope;
   let pending = null;
+  let uploadIssue = "";
   let busy = false;
   let draft;
 
@@ -129,6 +130,62 @@
     notice.append(row, adjustments);
   }
 
+  // Both the synthetic checks and real photos follow the same authenticated path.
+  // Keep the HTTP status even if an intermediary sends an empty or HTML response.
+  async function postFood(body, estimate) {
+    return timedResponse(estimate ? "/console/food/estimate" : "/console/food", {
+      method: "POST", redirect: "error", credentials: "same-origin",
+      headers: {"Content-Type":"application/json", "X-CSRF-Token": readCookie("peteeebot_csrf") || ""},
+      body
+    }, async response => {
+      const data = await response.json().catch(() => null);
+      return [response.status, data];
+    }, estimate ? 75000 : 15000);
+  }
+
+  function failureReason(status, error) {
+    if (status === 413) return "Upload too large (HTTP 413)";
+    if (status === 401 || status === 403) return "Check your sign-in (HTTP " + status + ")";
+    if (status) return "Unexpected response (HTTP " + status + ")";
+    return error?.name === "AbortError" ? "Timed out" : "Connection interrupted";
+  }
+
+  async function testUpload(button) {
+    const result = find("#upload-result");
+    if (navigator.onLine === false) {
+      result.textContent = "Reconnect before testing.";
+      return;
+    }
+    button.disabled = true;
+    result.textContent = "";
+    try {
+      for (const size of [4, 224]) {
+        const test = {action:"upload_check", scope, event_id:crypto.randomUUID(), padding:""};
+        // Only ASCII, so the character count equals the JSON byte length.
+        test.padding = "A".repeat(size * 1024 - JSON.stringify(test).length);
+        const body = JSON.stringify(test);
+        const line = document.createElement("p");
+        result.append(line);
+        const label = size + " KiB · ";
+        line.textContent = label + "Checking…";
+        try {
+          const [status, data] = await postFood(body, true);
+          if (status !== 200 || data?.event_id !== test.event_id ||
+              data.action !== test.action || data.bytes !== body.length) {
+            line.textContent = label + failureReason(status);
+            break;
+          }
+          line.textContent = label + "Received by Pete";
+        } catch (error) {
+          line.textContent = label + failureReason(null, error);
+          break;
+        }
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function submit(command) {
     if (busy || (pending && command.action !== "check")) return;
     if (navigator.onLine === false && command.action !== "check") {
@@ -146,7 +203,11 @@
     const photo = Boolean(command.jpeg) || adjusting;
     const expected = estimating ? "add" : adjusting ? "amend" : command.action;
     let reconcile = false;
+    if (!checking) uploadIssue = "";
     const event = checking ? pending : crypto.randomUUID();
+    let responseStatus;
+    const body = JSON.stringify({...command, event_id:event, scope});
+    const size = command.jpeg ? Math.ceil(body.length / 1024) : 0;
     remember(event);
     check.hidden = true;
     find("#food-save").disabled = true;
@@ -154,22 +215,22 @@
     find(product ? "#label-error" : "#food-error").textContent = "Saving…";
     find("#label-form").inert = product;
     if (checking || photo) {
-      progress(checking ? "Checking receipt…" : adjusting ? "Updating portion…" : "Estimating your meal…");
+      progress(checking ? "Checking receipt…" : adjusting ? "Updating portion…" : "Sending photo · " + size + " KiB…");
     } else {
       notice.textContent = estimating ? "Estimating portions…" : "Saving…";
     }
+    const waitNotice = size ? window.setTimeout(
+      () => progress("Waiting for Pete to confirm your meal…"), 3500
+    ) : undefined;
     try {
-      const token = readCookie("peteeebot_csrf");
-      const [status, data] = await timedResponse(estimating ? "/console/food/estimate" : "/console/food", {
-        method: "POST", redirect: "error", credentials: "same-origin",
-        headers: {"Content-Type":"application/json", "X-CSRF-Token": token || ""},
-        body: JSON.stringify({...command, event_id: event, scope})
-      }, async response => [response.status, await response.json()], estimating ? 75000 : 15000);
-
-      if (status >= 400 && status < 500 && data.error) {
-        if (checking && status !== 404) throw new Error();
+      const [status, data] = await postFood(body, estimating);
+      window.clearTimeout(waitNotice);
+      responseStatus = status;
+      if (status >= 400 && status < 500 && data?.error?.code && data.error.correlation_id) {
+        if (checking && (status !== 404 || data.error.code !== "not_found")) throw new Error();
         remember(null);
-        const message = checking ? "No receipt found. Check the diary before logging again."
+        const message = checking
+          ? (uploadIssue ? uploadIssue + " " : "") + "No receipt found. Check the diary before logging again."
           : data.error.message || "Check your details and try again.";
         if (product && find("#label-editor").open) {
           notice.textContent = "";
@@ -178,7 +239,23 @@
           notice.textContent = "";
           find("#food-error").textContent = message;
         } else announce(message);
-        if (checking || status === 409) await refresh().catch(() => {});
+        if (checking || status === 409) {
+          try { await refresh(); }
+          catch { announce(message + " Reload to see the latest diary."); }
+        }
+        if (checking && uploadIssue && find("#upload-help")) {
+          const help = document.createElement("button");
+          help.type = "button";
+          help.textContent = "Check photo uploads";
+          help.onclick = () => {
+            const panel = find("#upload-help");
+            if (!panel) return;
+            panel.open = true;
+            find("#test-upload").focus();
+            panel.scrollIntoView({block:"center"});
+          };
+          notice.append(document.createElement("br"), help);
+        }
         return;
       }
       if (status === 200 && data.event_id === event && (checking || product) && data.action === "product"
@@ -221,7 +298,8 @@
       announce(text);
       try { await refresh(); }
       catch { announce(text + ". Reload to see the latest totals."); }
-    } catch {
+    } catch (error) {
+      if (size) uploadIssue = "Photo · " + size + " KiB · " + failureReason(responseStatus, error) + ".";
       find("#label-editor").close();
       find("#catalogue").close();
       editor.close();
@@ -229,9 +307,10 @@
       reconcile = photo && Boolean(pending);
       if (!reconcile) {
         check.hidden = false;
-        announce("Couldn’t verify this action. Check its receipt before logging again.");
+        announce((uploadIssue ? uploadIssue + " " : "") + "Couldn’t verify this action. Check its receipt before logging again.");
       }
     } finally {
+      window.clearTimeout(waitNotice);
       busy = false;
       notice.removeAttribute("data-loading");
       find("#food-save").disabled = false;
@@ -315,6 +394,7 @@
   root.addEventListener("click", event => {
     const button = event.target.closest("#food-view button, #food-status [data-percent]");
     if (!button || busy || pending) return;
+    if (button.id === "test-upload") return testUpload(button);
     if (button.dataset.percent) {
       const {logId,revision} = button.closest(".photo-adjust").dataset;
       return submit({action:"photo_portion", log_id:Number(logId), revision,

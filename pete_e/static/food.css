@@ -157,3 +157,7 @@
 #portions .linked .ingredient { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) 44px; }
 #portions .linked .portion-source { margin-bottom: 7px; }
 #portions .portion-options { flex-wrap: wrap; row-gap: 0; }
+#upload-help { border-top: 1px solid var(--border); margin-top: 8px; }
+#upload-help p { font-size: .9rem; color: var(--muted); }
+#upload-help button { padding-inline: 14px; background: var(--tint); margin-top: 10px; }
+#upload-result p { color: var(--text); font-variant-numeric: tabular-nums; }
