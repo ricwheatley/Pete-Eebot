@@ -107,6 +107,11 @@ _templates = Environment(
 )
 _templates.filters["display_datetime"] = _display_datetime
 _templates.filters["usd"] = usage_report.usd
+PETE_POSES = (
+    "curl", "overhead-press", "goblet-squat", "deadlift",
+    "bench-press", "pull-up", "back-squat", "double-biceps",
+)
+
 # Hash the installed assets once per service start. An unchanged file keeps its
 # browser cache entry even when the other asset changes in a release.
 CONSOLE_ASSETS = {
@@ -115,6 +120,7 @@ CONSOLE_ASSETS = {
         ("usage_css", "usage.css"), ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
         ("talk_js", "talk.js"), ("talk_css", "talk.css"), ("photo", "food_photo.js"),
+        *((pose, f"pete-{pose}.webp") for pose in PETE_POSES),
         ("touch", "apple-touch-icon.png"), ("small", "favicon-16.png"), ("large", "favicon-32.png"),
     )
 }
@@ -872,6 +878,7 @@ def console_index(request: Request, background_tasks: fastapi.BackgroundTasks = 
         return {
             "today": today,
             "week": [monday + timedelta(days=i) for i in range(7)],
+            "pete_poses": [CONSOLE_ASSETS[pose] for pose in PETE_POSES],
             "plan_view": plan,
             "nutrition_view": nutrition,
             "trends_view": model.snapshots(target_date=today, principal=principal),
