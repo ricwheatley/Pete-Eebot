@@ -1,6 +1,13 @@
 # Authoritative database schema management
 
-The current head is `20270103_meal_visibility` (revision 63). This transactional
+The current head is `20270104_body_measurements` (revision 64). The transactional
+migration adds an empty `body_measurements` table for manual tape and skinfold
+history. The runtime role needs SELECT and INSERT. Include revisions with
+profiles and auth users in private backups. On a restored clone, verify
+the latest reading for each profile and date, including corrections.
+Repair forward with this manifest. Older binaries reject the newer ledger.
+
+Revision 63 was `20270103_meal_visibility`. This transactional
 migration adds a deletion timestamp and saved slot ownership to `nutrition_log`.
 It copies the original slot and date from existing log receipts without
 changing revisions. The unique daily slot index now applies to active meals.

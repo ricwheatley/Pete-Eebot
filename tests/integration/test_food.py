@@ -57,7 +57,7 @@ def log(engine):
 
 @pytest.mark.parametrize("runtime", ["20261229_ai_usage"], indirect=True)
 def test_immutable_versions_replay_and_amendment(runtime):
-    assert upgrade_database(runtime.dsn).current_revision == "20270103_meal_visibility"
+    assert upgrade_database(runtime.dsn).current_revision == "20270104_body_measurements"
     engine = service(runtime, runtime.a)
     initial = save(engine)
     saved = engine.execute(initial)
@@ -510,3 +510,50 @@ def test_upload_check_uses_real_route_without_analysis_or_consumption(
     with pytest.raises(NotFoundError):
         engine.execute(Check(scope=engine.scope, event_id=UUID(event), action="check"))
     assert not food_ai.calls
+
+
+def test_one_tap_brew_is_repeatable_without_ai(runtime, browser, food_ai, monkeypatch):
+    import json
+    import re
+
+    path = "/console/food"
+    from datetime import timedelta
+
+    class Clock(datetime):
+        instant = NOW
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr("pete_e.application.food.datetime", Clock)
+    page = browser.get(path).text
+    assert "Log a brew" in page and "89 ml semi-skimmed milk" in page
+    assert "add-brew" not in browser.get(path + "?day=2025-01-01").text
+    state = json.loads(
+        re.search('<template id="food-state">(.*?)</template>', page).group(1)
+    )
+    payload = dict(
+        action="add", scope=state["scope"], event_id=str(uuid4()), meal=state["brew"]
+    )
+    first = browser.post(path, json=payload)
+    assert first.status_code == 200, first.text
+    assert browser.post(path, json=payload).json() == first.json()
+    # Preserve the existing same-second duplicate guard, even for a new event ID.
+    assert (
+        browser.post(path, json=payload | {"event_id": str(uuid4())}).status_code == 409
+    )
+    Clock.instant += timedelta(minutes=30)
+    second = browser.post(path, json=payload | {"event_id": str(uuid4())}).json()
+    assert "log_id" in second, second
+    assert first.json()["log_id"] != second["log_id"]
+    engine = service(runtime, runtime.a)
+    day = engine.day()
+    assert day["summary"]["meals_logged"] == 2
+    milk = day["entries"][0]
+    assert milk["source"] == "ingredient_estimate"
+    assert milk["ingredients"][0]["quantity"] == 89
+    assert milk["ingredients"][0]["unit"] == "ml"
+    assert milk["calories_est"] == 43.61
+    assert (milk["protein_g"], milk["carbs_g"], milk["fat_g"]) == (3.2, 4.27, 1.51)
+    assert not food_ai.calls and not service(runtime, runtime.b).day()["entries"]

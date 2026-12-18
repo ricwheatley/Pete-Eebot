@@ -27,6 +27,8 @@ from pete_e.domain.nutrition import (
 from pete_e.domain.profile import UserProfile
 from pete_e.domain.food_products import (
     Input,
+    EstimateBasis,
+    Nutrients,
     Portion,
     ProductId,
     ProductLabel,
@@ -50,6 +52,23 @@ class Meal(Input):
 
     def nutrition(self):
         return self.model_dump(exclude={"ingredients", "override"})
+
+
+def brew() -> Meal:
+    """Tea or coffee, counting only the milk. Generic estimate, no verified label."""
+    milk = Portion(
+        name="Semi-skimmed milk",
+        quantity=89,
+        unit="ml",
+        estimate=EstimateBasis(
+            quantity=100,
+            unit="ml",
+            nutrition=Nutrients(
+                protein_g=3.6, carbs_g=4.8, fat_g=1.7, estimated_total_calories=49
+            ),
+        ),
+    )
+    return Meal(meal_label="Brew", ingredients=[milk])
 
 
 class Command(Input):

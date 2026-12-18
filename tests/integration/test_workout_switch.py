@@ -213,6 +213,7 @@ def test_populated_backup_restore_and_upgrade(
             "20270101_native_talk",
             "20270102_coaching_focus",
             "20270103_meal_visibility",
+            "20270104_body_measurements",
         ]
         assert not conn.execute("SELECT FROM workout_source_fences").fetchall()
 
