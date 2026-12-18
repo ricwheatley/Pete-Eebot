@@ -59,7 +59,7 @@
     {% if day.provisional %} · Provisional{% endif %}
   </p>
   {% if details and session.exercises %}
-  <details>
+  <details class="session-targets">
     <summary>Session targets</summary>
     <ul>{% for exercise in session.exercises %}
       <li>{{ exercise.name or "Exercise" }} · {{ exercise.targets|join(", ") or "Targets unavailable" }}</li>

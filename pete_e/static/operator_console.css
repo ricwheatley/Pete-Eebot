@@ -945,9 +945,12 @@ details[open] > summary { margin-bottom: 16px; }
 .routine-day { min-width: 0; overflow-wrap: anywhere; }
 .routine-day .status-badge { flex-shrink: 0; }
 .routine-exercise { border-top: 1px solid var(--border); }
-.routine-exercise summary {
+/* Only a numbered exercise has a leading number column. */
+.routine-exercise > summary,
+.session-targets > summary {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) .9rem;
+  grid-template-columns: minmax(0, 1fr) .9rem;
+  min-height: 44px;
   gap: .6rem;
   align-items: center;
   cursor: pointer;
@@ -955,8 +958,12 @@ details[open] > summary { margin-bottom: 16px; }
   line-height: 1.35;
   list-style: none;
 }
-.routine-exercise summary::-webkit-details-marker { display: none; }
-.routine-exercise summary::after {
+.routine-exercise > summary { grid-template-columns: 1.5rem minmax(0, 1fr) .9rem; }
+.session-targets ul { padding-left: 1.25rem; overflow-wrap: anywhere; }
+.routine-exercise > summary::-webkit-details-marker,
+.session-targets > summary::-webkit-details-marker { display: none; }
+.routine-exercise > summary::after,
+.session-targets > summary::after {
   content: "";
   width: .45rem;
   height: .45rem;
@@ -964,7 +971,8 @@ details[open] > summary { margin-bottom: 16px; }
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.routine-exercise[open] summary::after { transform: rotate(225deg); }
+.routine-exercise[open] > summary::after,
+.session-targets[open] > summary::after { transform: rotate(225deg); }
 .routine-number {
   border-radius: 50%;
   text-align: center;

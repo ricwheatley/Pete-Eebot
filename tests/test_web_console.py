@@ -2337,6 +2337,7 @@ def test_console_displays_dated_jefit_separately_from_saved_sessions(monkeypatch
     plan = _body(web.console_plan(_Request(path="/console/plan", cookies=cookies)))
     assert "Monday 15, today" in today and "Saved · Saved lift" in today
     assert "Next seven days" in plan and "Session targets" in plan
+    assert '<details class="session-targets">' in plan
     for html in (today, plan):
         assert "JEFIT · Long Run &lt;script&gt;" in html
         assert "JEFIT · Rest" in html and "JEFIT · Schedule unknown" in html
