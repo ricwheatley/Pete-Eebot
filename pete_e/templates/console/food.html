@@ -173,6 +173,18 @@
         </article>
         {% else %}<p>No meals logged {{ "yet" if today else "on this day" }}.</p>{% endfor %}
         {% if totals.meals_logged > food.entries|length %}<p>Showing the latest {{ food.entries|length }} entries.</p>{% endif %}
+        {% if food.deleted %}
+        <details class="deleted-meals">
+          <summary>Deleted meals</summary>
+          <small>Excluded from your totals. Restore a meal to put it back on this day.</small>
+          {% for item in food.deleted %}
+          <div class="food-row">
+            <div><b>{{ item.meal_label }}</b><br><small>{{ item.time }} · {{ '%g'|format(item.calories_est) }} kcal</small></div>
+            <button type="button" data-restore="{{ loop.index0 }}" aria-label="Restore {{ item.meal_label }} at {{ item.time }}">Restore</button>
+          </div>
+          {% endfor %}
+        </details>
+        {% endif %}
         <a href="/console/nutrition">Nutrition details {{ ui.icon('arrow') }}</a>
         {% if today and food.estimation %}
         <details id="upload-help">
@@ -190,7 +202,11 @@
     <form id="food-form" method="post" autocomplete="off">
       <div class="food-row"><h2 id="editor-title"></h2><button type="button" data-close>Cancel</button></div>
       <label>Meal name<input name="meal_label" required maxlength="80" placeholder="e.g. Porridge with berries" autocomplete="off"></label>
-      <div class="food-row"><h3>Portions</h3><button type="button" id="half-portion">Halve meal</button></div>
+      <div class="food-row">
+        <button type="button" id="half-portion">Halve meal</button>
+        <button type="button" id="delete-meal" aria-haspopup="dialog" hidden>Delete meal</button>
+      </div>
+      <h3>Portions</h3>
       <div id="portions"></div>
       <div class="food-row">
         <button type="button" id="add-product">{{ ui.icon("barcode") }} Use product</button>
@@ -216,6 +232,15 @@
       <p role="alert" id="food-error"></p>
       <button type="submit" id="food-save"></button>
     </form>
+  </dialog>
+  <dialog id="confirm-delete" aria-labelledby="delete-heading" aria-describedby="delete-target delete-note">
+    <h2 id="delete-heading">Delete this meal?</h2>
+    <p id="delete-target"></p>
+    <p id="delete-note">This removes it from your diary and totals. You can restore it under Deleted meals.</p>
+    <div class="food-row">
+      <button type="button" id="keep-meal" autofocus>Cancel</button>
+      <button type="button" id="confirm-meal">Delete meal</button>
+    </div>
   </dialog>
   {% include 'console/products.html' %}
   <template id="ingredient">

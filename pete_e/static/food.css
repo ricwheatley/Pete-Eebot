@@ -161,3 +161,10 @@
 #upload-help p { font-size: .9rem; color: var(--muted); }
 #upload-help button { padding-inline: 14px; background: var(--tint); margin-top: 10px; }
 #upload-result p { color: var(--text); font-variant-numeric: tabular-nums; }
+
+#delete-meal { color: var(--danger); }
+#confirm-delete p { margin-block: 14px; }
+#delete-target { color: var(--text); font-weight: 650; }
+#confirm-meal { color: var(--danger); background: var(--danger-bg); padding: 0 16px; }
+#keep-meal, #food-status > button, .deleted-meals button { padding-inline: 12px; }
+.deleted-meals .food-row { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }

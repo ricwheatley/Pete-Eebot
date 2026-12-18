@@ -18,6 +18,7 @@ from tests.integration import test_food as food
 pytestmark = pytest.mark.integration
 runtime = food.runtime
 browser = food.browser
+food_ai = food.food_ai
 LOCAL = food.LOCAL
 NOW = food.NOW
 
@@ -150,3 +151,113 @@ def test_upgrade_backfills_active_saved_slot_without_changing_old_revision(runti
             "SELECT saved_slot,saved_on,deleted_at,updated_at FROM nutrition_log WHERE id=%s",
             (log_id,),
         ).fetchone() == ("breakfast", LOCAL, None, None)
+
+
+def test_delete_photo_requires_confirmation_and_undo_keeps_adjustments(
+    runtime, browser, food_ai
+):
+    from base64 import b64encode
+    from tests.application.test_native_ai import picture
+    from pete_e.api_routes import dependencies
+
+    path = "/console/food"
+    engine = food.service(runtime, runtime.a)
+    photo = browser.post(
+        path + "/estimate",
+        json=dict(
+            scope=engine.scope,
+            action="estimate",
+            event_id=str(uuid4()),
+            jpeg=b64encode(picture()).decode(),
+        ),
+    )
+    assert photo.status_code == 200
+    original = photo.json()
+    body = delete(engine, original).model_dump(mode="json")
+    assert browser.post(path, json=body | {"confirmation": ""}).status_code == 400
+    assert (
+        browser.post(
+            path, json=body, headers={dependencies.CSRF_HEADER_NAME: "wrong"}
+        ).status_code
+        == 403
+    )
+    assert (
+        browser.post(
+            path, json=body | {"scope": food.service(runtime, runtime.b).scope}
+        ).status_code
+        == 409  # Stale Food scope is a conflict, as for edits.
+    )
+    assert len(engine.day()["entries"]) == 1
+    result = browser.post(path, json=body)
+    assert result.status_code == 200 and result.json()["action"] == "delete"
+    assert 'data-restore="0"' in browser.get(path).text
+    check = dict(action="check", scope=engine.scope, event_id=body["event_id"])
+    assert browser.post(path, json=check).json() == result.json()
+    restored = browser.post(
+        path, json=undo(engine, result.json()).model_dump(mode="json")
+    )
+    assert restored.status_code == 200
+    entry = engine.day()["entries"][0]
+    assert entry["photo_percent"] == 100 and entry["ingredients"]
+    half = dict(
+        action="photo_portion",
+        percent=50,
+        log_id=entry["id"],
+        revision=entry["revision"],
+        scope=engine.scope,
+        event_id=str(uuid4()),
+    )
+    assert browser.post(path, json=half).status_code == 200
+    assert engine.day()["entries"][0]["photo_percent"] == 50 and len(food_ai.calls) == 1
+
+
+def test_deleted_external_event_cannot_be_replayed_or_edited(runtime):
+    nutrition = NutritionService(
+        PostgresDal(runtime.pool), timezone_name="Europe/London"
+    )
+    payload = dict(
+        client_event_id="synthetic-123",
+        protein_g=10,
+        carbs_g=30,
+        fat_g=4,
+        meal_label="External",
+    )
+    entry = nutrition.log_macros_for_profile(runtime.a, payload, now=NOW)
+    engine = food.service(runtime, runtime.a)
+    receipt = engine.execute(
+        delete(engine, dict(log_id=entry["id"], revision=entry["revision"]))
+    )
+    with pytest.raises(ConflictError, match="deleted"):
+        nutrition.log_macros_for_profile(runtime.a, payload, now=NOW)
+    with pytest.raises(NotFoundError):
+        nutrition.get_log_for_profile(
+            runtime.a, log_id=None, client_event_id=payload["client_event_id"]
+        )
+    assert not engine.day(LOCAL)["entries"]
+    engine.execute(undo(engine, receipt))
+    recovered = nutrition.get_log_for_profile(
+        runtime.a, log_id=None, client_event_id=payload["client_event_id"]
+    )
+    assert recovered["id"] == entry["id"] and recovered["revision"] != entry["revision"]
+    assert recovered["meal_label"] == "External"
+
+
+def test_restore_copy_keeps_deleted_entry_out_until_undo(
+    runtime, disposable_database_factory
+):
+    from types import SimpleNamespace
+    from psycopg_pool import ConnectionPool
+
+    engine = food.service(runtime, runtime.a)
+    engine.execute(food.save(engine))
+    logged = engine.execute(food.log(engine), now=NOW)
+    event = delete(engine, logged)
+    receipt = engine.execute(event)
+    runtime.pool.close()
+    dsn = disposable_database_factory("restoremeal", template_dsn=runtime.dsn)
+    with ConnectionPool(dsn, min_size=1, max_size=2) as pool:
+        clone = food.service(SimpleNamespace(pool=pool), runtime.a)
+        assert not clone.day(LOCAL)["entries"]
+        assert clone.execute(event) == receipt
+        clone.execute(undo(clone, receipt))
+        assert clone.day(LOCAL)["entries"][0]["id"] == logged["log_id"]
