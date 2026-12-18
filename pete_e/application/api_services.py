@@ -1051,6 +1051,21 @@ class StatusService:
             self._status_cache_expires_at = time.monotonic() + max(0.0, float(cache_seconds))
             return results
 
+    def health_deliveries(self, profile: UserProfile, *, principal: AuthenticatedPrincipal):
+        require_global_read(principal)
+        if profile.id is None or not profile.is_active:
+            raise DataAccessError("No active profile")
+        evidence = self._dal.health_delivery_evidence(profile.id)
+        job = evidence.pop("job")
+        if job:
+            summary = _parse_sync_summary_line(job["result_summary"] or "") or {}
+            outcome = summary.get("source_statuses", {}).get("Withings")
+            if not outcome and job["operation"] in {"withings_sync", "withings-sync"}:
+                outcome = {"failed": "failed", "timeout": "failed"}.get(job["status"])
+            if outcome in {"ok", "failed"}:
+                evidence.update(outcome=outcome, completed=job["completed_at"])
+        return evidence
+
     def last_sync_outcome(self, lines: int = 500) -> Dict[str, Any]:
         """Return the latest persisted sync summary from logs or durable sync jobs."""
 

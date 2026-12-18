@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
+from pete_e.application.connection_summary import health_rows
 from pete_e.application.trend_history import HISTORY_DAYS
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
@@ -45,7 +46,7 @@ def _source_rows(source_statuses: dict[str, Any] | None) -> list[dict[str, Any]]
             {
                 "name": str(name),
                 "status": status,
-                "tone": "ok" if status.lower() in {"current","ok","success"} else "danger",
+                "tone": "ok" if status.lower() in {"current","ok","success","direct"} else "danger",
             }
         )
     return rows
@@ -650,9 +651,6 @@ class WebConsoleReadModel:
         return {"ok": all(check["ok"] for check in checks), "checks": checks}
 
     def connections(self, principal: AuthenticatedPrincipal) -> dict[str, Any]:
-        # Global sync outcomes are owner-only. JEFIT status is scoped to the active profile.
-        sync = _safe_load(self._last_sync_outcome, {}) if principal.is_owner else {}
-        sources = sync.get("source_statuses") or {}
         training = _safe_load(lambda: self._metrics_service.training_dashboard(
             principal=principal, target_date=date.today()
         ), {})
@@ -664,17 +662,19 @@ class WebConsoleReadModel:
             "stale": ("Out of date", "neutral"),
             "unavailable": ("Unavailable", "neutral"),
         }
-        services = [("JEFIT", "plan", training.get("state"))]
+        label, tone = outcomes.get(str(training.get("state")).lower(), ("Unavailable", "neutral"))
+        rows = [dict(name="JEFIT", icon="plan", label=label, tone=tone, synced=training.get("synced"))]
         if principal.is_owner:
-            services.extend([
-                ("Apple Health", "HRV", sources.get("Apple Health", sources.get("AppleDropbox"))),
-                ("Withings", "Weight", sources.get("Withings")),
-            ])
-        rows = []
-        for name, icon, status in services:
-            label, tone = outcomes.get(str(status).lower(), ("Not reported", "neutral"))
-            rows.append({"name": name, "icon": icon, "label": label, "tone": tone})
-        return {"rows": rows, "ran_at": sync.get("ran_at") or training.get("synced")}
+            try:
+                profile = self._profile_service.resolve_profile(None, principal=principal)
+                evidence = self._status_service.health_deliveries(profile, principal=principal)
+                rows.extend(health_rows(evidence, profile.timezone))
+            except Exception:
+                rows.extend(
+                    dict(name=name, icon=icon, label="Unavailable", tone="neutral")
+                    for name, icon in (("Apple Health", "HRV"), ("Withings", "Weight"))
+                )
+        return {"rows": rows}
 
     def _last_sync_outcome(self) -> dict[str, Any]:
         loader = getattr(self._status_service, "last_sync_outcome", None)

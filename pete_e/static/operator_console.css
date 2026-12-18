@@ -908,17 +908,24 @@ details[open] > summary { margin-bottom: 16px; }
 .palette label[data-accent="lime"] { --accent: #c0ff39; }
 
 .account-grid { margin: 22px 0; }
-.identity, .source-row, .sign-out { display: flex; align-items: center; gap: 12px; }
+.identity, .sign-out { display: flex; align-items: center; gap: 12px; }
 .identity { margin-bottom: 20px; overflow-wrap: anywhere; }
 .identity h2 { margin: 0; }
 .avatar { display: grid; place-items: center; flex: none; width: 54px; height: 54px; border-radius: 50%; font-size: 1.45rem; font-weight: 800; color: var(--ink); background: var(--accent); }
 .identity div span, .sync-note { font-size: .86rem; color: var(--muted); }
 .profile-card dd { overflow-wrap: anywhere; min-width: 0; }
 .profile-card .view-switch { width: 100%; justify-content: space-between; margin-top: 10px; padding: 0; font-size: .95rem; }
-.source-row { padding: 14px 0; font-size: .93rem; }
+.source-row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 5px 10px;
+  align-items: center;
+  padding: 14px 0;
+  font-size: .93rem;
+}
 .source-row + .source-row { border-top: 1px solid var(--border); }
 .source-row .glyph { color: var(--accent); }
-.source-row strong { margin-right: auto; }
+.source-row small { grid-column: 2 / -1; color: var(--muted); font-size: .82rem; line-height: 1.4; }
 .tool-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 .tool-links a { justify-content: space-between; background: var(--surface-muted); color: var(--text); }
 .tool-links .arrow { color: var(--accent); }

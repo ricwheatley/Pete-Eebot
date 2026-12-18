@@ -92,6 +92,19 @@ def overview(conn, profile_id=None):
         ).fetchall()
 
 
+def health_sources(pool):
+    """Report all direct feeds and retain only the existing legacy Dropbox check."""
+    with pool.connection() as conn:
+        rows = overview(conn)
+        legacy = conn.execute(
+            """SELECT profile_id FROM provider_connections
+               WHERE provider='dropbox' AND legacy_default"""
+        ).fetchone()
+    direct = [row for row in rows if row["direct"]]
+    fallback = {row["id"] for row in rows if not row["direct"]}
+    return direct, legacy[0] if legacy and legacy[0] in fallback else None
+
+
 def direct_status(pool, profile_id):
     with pool.connection() as conn:
         if not conn.execute(
