@@ -55,6 +55,16 @@
 .thread-link { display: grid; padding: 12px; margin: 6px 0; border-radius: 14px; text-decoration: none; }
 @media(max-width:1040px) {
   .content { padding: 12px 12px calc(78px + env(safe-area-inset-bottom)); }
+  /* Keep the tray and composer in the same coordinate system on the Home Screen. */
+  html.talk-standalone {
+    height: 100dvh;
+    --talk-top-inset: env(safe-area-inset-top, 0px);
+  }
+  .talk-standalone .app-shell { position: relative; height: 100%; }
+  .talk-standalone .topbar { position: static; }
+  .talk-standalone .nav-list { position: absolute; z-index: 20; }
+  html.talk-standalone.fill-inset { overflow: hidden; }
+  .talk-standalone.fill-inset .app-shell { height: calc(100% + var(--talk-top-inset)); }
 }
 @media(max-height:720px) {
   .signal { display: none; }
