@@ -163,5 +163,4 @@
   if (pending) recover();
   const messages = find("#thread");
   if (thread) messages.scrollTop = messages.scrollHeight;
-  window.addEventListener("pageshow",event => { if (event.persisted) location.reload(); });
 })();

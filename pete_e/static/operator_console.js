@@ -552,22 +552,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// The Plan page is rendered on the server. Announce navigation while it loads.
-const planLink = document.querySelector('.nav-link[href="/console/plan"]');
-if (planLink) {
-  const label = planLink.lastChild;
-  const original = label.textContent;
-  planLink.addEventListener("click", (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    planLink.setAttribute("aria-busy", "true");
-    label.textContent = "Loading…";
+// Keep native navigation. Show which tab is waiting without moving the labels.
+const mainNav = document.querySelector(".nav-list");
+if (mainNav) {
+  let clearTimer;
+  function resetNavigation() {
+    window.clearTimeout(clearTimer);
+    mainNav.querySelector('[aria-busy]')?.removeAttribute("aria-busy");
+  }
+  mainNav.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest(".nav-link");
+    if (!link) return;
+    resetNavigation();
+    link.setAttribute("aria-busy", "true");
+    // A cancelled navigation can leave this document visible without pageshow.
+    clearTimer = window.setTimeout(resetNavigation, 15000);
   });
-  window.addEventListener("pageshow", () => {
-    planLink.removeAttribute("aria-busy");
-    label.textContent = original;
-  });
+  window.addEventListener("pageshow", resetNavigation);
 }
-
 
 window.addEventListener("pagehide", () => {
   document.querySelectorAll("[data-upload-value]").forEach((panel) => {

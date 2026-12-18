@@ -42,3 +42,24 @@ Record real iPhone and VoiceOver results, actual build, recovery evidence
 and any separately authorised provider test. Keep live acceptance open
 until those checks pass. Never paste private messages, tokens or photos
 into the release record.
+
+## Navigation follow-up after #215
+
+On the phone, Food loaded over mobile data, both synthetic sizes reached
+Pete and the previously unsuccessful photo worked. The signed-out loopback
+checks were fast. Neither check measures authenticated navigation over
+Wi-Fi. The earlier zero-byte HTTP 400 responses remain unexplained.
+Use the [synthetic comparison](../native_ai_server.md#test-the-photo-connection-without-spending-credits)
+on the affected connection before changing proxy limits or retrying a meal.
+
+On `feature/console-navigation-latency` from `b0ed916`, gzip applies only
+to the static mount. Only exact installed asset versions get long-lived
+browser caching. Keep private pages uncached and revalidate a restored
+console through one shared reload. Tabs show pending navigation without
+intercepting the browser or delaying another selection.
+
+A local Chromium run at 390 px with synthetic PostgreSQL data, 180 ms
+latency and 125,000 bytes/s download recorded 92,911 → 28,294 bytes for
+Food's seven scripts and styles on first visit (Resource Timing transfer
+sizes). Repeat visits already reused those files in this browser. Verify
+on the phone after release. No configuration, schema or credential changes.

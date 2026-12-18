@@ -717,7 +717,18 @@ h2 {
   text-decoration: none;
 }
 .nav-link, .tabs a { color: var(--muted); padding: 11px 14px; border-radius: 14px; }
-.nav-link:hover, [aria-current="page"] {
+.nav-link[aria-busy] .glyph {
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+.nav-link[aria-busy] .glyph path { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .nav-link[aria-busy] .glyph { animation: nav-wait .85s linear infinite; }
+}
+@keyframes nav-wait { to { transform: rotate(360deg); } }
+.nav-link[aria-busy], .nav-link:hover, [aria-current="page"] {
   color: var(--accent);
   background: var(--tint);
 }
