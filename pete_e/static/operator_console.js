@@ -127,7 +127,7 @@ async function loadToday(panel) {
     if (!content || !content.querySelector(".daily")) throw new Error();
     content.querySelector("#connection")?.remove();
     panel.replaceWith(...content.childNodes);
-    bindDayButtons();
+    initToday();
   } catch {
     status.textContent = "Today’s data didn’t load. You can still use the menu.";
     retry.hidden = false;
@@ -600,7 +600,27 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted && document.querySelector(".app-shell")) window.location.reload();
 });
 
-function bindDayButtons() {
+function showPete(slot) {
+  const poses = slot.dataset.petePoses.split(" ");
+  const key = "pete.lastPose";
+  // Only use the stored value to exclude a pose. Sources come from the installed app.
+  let previous;
+  try { previous = localStorage.getItem(key); } catch { /* Storage is optional. */ }
+  const choices = poses.filter(url => url !== previous);
+  const url = choices[Math.floor(Math.random() * choices.length)] || poses[0];
+  const image = new Image();
+  image.alt = "";
+  image.decoding = "async";
+  image.onload = () => {
+    slot.replaceChildren(image);
+    try { localStorage.setItem(key, url); } catch { /* Still show the pose. */ }
+  };
+  image.src = url;
+}
+
+function initToday() {
+  const slot = document.querySelector("[data-pete-poses]");
+  if (slot) showPete(slot);
   document.querySelectorAll("[data-day]").forEach((button) => {
     button.addEventListener("click", () => {
       document.querySelectorAll("[data-day]").forEach((day) => {
@@ -618,7 +638,7 @@ if (todayPanel) {
   todayPanel.querySelector("button").addEventListener("click", () => loadToday(todayPanel));
   loadToday(todayPanel);
 } else {
-  bindDayButtons();
+  initToday();
 }
 
 // No offline queue. In-flight actions still use their own receipt checks.

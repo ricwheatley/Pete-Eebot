@@ -44,3 +44,23 @@ def test_compression_is_limited_to_static_files_and_preserves_contents():
         assert login.status_code == 200
         assert "no-store" in login.headers["cache-control"]
         assert "content-encoding" not in login.headers
+
+
+def test_today_has_eight_distinct_phone_sized_pete_poses():
+    from io import BytesIO
+
+    from PIL import Image
+
+    from pete_e.api_routes.web import PETE_POSES
+
+    with TestClient(api.app) as client:
+        images = set()
+        for pose in PETE_POSES:
+            response = client.get(CONSOLE_ASSETS[pose])
+            assert response.headers["content-type"] == "image/webp"
+            assert len(response.content) < 50 * 1024
+            with Image.open(BytesIO(response.content)) as image:
+                assert image.format == "WEBP" and image.size == (576, 576)
+                image.load()
+            images.add(response.content)
+        assert len(images) == len(PETE_POSES) == 8

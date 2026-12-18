@@ -2206,10 +2206,13 @@ def test_today_uses_personal_data_and_has_no_view_switch_for_read_only(monkeypat
     request = _Request(path="/console", cookies={dependencies.session_cookie_name(): service.token})
     launch = web.console_index(request)
     assert "data-today-loading" in _body(launch)
+    assert "data-pete-poses" not in _body(launch)
     assert "no-store" in launch.headers["cache-control"]
     request.query_params["view"] = "full"
     html = _body(web.console_index(request))
     assert "Hi, Pete!" in html
+    poses = " ".join(web.CONSOLE_ASSETS[pose] for pose in web.PETE_POSES)
+    assert f'data-pete-poses="{poses}"' in html
     assert "Upper" in html and "89.2" in html and "1870" in html
     assert html.count("data-day=") == 7
     assert "data-view-owner" not in html
