@@ -5,7 +5,10 @@
   <p class="eyebrow">{{ page.eyebrow }}</p>
   <h1 id="page-title">{{ page.title }}</h1>
   <p class="page-summary">{{ page.summary }}</p>
-  <a href="/console/maintenance/nutrition">Manage ChatGPT nutrition access</a>
+  <div class="panel-heading maintenance-links">
+    <a href="/console/maintenance/network">Network Diagnostics {{ ui.icon('arrow') }}</a>
+    <a href="/console/maintenance/nutrition">Manage ChatGPT nutrition access</a>
+  </div>
 </section>
 <section class="command-grid" aria-label="Installed reports">
   {% for key, package in packages.items() %}

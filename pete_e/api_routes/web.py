@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
+import os
 import re
 import sys
 from typing import Any, Callable
@@ -117,6 +118,7 @@ PETE_POSES = (
 CONSOLE_ASSETS = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
+        ("network_css", "network.css"), ("network_js", "network.js"),
         ("usage_css", "usage.css"), ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
         ("measurements_css", "measurements.css"), ("measurements_js", "measurements.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
@@ -831,8 +833,16 @@ def _render_console(
         context.update(context_loader(user))
 
     page = PAGE_CONTENT[page_key]
+    network_scope = None
+    if user.is_owner and view == "normal":
+        # Partition optional tab-local measurements across sign-ins.
+        token = dependencies.session_token_from_request(request)
+        if token:
+            network_scope = sha256(f"network:{user.id}:{token}".encode()).hexdigest()[:24]
+            request.state.console_timing = True
     return _render(
         template_name,
+        network_scope=network_scope,
         active_nav="account" if page_key == "usage" or any(item.key == page_key for item in ACCOUNT_TOOLS) else page_key,
         owner_id=owner_id,
         standard_view=view == "preview",
@@ -1560,6 +1570,37 @@ def console_maintenance(request: Request):
         min_role=ROLE_OWNER,
         template_name="console/maintenance.html",
         context_loader=context,
+    )
+
+
+def _network_browser_request(request: Request) -> None:
+    if "authorization" in request.headers or "x-api-key" in request.headers or request.query_params:
+        raise HTTPException(403, "Browser session required.")
+
+
+@router.get("/console/maintenance/network", include_in_schema=False)
+def console_network(request: Request):
+    _network_browser_request(request)
+    return _render_console(
+        request, "maintenance", min_role=ROLE_OWNER, template_name="console/network.html",
+    )
+
+
+@router.get("/console/maintenance/network/{sample}", include_in_schema=False)
+def console_network_sample(request: Request, sample: str):
+    _network_browser_request(request)
+    _require_console_role(request, ROLE_OWNER, require_csrf=True)
+    if sample not in {"ping", "download"}:
+        raise HTTPException(404, "Unknown network sample.")
+    dependencies.enforce_command_rate_limit(
+        request, "network_sample", max_requests=30, window_seconds=60,
+    )
+    # Fixed, incompressible test bytes. No client-selected size, URL or file.
+    request.state.console_timing = True
+    return fastapi.Response(
+        content=os.urandom(256 * 1024) if sample == "download" else b"pete",
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "private, no-store, no-transform"},
     )
 
 

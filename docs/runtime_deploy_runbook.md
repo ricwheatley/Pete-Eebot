@@ -766,6 +766,37 @@ installation and restart. Raw backup output stays in the local deployment log.
 An unconfirmed readiness result means the local probe did not verify the API.
 Even a successful probe does not verify external access or provider sync.
 
+### Compare Wi-Fi and mobile navigation
+
+In full owner view open **Account → Maintenance → [Network Diagnostics](/console/maintenance/network)**.
+Stay in the same tab or Home Screen app throughout.
+
+1. On home Wi-Fi, tap **Test Wi-Fi** and wait for completion. Leave the app in the foreground.
+2. Tap **Time Wi-Fi**. Open Food and Trends from the menu, letting each load, then tap **Finish** at the top.
+3. Turn Wi-Fi off, wait for 5G, and repeat with **Test 5G** and **Time 5G**. The buttons label the current connection manually.
+4. Use **Copy results** to share timings or **Clear results** to discard them. For a second comparison reverse the order to check for warm caches.
+
+Each test uses five sequential tiny requests and one 256 KiB download to Pete.
+The owner session, CSRF and shared rate limiter apply (30 samples per minute per
+client and account). Each request has an eight-second deadline. Two failures,
+an access or rate-limit error, or an invalid response stop the run early.
+The download figure includes request latency. Reused connections and browser
+privacy settings can leave DNS, TCP, TLS or server timings unavailable.
+
+Compare median first byte with Pete time (application work through headers,
+including authentication and any rate-limit checks). A large Wi-Fi-only gap
+with similar app time points towards the connection or proxy path. It cannot
+establish NAT loopback. Compare on another Wi-Fi network before changing DNS.
+A slow Pete time for the same page on both networks suggests investigating
+that page's server work. Page load includes initial assets and can exclude
+later updates such as Today’s dashboard refresh.
+
+Timing real pages is opt-in for five minutes or until returning to diagnostics.
+The last 12 primary page loads and latest test per label are kept in tab storage
+scoped to the owner login, expiring after 30 minutes of inactivity. The app
+records no URLs, cookies or page content in results. Normal request logs and
+rate-limit records still apply. No special server setup or AI calls are needed.
+
 ## Direct Apple Health delivery
 
 Open [Apple Health uploads](/console/maintenance/apple) as an owner. Choose

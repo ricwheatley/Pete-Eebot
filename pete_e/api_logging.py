@@ -96,6 +96,9 @@ async def request_logging_middleware(request: Any, call_next):
     try:
         response = await call_next(request)
         status_code = int(getattr(response, "status_code", 200) or 200)
+        if status_code == 200 and getattr(getattr(request, "state", None), "console_timing", False):
+            # Elapsed application time to response headers, without request details.
+            response.headers["Server-Timing"] = f"pete;dur={(time.perf_counter() - started) * 1000:.2f}"
         return response
     except Exception:
         status_code = 500

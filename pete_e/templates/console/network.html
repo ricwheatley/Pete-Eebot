@@ -1,0 +1,57 @@
+{% extends "console/base.html" %}
+{% block title %}Network Diagnostics{% endblock %}
+{% block assets %}
+<link rel="stylesheet" href="{{ console_assets.network_css }}">
+<script src="{{ console_assets.network_js }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="network">
+  <header>
+    <a href="/console/maintenance">‹ Maintenance</a>
+    <h1>Network Diagnostics</h1>
+  </header>
+  <noscript>Enable JavaScript to measure this device’s connection.</noscript>
+  <section class="panel" aria-labelledby="compare-title">
+    <h2 id="compare-title">Compare connections</h2>
+    <p>Connect to Wi-Fi and test. Then switch Wi-Fi off, wait for 5G and run the other test. You choose the label.</p>
+    <div class="net-pair">
+      <button data-test="wifi">Test Wi-Fi</button>
+      <button data-test="mobile">Test 5G</button>
+    </div>
+    <p id="net-state" role="status">Keep this screen open for five small requests and one 256 KiB download per test.</p>
+    <button id="net-stop" hidden>Cancel test</button>
+    <div id="net-results" hidden>
+      <div id="net-grid"></div>
+      <p>¹ Median time across available readings.</p>
+      <details>
+        <summary>Request details</summary>
+        <div id="net-samples"></div>
+      </details>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="pages-title">
+    <h2 id="pages-title">Time real pages</h2>
+    <p>Start a five-minute session, then open pages like Food and Trends from the menu. Tap Finish at the top to return here.</p>
+    <div class="net-pair">
+      <button data-time="wifi">Time Wi-Fi</button>
+      <button data-time="mobile">Time 5G</button>
+    </div>
+    <p id="net-recording" role="status"></p>
+    <button id="net-finish" hidden>Stop timing</button>
+    <div id="net-visits"></div>
+  </section>
+  <details class="panel">
+    <summary>How to read the results</summary>
+    <p>Median is the middle total time for successful small requests. First byte includes connection setup and waiting for Pete. Pete time covers the app up to its response headers, including security checks.</p>
+    <p>If first byte is much slower on Wi-Fi with similar Pete time, investigate the network path. If Pete time is high on both, check the app. These tests alone can’t prove NAT loopback.</p>
+    <p>DNS, TCP and TLS show lookup, connection and encryption times when visible. A dash means unavailable, often because the browser reused a connection.</p>
+    <p>Download speed includes waiting for this small file. Page load includes the document and initial assets. Later updates, like Today’s dashboard refresh, may finish afterwards.</p>
+  </details>
+  <div class="net-pair">
+    <button id="net-copy" disabled>Copy results</button>
+    <button id="net-clear">Clear results</button>
+  </div>
+  <p id="net-note" role="status"></p>
+  <p>Results stay in this tab for 30 minutes after the last save. Only Pete receives test requests.</p>
+</div>
+{% endblock %}

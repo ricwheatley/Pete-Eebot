@@ -1,0 +1,80 @@
+.network {
+  max-width: 42rem;
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.network header a, .network summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 650;
+  cursor: pointer;
+  text-decoration: none;
+}
+.network summary { justify-content: space-between; }
+.network summary::-webkit-details-marker { display: none; }
+.network summary::after {
+  content: "";
+  width: .52rem;
+  height: .52rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin-right: .35rem;
+}
+.network details[open] summary::after { transform: rotate(225deg); }
+.network h1 { margin: 0; font-size: clamp(1.45rem, 6.8vw, 2rem); }
+.network h2 { margin: 0; font-size: 1.15rem; }
+.network h3 {
+  font-size: .98rem;
+  border-top: 1px solid var(--border);
+  padding-top: .85rem;
+  margin: .85rem 0 0;
+}
+.network .panel { min-height: 0; }
+.network p {
+  margin: .5rem 0 0;
+  color: var(--muted);
+  font-size: .92rem;
+  white-space: pre-line;
+}
+.network > p { margin: 0; }
+.network p:empty { display: none; }
+.net-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .6rem;
+}
+.network .panel .net-pair { margin-block: 1rem; }
+.network button {
+  min-height: 48px;
+  border-radius: .8rem;
+  cursor: pointer;
+  background: var(--tint);
+  color: var(--accent);
+  border: 0;
+  font-weight: 700;
+}
+.network button:disabled { opacity: .55; cursor: default; }
+.network [data-test] { background: var(--accent); color: var(--ink); }
+.network [data-test="mobile"] { background: var(--secondary); }
+.network [data-time="mobile"] { color: var(--secondary); background: var(--surface-muted); }
+#net-clear, #net-finish, #net-stop { background: var(--surface-muted); color: var(--text); }
+#net-finish, #net-stop { margin-top: .5rem; width: 100%; }
+#net-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1fr;
+  margin-top: 1rem;
+  font-size: clamp(.8rem, 3.7vw, .95rem);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+#net-grid > * { border-bottom: 1px solid var(--border); padding-block: .5rem; }
+#net-grid > :nth-child(3n+1) { color: var(--muted); text-align: left; }
+#net-grid > :nth-child(2), #net-grid > :nth-child(5) { color: var(--accent); }
+#net-grid > :nth-child(3), #net-grid > :nth-child(6) { color: var(--secondary); }
+#net-grid > :nth-child(5), #net-grid > :nth-child(6) { font-size: 1.1em; }
+#net-results details { margin-top: .5rem; }
