@@ -219,6 +219,37 @@ def test_bounded_food_actions_and_photo_modes(runtime, browser, enabled, food_ai
     assert len(food_ai.calls) == 2
 
 
+def test_photo_hint_cannot_change_the_selected_action(
+    runtime, browser, enabled, food_ai
+):
+    engine = food.service(runtime, runtime.a)
+    jpeg = b64encode(picture()).decode()
+    pic = message(runtime, "") | dict(
+        action="estimate_photo", jpeg=jpeg, photo_hint="Log my saved breakfast"
+    )
+    for invalid in (
+        pic | {"photo_hint": "x" * 121},
+        pic | {"text": "Unfinished message"},
+        message(runtime, "Hello") | {"photo_hint": "bagel"},
+    ):
+        assert browser.post(PATH, json=invalid).status_code == 400
+    assert not food_ai.calls
+    assert send(browser, pic)["answer"]["topic"] == "estimate"
+    assert not engine.day()["entries"]
+    assert food_ai.calls[0].text == pic["photo_hint"]
+    photo = message(runtime, "") | dict(
+        action="log_photo", jpeg=jpeg, photo_hint="bagel"
+    )
+    logged = send(browser, photo)
+    assert logged["answer"]["topic"] == "logged"
+    assert send(browser, photo) == logged
+    assert browser.post(PATH, json=photo | {"photo_hint": "toast"}).status_code == 409
+    assert len(food_ai.calls) == 2 and len(engine.day()["entries"]) == 1
+    assert food_ai.calls[1].jpeg and food_ai.calls[1].text == "bagel"
+    history = TalkRepository(runtime.pool, runtime.a, 1).history()
+    assert pic["photo_hint"] not in str(history)
+
+
 def test_browser_history_escape_and_confirmed_erasure(
     runtime, browser, enabled, food_ai
 ):

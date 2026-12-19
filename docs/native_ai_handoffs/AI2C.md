@@ -27,6 +27,21 @@ fallbacks. Keep this priority when adding Talk.
   checks, budget and profile policy still apply. Pete keeps no photo.
   Phone library storage and provider handling are separate concerns.
 
+## Optional photo hints after #228
+
+Branch `feature/food-photo-hint` from `4e565183`. Enter an optional food
+name before taking or choosing a photo in Food. In Talk, use **+ Hint**
+before **Log photo** or **Estimate only**. Both send the hint and image in
+one nutrition request. A blank hint preserves the immediate photo flow.
+The hint can clarify a lookalike dish. Pete still estimates portions and
+requires a verified receipt before reporting a write.
+
+The hint stays separate from Describe and chat drafts. Cancelling the picker
+keeps it available. Sending consumes it. Talk includes the hint in the
+request hash only when supplied and keeps the original photo action in
+history. Pete saves no separate caption or image. The resulting food names
+and assumptions can reflect the hint. No schema or configuration changes.
+
 ## Correcting a photo
 
 Choose ½, ¾, 1, 1½ or 2 in the accepted receipt or diary. These are
