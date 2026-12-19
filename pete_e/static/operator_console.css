@@ -1056,3 +1056,13 @@ html { scroll-padding-block: calc(86px + env(safe-area-inset-top)) calc(98px + e
   .nav-list > a { flex-direction: row; gap: 6px; }
   .nav-list .glyph { width: 16px; height: 16px; }
 }
+
+.maintenance-links { flex-wrap: wrap; row-gap: 0; }
+.network-finish {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--accent);
+}

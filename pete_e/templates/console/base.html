@@ -17,7 +17,7 @@
     <script src="{{ console_assets.js }}" defer></script>
     {% block assets %}{% endblock %}
   </head>
-  <body class="app-shell">
+  <body class="app-shell"{% if network_scope %} data-network-scope="{{ network_scope }}"{% endif %}>
     {% import "console/components.html" as ui %}
     <a class="skip-content" href="#main-content">Skip to content</a>
     <header class="topbar">

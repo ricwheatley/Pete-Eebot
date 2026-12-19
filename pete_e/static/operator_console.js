@@ -15,6 +15,7 @@ async function signOut() {
     credentials: "same-origin",
   });
   if (response.ok || response.status === 401) {
+    networkTimings.clear();
     window.location.assign("/login");
   }
 }
@@ -649,3 +650,66 @@ if (connectionNotice) {
   window.addEventListener("offline", updateConnection);
   updateConnection();
 }
+
+// A short, opt-in comparison in this owner tab. Never save URLs or page content.
+const networkTimings = (() => {
+  const key = "pete.network.v1";
+  const scope = document.body?.dataset?.networkScope;
+  const pages = {
+    "/console": "Today", "/console/talk": "Pete", "/console/food": "Food",
+    "/console/plan": "Plan", "/console/trends": "Trends", "/console/account": "Account",
+  };
+  const labels = {wifi: "Wi-Fi", mobile: "5G"};
+  function clear() {
+    try { sessionStorage.removeItem(key); } catch { /* Optional storage. */ }
+  }
+  function read() {
+    try {
+      const data = JSON.parse(sessionStorage.getItem(key));
+      if (scope && data?.scope === scope && data.expires > Date.now() && Array.isArray(data.visits)) return data;
+      if (data) clear();
+    } catch { /* Tests still work in memory. */ }
+    return {visits: []};
+  }
+  function save(data) {
+    if (!scope) return false;
+    try {
+      sessionStorage.setItem(key, JSON.stringify({...data, scope, expires: Date.now() + 1800000}));
+      return true;
+    } catch { return false; }
+  }
+  function phases(entry) {
+    // A reused connection or a browser privacy restriction can hide any phase.
+    const span = (end, start) => end > start && start > 0 ? end - start : null;
+    return {
+      dns: span(entry?.domainLookupEnd, entry?.domainLookupStart),
+      tcp: span(entry?.secureConnectionStart, entry?.connectStart),
+      tls: span(entry?.connectEnd, entry?.secureConnectionStart),
+      first: entry?.responseStart > entry?.startTime ? entry.responseStart - entry.startTime : null,
+      app: entry?.serverTiming?.find(item => item.name === "pete")?.duration ?? null,
+      load: entry?.loadEventEnd || null,
+    };
+  }
+  function record() {
+    const page = pages[location.pathname];
+    if (!page) return;
+    const {recording} = read();
+    if (!(recording?.until > Date.now()) || !Object.hasOwn(labels, recording.label)) return;
+    const finish = document.createElement("a");
+    finish.href = "/console/maintenance/network";
+    finish.className = "network-finish";
+    finish.textContent = labels[recording.label] + " · Finish";
+    document.querySelector(".topbar").append(finish);
+    window.setTimeout(() => { finish.textContent = "View timings"; }, recording.until - Date.now());
+    window.addEventListener("load", () => window.setTimeout(() => {
+      const data = read();
+      if (data.recording?.until !== recording.until) return;
+      const entry = performance.getEntriesByType("navigation")[0];
+      if (!entry?.loadEventEnd || entry.type === "back_forward") return;
+      data.visits = [{page, label: recording.label, ...phases(entry)}, ...data.visits].slice(0, 12);
+      save(data);
+    }, 0));
+  }
+  if (scope) record();
+  return {clear, read, save, labels, pages, phases};
+})();
