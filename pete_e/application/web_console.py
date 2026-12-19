@@ -382,18 +382,11 @@ class WebConsoleReadModel:
         self, *, target_date: date, principal: AuthenticatedPrincipal
     ) -> dict[str, Any]:
         coach_state = _safe_load(
-            lambda: self._metrics_service.coach_state(target_date.isoformat(), principal=principal),
-            {"summary": {}, "derived": {}, "baselines": {}, "data_quality": {"status": "unavailable"}},
+            lambda: self._metrics_service.trend_snapshot(target_date, principal=principal),
+            {"error": "Coaching summary unavailable."},
             trend_stage="coach",
         )
-        daily_summary = _safe_load(
-            lambda: self._metrics_service.daily_summary_for_profile(
-                target_date.isoformat(),
-                principal=principal,
-            ),
-            {"metrics": {}, "data_quality": {"status": "unavailable"}},
-            trend_stage="daily",
-        )
+        daily_summary = coach_state.get("daily") or {}
 
         baselines = coach_state.get("baselines") or {}
         derived = coach_state.get("derived") or {}

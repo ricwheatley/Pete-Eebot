@@ -1,6 +1,6 @@
 """Read paths use disposable profile-owned measurements without provider calls."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
@@ -120,7 +120,9 @@ def test_launch_warms_profile_history_without_caching_readiness(runtime, monkeyp
             assert history.call_count == 1
         summary = browser.get("/console/trends?view=summary")
         assert "Readiness" in summary.text
-        assert history.call_count == 3
+        assert history.call_count == 2
+        assert history.call_args.args == (runtime.a, today - timedelta(days=34), today)
+        assert history.call_args.kwargs["coach_only"] is True
         assert all(
             (end - start).days < 60
             for _, start, end in (call.args for call in history.call_args_list)
@@ -133,7 +135,11 @@ def test_launch_warms_profile_history_without_caching_readiness(runtime, monkeyp
             assert 'value="weight_kg"' in page.text and '"days": [[' in page.text
         calls = [call.args for call in history.call_args_list]
         assert sum((end - start).days >= 365 for _, start, end in calls) == 1
-        assert len(calls) >= 3 and all(profile == runtime.a for profile, _, _ in calls)
+        assert len(calls) == 5 and all(profile == runtime.a for profile, _, _ in calls)
+        assert (
+            sum(bool(call.kwargs.get("coach_only")) for call in history.call_args_list)
+            == 3
+        )
 
 
 def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypatch):
@@ -181,16 +187,16 @@ def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypa
         assert {
             "history_strength",
             "coach_sql",
-            "daily_sql",
+            "coach_strength",
             "coach_workouts",
             "coach_plan",
         } <= stages.keys()
+        assert not any(key.startswith("daily") for key in stages)
         assert ("history_sql" in stages) == (outcome != "hit")
         assert stages["coach_health"] >= stages["coach_sql"] >= 0
         assert report["failed"] == [
             "history_strength",
             "coach_strength",
-            "daily_strength",
         ]
         data = payload(response.text, "data")
         weight = [m["key"] for m in data["metrics"]].index("weight_kg") + 1
@@ -207,6 +213,12 @@ def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypa
                 "UPDATE withings_daily SET weight_kg=81 WHERE profile_id=%s",
                 (runtime.a,),
             )
+        # The summary changes immediately even when the chart is still cached.
+        summary = browser.get("/console/trends?view=summary")
+        assert (
+            "81.0" in summary.text
+            and "coach_sql" in payload(summary.text, "timings")["ms"]
+        )
         assert visit(119, "hit") == (80, 80)
         assert visit(120, "recent") == (80, 81)
         assert visit(1800, "full") == (81, 81)
@@ -219,3 +231,86 @@ def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypa
             assert data["days"][-1][0] == today.isoformat()
             assert all(999 not in row for row in data["days"])
             assert "coach_sql" not in payload(response.text, "timings")["ms"]
+
+
+def test_live_snapshot_matches_full_coach_across_clock_changes(runtime):
+    """Sparse data, multi-device means and the day denominator must survive filtering."""
+    from pete_e.domain.auth import AuthenticatedPrincipal, ROLE_OWNER
+    from tests.test_web_console import _user
+
+    principal = AuthenticatedPrincipal.for_user(_user(ROLE_OWNER))
+    dal = postgres_dal.PostgresDal(runtime.pool)
+    metrics = MetricsService(
+        dal, profile_service=ProfileService(PostgresProfileRepository(runtime.pool))
+    )
+    zone = ZoneInfo("Europe/London")
+    with runtime.pool.connection() as conn:
+        conn.execute("""INSERT INTO "MetricType"(name,unit) VALUES
+            ('step_count','count'), ('hrv_sdnn_ms','ms'), ('resting_heart_rate','bpm')
+            ON CONFLICT DO NOTHING""")
+        conn.execute(
+            """INSERT INTO "Device"(name) VALUES ('watch-one'), ('watch-two')"""
+        )
+
+    for day in (date(2026, 3, 29), date(2026, 10, 25)):
+        today = day + timedelta(days=1)
+        midnight = datetime.combine(day, datetime.min.time(), tzinfo=zone)
+        following = midnight + timedelta(days=1)
+        late = following - timedelta(minutes=1)
+        rows = [
+            # Only a non-coaching measurement late in the 23/25-hour day.
+            (runtime.a, late, 1000, "step_count", "watch-one"),
+            (runtime.a, following, 50, "hrv_sdnn_ms", "watch-one"),
+            (runtime.a, following, 60, "hrv_sdnn_ms", "watch-two"),
+            (runtime.a, following, 48, "resting_heart_rate", "watch-one"),
+            (runtime.b, following, 99, "hrv_sdnn_ms", "watch-one"),
+            (runtime.b, midnight - timedelta(days=2), 100, "step_count", "watch-one"),
+            (None, midnight - timedelta(days=1), 400, "step_count", "watch-one"),
+        ]
+        with runtime.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """INSERT INTO "DailyMetric"(profile_id,metric_id,device_id,date,value)
+                       SELECT %s,metric_id,device_id,%s,%s FROM "MetricType" m,"Device" d
+                       WHERE m.name=%s AND d.name=%s""",
+                    rows,
+                )
+            conn.execute(
+                "INSERT INTO withings_daily(profile_id,date,weight_kg) VALUES (%s,%s,80)",
+                (runtime.a, today),
+            )
+            conn.execute(
+                """INSERT INTO "DailySleepSummary"(profile_id,device_id,date,sleep_start,sleep_end,
+                   total_sleep_hrs,core_hrs,deep_hrs,rem_hrs,awake_hrs)
+                   SELECT %s,device_id,%s,%s,%s,7,4,1,2,0 FROM "Device" WHERE name='watch-one'""",
+                (
+                    runtime.a,
+                    today,
+                    midnight + timedelta(hours=23),
+                    midnight + timedelta(hours=30),
+                ),
+            )
+        full = metrics.coach_state(today.isoformat(), principal=principal)
+        daily = metrics.daily_summary_for_profile(
+            today.isoformat(), principal=principal
+        )
+        live = metrics.trend_snapshot(today, principal=principal)
+        for key in ("summary", "derived", "baselines", "data_quality"):
+            assert live[key] == full[key]
+        assert live["data_quality"]["completeness_pct"] == 50
+        assert live["baselines"]["hrv_avg_7d_ms"] == 55
+        for name in (
+            "weight_kg",
+            "hrv_sdnn_ms",
+            "sleep_asleep_minutes",
+            "strength_volume_kg",
+        ):
+            assert live["daily"]["metrics"][name] == daily["metrics"][name]
+
+        # This interval has no primary observations. Retain its date only for
+        # completeness. Exclude the next local midnight and all foreign rows.
+        rows = dal.get_health_history_for_profile(
+            runtime.a, day - timedelta(days=2), day, coach_only=True
+        )
+        assert [r["date"] for r in rows] == [day]
+        assert rows[0]["hrv_sdnn_ms"] is None and rows[0]["steps"] is None

@@ -78,6 +78,54 @@ def test_warm_cache_rechecks_authority_and_profile_on_every_request():
     assert profiles.resolve_profile.call_count == 5
 
 
+def test_snapshot_reuses_only_this_requests_authorised_rows(monkeypatch):
+    from pete_e.application import api_services
+    from pete_e.application.profile_workouts import ProfileWorkoutReader
+
+    profiles, dal = Mock(), Mock()
+    profiles.resolve_profile.return_value = PROFILE
+    metrics = MetricsService(dal, profile_service=profiles)
+    principal = AuthenticatedPrincipal.for_user(_user())
+    strength = Mock(return_value=[{"date": DAY, "strength_volume_kg": 250}])
+    monkeypatch.setattr(ProfileWorkoutReader, "daily", strength)
+    monkeypatch.setattr(
+        metrics, "_recent_workouts_for_profile", Mock(return_value={"running": []})
+    )
+    monkeypatch.setattr(metrics, "plan_context", Mock(return_value={}))
+    alerts = Mock()
+    monkeypatch.setattr(api_services.alerts, "emit_stale_ingest_if_needed", alerts)
+    dal.get_health_history_for_profile.return_value = [{"date": DAY, "weight_kg": 80}]
+    first = metrics.trend_snapshot(DAY, principal=principal)
+    assert first["derived"]["strength_load_7d_kg"] == 250
+    assert first["daily"]["metrics"]["strength_volume_kg"]["value"] == 250
+    dal.get_health_history_for_profile.assert_called_once_with(
+        1,
+        DAY - timedelta(days=34),
+        DAY,
+        timezone_name=PROFILE.timezone,
+        coach_only=True,
+    )
+    strength.assert_called_once()
+    # A reassignment and missing data must not reuse the previous summary.
+    profiles.resolve_profile.return_value = UserProfile(
+        2, "second", "Second", timezone="UTC"
+    )
+    dal.get_health_history_for_profile.return_value = []
+    strength.return_value = []
+    second = metrics.trend_snapshot(DAY, principal=principal)
+    assert second["baselines"]["weight_avg_7d_kg"] is None
+    assert second["daily"]["metrics"] == {}
+    assert second["data_quality"]["last_sync_at"] is None
+    assert alerts.call_count == 2
+    assert dal.get_health_history_for_profile.call_args.args[0] == 2
+    assert dal.get_health_history_for_profile.call_args.kwargs["timezone_name"] == "UTC"
+    profiles.resolve_profile.side_effect = PermissionError()
+    with pytest.raises(PermissionError):
+        metrics.trend_snapshot(DAY, principal=principal)
+    assert profiles.resolve_profile.call_count == 3
+    assert strength.call_count == dal.get_health_history_for_profile.call_count == 2
+
+
 def test_coalesce_expire_and_retry_failed_fill():
     tick = [1]
     cache = TrendHistory(clock=lambda: tick[0])
@@ -116,8 +164,7 @@ def test_dense_chart_preserves_zero_and_missing_values():
         }
         for n in range(366)
     ]
-    metrics.coach_state.return_value = {}
-    metrics.daily_summary_for_profile.return_value = {}
+    metrics.trend_snapshot.return_value = {}
     model = WebConsoleReadModel(
         metrics_service=metrics,
         nutrition_service=None,
@@ -307,8 +354,7 @@ def test_lightweight_shell_and_independently_authorised_sections(monkeypatch):
         {"date": DAY, "steps": 8},
         {"date": DAY + timedelta(days=1), "steps": 99},
     ]
-    metrics.coach_state.return_value = {}
-    metrics.daily_summary_for_profile.return_value = {}
+    metrics.trend_snapshot.return_value = {}
     monkeypatch.setattr(dependencies, "get_metrics_service", lambda: metrics)
     monkeypatch.setattr(web, "_operator_today", lambda: DAY)
     path = "/console/trends"
@@ -342,6 +388,7 @@ def test_lightweight_shell_and_independently_authorised_sections(monkeypatch):
             DAY - timedelta(days=27),
             DAY,
         )
+        metrics.trend_snapshot.assert_not_called()
         metrics.coach_state.assert_not_called()
         metrics.daily_summary_for_profile.assert_not_called()
         summary = browser.get(path + "?view=summary")
@@ -350,14 +397,17 @@ def test_lightweight_shell_and_independently_authorised_sections(monkeypatch):
             and "no-store" in summary.headers["cache-control"]
         )
         assert "Readiness" in summary.text and "trend-data" not in summary.text
-        metrics.coach_state.assert_called_once()
-        metrics.daily_summary_for_profile.assert_called_once()
+        metrics.trend_snapshot.assert_called_once()
+        assert metrics.trend_snapshot.call_args.args == (DAY,)
+        assert metrics.trend_snapshot.call_args.kwargs["principal"].user
+        metrics.coach_state.assert_not_called()
+        metrics.daily_summary_for_profile.assert_not_called()
         metrics.health_history_for_profile.assert_called_once()
         browser.cookies.clear()
         for suffix in ("", "?view=summary", "?view=chart&days=365", "?view=full"):
             assert browser.get(path + suffix).status_code == 303
         metrics.health_history_for_profile.assert_called_once()
-        metrics.coach_state.assert_called_once()
+        metrics.trend_snapshot.assert_called_once()
 
 
 def test_progressive_chart_browser_behaviour():
