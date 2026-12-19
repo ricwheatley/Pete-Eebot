@@ -835,13 +835,21 @@ The server caches health rows by profile and date range. The full report at
 The application records a `trends_reads` event for each chart, summary, full report or warmup with
 the cache outcome, failed read names and durations. Only full owners receive
 the timing details in Trends HTML. Diagnostics copies known labels and timings.
-Chart, coach state and daily summary times include their own nested reads.
+Chart and coach state times include their own nested reads.
 Health includes obtaining a connection and processing results. **Health SQL**
 measures executing and fetching that health query through the database driver.
 Strength, workouts and plan measure the respective reader calls, which can span
 multiple statements. An unavailable optional source can still have a duration.
 Avoid adding nested times to the totals. Some time in Pete also covers
 authentication, chart preparation and HTML rendering.
+
+For the coaching query, compare **Summary → From tap**, **Coach state** and
+its **Health SQL** over several visits on one connection. Use the 28-day
+chart each time. A chart cache hit still runs a fresh 35-day coaching read.
+The daily values reuse today's row during that request, so expect one
+`coach_sql` and no separate `daily_sql`. Check that readiness, reliability,
+last data date and averages agree with the current observations. The same
+summary reader serves Today. No extra server configuration is required.
 
 ## Direct Apple Health delivery
 

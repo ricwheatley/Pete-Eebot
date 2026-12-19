@@ -115,6 +115,36 @@ Use the [phone check](../runtime_deploy_runbook.md#investigate-slow-trends-reads
 to verify iPhone timing on both networks. The local checks cannot establish
 the cause of a home Wi-Fi delay.
 
+### Live coaching summary after #229
+
+Branch `feature/trends-coach-health-query` from `bbcd33d4`. Trends and Today
+resolve the profile once per snapshot. One request-local reader supplies the
+35-day coaching window and today's fallback values, including scoped strength.
+The shared decision engine still checks workouts, plan quality and stale
+observations on every visit. Keep chart caching independent of readiness.
+The console skips the six extra days for body age and the separate nutrition
+and goal sections of the full coach response. API, reports and chart callers
+keep their complete reads.
+
+Only resting heart rate and HRV from `DailyMetric` feed this calculation.
+Filter before ranking observations, then check for any observation on each
+local date using the existing profile/date index. A step-only day still
+counts towards the completeness denominator. If coaching starts consuming
+another Apple metric, extend this filter and the parity test together.
+
+On disposable PostgreSQL, a year of seven five-minute series plus daily
+resting heart rate and HRV gave 736,570 synthetic observations. With
+`ANALYZE` statistics, `EXPLAIN (ANALYZE, BUFFERS)` showed 81,737 rows at the
+Apple window function and two disk sorts before the change. The new plan
+ranked 70 rows, made 35 index-only date probes and avoided those disk sorts.
+Median query and fetch time across nine runs fell from 209 to 16 ms.
+Median service time for the old coach and daily calls together versus the
+new snapshot fell from 286 to 39 ms across nine runs after a warmup. These
+figures exclude the browser and network. Use the
+[phone check](../runtime_deploy_runbook.md#investigate-slow-trends-reads)
+after deployment. No migration, credentials or scheduler changes. Reverting
+the application restores the previous read path.
+
 ## User view and Plan follow-up to #217
 
 The old owner switch simulated a read-only account. Existing selections
