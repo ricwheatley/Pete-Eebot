@@ -1,6 +1,7 @@
 """Session-only network measurements with fixed, bounded test traffic."""
 
 import re
+import subprocess
 from unittest.mock import Mock
 
 import pytest
@@ -82,3 +83,7 @@ def test_samples_require_browser_session_and_csrf(monkeypatch):
             assert client.get(path + "?size=1").status_code == 403
             for header in ("Authorization", "X-API-Key"):
                 assert client.get(path, headers={header: "invalid"}).status_code == 403
+
+
+def test_phone_network_sampling_and_opt_in_page_timing():
+    subprocess.run(["node", "tests/browser/network.test.cjs"], check=True, timeout=20)
