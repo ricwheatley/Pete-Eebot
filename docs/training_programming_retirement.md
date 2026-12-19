@@ -2,9 +2,11 @@
 
 Delivery plan · audit baseline `439802f` · 17 December 2026
 
-**[R4C](training_retirement_handoffs/R4C.md) is under review in #205.** [R4B](training_retirement_handoffs/R4B.md) merged in #204. R4A merged in #203. R3 merged in #202. R2 merged in #201 and R1 in #200. Check the running release separately. R0 merged in #198 and #199. The owner reported matching checks and outstanding job failures. PR #196 already removed
-Pete prescriptions from Holly's JEFIT-managed coaching reports. Recheck the
-current branch and merged PRs before starting.
+**[R5 verification](training_retirement_handoffs/R5.md) is open in #206.**
+The owner verified the [R4C](training_retirement_handoffs/R4C.md) deployment
+from #205. Normal daily, Sunday and cycle-boundary observations remain open.
+See the [retained contracts](training_retirement_handoffs/R5_inventory.md)
+and sprint index for ownership and earlier releases.
 
 [Sprint status](training_retirement_handoffs/README.md) ·
 [R0 brief](training_retirement_handoffs/R0.md) ·

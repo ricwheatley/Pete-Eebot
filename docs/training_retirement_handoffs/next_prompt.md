@@ -1,11 +1,10 @@
-Resume training retirement in ricwheatley/Pete-Eebot. Read
-docs/training_programming_retirement.md and docs/training_retirement_handoffs/{README,R4B,R4C}.md.
-Verify #204 merged at 1f51eb3e. Review Release checks, revision 57,
-retirement counts and failed jobs. Check draft #205 on
-feature/r4c-retire-programming-wiring, latest CI and feedback. Finish R4C
-there if open. No merge or deploy without separate approval.
+Resume R5 in ricwheatley/Pete-Eebot. Read docs/training_programming_retirement.md
+and docs/training_retirement_handoffs/{R5,R5_inventory,R0_release}.md.
+R4C #205 was deployed at d070d7b0. Check current main and draft #206 on
+feature/r5-verify-training-retirement, including latest CI and feedback.
 
-After approved R4C merge, start R5 from fresh GitHub main on a dedicated
-branch. Inventory retained history, verify state and reports, and record
-daily, Sunday and cycle-boundary observations as pending until seen.
-Never force sends. Preserve JEFIT authority. Keep native AI parked.
+Check the next normal daily and Sunday attempts, actual receipts and the
+next confirmed four-week boundary. Prior failures predate R4C. Record only
+redacted outcomes and keep unobserved events pending. Never force sends,
+retry uncertain jobs or infer a deload. No merge or deployment without
+separate approval. Keep native AI parked.
