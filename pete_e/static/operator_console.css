@@ -59,6 +59,31 @@ select {
   font: inherit;
 }
 
+.app-shell .photo-hint:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  margin-bottom: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.photo-hint input {
+  min-width: 0;
+  flex: 1;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 400;
+  font-size: 16px;
+}
+.photo-hint input::placeholder { color: var(--muted); opacity: 1; }
 .app-shell {
   display: grid;
   grid-template-rows: auto 1fr;

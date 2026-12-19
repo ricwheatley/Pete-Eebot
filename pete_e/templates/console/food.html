@@ -29,6 +29,7 @@
       <div>
         {% if today and food.estimation %}
         <section class="food-analysis" aria-label="Log a meal">
+          {{ ui.photo_hint() }}
           <button type="button" data-photo="camera" aria-describedby="photo-info">
             {{ ui.icon("camera") }} Take photo
             <svg class="meal-plate" aria-hidden="true" viewBox="0 0 124 94">

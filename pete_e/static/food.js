@@ -347,6 +347,8 @@
     input.value = "";
     if (!file || busy || pending) return;
     if (navigator.onLine === false) return announce("Offline. Nothing sent. Choose the photo again when connected.");
+    const hint = find("#photo-hint");
+    const description = hint.value.trim();
     busy = true;
     find("#food-view").inert = true;
     progress("Preparing photo…");
@@ -363,8 +365,9 @@
       find("#food-view").inert = false;
     }
     notice.removeAttribute("data-loading");
-    // An unfinished text draft is a separate meal and must not accompany a photo.
-    return submit({action:"estimate", jpeg});
+    // Only the dedicated hint accompanies this photo. Describe is a separate meal.
+    hint.value = "";
+    return submit(description ? {action:"estimate", jpeg, description} : {action:"estimate", jpeg});
   }
 
   const suggest = find("#estimate-portions");

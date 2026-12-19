@@ -40,8 +40,8 @@ def meal_from_estimate(estimate: MealEstimate, *, photo: bool = False) -> Meal:
     items = estimate.ingredients
     if estimate.confidence == "low" or not items:
         raise BadRequestError(
-            "Nothing logged. I couldn’t identify the food. Try another photo up close "
-            "or use Describe with the food and number of pieces."
+            "Nothing logged. I couldn’t identify the food. Add a photo hint like "
+            "“one bagel” before choosing the photo again, or try a closer shot."
             if photo
             else "Nothing logged. Try a simple food name and quantity, like “one small "
             "milk chocolate”. A weight or brand is optional."

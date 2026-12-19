@@ -25,6 +25,24 @@ def photo(engine):
     )
 
 
+def test_photo_hint_is_part_of_one_estimate_and_receipt(runtime, browser, food_ai):
+    engine = food.service(runtime, runtime.a)
+    command = photo(engine) | {"description": "rag pudding"}
+    assert 'id="photo-hint"' in browser.get(PATH).text
+    result = browser.post(PATH + "/estimate", json=command)
+    assert result.status_code == 200
+    assert browser.post(PATH + "/estimate", json=command).json() == result.json()
+    changed = command | {"description": "bagel"}
+    assert browser.post(PATH + "/estimate", json=changed).status_code == 409
+    (call,) = food_ai.calls
+    assert call.jpeg and call.text == "rag pudding"
+    assert "rag pudding" not in call.instructions
+    assert "similar dishes" in call.instructions and not call.allow_daily_totals
+    (entry,) = engine.day()["entries"]
+    assert entry["source"] == "photo_estimate"
+    assert "rag pudding" not in result.text
+
+
 @pytest.mark.parametrize("camera", [False, True])
 def test_single_snack_with_assumed_weight(runtime, browser, food_ai, camera):
     from pete_e.application.ai_service import Ingredient, MealEstimate
@@ -207,6 +225,7 @@ def test_camera_first_only_today_and_with_consent(runtime, browser, food_ai):
     ai.policy = ai.policy.model_copy(update={"native_food": False})
     disabled = browser.get(PATH).text
     assert "data-photo=" not in disabled and 'id="camera"' not in disabled
+    assert 'id="photo-hint"' not in disabled
     assert "Photo logging is off" in disabled
     assert (
         'data-percent="50"' in disabled
