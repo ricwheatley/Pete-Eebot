@@ -215,6 +215,13 @@ class _MetricsService:
             "data_quality": {"status": "complete"},
         }
 
+    def trend_snapshot(self, target_date: date, *, principal):
+        iso = target_date.isoformat()
+        return {
+            **self.coach_state(iso, principal=principal),
+            "daily": self.daily_summary_for_profile(iso, principal=principal),
+        }
+
     def daily_summary_for_profile(self, iso_date: str, *, principal):
         del principal
         return self.daily_summary(iso_date)

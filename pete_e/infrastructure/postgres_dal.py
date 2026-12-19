@@ -1548,6 +1548,7 @@ class PostgresDal(PlanRepository):
         *,
         timezone_name: str = "Europe/London",
         include_sleep_times: bool = False,
+        coach_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """Derive health rows from exactly one authorized ownership scope.
 
@@ -1559,7 +1560,34 @@ class PostgresDal(PlanRepository):
             raise ValueError("Command health profile mismatch")
         if start_date > end_date:
             return []
-        sql_text = """
+        # For the live console snapshot only, restrict the expensive window and
+        # daily aggregation to the two Apple metrics used by the decision engine.
+        # Both fragments are fixed SQL. Every input remains a bound parameter.
+        metric_filter = ""
+        other_dates = ""
+        if coach_only and profile_id is not None:
+            metric_filter = """
+                  AND dm.metric_id IN (
+                      (SELECT metric_id FROM "MetricType" WHERE name = 'resting_heart_rate'),
+                      (SELECT metric_id FROM "MetricType" WHERE name = 'hrv_sdnn_ms')
+                  )
+            """
+            # Completeness counts days with *any* measurements, even just steps.
+            # Probe the profile/date index once per local day, preserving 23/25h days.
+            other_dates = """
+                UNION
+                SELECT %(start_date)s::date + offset_days
+                FROM generate_series(0, %(end_date)s::date - %(start_date)s::date) AS offset_days
+                WHERE EXISTS (
+                    SELECT 1 FROM "DailyMetric" AS observed
+                    WHERE observed.profile_id = %(profile_id)s::bigint
+                      AND observed.date >= ((%(start_date)s::date + offset_days)::timestamp
+                                            AT TIME ZONE %(timezone_name)s)
+                      AND observed.date < ((%(start_date)s::date + offset_days + 1)::timestamp
+                                           AT TIME ZONE %(timezone_name)s)
+                )
+            """
+        sql_text = f"""
             WITH withings AS (
                 SELECT w.*
                 FROM withings_daily AS w
@@ -1577,6 +1605,7 @@ class PostgresDal(PlanRepository):
                 WHERE dm.date >= (%(start_date)s::timestamp AT TIME ZONE %(timezone_name)s)
                   AND dm.date < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE %(timezone_name)s)
                   AND dm.profile_id IS NOT DISTINCT FROM %(profile_id)s::bigint
+                {metric_filter}
             ),
             apple_metrics AS (
                 SELECT
@@ -1667,6 +1696,7 @@ class PostgresDal(PlanRepository):
                 UNION SELECT date FROM apple_metrics
                 UNION SELECT date FROM heart_rate
                 UNION SELECT date FROM sleep
+                {other_dates}
             )
             SELECT
                 dates.date,

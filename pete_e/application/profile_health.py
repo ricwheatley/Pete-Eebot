@@ -114,8 +114,10 @@ class ProfileHealthReader:
         target_date: date,
         include_global_strength: bool = True,
         include_sleep_times: bool = False,
+        coach_only: bool = False,
     ) -> None:
         self._include_sleep_times = include_sleep_times
+        self._coach_only = coach_only
         self._dal = dal
         self._profile = profile
         self._target_date = target_date
@@ -222,17 +224,20 @@ class ProfileHealthReader:
                 "Profile-aware health persistence is unavailable."
             )
 
-        health_start = start_date - timedelta(days=6)
+        # The console coaching inputs do not include rolling body age.
+        health_start = start_date if self._coach_only else start_date - timedelta(days=6)
         with trend_timing.measure("health"):
             raw_health = health_loader(
                 self._profile.id,
                 health_start,
                 end_date,
                 timezone_name=self._profile.timezone,
+                **({"coach_only": True} if self._coach_only else {}),
                 **({"include_sleep_times": True} if self._include_sleep_times else {}),
             )
             health_rows = [dict(row) for row in cast(Iterable[Mapping[str, Any]], raw_health or ())]
-        self._attach_body_age(health_rows)
+        if not self._coach_only:
+            self._attach_body_age(health_rows)
 
         by_date = {
             cast(date, row["date"]): row

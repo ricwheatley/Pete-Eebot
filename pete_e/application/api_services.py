@@ -549,10 +549,28 @@ class MetricsService(_DateParserMixin):
         goal = self._running_goal_resolver.resolve(AthleteReference(profile.id, profile.slug))
         return build_report(self._dal, profile, goal.running_goal, report, self._derive_coach_state)
 
-    def _coach_state_for_profile(
-        self, target_date: date, profile: UserProfile, *,
-        health_reader: ProfileHealthReader | None = None, compact: bool = False,
+    def trend_snapshot(
+        self, target_date: date, *, principal: AuthenticatedPrincipal,
     ) -> Dict[str, Any]:
+        """Live console fields only. Never share a reader across requests."""
+        with trend_timing.measure("profile"):
+            profile = self._profile_service.resolve_profile(None, principal=principal)
+        reader = ProfileHealthReader(self._dal, profile, target_date=target_date, coach_only=True)
+        state, _, _ = self._live_coaching(target_date, profile, health_reader=reader, emit_alerts=True)
+        # The reader already holds today's scoped health and strength row.
+        daily = self._shape_daily_summary(reader.get_daily_summary(target_date), target_date=target_date)
+        return {
+            "summary": state["summary"],
+            "baselines": state["baselines"],
+            "derived": state["derived"],
+            "data_quality": state["data_quality"],
+            "daily": daily,
+        }
+
+    def _live_coaching(
+        self, target_date: date, profile: UserProfile, *,
+        health_reader: ProfileHealthReader | None, emit_alerts: bool,
+    ):
         history_start = target_date - timedelta(days=34)
         try:
             scoped_reader = health_reader or ProfileHealthReader(
@@ -577,8 +595,17 @@ class MetricsService(_DateParserMixin):
                 target_date.isoformat(),
                 profile_id=profile.id,
             )
-        state = self._derive_coach_state(target_date, rows, workouts, plan_context, emit_alerts=not compact)
+        state = self._derive_coach_state(target_date, rows, workouts, plan_context, emit_alerts=emit_alerts)
         state.pop("readiness_reasons")
+        return state, workouts, plan_context
+
+    def _coach_state_for_profile(
+        self, target_date: date, profile: UserProfile, *,
+        health_reader: ProfileHealthReader | None = None, compact: bool = False,
+    ) -> Dict[str, Any]:
+        state, workouts, plan_context = self._live_coaching(
+            target_date, profile, health_reader=health_reader, emit_alerts=not compact,
+        )
         if compact:
             state["workout_data_quality"] = workouts["data_quality"]
             return state
