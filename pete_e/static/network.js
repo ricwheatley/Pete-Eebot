@@ -55,6 +55,26 @@
     line(parent, "p", breakdown(item));
   }
 
+  function chartDetail(parent, trend) {
+    const {stages, reads, caches} = networkTimings;
+    if (!Object.hasOwn(caches, trend?.cache)) return;
+    const age = ["hit", "recent"].includes(trend.cache) && Number.isInteger(trend.age)
+      ? " · Full read " + trend.age + " s ago" : "";
+    line(parent, "h4", "Chart cache · " + caches[trend.cache] + age);
+    const duration = key => ms(trend.ms?.[key]) +
+      (Array.isArray(trend.failed) && trend.failed.includes(key) ? " (unavailable)" : "");
+    for (const [stage, label] of Object.entries(stages)) {
+      if (!Number.isFinite(trend.ms?.[stage])) continue;
+      const parts = [];
+      for (const [name, title] of Object.entries(reads)) {
+        const key = stage + "_" + name;
+        if (Number.isFinite(trend.ms[key])) parts.push(title + "\u00a0" + duration(key).replace(" ms", "\u00a0ms"));
+      }
+      line(parent, "h4", label + " · " + duration(stage));
+      if (parts.length) line(parent, "p", parts.join(" · "));
+    }
+  }
+
   function failure(error) {
     if (Number.isInteger(error)) return "HTTP " + error;
     if (error === "timeout") return "8 s timeout";
@@ -92,6 +112,7 @@
     for (const visit of state.visits) {
       if (!Object.values(pages).includes(visit?.page) || !Object.hasOwn(labels, visit.label)) continue;
       detail(visits, labels[visit.label] + " · " + visit.page + " · Load " + ms(visit.load), visit);
+      if (visit.page === "Trends") chartDetail(visits, visit.trend);
     }
     byId("copy").disabled = !!active || (byId("results").hidden && !visits.childElementCount);
   }
@@ -234,7 +255,7 @@
       for (const el of byId(area).children) parts.push(el.textContent);
     }
     try {
-      await navigator.clipboard.writeText(parts.join("\n"));
+      await navigator.clipboard.writeText(parts.join("\n").replaceAll("\u00a0", " "));
       note.textContent = "Timings copied.";
     } catch {
       note.textContent = "Couldn’t copy. Take a screenshot of the results instead.";

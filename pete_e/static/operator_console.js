@@ -690,6 +690,27 @@ const networkTimings = (() => {
       load: entry?.loadEventEnd || null,
     };
   }
+  // Inert, owner-only response data also works when Safari hides Server-Timing.
+  const stages = {history: "Chart", coach: "Coach state", daily: "Daily summary"};
+  const reads = {profile: "Profile", health: "Health", sql: "Health SQL", strength: "Strength",
+    workouts: "Workouts", plan: "Plan", wait: "Wait"};
+  const caches = {full: "Full year", recent: "Last 7 days", hit: "Hit", wait: "Shared read", bypass: "Bypassed"};
+  function chartTiming() {
+    const element = document.getElementById("trend-timings");
+    if (!element) return null;
+    let data;
+    try { data = JSON.parse(element.textContent); } catch { return null; }
+    if (!Object.hasOwn(caches, data?.cache)) return null;
+    const trend = {cache: data.cache, age: Number.isInteger(data.age_seconds) ? data.age_seconds : null,
+      ms: {}, failed: []};
+    for (const stage of Object.keys(stages)) {
+      for (const key of [stage, ...Object.keys(reads).map(name => stage + "_" + name)]) {
+        if (Number.isFinite(data.ms?.[key])) trend.ms[key] = data.ms[key];
+        if (Array.isArray(data.failed) && data.failed.includes(key)) trend.failed.push(key);
+      }
+    }
+    return trend;
+  }
   function record() {
     const page = pages[location.pathname];
     if (!page) return;
@@ -706,10 +727,12 @@ const networkTimings = (() => {
       if (data.recording?.until !== recording.until) return;
       const entry = performance.getEntriesByType("navigation")[0];
       if (!entry?.loadEventEnd || entry.type === "back_forward") return;
-      data.visits = [{page, label: recording.label, ...phases(entry)}, ...data.visits].slice(0, 12);
+      const visit = {page, label: recording.label, ...phases(entry)};
+      if (page === "Trends") visit.trend = chartTiming();
+      data.visits = [visit, ...data.visits].slice(0, 12);
       save(data);
     }, 0));
   }
   if (scope) record();
-  return {clear, read, save, labels, pages, phases};
+  return {clear, read, save, labels, pages, phases, stages, reads, caches};
 })();
