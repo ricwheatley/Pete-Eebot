@@ -337,7 +337,7 @@ def explicit_food(command, recent, ai, resolve):
         action = _correct(food, recent, event, change, ai, resolve)
     else:
         preview = command.action == "estimate_photo"
-        description = text if command.jpeg else log.group(1)
+        description = command.photo_hint if command.jpeg else log.group(1)
         if not command.jpeg and UNSAFE.search(description):
             raise BadRequestError(
                 "Nothing logged. Use “Log” followed by just the food you ate."

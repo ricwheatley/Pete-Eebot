@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from pete_e.application.talk import context
+from pete_e.application.talk import Send, context
 from pete_e.application.talk_reads import coach
 from pete_e.domain.ai import TalkIntent
 from pete_e.infrastructure.openai_responses import payload
@@ -35,6 +35,22 @@ def intent(**values):
 def test_no_write_or_prose_in_provider_contract(unsafe):
     with pytest.raises(ValidationError):
         intent(**unsafe)
+
+
+def test_photo_hint_preserves_legacy_replay_hash_input():
+    old = dict(
+        scope="a" * 64,
+        action="log_photo",
+        thread_id=uuid4(),
+        version=0,
+        event_id=uuid4(),
+        text="",
+        jpeg="synthetic",
+    )
+    assert Send(**old, photo_hint=" ").model_dump() == old
+    hinted = Send(**old, photo_hint=" bagel ")
+    assert hinted.model_dump() == old | {"photo_hint": "bagel"}
+    assert "bagel" not in repr(hinted)
 
 
 def test_minimal_context_and_disabled_by_default():

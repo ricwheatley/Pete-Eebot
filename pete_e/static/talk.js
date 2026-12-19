@@ -6,6 +6,18 @@
   const conversations = find("#conversations");
   const confirmClear = find("#confirm-clear");
   const notice = find("#talk-notice");
+  const hint = find("#photo-hint");
+  const toggleHint = find("#toggle-hint");
+  if (toggleHint) {
+    const row = find("#photo-hint-row");
+    toggleHint.onclick = () => {
+      row.hidden = !row.hidden;
+      toggleHint.setAttribute("aria-expanded", String(!row.hidden));
+      toggleHint.textContent = row.hidden ? "+ Hint" : "Clear";
+      if (row.hidden) hint.value = "";
+      else hint.focus();
+    };
+  }
   const check = find("#check");
   const storageKey = "pete-talk-" + scope;
   let pending;
@@ -94,6 +106,8 @@
       try {
         command.jpeg = await prepareFoodPhoto(file);
         if (!command.jpeg) throw new Error();
+        if (hint.value.trim()) command.photo_hint = hint.value.trim();
+        hint.value = "";
       } catch {
         notice.textContent = "Couldn’t read this photo. Nothing sent. Try a JPEG under 16 MB.";
         lock(false);

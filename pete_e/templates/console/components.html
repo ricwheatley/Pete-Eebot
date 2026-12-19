@@ -6,6 +6,14 @@
 <p class="empty-state">{{ message }}</p>
 {%- endmacro %}
 
+{% macro photo_hint(collapsed=false) -%}
+<label class="photo-hint" id="photo-hint-row"{% if collapsed %} hidden{% endif %}>
+  Photo hint
+  <input id="photo-hint" type="text" maxlength="120" autocomplete="off" enterkeyhint="done"
+         placeholder="Optional, e.g. bagel" aria-describedby="photo-info">
+</label>
+{%- endmacro %}
+
 {% macro icon(name) -%}
 {% if name == "talk" -%}
 <span class="glyph pete-avatar" aria-hidden="true"><img src="{{ console_assets.touch }}" alt=""></span>

@@ -37,12 +37,18 @@ class Send(Scoped):
     version: int = Field(ge=0, lt=2147483646)
     event_id: UUID
     text: str = Field(default="", max_length=2048, repr=False)
+    # Keep old event hashes stable and keep hints out of conversational commands.
+    photo_hint: str = Field(
+        default="", max_length=120, repr=False, exclude_if=lambda value: not value
+    )
     jpeg: str | None = Field(
         default=None, min_length=1, max_length=4 * 1024 * 1024, repr=False
     )
 
     @model_validator(mode="after")
     def check_input(self):
+        if self.photo_hint and (not self.jpeg or "\x00" in self.photo_hint):
+            raise ValueError("A hint needs a food photo")
         if self.action == "send":
             if self.jpeg is not None or not self.text:
                 raise ValueError("Message required")

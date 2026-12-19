@@ -16,6 +16,8 @@ function food(uploadStatus, receipt) {
     return elements.get(id);
   }
   find("#food-state").content = {textContent:JSON.stringify({scope:"a".repeat(64)})};
+  find("#photo-hint").value = "";
+  find("#description").value = "Private unfinished meal";
   const root = {querySelector:find, addEventListener(name,fn) { listeners[name]=fn; }};
   const requests = [];
   const storage = new Map();
@@ -39,9 +41,29 @@ function food(uploadStatus, receipt) {
   });
   vm.runInContext(readFileSync("pete_e/static/food.js","utf8"), context);
   return {
-    send:()=>listeners.change({target:{type:"file", files:[{}]}}),
+    hint:find("#photo-hint"),
+    send:(id="camera",files=[{}])=>listeners.change({target:{id,type:"file", files}}),
     requests, storage, notice:find("#food-status"), check:find("#check-receipt")
   };
+}
+
+for (const id of ["camera","library"]) {
+  test(id + " sends only the explicit hint once, never on a receipt check", async()=>{
+    const app = food(502,{error:{code:"not_found",correlation_id:"test"}});
+    app.hint.value = "  rag pudding  ";
+    await app.send(id,[]);
+    assert.equal(app.requests.length,0);
+    await app.send(id);
+    assert.equal(app.requests[0].description,"rag pudding");
+    assert.equal(app.requests[0].jpeg,"synthetic");
+    assert.equal(app.hint.value,"");
+    assert.equal(app.requests[1].description,undefined);
+    assert.equal(app.requests[1].action,"check");
+    app.hint.value = "  ";
+    await app.send(id);
+    assert.equal(app.requests[2].description,undefined);
+    assert.equal(app.requests[2].jpeg,"synthetic");
+  });
 }
 
 for (const status of [400,413,502]) {

@@ -78,9 +78,11 @@
   {% elif talk.enabled %}
   <footer>
     {% if talk.photos %}
+    {{ ui.photo_hint(collapsed=true) }}
     <div class="photo-tools">
       <button type="button" data-pick="log_photo">{{ ui.icon('camera') }}Log photo</button>
       <button type="button" data-pick="estimate_photo">{{ ui.icon('photo') }}Estimate only</button>
+      <button type="button" id="toggle-hint" aria-expanded="false" aria-controls="photo-hint-row">+ Hint</button>
     </div>
     <input hidden type="file" id="log_photo" accept="image/*" capture="environment">
     <input hidden type="file" id="estimate_photo" accept="image/*">
@@ -89,7 +91,7 @@
       <textarea aria-label="Message Pete" rows="1" id="message" placeholder="Message Pete…" maxlength="2048" required></textarea>
       <button type="submit" aria-label="Send message">{{ ui.icon('arrow') }}</button>
     </form>
-    <small>OpenAI interprets questions{% if talk.photos %} and photos{% endif %}. “Log” records food immediately.</small>
+    <small id="photo-info">OpenAI interprets questions{% if talk.photos %} and photos{% endif %}. “Log” records food immediately.</small>
   </footer>
   {% else %}{% if talk.turns %}<small>Chat is off. Your history is still available.</small>{% endif %}{% endif %}
   <dialog id="conversations" aria-labelledby="history-heading">
