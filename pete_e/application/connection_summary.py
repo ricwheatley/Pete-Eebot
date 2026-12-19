@@ -3,6 +3,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from pete_e.domain import apple_delivery
+
 
 def health_rows(evidence, timezone_name):
     zone = ZoneInfo(timezone_name)
@@ -21,16 +23,23 @@ def health_rows(evidence, timezone_name):
     if feeds[0]["direct"]:
         labels = {"metrics": "Metrics", "workouts": "Workouts"}
         states = {feed["state"] for feed in feeds}
-        if states == {"current"} and {feed["feed"] for feed in feeds} == labels.keys():
-            apple.update(label="Current", tone="ok")
-        elif "failed" in states:
+        if "failed" in states:
             apple.update(label="Failed", tone="danger")
+        elif {f["feed"] for f in feeds} == labels.keys() and all(
+            apple_delivery.delivery_ok(f["feed"], f["state"]) for f in feeds
+        ):
+            if states == {"current"}:
+                apple.update(label="Current", tone="ok")
+            else:
+                apple.update(
+                    label="Advisory" if "advisory" in states else "Metrics current"
+                )
         else:
             apple.update(label="Check feeds")
         for feed in feeds:
             detail = labels[feed["feed"]]
             if feed["state"] != "current":
-                detail += " · " + feed["state"]
+                detail += " · " + apple_delivery.detail(feed["feed"], feed["state"])
             if feed["accepted_at"]:
                 detail += " · Last accepted " + local(feed["accepted_at"])
             apple["details"].append(detail)

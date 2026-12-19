@@ -678,6 +678,11 @@ Use these steps when you only have browser/API access:
 8. Re-open `/console/status` and confirm readiness, freshness, and last sync source statuses.
 9. If the alert remains P1/P2 after one confirmed remediation attempt, avoid repeated manual commands and move to shell/operator access or provider reauthorization.
 
+For an `apple_push` alert, use [Apple Health delivery status](/console/maintenance/apple)
+in Owner view. Compare **Last attempt** and **Last accepted** for each feed
+with Health Auto Export's activity log. A server sync cannot make the phone
+send an export. See [direct delivery](#direct-apple-health-delivery).
+
 ### 9.3 Stale ingest playbook
 
 Trigger: `alert_type=stale_ingest`.
@@ -786,8 +791,11 @@ To roll back, resume the old exports and choose Resume scheduled Dropbox
 imports. Revoke the two tokens separately to stop direct delivery.
 
 For direct delivery, **System Status → Apple Health API** reads the same
-local feed states as the uploads page. Both Metrics and Workouts must be
-current. The existing Dropbox probe runs only when the active profile
+local feed states as the uploads page. Both feeds must be current when
+switching to direct uploads. After setup a quiet, previously verified
+Workouts feed can coexist with a healthy API check. A new or replaced
+token still needs its own successful delivery. The existing Dropbox probe
+runs only when the active profile
 bound to that legacy check still uses scheduled Dropbox imports. A
 database error does not trigger a fallback probe. Allow the existing
 status cache to expire after a change.
@@ -821,11 +829,19 @@ Daily summaries and derived scores refresh on the existing sync schedule.
   refresh the receipt timestamp without advancing the observation day.
   Use daily summaries for Health Metrics including sleep, and minute-level
   samples for Workouts.
-* The 15-minute monitor uses the existing Telegram alert channel. Each issue
-  is suppressed for 12 hours per feed. A day without delivery or metrics
-  older than two local days warrants investigation. An empty workout array
-  is a successful delivery. A missing delivery can also mean the phone did
-  not send an empty workout export. No workout date alone triggers an alert.
+* The 15-minute monitor sends a P2 to Telegram after 24 hours without
+  Health Metrics. When both feeds are silent for that profile, one alert
+  names both. Metrics older than two local days still warrant investigation.
+  Explicit failures recorded by Pete, partial imports and disabled direct
+  feeds still alert. Repeated warnings are suppressed for 12 hours per feed.
+* Workouts silence alone never sends a Telegram alert. Health Auto Export
+  can skip a send when there is no new data. After 24 hours without an
+  accepted upload, a verified feed shows **No recent workouts received**.
+  After 168 hours, System Status shows an advisory. If you expected new
+  workouts, check the phone automation and its activity log. A successful
+  empty or duplicate export resets the delivery clock. The clock measures
+  receipt time, not the date of the last workout. Coaching continues to
+  check the age of the evidence independently.
 
 ### Dropbox rotation
 

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 from pete_e.application.api_services import StatusService
@@ -54,3 +54,32 @@ def test_measurement_does_not_hide_targeted_job_failure():
     assert scale["tone"] == "danger"
     assert scale["details"][0].startswith("Measured ")
     assert scale["details"][1].startswith("Sync failed ")
+
+
+def test_workout_silence_is_informational_only_for_verified_workouts():
+    from pete_e.domain.apple_delivery import direct_ok, workout_state
+
+    now = datetime.now(timezone.utc)
+    for state, label, text in [
+        ("quiet", "Metrics current", "No recent workouts received"),
+        ("advisory", "Advisory", "No workout uploads for 7 days or more"),
+        ("failed", "Failed", "failed"),
+        ("partial", "Check feeds", "partial"),
+        ("unverified", "Check feeds", "No upload with this token"),
+    ]:
+        evidence = dict(
+            feeds=[
+                dict(direct=True, feed="metrics", state="current", accepted_at=now),
+                dict(direct=True, feed="workouts", state=state, accepted_at=now),
+            ],
+            withings=dict(measured=None, day=None, connected=True),
+        )
+        apple, _ = health_rows(evidence, "Europe/London")
+        assert apple["label"] == label
+        assert text in apple["details"][1] and "Last accepted" in apple["details"][1]
+        assert direct_ok({"Health Metrics": "current", "Workouts": state}) == (
+            state in {"quiet", "advisory"}
+        )
+    assert not direct_ok({"Health Metrics": "quiet", "Workouts": "current"})
+    assert not direct_ok({"Health Metrics": "current"})
+    assert workout_state("no delivery", timedelta(days=9), True, 2) == "partial"

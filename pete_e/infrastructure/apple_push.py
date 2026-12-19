@@ -10,10 +10,9 @@ from zoneinfo import ZoneInfo
 
 from psycopg.rows import dict_row
 
+from pete_e.domain.apple_delivery import FEEDS, WORKOUT_SILENCE, workout_state
 from pete_e.infrastructure.apple_parser import AppleHealthParser
 from pete_e.infrastructure.apple_writer import AppleHealthWriter
-
-FEEDS = {"metrics": "Health Metrics", "workouts": "Workouts"}
 
 
 class Rejected(Exception):
@@ -67,18 +66,21 @@ def manage(pool, profile_id, action, feed):
         )
 
 
-def overview(conn, profile_id=None):
+def receipt_overview(conn, profile_id=None):
+    """Keep receipt freshness strict for coaching, independent of alert policy."""
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
           SELECT p.id,p.slug,p.timezone,k.feed,coalesce(m.direct,false) AS direct,
             f.accepted_at,f.attempted_at,f.latest_day,f.records,f.skipped,f.error,f.alerted_at,
             f.token_hash IS NOT NULL AS enabled,
+            f.accepted_at >= f.issued_at AS verified,
+            now()-greatest(f.issued_at,f.accepted_at) AS silence,
             CASE WHEN f.token_hash IS NULL THEN 'disabled'
               WHEN f.error IS NOT NULL THEN 'failed'
               WHEN coalesce(f.accepted_at,f.issued_at)<f.issued_at OR f.accepted_at IS NULL THEN
-                CASE WHEN f.issued_at < now()-interval '24 hours' THEN 'no delivery' ELSE 'waiting' END
-              WHEN f.accepted_at < now()-interval '24 hours' THEN 'no delivery'
+                CASE WHEN f.issued_at <= now()-interval '24 hours' THEN 'no delivery' ELSE 'waiting' END
+              WHEN f.accepted_at <= now()-interval '24 hours' THEN 'no delivery'
               WHEN f.skipped>0 THEN 'partial'
               WHEN k.feed='metrics' AND (f.latest_day IS NULL OR f.latest_day<(now() AT TIME ZONE p.timezone)::date-2) THEN 'stale data'
               ELSE 'current' END AS state
@@ -90,6 +92,16 @@ def overview(conn, profile_id=None):
         """,
             (profile_id, profile_id),
         ).fetchall()
+
+
+def overview(conn, profile_id=None):
+    rows = receipt_overview(conn, profile_id)
+    for row in rows:
+        if row["feed"] == "workouts":
+            row["state"] = workout_state(
+                row["state"], row["silence"], row["verified"], row["skipped"]
+            )
+    return rows
 
 
 def health_sources(pool):
@@ -174,7 +186,8 @@ def _parse(raw, feed, zone):
 def failed(pool, key, message):
     with pool.connection() as conn, conn.transaction():
         conn.execute(
-            """UPDATE apple_push_feeds SET attempted_at=clock_timestamp(),error=%s
+            """UPDATE apple_push_feeds SET attempted_at=clock_timestamp(),error=%s,
+                     alerted_at=CASE WHEN feed='workouts' AND error IS NULL THEN NULL ELSE alerted_at END
                      WHERE token_hash=%s""",
             (message, key),
         )
@@ -245,10 +258,19 @@ def monitor(pool):
 
     with pool.connection() as conn:
         rows = overview(conn)
+    quiet_profiles = {
+        row["id"]
+        for row in rows
+        if row["feed"] == "workouts"
+        and row["enabled"]
+        and row["silence"] >= timedelta(hours=24)
+        and row["state"] in WORKOUT_SILENCE
+    }
     for row in rows:
         state = row["state"]
         if (
             state == "current"
+            or (row["feed"] == "workouts" and state in WORKOUT_SILENCE)
             or (state == "disabled" and not row["direct"])
             or (state == "waiting" and not row["direct"])
         ):
@@ -261,12 +283,15 @@ def monitor(pool):
                 (row["id"], row["feed"], row["attempted_at"]),
             ).fetchone():
                 continue
+            label = "Metrics" if row["feed"] == "metrics" else "Workouts"
+            if state == "no delivery" and row["id"] in quiet_profiles:
+                label = "Metrics and Workouts"
             emit_alert(
                 AlertEvent(
                     "apple_push",
                     "P2",
-                    f"Apple Health {FEEDS[row['feed']]} · {state}",
-                    "Check delivery in Console → Maintenance → Apple Health. An empty workout export is valid.",
+                    f"Apple Health {label} · {state}",
+                    "Check delivery in Console → Maintenance → Apple Health.",
                     f"apple-push-{row['id']}-{row['feed']}-{state}",
                 )
             )
