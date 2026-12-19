@@ -208,7 +208,7 @@ h2 {
 
 .command-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -984,7 +984,7 @@ details[open] > summary { margin-bottom: 16px; }
   line-height: 1.35;
   list-style: none;
 }
-.routine-exercise > summary { grid-template-columns: 1.5rem minmax(0, 1fr) .9rem; }
+.routine-exercise > summary:has(> .routine-number) { grid-template-columns: 1.5rem minmax(0, 1fr) .9rem; }
 .session-targets ul { padding-left: 1.25rem; overflow-wrap: anywhere; }
 .routine-exercise > summary::-webkit-details-marker,
 .session-targets > summary::-webkit-details-marker { display: none; }
