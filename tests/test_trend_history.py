@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pete_e import api
-from pete_e.api_routes import auth, dependencies
+from pete_e.api_routes import auth, dependencies, web
 from pete_e.application.api_services import MetricsService
 from pete_e.application.trend_history import TrendHistory
 from pete_e.application.web_console import WebConsoleReadModel
@@ -45,7 +45,10 @@ def test_login_waits_for_mfa_and_authenticated_launch_warms(monkeypatch):
             "authenticated"
         ]
         history.assert_called_once_with(
-            START, DAY, principal=AuthenticatedPrincipal.for_user(user), warm=True
+            DAY - timedelta(days=27),
+            DAY,
+            principal=AuthenticatedPrincipal.for_user(user),
+            warm=True,
         )
         history.side_effect = RuntimeError("offline")
         assert client.get("/console").status_code == 200
@@ -238,9 +241,10 @@ def test_chart_read_timings_only_visible_in_full_owner_view(monkeypatch, role, v
     with TestClient(
         api.app, cookies=request.cookies, headers=request.headers
     ) as browser:
-        response = browser.get("/console/trends")
-        assert response.status_code == 200
-        assert "trend-timings" not in response.text
+        for view in ("shell", "summary", "chart", "full"):
+            response = browser.get("/console/trends", params={"view": view})
+            assert response.status_code == 200
+            assert "trend-timings" not in response.text
 
 
 def test_wait_for_warm_read_tracks_wait_time_without_a_second_query(monkeypatch):
@@ -289,3 +293,74 @@ def test_calendar_and_profile_changes_require_a_full_read():
             (profile, day - timedelta(days=365), day), load, warm=True, recent=recent
         )
     assert load.call_count == 4
+
+
+def test_lightweight_shell_and_independently_authorised_sections(monkeypatch):
+    import json
+    from tests.test_maintenance import session
+
+    _, request = session(monkeypatch, "owner")
+    metrics = Mock()
+    metrics.health_history_for_profile.return_value = [
+        {"date": DAY - timedelta(days=28), "steps": 42},
+        {"date": DAY - timedelta(days=27), "steps": 0},
+        {"date": DAY, "steps": 8},
+        {"date": DAY + timedelta(days=1), "steps": 99},
+    ]
+    metrics.coach_state.return_value = {}
+    metrics.daily_summary_for_profile.return_value = {}
+    monkeypatch.setattr(dependencies, "get_metrics_service", lambda: metrics)
+    monkeypatch.setattr(web, "_operator_today", lambda: DAY)
+    path = "/console/trends"
+    with TestClient(
+        api.app, cookies=request.cookies, follow_redirects=False
+    ) as browser:
+        shell = browser.get(path)
+        assert shell.status_code == 200 and "no-store" in shell.headers["cache-control"]
+        assert "Loading the last 28 days" in shell.text and "trends.js?v=" in shell.text
+        assert "trend-data" not in shell.text and "trend-timings" not in shell.text
+        for query in (
+            "?view=chart&days=366",
+            "?view=chart&days=-1",
+            "?view=chart&days=x",
+            "?view=invalid",
+        ):
+            assert browser.get(path + query).status_code == 400
+        assert not metrics.mock_calls
+
+        response = browser.get(path + "?view=chart")
+        assert (
+            response.status_code == 200
+            and "no-store" in response.headers["cache-control"]
+        )
+        assert "trend-timings" in response.text and "trend-grid" not in response.text
+        data = json.loads(
+            response.text.split('id="trend-data">')[1].split("</script>")[0]
+        )
+        assert [row["steps"] for row in data["series"]] == [0, 8]
+        assert metrics.health_history_for_profile.call_args.args == (
+            DAY - timedelta(days=27),
+            DAY,
+        )
+        metrics.coach_state.assert_not_called()
+        metrics.daily_summary_for_profile.assert_not_called()
+        summary = browser.get(path + "?view=summary")
+        assert (
+            summary.status_code == 200
+            and "no-store" in summary.headers["cache-control"]
+        )
+        assert "Readiness" in summary.text and "trend-data" not in summary.text
+        metrics.coach_state.assert_called_once()
+        metrics.daily_summary_for_profile.assert_called_once()
+        metrics.health_history_for_profile.assert_called_once()
+        browser.cookies.clear()
+        for suffix in ("", "?view=summary", "?view=chart&days=365", "?view=full"):
+            assert browser.get(path + suffix).status_code == 303
+        metrics.health_history_for_profile.assert_called_once()
+        metrics.coach_state.assert_called_once()
+
+
+def test_progressive_chart_browser_behaviour():
+    import subprocess
+
+    subprocess.run(["node", "tests/browser/trends.test.cjs"], check=True, timeout=20)

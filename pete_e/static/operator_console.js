@@ -360,175 +360,6 @@ function updateCommandButton(form) {
   button.disabled = input.value.trim() !== form.dataset.confirmation;
 }
 
-function initTrendChart() {
-  const canvas = document.getElementById("trend-canvas");
-  const data = document.getElementById("trend-data");
-  if (!data) return;
-  const chart = JSON.parse(data.textContent);
-  const catalogData = chart.metrics;
-  const series = chart.series ?? chart.days.map(([date, ...values]) => {
-    const row = Object.create(null);
-    row.date = date;
-    values.forEach((value, index) => {
-      if (Number.isFinite(value)) row[catalogData[index].key] = value;
-    });
-    return row;
-  });
-  if (!canvas || !Array.isArray(series) || !Array.isArray(catalogData)) {
-    return;
-  }
-  const metricA = document.getElementById("metric-a");
-  const metricB = document.getElementById("metric-b");
-  const range = document.getElementById("trend-range");
-  const startInput = document.getElementById("trend-start");
-  const endInput = document.getElementById("trend-end");
-  if (!metricA || !metricB || !range || !startInput || !endInput) return;
-
-  const catalog = catalogData.length ? catalogData : metricCatalogFromSeries(series);
-  const metrics = catalog.filter((metric) => metric && metric.key);
-  populateMetricSelect(metricA, metrics, "Metric A");
-  populateMetricSelect(metricB, metrics, "Metric B");
-  metricA.value = defaultMetricKey(metrics, ["weight_kg", "weight_avg_7d_kg"]) || "";
-  metricB.value = defaultMetricKey(metrics, ["sleep_asleep_minutes", "sleep_avg_7d_minutes", "hrv_sdnn_ms"]) || "";
-  if (metricB.value && metricB.value === metricA.value) {
-    metricB.value = metrics.find((metric) => metric.key !== metricA.value)?.key || "";
-  }
-  const allDates = series
-    .map((row) => row?.date)
-    .filter((value) => typeof value === "string" && !Number.isNaN(Date.parse(value)))
-    .sort();
-  startInput.value = allDates[0] || "";
-  endInput.value = allDates[allDates.length - 1] || "";
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return;
-  }
-  function draw() {
-    const theme = getComputedStyle(document.documentElement);
-    const muted = theme.getPropertyValue("--muted");
-    canvas.width = canvas.clientWidth || 800;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = "13px system-ui";
-    ctx.fillStyle = muted;
-    if (!allDates.length) {
-      ctx.fillText("No measurements yet", 4, 40);
-      return;
-    }
-    const days = Number(range.value);
-    const latest = new Date(endInput.value || allDates[allDates.length - 1]);
-    let start = new Date(startInput.value || allDates[0]);
-    let end = latest;
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-      return;
-    }
-    if (range.value !== "custom" && Number.isFinite(days)) {
-      start = new Date(latest);
-      start.setUTCDate(start.getUTCDate() - days + 1);
-      startInput.value = start.toISOString().slice(0, 10);
-    }
-    const rows = series.filter((r) => {
-      const d = new Date(r.date);
-      return d >= start && d <= end;
-    });
-    const selected = [metricA, metricB].filter((select) => select.value);
-    if (!selected.length || !rows.length) {
-      ctx.fillText("Choose a metric and a range with data", 4, 40);
-      return;
-    }
-    const width = canvas.width;
-    const height = (canvas.height - 24) / selected.length;
-    const first = Date.parse(rows[0].date);
-    const last = Date.parse(rows[rows.length - 1].date);
-    selected.forEach((select, index) => {
-      const top = index * height;
-      const color = theme.getPropertyValue(index ? "--secondary" : "--accent");
-      const points = rows.filter((row) => Number.isFinite(row[select.value]));
-      const values = points.map((row) => row[select.value]);
-      const label = select.selectedOptions[0].text;
-      ctx.fillStyle = color;
-      ctx.fillText(values.length ? label : label + " · No data", 4, top + 20, width - 8);
-      if (!values.length) return;
-      const min = Math.min(...values);
-      const max = Math.max(...values);
-      const bottom = top + height - 12;
-      const y = (v) => bottom - (max === min ? 0.5 : (v - min) / (max - min)) * (height - 52);
-      ctx.fillStyle = muted;
-      for (const value of new Set([min, max])) {
-        ctx.fillText(String(value), 4, y(value) + 4, 49);
-        ctx.fillRect(58, y(value), width - 66, 0.4);
-      }
-      const x = (row) => 58 + (last === first ? 0.5 : (Date.parse(row.date) - first) / (last - first)) * (width - 66);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      points.forEach((row) => ctx.lineTo(x(row), y(row[select.value])));
-      ctx.stroke();
-      ctx.fillStyle = color;
-      if (points.length < 32) {
-        points.forEach((row) => {
-          ctx.beginPath();
-          ctx.arc(x(row), y(row[select.value]), 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-    });
-    ctx.fillStyle = muted;
-    ctx.fillText(rows[0].date, 4, canvas.height - 3);
-    if (last !== first) ctx.fillText(rows[rows.length - 1].date, width - 82, canvas.height - 3);
-  }
-  [metricA, metricB, range, startInput, endInput].forEach((el) => el.addEventListener("change", () => {
-    if (el === startInput || el === endInput) range.value = "custom";
-    draw();
-  }));
-  window.addEventListener("resize", draw);
-  window.addEventListener("accentchange", draw);
-  draw();
-}
-
-function populateMetricSelect(select, metrics, blankLabel) {
-  select.replaceChildren(new Option(blankLabel, ""));
-  metrics.forEach((m) => {
-    const label = m.label || metricLabel(m.key);
-    select.add(new Option(label, m.key));
-  });
-}
-
-function metricCatalogFromSeries(series) {
-  if (!Array.isArray(series)) {
-    return [];
-  }
-  const keys = new Set();
-  series.forEach((row) => {
-    if (!row || typeof row !== "object") {
-      return;
-    }
-    Object.entries(row).forEach(([key, value]) => {
-      if (key !== "date" && Number.isFinite(Number(value))) {
-        keys.add(key);
-      }
-    });
-  });
-  return Array.from(keys)
-    .sort()
-    .map((key) => ({ key, label: metricLabel(key) }));
-}
-
-function metricLabel(key) {
-  return String(key)
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-function defaultMetricKey(metrics, preferredKeys) {
-  for (const key of preferredKeys) {
-    if (metrics.some((metric) => metric.key === key)) {
-      return key;
-    }
-  }
-  return metrics[0]?.key || "";
-}
-
 document.addEventListener("DOMContentLoaded", () => {
   scrubCredentialQuery();
 
@@ -555,11 +386,6 @@ document.addEventListener("DOMContentLoaded", () => {
       submitCommand(form);
     });
   });
-  try {
-    initTrendChart();
-  } catch (error) {
-    console.error("Trend chart failed to initialize.", error);
-  }
 });
 
 // Keep native navigation. Show which tab is waiting without moving the labels.
@@ -574,6 +400,7 @@ if (mainNav) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest(".nav-link");
     if (!link) return;
+    networkTimings.start(link.pathname);
     resetNavigation();
     link.setAttribute("aria-busy", "true");
     // A cancelled navigation can leave this document visible without pageshow.
@@ -688,15 +515,17 @@ const networkTimings = (() => {
       first: entry?.responseStart > entry?.startTime ? entry.responseStart - entry.startTime : null,
       app: entry?.serverTiming?.find(item => item.name === "pete")?.duration ?? null,
       load: entry?.loadEventEnd || null,
+      download: entry?.responseStart > 0 && entry.responseEnd >= entry.responseStart
+        ? entry.responseEnd - entry.responseStart : null,
     };
   }
   // Inert, owner-only response data also works when Safari hides Server-Timing.
   const stages = {history: "Chart", coach: "Coach state", daily: "Daily summary"};
   const reads = {profile: "Profile", health: "Health", sql: "Health SQL", strength: "Strength",
     workouts: "Workouts", plan: "Plan", wait: "Wait"};
-  const caches = {full: "Full year", recent: "Last 7 days", hit: "Hit", wait: "Shared read", bypass: "Bypassed"};
-  function chartTiming() {
-    const element = document.getElementById("trend-timings");
+  const caches = {full: "Full window", recent: "Last 7 days", hit: "Hit", wait: "Shared read", bypass: "Bypassed"};
+  function chartTiming(part) {
+    const element = part ? part.querySelector("#trend-timings") : document.getElementById("trend-timings");
     if (!element) return null;
     let data;
     try { data = JSON.parse(element.textContent); } catch { return null; }
@@ -711,28 +540,105 @@ const networkTimings = (() => {
     }
     return trend;
   }
+
+  let current;
+  function enabled(data) {
+    return data.recording?.until > Date.now() && Object.hasOwn(labels, data.recording.label);
+  }
+  function abandon(visit, now, leaving = null) {
+    if (visit.pending) {
+      visit.abandoned = Math.max(0, now - visit.started);
+      delete visit.pending;
+    }
+    for (const item of visit.parts || []) {
+      // Some browsers reject the fetch just before firing pagehide.
+      if (item.state === "loading" || (item.state === "failed" && leaving?.has(item.name + item.started))) {
+        item.state = "abandoned";
+        item.total = Math.max(0, now - item.started);
+      }
+    }
+  }
+  function add(data, page) {
+    data.sequence = (data.sequence || 0) + 1;
+    const visit = {id: data.sequence, page, label: data.recording.label, started: Date.now(), pending: true};
+    data.visits = [visit, ...data.visits].slice(0, 12);
+    return visit;
+  }
+  // Persist the attempt while the previous page is still usable.
+  function start(path) {
+    if (!scope || !Object.hasOwn(pages, path)) return;
+    const data = read();
+    if (!enabled(data)) return;
+    const previous = data.visits[0];
+    if (previous?.pending && previous.id !== current) abandon(previous, Date.now());
+    add(data, pages[path]);
+    save(data);
+  }
+  function update(change) {
+    if (!current) return;
+    const data = read();
+    const visit = data.visits.find(item => item.id === current);
+    if (!visit || !enabled(data)) return;
+    change(visit);
+    save(data);
+  }
+  function part(name, sample, fragment) {
+    update(visit => {
+      const parts = visit.parts ??= [];
+      let item = parts.find(row => row.name === name && row.state === "loading");
+      if (!item) {
+        item = {name, started: Date.now()};
+        parts.push(item);
+        if (parts.length > 6) parts.shift();
+      }
+      item.state = sample.state;
+      if (sample.state === "cancelled") item.total = Math.max(0, Date.now() - item.started);
+      for (const key of ["days", "first", "download", "bytes", "draw", "total", "app"]) {
+        if (Number.isFinite(sample[key])) item[key] = sample[key];
+      }
+      if (fragment) item.trend = chartTiming(fragment);
+      if (sample.state === "ready") item.ready = Math.max(0, Date.now() - visit.started);
+    });
+  }
   function record() {
     const page = pages[location.pathname];
     if (!page) return;
-    const {recording} = read();
-    if (!(recording?.until > Date.now()) || !Object.hasOwn(labels, recording.label)) return;
+    const data = read();
+    if (!enabled(data)) return;
+    let visit = data.visits[0];
+    if (!visit?.pending || visit.page !== page) {
+      if (visit?.pending) abandon(visit, Date.now());
+      visit = add(data, page);
+      visit.direct = true;
+    }
+    current = visit.id;
+    save(data);
     const finish = document.createElement("a");
     finish.href = "/console/maintenance/network";
     finish.className = "network-finish";
-    finish.textContent = labels[recording.label] + " · Finish";
+    finish.textContent = labels[data.recording.label] + " · Finish";
     document.querySelector(".topbar").append(finish);
-    window.setTimeout(() => { finish.textContent = "View timings"; }, recording.until - Date.now());
+    window.setTimeout(() => { finish.textContent = "View timings"; }, data.recording.until - Date.now());
+    let leaving;
+    document.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a[href]");
+      if (!link || link.target || link.hasAttribute("download") || link.hash) return;
+      const row = read().visits.find(item => item.id === current);
+      leaving = new Set(row?.parts?.filter(item => item.state === "loading").map(item => item.name + item.started));
+    });
+    window.addEventListener("pagehide", () => update(row => abandon(row, Date.now(), leaving)));
     window.addEventListener("load", () => window.setTimeout(() => {
-      const data = read();
-      if (data.recording?.until !== recording.until) return;
       const entry = performance.getEntriesByType("navigation")[0];
-      if (!entry?.loadEventEnd || entry.type === "back_forward") return;
-      const visit = {page, label: recording.label, ...phases(entry)};
-      if (page === "Trends") visit.trend = chartTiming();
-      data.visits = [visit, ...data.visits].slice(0, 12);
-      save(data);
+      if (!entry?.loadEventEnd) return;
+      update(row => {
+        Object.assign(row, phases(entry));
+        if (!row.direct) row.tap = Math.max(0, Date.now() - row.started);
+        delete row.pending;
+        if (page === "Trends") row.trend = chartTiming();
+      });
     }, 0));
   }
   if (scope) record();
-  return {clear, read, save, labels, pages, phases, stages, reads, caches};
+  return {clear, read, save, labels, pages, phases, stages, reads, caches, start, part, abandon};
 })();

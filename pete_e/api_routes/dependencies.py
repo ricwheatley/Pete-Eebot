@@ -20,7 +20,7 @@ from fastapi import Header, HTTPException, Request
 from pete_e.api_errors import get_or_create_correlation_id
 from pete_e.api_logging import session_fingerprint
 from pete_e.client_identity import client_identity
-from pete_e.application.trend_history import HISTORY_DAYS
+from pete_e.application.trend_history import DEFAULT_CHART_DAYS
 from pete_e.application.api_services import MetricsService, PlanService, StatusService
 from pete_e.application.composition import provide_metrics_service
 from pete_e import trend_timing
@@ -345,7 +345,7 @@ def warm_trends(user: AuthUser) -> None:
         today = operator_today()
         with trace_trends("warmup"), trend_timing.measure("history", stage=True):
             get_metrics_service().health_history_for_profile(
-                today - timedelta(days=HISTORY_DAYS), today,
+                today - timedelta(days=DEFAULT_CHART_DAYS - 1), today,
                 principal=AuthenticatedPrincipal.for_user(user), warm=True,
             )
     except Exception:

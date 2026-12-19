@@ -1,6 +1,9 @@
 {% extends "console/base.html" %}
 {% import "console/components.html" as ui %}
 
+{% block assets %}
+<script src="{{ console_assets.trends_js }}" defer></script>
+{% endblock %}
 {% block content %}
 <section class="page-header" aria-labelledby="page-title">
   <p class="eyebrow">{{ page.eyebrow }}</p>
@@ -13,87 +16,57 @@
   {% endif %}
 </section>
 
-<section class="panel-grid trend-grid" aria-label="Trend snapshot sections">
-  <article class="panel panel-wide">
-    <div class="panel-heading">
-      <h2>Readiness</h2>
-      {{ ui.badge(trends_view.summary.readiness_state or "Unknown", "neutral") }}
-    </div>
-    <dl class="stat-list readiness">
-      <div>
-        <dt>Reliability</dt>
-        <dd>{{ trends_view.summary.data_reliability_flag or trends_view.data_quality.reliability_flag or "Unknown" }}</dd>
-      </div>
-      <div>
-        <dt>Underfueling flag</dt>
-        <dd>{{ "Yes" if trends_view.summary.possible_underfueling_flag else "No" }}</dd>
-      </div>
-      <div>
-        <dt>Last data date</dt>
-        <dd>{{ trends_view.data_quality.last_sync_at | display_datetime("Missing") }}</dd>
-      </div>
-    </dl>
-  </article>
-
-  {% for snapshot in trends_view.snapshots %}
-  <article class="panel metric-card">
-    {{ ui.icon(snapshot.label) }}
-    <span class="metric-label">{{ snapshot.label }}</span>
-    <strong class="metric-value">
-      {{ snapshot.value if snapshot.value is not none else "Missing" }}
-      {% if snapshot.value is not none %}<span>{{ snapshot.unit }}</span>{% endif %}
-    </strong>
-    <span class="metric-comparison">{{ snapshot.comparison }}</span>
-    <span class="metric-delta">
-      {{ snapshot.delta_label }}:
-      {{ snapshot.delta if snapshot.delta is not none else "Unknown" }}
-    </span>
-  </article>
-  {% endfor %}
-</section>
-
-<section class="panel" aria-label="Trend chart">
-  <div class="panel-heading">
-    <h2>Metric trends</h2>
-  </div>
-  {% if trends_view.history_unavailable %}
-  <p role="alert">Couldn’t load your trend history. Please try again later.</p>
-  {% elif not trends_view.series %}
-  <p>No measurements found for this profile in the last year.</p>
+{% set live = trend_view == "shell" %}
+<div id="trends" data-scope="{{ trend_scope }}" data-today="{{ trend_today }}" data-first="{{ trend_first }}"
+     data-days="{{ trend_days if live else 365 }}" data-live="{{ 'yes' if live else 'no' }}">
+  {% if live %}
+  <noscript><p><a href="/console/trends?view=full">Open the full Trends report</a></p></noscript>
   {% else %}
-  <p class="sync-note">On each visit, readings from the last seven days may be up to two minutes old. Older readings can lag by up to 30 minutes.</p>
-  <div class="controls-row">
-    <select id="metric-a" class="metric-select" aria-label="Metric A">
-      <option value="">Metric A</option>
-      {% for metric in trends_view.metric_catalog %}
-      <option value="{{ metric.key }}">{{ metric.label }}</option>
-      {% endfor %}
-    </select>
-    <select id="metric-b" class="metric-select" aria-label="Metric B">
-      <option value="">Metric B</option>
-      {% for metric in trends_view.metric_catalog %}
-      <option value="{{ metric.key }}">{{ metric.label }}</option>
-      {% endfor %}
-    </select>
-    <label>Range
-      <select id="trend-range">
-        <option value="7">7d</option>
-        <option value="28" selected>28d</option>
-        <option value="90">3m</option>
-        <option value="180">6m</option>
-        <option value="365">12m</option>
+  {% include "console/trend_part.html" %}
+  {% endif %}
+  <section class="panel trend-chart" aria-labelledby="chart-title">
+    <div class="panel-heading">
+      <h2 id="chart-title">Metric trends</h2>
+      <select id="trend-range" aria-label="Chart range">
+        <option value="7">7 days</option>
+        <option value="28" selected>28 days</option>
+        <option value="90">3 months</option>
+        <option value="180">6 months</option>
+        <option value="365">12 months</option>
         <option value="custom">Custom</option>
       </select>
-    </label>
-    <label>From <input id="trend-start" type="date"></label>
-    <label>To <input id="trend-end" type="date"></label>
+    </div>
+    <div class="controls-row" id="trend-dates" hidden>
+      <label>From <input id="trend-start" type="date" min="{{ trend_first }}" max="{{ trend_today }}"></label>
+      <label>To <input id="trend-end" type="date" min="{{ trend_first }}" max="{{ trend_today }}"></label>
+    </div>
+    <div id="trend-plot" {% if live %}hidden{% endif %}>
+      <div class="controls-row">
+        {% for id, label in [("a", "Metric A"), ("b", "Metric B")] %}
+        <select id="metric-{{ id }}" class="metric-select" aria-label="{{ label }}">
+          <option value="">{{ label }}</option>
+          {% if not live %}
+          {% for metric in trends_view.metric_catalog %}
+          <option value="{{ metric.key }}">{{ metric.label }}</option>
+          {% endfor %}
+          {% endif %}
+        </select>
+        {% endfor %}
+      </div>
+      <canvas id="trend-canvas" height="280" aria-label="Trend line chart"></canvas>
+    </div>
+    <p role="status" id="chart-status">{% if live %}Loading the last 28 days…{% endif %}</p>
+    <button class="primary-button" id="chart-retry" hidden>Retry chart</button>
+    <p class="sync-note">The last seven days can lag by two minutes. Older readings can lag by up to 30 minutes.</p>
+  </section>
+  {% if live %}
+  <div id="trend-summary">
+    <div class="panel">
+      <h2>Readiness and averages</h2>
+      <p role="status" id="summary-status">Checking your latest readings…</p>
+      <button class="primary-button" id="summary-retry" hidden>Retry summary</button>
+    </div>
   </div>
-  <canvas id="trend-canvas" height="280" aria-label="Trend line chart"></canvas>
   {% endif %}
-</section>
-
-<script type="application/json" id="trend-data">{{ trends_view.chart | tojson }}</script>
-{% if network_scope and trend_timings %}
-<script type="application/json" id="trend-timings">{{ trend_timings | tojson }}</script>
-{% endif %}
+</div>
 {% endblock %}

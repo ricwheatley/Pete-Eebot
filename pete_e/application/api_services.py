@@ -12,7 +12,7 @@ from typing import Any, Dict, Mapping
 
 from pete_e.domain.workout_switch import switch_for
 from pete_e.application.dated_training import read_training
-from pete_e.application.trend_history import HISTORY_DAYS, TrendHistory
+from pete_e.application.trend_history import CHART_WINDOWS, HISTORY_DAYS, TrendHistory
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
 from pete_e import trend_timing
@@ -368,7 +368,10 @@ class MetricsService(_DateParserMixin):
         try:
             if (
                 profile.id is None or not profile.is_active or current_target() is not None
-                or not principal.user or (end_date - start_date).days != HISTORY_DAYS
+                or not principal.user or (
+                    (end_date - start_date).days != HISTORY_DAYS
+                    and (end_date - start_date).days + 1 not in CHART_WINDOWS
+                )
             ):
                 return [] if warm else ProfileHealthReader(
                     self._dal, profile, target_date=end_date,

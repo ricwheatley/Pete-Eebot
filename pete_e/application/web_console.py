@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from pete_e.application.connection_summary import health_rows
 from pete_e import trend_timing
-from pete_e.application.trend_history import HISTORY_DAYS
+from pete_e.application.trend_history import CHART_WINDOWS, HISTORY_DAYS
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
 from pete_e.infrastructure.cron_manager import CRON_CSV
@@ -446,16 +446,29 @@ class WebConsoleReadModel:
         return {
             "date": target_date.isoformat(),
             "summary": coach_state.get("summary") or {},
+            "snapshot_unavailable": bool(coach_state.get("error") or daily_summary.get("error")),
             "snapshots": snapshots,
             "data_quality": coach_state.get("data_quality") or daily_summary.get("data_quality") or {},
         }
 
     def trends(self, *, target_date: date, principal: AuthenticatedPrincipal) -> dict[str, Any]:
+        return {
+            **self.trend_chart(target_date=target_date, principal=principal),
+            **self.snapshots(target_date=target_date, principal=principal),
+        }
+
+    def trend_chart(
+        self, *, target_date: date, principal: AuthenticatedPrincipal, days: int | None = None,
+    ) -> dict[str, Any]:
+        # Preserve the full inclusive legacy window for the server-rendered fallback.
+        if days is not None and days not in CHART_WINDOWS:
+            raise ValueError("Unsupported chart window")
+        start = target_date - timedelta(days=HISTORY_DAYS if days is None else days - 1)
         history = _safe_load(
             lambda: {
                 "rows": list(
                     self._metrics_service.health_history_for_profile(
-                        target_date - timedelta(days=HISTORY_DAYS),
+                        start,
                         target_date,
                         principal=principal,
                     )
@@ -475,6 +488,8 @@ class WebConsoleReadModel:
                 row_date = row_date.date()
             if not isinstance(row_date, date):
                 continue
+            if days is not None and not start <= row_date <= target_date:
+                continue
             entry: dict[str, Any] = {"date": row_date.isoformat()}
             for key, value in row.items():
                 if key == "date":
@@ -489,13 +504,12 @@ class WebConsoleReadModel:
         catalog = _build_metric_catalog(series)
         # Avoid repeating long metric names on every day of a dense chart.
         chart = {"series": series, "metrics": catalog}
-        if len(series) > 28 and sum(len(row) - 1 for row in series) > len(series) * len(catalog) / 3:
+        if len(series) >= 28 and sum(len(row) - 1 for row in series) > len(series) * len(catalog) / 3:
             chart = {
                 "metrics": catalog,
                 "days": [[row["date"], *(row.get(m["key"]) for m in catalog)] for row in series],
             }
         return {
-            **self.snapshots(target_date=target_date, principal=principal),
             "series": series,
             "chart": chart,
             "history_unavailable": bool(history.get("error")),

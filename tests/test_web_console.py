@@ -671,7 +671,7 @@ def test_trends_page_renders_weight_sleep_hrv_and_volume_snapshots(monkeypatch: 
     _install_console_services(monkeypatch, service)
 
     response = web.console_trends(
-        _Request(path="/console/trends", cookies={dependencies.session_cookie_name(): service.token})
+        _Request(path="/console/trends", query_params={"view": "full"}, cookies={dependencies.session_cookie_name(): service.token})
     )
 
     html = _body(response)
@@ -2272,7 +2272,7 @@ def test_trends_uses_inert_json_and_skips_invalid_numbers(monkeypatch):
         {"date": "2026-05-12", "weight_kg": Decimal("NaN"), "steps": 0},
         {"date": date(2026, 5, 11), "weight_kg": Decimal("77.4"), "other": float("inf")},
     ])
-    request = _Request(path="/console/trends", cookies={dependencies.session_cookie_name(): service.token})
+    request = _Request(path="/console/trends", query_params={"view": "full"}, cookies={dependencies.session_cookie_name(): service.token})
     html = _body(web.console_trends(request))
     assert "<script>" not in html
     data = json.loads(html.split('<script type="application/json" id="trend-data">')[1].split("</script>")[0])
@@ -2283,7 +2283,7 @@ def test_trends_uses_inert_json_and_skips_invalid_numbers(monkeypatch):
 def test_trends_distinguishes_missing_data_from_failed_reads(monkeypatch):
     service = _UserService(_user(ROLE_READ_ONLY))
     _install_console_services(monkeypatch, service)
-    request = _Request(path="/console/trends", cookies={dependencies.session_cookie_name(): service.token})
+    request = _Request(path="/console/trends", query_params={"view": "full"}, cookies={dependencies.session_cookie_name(): service.token})
     monkeypatch.setattr(_MetricsService, "health_history_for_profile", lambda *a, **kw: [])
     assert "No measurements found" in _body(web.console_trends(request))
 

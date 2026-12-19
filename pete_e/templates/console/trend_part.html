@@ -1,0 +1,55 @@
+{% import "console/components.html" as ui %}
+<div data-trend-part="{{ trend_view }}" data-scope="{{ trend_scope }}">
+{% if trend_view in ("summary", "full") %}
+{% if trends_view.snapshot_unavailable %}
+<p role="alert">Couldn’t load the current coaching summary.</p>
+{% else %}
+<section class="panel-grid trend-grid" aria-label="Trend snapshot sections">
+  <article class="panel panel-wide">
+    <div class="panel-heading">
+      <h2>Readiness</h2>
+      {{ ui.badge(trends_view.summary.readiness_state or "Unknown", "neutral") }}
+    </div>
+    <dl class="stat-list readiness">
+      <div>
+        <dt>Reliability</dt>
+        <dd>{{ trends_view.summary.data_reliability_flag or trends_view.data_quality.reliability_flag or "Unknown" }}</dd>
+      </div>
+      <div>
+        <dt>Underfueling flag</dt>
+        <dd>{{ "Unknown" if trends_view.summary.possible_underfueling_flag is not defined else ("Yes" if trends_view.summary.possible_underfueling_flag else "No") }}</dd>
+      </div>
+      <div>
+        <dt>Last data date</dt>
+        <dd>{{ trends_view.data_quality.last_sync_at | display_datetime("Missing") }}</dd>
+      </div>
+    </dl>
+  </article>
+
+  {% for snapshot in trends_view.snapshots %}
+  <article class="panel metric-card">
+    {{ ui.icon(snapshot.label) }}
+    <span class="metric-label">{{ snapshot.label }}</span>
+    <strong class="metric-value">
+      {{ snapshot.value if snapshot.value is not none else "Missing" }}
+      {% if snapshot.value is not none %}<span>{{ snapshot.unit }}</span>{% endif %}
+    </strong>
+    <span class="metric-comparison">{{ snapshot.comparison }}</span>
+    <span class="metric-delta">
+      {{ snapshot.delta_label }}:
+      {{ snapshot.delta if snapshot.delta is not none else "Unknown" }}
+    </span>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+{% endif %}
+{% if trend_view in ("chart", "full") %}
+<script type="application/json" id="trend-data">{{ trends_view.chart | tojson }}</script>
+{% if trends_view.history_unavailable %}<p role="alert">Couldn’t load your trend history. Please try again later.</p>
+{% elif trend_view == "full" and not trends_view.series %}<p>No measurements found for this profile in the last year.</p>{% endif %}
+{% endif %}
+{% if network_scope and trend_timings %}
+<script type="application/json" id="trend-timings">{{ trend_timings | tojson }}</script>
+{% endif %}
+</div>

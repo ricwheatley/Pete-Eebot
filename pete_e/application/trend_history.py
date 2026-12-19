@@ -13,6 +13,8 @@ from pete_e.domain.profile import UserProfile
 History = list[dict[str, Any]]
 Key = tuple[UserProfile, date, date]
 HISTORY_DAYS = 365
+DEFAULT_CHART_DAYS = 28
+CHART_WINDOWS = (DEFAULT_CHART_DAYS, 90, 180, HISTORY_DAYS)
 RECENT_DAYS = 7
 RECENT_SECONDS = 120
 FULL_SECONDS = 30 * 60

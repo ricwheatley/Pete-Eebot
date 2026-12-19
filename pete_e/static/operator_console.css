@@ -1066,3 +1066,22 @@ html { scroll-padding-block: calc(86px + env(safe-area-inset-top)) calc(98px + e
   font-weight: 700;
   color: var(--accent);
 }
+
+#trends { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#trends [hidden] { display: none; }
+#trends [role="status"]:empty { display: none; }
+#trends [role="status"] { color: var(--muted); }
+#trends [aria-busy="true"] [role="status"] { color: var(--accent); }
+#trends .controls-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#trends input, #trends select, #trends button { min-height: 44px; }
+#trend-range {
+  border: 1px solid var(--border);
+  border-radius: .7rem;
+  padding: .4rem;
+  background: var(--surface-muted);
+  color: var(--accent);
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 650;
+}
+#trends .sync-note { margin-bottom: 0; }
