@@ -80,6 +80,24 @@ Trends visits used one annual read. Check sign-in, then Trends and its
 12-month range, then Account on the phone. Compare [delivery evidence](../runtime_deploy_runbook.md#direct-apple-health-delivery)
 against Apple Health uploads. No manual sync, test meal or upload is needed.
 
+### Incremental Trends refresh after #226
+
+Branch `feature/trends-cache-read-timings` from `fecb86b8`. The two-minute
+expiry above now applies to the latest seven chart days. Reuse earlier health
+rows for up to 30 minutes from the full read, with the same 16-entry bound and
+profile checks. Refresh on demand or during existing warmups. The chart reader
+replaces the recent window even when rows disappear, and reloads the six days
+of context for body age. Strength joins run live for the resolved profile.
+Coaching state and daily summary remain independent. No schema or operational
+configuration changes. Reverting the application clears the process cache.
+
+A local disposable PostgreSQL check with 105,120 synthetic five-minute step
+observations recorded median chart health query and fetch times of 297 ms
+for full reads and 8 ms for recent refreshes across three runs each. Hits
+skipped this query. These numbers describe that fixture only. Follow the
+[phone check](../runtime_deploy_runbook.md#investigate-slow-trends-reads)
+to locate the cost on the deployed server.
+
 ## User view and Plan follow-up to #217
 
 The old owner switch simulated a read-only account. Existing selections

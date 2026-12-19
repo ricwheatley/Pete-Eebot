@@ -797,6 +797,32 @@ scoped to the owner login, expiring after 30 minutes of inactivity. The app
 records no URLs, cookies or page content in results. Normal request logs and
 rate-limit records still apply. No special server setup or AI calls are needed.
 
+### Investigate slow Trends reads
+
+Use **Time Wi-Fi** or **Time 5G**, visit Trends, open another page such as
+Food, then revisit Trends and tap **Finish**. Use **Copy results**. Keep the
+connection unchanged for this comparison. Login and opening Today can already
+have warmed the chart before the first timed visit.
+
+| Chart cache | Meaning |
+| --- | --- |
+| Full year | Loaded the full chart window. Expect this after a restart, a date or profile change, eviction or 30 minutes. |
+| Hit | Reused cached health rows. The age shown is time since the last full read. |
+| Last 7 days | Replaced the latest seven days. The query includes six earlier days for rolling calculations. |
+| Shared read | Waited for an existing load. The Wait time belongs to this request. |
+| Bypassed | This request did not use the browser cache. Check whether history is available. |
+
+The application records a `trends_reads` event for the page or warmup with
+the cache outcome, failed read names and durations. Only full owners receive
+the timing details in Trends HTML. Diagnostics copies known labels and timings.
+Chart, coach state and daily summary times include their own nested reads.
+Health includes obtaining a connection and processing results. **Health SQL**
+measures executing and fetching that health query through the database driver.
+Strength, workouts and plan measure the respective reader calls, which can span
+multiple statements. An unavailable optional source can still have a duration.
+Avoid adding nested times to the totals. Some time in Pete also covers
+authentication, chart preparation and HTML rendering.
+
 ## Direct Apple Health delivery
 
 Open [Apple Health uploads](/console/maintenance/apple) as an owner. Choose

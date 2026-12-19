@@ -61,7 +61,7 @@
   {% elif not trends_view.series %}
   <p>No measurements found for this profile in the last year.</p>
   {% else %}
-  <p class="sync-note">Chart history may take up to two minutes to refresh.</p>
+  <p class="sync-note">On each visit, readings from the last seven days may be up to two minutes old. Older readings can lag by up to 30 minutes.</p>
   <div class="controls-row">
     <select id="metric-a" class="metric-select" aria-label="Metric A">
       <option value="">Metric A</option>
@@ -93,4 +93,7 @@
 </section>
 
 <script type="application/json" id="trend-data">{{ trends_view.chart | tojson }}</script>
+{% if network_scope and trend_timings %}
+<script type="application/json" id="trend-timings">{{ trend_timings | tojson }}</script>
+{% endif %}
 {% endblock %}

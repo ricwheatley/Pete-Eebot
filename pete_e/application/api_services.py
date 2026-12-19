@@ -15,6 +15,7 @@ from pete_e.application.dated_training import read_training
 from pete_e.application.trend_history import HISTORY_DAYS, TrendHistory
 from pete_e.config import settings
 from pete_e.application.nutrition_service import build_nutrition_context_for_profile
+from pete_e import trend_timing
 from pete_e.application import alerts
 from pete_e.application.profile_service import ProfileService, require_global_read
 from pete_e.application.profile_health import ProfileHealthReader
@@ -329,10 +330,11 @@ class MetricsService(_DateParserMixin):
         """Return one daily row from the authorized profile health scope."""
 
         target_date = self._parse_iso_date(iso_date, "date")
-        profile = self._profile_service.resolve_profile(
-            profile_slug,
-            principal=principal,
-        )
+        with trend_timing.measure("profile"):
+            profile = self._profile_service.resolve_profile(
+                profile_slug,
+                principal=principal,
+            )
         try:
             row = ProfileHealthReader(
                 self._dal,
@@ -355,18 +357,11 @@ class MetricsService(_DateParserMixin):
     ) -> list[dict[str, Any]]:
         """Return profile-authorized health history for an internal consumer."""
 
-        profile = self._profile_service.resolve_profile(
-            profile_slug,
-            principal=principal,
-        )
-
-        def load():
-            return ProfileHealthReader(
-                self._dal,
-                profile,
-                target_date=end_date,
-                include_global_strength=True,
-            ).get_historical_data(start_date, end_date)
+        with trend_timing.measure("profile"):
+            profile = self._profile_service.resolve_profile(
+                profile_slug,
+                principal=principal,
+            )
 
         from pete_e.domain.command_target import current_target
 
@@ -375,8 +370,21 @@ class MetricsService(_DateParserMixin):
                 profile.id is None or not profile.is_active or current_target() is not None
                 or not principal.user or (end_date - start_date).days != HISTORY_DAYS
             ):
-                return [] if warm else load()
-            return self._trend_history.read((profile, start_date, end_date), load, warm=warm)
+                return [] if warm else ProfileHealthReader(
+                    self._dal, profile, target_date=end_date,
+                ).get_historical_data(start_date, end_date)
+            # The reader includes six lead-in days for rolling body age. Only
+            # health rows are reusable. Reapply workout ownership on every visit.
+            reader = ProfileHealthReader(
+                self._dal, profile, target_date=end_date, include_global_strength=False,
+            )
+            rows = self._trend_history.read(
+                (profile, start_date, end_date),
+                lambda: reader.get_historical_data(start_date, end_date),
+                recent=lambda cutoff: reader.get_historical_data(cutoff, end_date),
+                warm=warm,
+            )
+            return [] if warm else reader.chart_with_strength(rows, start_date, end_date)
         except Exception as exc:
             raise DataAccessError("Failed to load profile health history.") from exc
 
@@ -504,10 +512,11 @@ class MetricsService(_DateParserMixin):
         if resolved_profile is not None:
             profile = resolved_profile
         else:
-            profile = self._profile_service.resolve_profile(
-                profile_slug,
-                principal=principal,
-            )
+            with trend_timing.measure("profile"):
+                profile = self._profile_service.resolve_profile(
+                    profile_slug,
+                    principal=principal,
+                )
         return self._coach_state_for_profile(target_date, profile, health_reader=health_reader)
 
     def bound_coach_state(
@@ -554,15 +563,17 @@ class MetricsService(_DateParserMixin):
             rows = list(scoped_reader.get_historical_data(history_start, target_date) or [])
         except Exception as exc:
             raise DataAccessError("Failed to load coaching history.") from exc
-        workouts = self._recent_workouts_for_profile(
-            profile,
-            days=14,
-            end_date=target_date,
-        )
-        plan_context = self.plan_context(
-            target_date.isoformat(),
-            profile_id=profile.id,
-        )
+        with trend_timing.measure("workouts"):
+            workouts = self._recent_workouts_for_profile(
+                profile,
+                days=14,
+                end_date=target_date,
+            )
+        with trend_timing.measure("plan"):
+            plan_context = self.plan_context(
+                target_date.isoformat(),
+                profile_id=profile.id,
+            )
         state = self._derive_coach_state(target_date, rows, workouts, plan_context, emit_alerts=not compact)
         state.pop("readiness_reasons")
         if compact:

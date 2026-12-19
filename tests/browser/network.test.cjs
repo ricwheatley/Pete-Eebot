@@ -8,7 +8,7 @@ const base = readFileSync("pete_e/static/operator_console.js", "utf8");
 const network = readFileSync("pete_e/static/network.js", "utf8");
 const diagnostics = "/console/maintenance/network";
 
-function browser({path = diagnostics, storage = new Map(), scope = "owner", responses = []} = {}) {
+function browser({path = diagnostics, storage = new Map(), scope = "owner", responses = [], report} = {}) {
   const events = {};
   const elements = new Map();
   const calls = [];
@@ -23,13 +23,14 @@ function browser({path = diagnostics, storage = new Map(), scope = "owner", resp
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   }
+  if (report) get("trend-timings").textContent = JSON.stringify(report);
   get("test").dataset.test = "wifi";
   get("time").dataset.time = "mobile";
   let clock = 0;
   const context = vm.createContext({
     document: {
       body: {dataset: {networkScope: scope}}, cookie: "peteeebot_csrf=synthetic",
-      createElement: element, getElementById: id => id.startsWith("net-") ? get(id) : null, addEventListener() {},
+      createElement: element, getElementById: id => id.startsWith("net-") || id === "trend-timings" && report ? get(id) : null, addEventListener() {},
       querySelector: selector => selector === ".topbar" ? get("bar") : null,
       querySelectorAll: selector => {
         if (selector === "[data-test]") return [get("test")];
@@ -135,4 +136,26 @@ test("only opted-in primary visits survive return, with expiry and owner session
   const expired = new Map([["pete.network.v1", JSON.stringify({...data, expires: Date.now() - 1})]]);
   assert.equal(browser({storage: expired}).helpers.read().visits.length, 0);
   assert.equal(browser({storage, scope: "other"}).helpers.read().visits.length, 0);
+});
+
+test("Trends visits keep only known timings and show live reads alongside cache state", () => {
+  const {storage, get} = browser();
+  get("time").click();
+  const report = {
+    cache: "recent", age_seconds: 152, failed: ["history_strength", "private"],
+    ms: {history: 96, history_sql: 70, history_strength: 2, coach: 20,
+      daily: 10, daily_health: "private", unexpected: 9999},
+    query: "private",
+  };
+  const trends = browser({path: "/console/trends", storage, report});
+  trends.events.load();
+  const returned = browser({storage});
+  const data = returned.helpers.read();
+  assert.doesNotMatch(JSON.stringify(data), /private|unexpected|query/);
+  const text = returned.get("net-visits").children.map(el => el.textContent).join("\n");
+  assert.match(text, /Chart cache · Last 7 days · Full read 152 s ago/);
+  assert.match(text, /Health SQL\s70\sms/);
+  assert.match(text, /Strength\s2\sms \(unavailable\)/);
+  assert.match(text, /Coach state · 20 ms/);
+  assert.match(text, /Daily summary · 10 ms/);
 });

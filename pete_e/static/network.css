@@ -78,3 +78,6 @@
 #net-grid > :nth-child(3), #net-grid > :nth-child(6) { color: var(--secondary); }
 #net-grid > :nth-child(5), #net-grid > :nth-child(6) { font-size: 1.1em; }
 #net-results details { margin-top: .5rem; }
+
+#net-visits h4 { margin: .65rem 0 0; font-size: .9rem; color: var(--secondary); }
+#net-visits h4 + p { margin-top: .1rem; }

@@ -45,6 +45,7 @@
     <p>Median is the middle total time for successful small requests. First byte includes connection setup and waiting for Pete. Pete time covers the app up to its response headers, including security checks.</p>
     <p>If first byte is much slower on Wi-Fi with similar Pete time, investigate the network path. If Pete time is high on both, check the app. These tests alone can’t prove NAT loopback.</p>
     <p>DNS, TCP and TLS show lookup, connection and encryption times when visible. A dash means unavailable, often because the browser reused a connection.</p>
+    <p>For Trends, Chart shows the history cache and any live reads. Coach state and Daily summary always run separately. Stage totals include their reads. Health includes Health SQL, the time to execute the query and fetch its rows.</p>
     <p>Download speed includes waiting for this small file. Page load includes the document and initial assets. Later updates, like Today’s dashboard refresh, may finish afterwards.</p>
   </details>
   <div class="net-pair">
