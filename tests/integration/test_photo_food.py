@@ -201,6 +201,7 @@ def test_unclear_photo_invites_retake_and_never_logs(runtime, browser, food_ai):
     result = browser.post(PATH + "/estimate", json=photo(engine))
     assert result.status_code == 400
     assert "another photo" in result.json()["error"]["message"]
+    assert "add a hint" in result.json()["error"]["message"]
     assert not engine.day()["entries"]
 
 
