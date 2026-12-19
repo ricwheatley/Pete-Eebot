@@ -792,27 +792,47 @@ that page's server work. Page load includes initial assets and can exclude
 later updates such as Today’s dashboard refresh.
 
 Timing real pages is opt-in for five minutes or until returning to diagnostics.
-The last 12 primary page loads and latest test per label are kept in tab storage
+The last 12 primary navigation attempts and latest test per label are kept in tab storage
 scoped to the owner login, expiring after 30 minutes of inactivity. The app
-records no URLs, cookies or page content in results. Normal request logs and
+keeps up to six section requests per Trends visit. It records no URLs, cookies,
+readings or page content in results. Normal request logs and
 rate-limit records still apply. No special server setup or AI calls are needed.
 
 ### Investigate slow Trends reads
 
-Use **Time Wi-Fi** or **Time 5G**, visit Trends, open another page such as
-Food, then revisit Trends and tap **Finish**. Use **Copy results**. Keep the
-connection unchanged for this comparison. Login and opening Today can already
-have warmed the chart before the first timed visit.
+Use **Time Wi-Fi** or **Time 5G**, visit Trends, let both sections load, then
+select **3 months**. Open Food, revisit Trends and tap **Finish**. Use **Copy
+results**. Keep the connection unchanged for this comparison. If a page stalls,
+tap another tab in Pete's menu and finish there.
+
+- **Shell** measures the initial Trends page. **Tap to load** starts at the
+  menu tap. **Document download** spans first to last response byte.
+- Chart and summary load independently. **Headers** starts at the section
+  request. **Download** runs from headers through reading the body. KiB shows
+  decoded body size. **Draw** measures synchronous canvas work, excluding
+  subsequent screen paint. **From tap** includes any time spent choosing a
+  longer range after arriving.
+- **Cancelled** can mean a different range superseded a request. **Abandoned**
+  means a page or section was still outstanding when leaving or ending the
+  recording. This is a browser observation. Pete may still have returned 200.
+  Closing the tab or terminating the app can lose the timing. Each section
+  times out after 15 seconds and can be retried independently.
+
+Login and Today warm the 28-day chart. Seven days uses the same data. The
+browser requests 90, 180 or 365 days on demand and reuses loaded history while
+the page stays open. Custom dates use the smallest window covering the start.
+The server caches health rows by profile and date range. The full report at
+`/console/trends?view=full` remains available as a fallback.
 
 | Chart cache | Meaning |
 | --- | --- |
-| Full year | Loaded the full chart window. Expect this after a restart, a date or profile change, eviction or 30 minutes. |
+| Full window | Loaded the requested chart window. Expect this for a new range, after a restart, a date or profile change, eviction or 30 minutes. |
 | Hit | Reused cached health rows. The age shown is time since the last full read. |
 | Last 7 days | Replaced the latest seven days. The query includes six earlier days for rolling calculations. |
 | Shared read | Waited for an existing load. The Wait time belongs to this request. |
 | Bypassed | This request did not use the browser cache. Check whether history is available. |
 
-The application records a `trends_reads` event for the page or warmup with
+The application records a `trends_reads` event for each chart, summary, full report or warmup with
 the cache outcome, failed read names and durations. Only full owners receive
 the timing details in Trends HTML. Diagnostics copies known labels and timings.
 Chart, coach state and daily summary times include their own nested reads.

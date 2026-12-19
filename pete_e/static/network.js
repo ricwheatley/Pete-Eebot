@@ -60,7 +60,7 @@
     if (!Object.hasOwn(caches, trend?.cache)) return;
     const age = ["hit", "recent"].includes(trend.cache) && Number.isInteger(trend.age)
       ? " · Full read " + trend.age + " s ago" : "";
-    line(parent, "h4", "Chart cache · " + caches[trend.cache] + age);
+    if (Number.isFinite(trend.ms?.history)) line(parent, "h4", "Chart cache · " + caches[trend.cache] + age);
     const duration = key => ms(trend.ms?.[key]) +
       (Array.isArray(trend.failed) && trend.failed.includes(key) ? " (unavailable)" : "");
     for (const [stage, label] of Object.entries(stages)) {
@@ -72,6 +72,36 @@
       }
       line(parent, "h4", label + " · " + duration(stage));
       if (parts.length) line(parent, "p", parts.join(" · "));
+    }
+  }
+
+  function visitDetail(parent, visit) {
+    const name = labels[visit.label] + " · " + visit.page;
+    if (Number.isFinite(visit.abandoned)) {
+      line(parent, "h3", name + " · Abandoned after " + ms(visit.abandoned));
+    } else {
+      detail(parent, name + (visit.parts ? " · Shell " : " · Load ") + ms(visit.load), visit);
+      const tap = Number.isFinite(visit.tap) ? "Tap to load " + ms(visit.tap) + " · " : "";
+      line(parent, "p", tap + "Document download " + ms(visit.download));
+    }
+    if (visit.page !== "Trends") return;
+    if (visit.trend) chartDetail(parent, visit.trend);
+    const outcomes = {ready: "Ready", failed: "Failed", timeout: "Timeout",
+      abandoned: "Abandoned", cancelled: "Cancelled"};
+    for (const item of visit.parts || []) {
+      if (!Object.hasOwn(outcomes, item.state)) continue;
+      const title = item.name === "summary" ? "Summary" :
+        "Chart" + (Number.isInteger(item.days) ? " · " + item.days + " days" : "");
+      line(parent, "h4", title + " · " + outcomes[item.state] + " · " + ms(item.total));
+      const parts = [];
+      if (!visit.direct && Number.isFinite(item.ready)) parts.push("From tap " + ms(item.ready));
+      if (Number.isFinite(item.first)) parts.push("Headers " + ms(item.first));
+      if (Number.isFinite(item.app)) parts.push("Pete " + ms(item.app));
+      if (Number.isFinite(item.download)) parts.push("Download " + ms(item.download));
+      if (Number.isFinite(item.bytes)) parts.push((item.bytes / 1024).toFixed(1) + " KiB");
+      if (Number.isFinite(item.draw)) parts.push("Draw " + item.draw.toFixed(1) + " ms");
+      if (parts.length) line(parent, "p", parts.join(" · "));
+      if (item.trend) chartDetail(parent, item.trend);
     }
   }
 
@@ -111,8 +141,7 @@
     }
     for (const visit of state.visits) {
       if (!Object.values(pages).includes(visit?.page) || !Object.hasOwn(labels, visit.label)) continue;
-      detail(visits, labels[visit.label] + " · " + visit.page + " · Load " + ms(visit.load), visit);
-      if (visit.page === "Trends") chartDetail(visits, visit.trend);
+      visitDetail(visits, visit);
     }
     byId("copy").disabled = !!active || (byId("results").hidden && !visits.childElementCount);
   }
@@ -196,12 +225,16 @@
   }
 
   function finish() {
+    if (state.recording) Object.assign(state, read());
     window.clearTimeout(recordingTimer);
     byId("finish").hidden = true;
     byId("recording").textContent = "";
     if (state.recording) {
+      const end = Math.min(Date.now(), state.recording.until);
+      for (const visit of state.visits) networkTimings.abandon(visit, end);
       delete state.recording;
       persist();
+      render();
     }
   }
 

@@ -127,6 +127,8 @@ def _assert_artifact_contents(members: set[str], *, wheel: bool) -> None:
         "pete_e/templates/console/measurements.html",
         "pete_e/static/operator_console.css",
         "pete_e/static/operator_console.js",
+        "pete_e/static/trends.js",
+        "pete_e/templates/console/trend_part.html",
         "pete_e/static/network.js",
         "pete_e/static/network.css",
         "pete_e/templates/console/network.html",

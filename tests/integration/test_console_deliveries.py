@@ -111,8 +111,22 @@ def test_launch_warms_profile_history_without_caching_readiness(runtime, monkeyp
     ) as browser:
         assert browser.get("/console").status_code == 200
         assert history.call_count == 1
+        # 28 visible days plus six days of rolling calculation context.
+        assert history.call_args.args == (runtime.a, today - timedelta(days=33), today)
         for _ in range(2):
-            page = browser.get("/console/trends")
+            assert browser.get("/console/trends").status_code == 200
+            chart = browser.get("/console/trends?view=chart")
+            assert '"cache": "hit"' in chart.text
+            assert history.call_count == 1
+        summary = browser.get("/console/trends?view=summary")
+        assert "Readiness" in summary.text
+        assert history.call_count == 3
+        assert all(
+            (end - start).days < 60
+            for _, start, end in (call.args for call in history.call_args_list)
+        )
+        for _ in range(2):
+            page = browser.get("/console/trends?view=full")
             assert (
                 page.status_code == 200 and "no-store" in page.headers["cache-control"]
             )
@@ -159,7 +173,7 @@ def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypa
 
     def visit(at, outcome):
         clock[0] = at
-        response = browser.get("/console/trends")
+        response = browser.get("/console/trends?view=full")
         assert response.status_code == 200
         report = payload(response.text, "timings")
         assert report["cache"] == outcome
@@ -196,3 +210,12 @@ def test_trends_measures_live_postgres_and_limits_recent_query(runtime, monkeypa
         assert visit(119, "hit") == (80, 80)
         assert visit(120, "recent") == (80, 81)
         assert visit(1800, "full") == (81, 81)
+        for days in (28, 90, 180, 365):
+            response = browser.get(f"/console/trends?view=chart&days={days}")
+            assert response.status_code == 200
+            data = payload(response.text, "data")
+            assert len(data["days"]) == days
+            assert data["days"][0][0] == (today - timedelta(days=days - 1)).isoformat()
+            assert data["days"][-1][0] == today.isoformat()
+            assert all(999 not in row for row in data["days"])
+            assert "coach_sql" not in payload(response.text, "timings")["ms"]

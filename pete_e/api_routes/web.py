@@ -15,6 +15,7 @@ from fastapi import HTTPException, Request
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from pete_e.application.trend_history import CHART_WINDOWS, DEFAULT_CHART_DAYS, HISTORY_DAYS
 from pete_e.api_routes import dependencies
 from pete_e.api_routes.dependencies import operator_today as _operator_today
 from pete_e.api_errors import get_or_create_correlation_id
@@ -118,7 +119,7 @@ PETE_POSES = (
 CONSOLE_ASSETS = {
     ext: f"/static/{name}?v={sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:16]}"
     for ext, name in (
-        ("network_css", "network.css"), ("network_js", "network.js"),
+        ("trends_js", "trends.js"), ("network_css", "network.css"), ("network_js", "network.js"),
         ("usage_css", "usage.css"), ("css", "operator_console.css"), ("js", "operator_console.js"), ("theme", "theme.js"),
         ("measurements_css", "measurements.css"), ("measurements_js", "measurements.js"),
         ("manifest", "pete.webmanifest"), ("products", "products.js"), ("food_js", "food.js"), ("food_css", "food.css"),
@@ -1060,16 +1061,38 @@ def console_plan(request: Request):
 
 @router.get("/console/trends")
 def console_trends(request: Request):
-    def context(user: AuthUser):
-        with dependencies.trace_trends("page") as timings:
-            view = _console_read_model().trends(
-                target_date=_operator_today(),
-                principal=AuthenticatedPrincipal.for_user(user),
-            )
-        return {"trends_view": view, "trend_timings": timings.report()}
+    view = _query_value(request, "view", "shell")
 
+    def context(user: AuthUser):
+        if view not in {"shell", "chart", "summary", "full"}:
+            raise HTTPException(400, "Unknown Trends view.")
+        window = _query_value(request, "days", str(DEFAULT_CHART_DAYS))
+        if window not in {str(days) for days in CHART_WINDOWS}:
+            raise HTTPException(400, "Unsupported chart range.")
+        today = _operator_today()
+        # Reject a late fragment in a different login, role or calendar day.
+        token = dependencies.session_token_from_request(request)
+        scope = sha256(f"trends:{token}:{user.id}:{user.roles}:{today}".encode()).hexdigest()[:24]
+        result = {
+            "trend_scope": scope, "trend_view": view, "trend_days": int(window),
+            "trend_today": today, "trend_first": today - timedelta(days=HISTORY_DAYS - 1),
+        }
+        if view == "shell":
+            return result
+        with dependencies.trace_trends(view) as timings:
+            model = _console_read_model()
+            principal = AuthenticatedPrincipal.for_user(user)
+            if view == "chart":
+                data = model.trend_chart(target_date=today, principal=principal, days=int(window))
+            elif view == "summary":
+                data = model.snapshots(target_date=today, principal=principal)
+            else:
+                data = model.trends(target_date=today, principal=principal)
+        return {**result, "trends_view": data, "trend_timings": timings.report()}
+
+    template = "trend_part" if view in {"chart", "summary"} else "trends"
     return _render_console(
-        request, "trends", template_name="console/trends.html", context_loader=context,
+        request, "trends", template_name=f"console/{template}.html", context_loader=context,
     )
 
 

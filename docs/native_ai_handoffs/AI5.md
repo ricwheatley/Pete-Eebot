@@ -98,6 +98,23 @@ skipped this query. These numbers describe that fixture only. Follow the
 [phone check](../runtime_deploy_runbook.md#investigate-slow-trends-reads)
 to locate the cost on the deployed server.
 
+### Progressive Trends after #227
+
+Branch `feature/progressive-trends-navigation` from `d3e298e3`. The initial
+page performs no chart or coaching reads. Independent authenticated requests
+load 28 days and the live summary, with separate retries and a login, role and
+day check before display. Warmups use 28 days plus rolling context. Larger
+ranges reuse the existing bounded cache. The full server-rendered report stays
+available at `/console/trends?view=full`. No schema, credential, scheduling or
+deployment changes. Revert the application to roll back.
+
+Owner diagnostics start on menu tap and retain interrupted attempts, download
+times and chart draw time. Local mobile Chromium and disposable PostgreSQL
+checks covered delayed sections, range changes, retries and leaving mid-load.
+Use the [phone check](../runtime_deploy_runbook.md#investigate-slow-trends-reads)
+to verify iPhone timing on both networks. The local checks cannot establish
+the cause of a home Wi-Fi delay.
+
 ## User view and Plan follow-up to #217
 
 The old owner switch simulated a read-only account. Existing selections

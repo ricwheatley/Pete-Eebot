@@ -30,7 +30,8 @@ function browser({path = diagnostics, storage = new Map(), scope = "owner", resp
   const context = vm.createContext({
     document: {
       body: {dataset: {networkScope: scope}}, cookie: "peteeebot_csrf=synthetic",
-      createElement: element, getElementById: id => id.startsWith("net-") || id === "trend-timings" && report ? get(id) : null, addEventListener() {},
+      createElement: element, getElementById: id => id.startsWith("net-") || id === "trend-timings" && report ? get(id) : null,
+      addEventListener(name, handler) { if (name === "click") events.documentClick = handler; },
       querySelector: selector => selector === ".topbar" ? get("bar") : null,
       querySelectorAll: selector => {
         if (selector === "[data-test]") return [get("test")];
@@ -49,7 +50,7 @@ function browser({path = diagnostics, storage = new Map(), scope = "owner", resp
     },
     performance: {
       now: () => clock,
-      getEntriesByType: () => [{startTime: 0, responseStart: 170, loadEventEnd: 270,
+      getEntriesByType: () => [{startTime: 0, responseStart: 170, responseEnd: 200, loadEventEnd: 270,
         serverTiming: [{name: "pete", duration: 81}]}],
       getEntriesByName: () => [{startTime: 0, responseStart: 15, responseEnd: 18}],
     },
@@ -158,4 +159,62 @@ test("Trends visits keep only known timings and show live reads alongside cache 
   assert.match(text, /Strength\s2\sms \(unavailable\)/);
   assert.match(text, /Coach state · 20 ms/);
   assert.match(text, /Daily summary · 10 ms/);
+});
+
+test("a second tap preserves the abandoned attempt even if the first document never arrives", () => {
+  const session = browser();
+  session.get("time").click();
+  session.helpers.start("/console/trends");
+  session.helpers.start("/console/food");
+  const food = browser({path: "/console/food", storage: session.storage});
+  food.events.load();
+  const results = browser({storage: session.storage});
+  const [completed, abandoned] = results.helpers.read().visits;
+  assert.equal(completed.page, "Food");
+  assert.equal(completed.download, 30);
+  assert.equal(completed.load, 270);
+  assert.equal(abandoned.page, "Trends");
+  assert.ok(Number.isFinite(abandoned.abandoned));
+  assert.equal(abandoned.load, undefined);
+  assert.match(results.get("net-visits").children.map(el => el.textContent).join("\n"),
+    /Trends · Abandoned after/);
+});
+
+test("a late chart cancellation keeps the completed summary and excludes untrusted data", () => {
+  const {get, storage, helpers} = browser();
+  get("time").click();
+  helpers.start("/console/trends");
+  const visit = browser({path: "/console/trends", storage});
+  visit.events.load();
+  visit.helpers.part("summary", {state: "ready", total: 111, download: 21, bytes: 2048, payload: "private"});
+  visit.helpers.part("chart", {state: "loading", days: 28, first: 70});
+  visit.events.documentClick({button: 0, target: {closest: () => ({hasAttribute: () => false})}});
+  visit.helpers.part("chart", {state: "failed", total: 120});
+  visit.events.pagehide();
+  const returned = browser({storage});
+  const data = returned.helpers.read();
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  const text = returned.get("net-visits").children.map(el => el.textContent).join("\n");
+  assert.match(text, /Summary · Ready · 111 ms/);
+  assert.match(text, /Download 21 ms · 2.0 KiB/);
+  assert.match(text, /Chart · 28 days · Abandoned/);
+  assert.match(text, /Headers 70 ms/);
+});
+
+test("recording is opt-in and retains real failures, timeouts and drawing times", () => {
+  const session = browser();
+  session.helpers.start("/console/trends");
+  assert.equal(session.storage.size, 0);
+  session.get("time").click();
+  const visit = browser({path: "/console/trends", storage: session.storage});
+  visit.events.load();
+  visit.helpers.part("chart", {state: "failed", days: 28, total: 45});
+  visit.helpers.part("chart", {state: "timeout", days: 28, total: 15000});
+  visit.helpers.part("chart", {state: "ready", days: 28, total: 100, draw: 3.125});
+  visit.events.pagehide();
+  const returned = browser({storage: session.storage});
+  const text = returned.get("net-visits").children.map(el => el.textContent).join("\n");
+  assert.match(text, /Failed · 45 ms/);
+  assert.match(text, /Timeout · 15000 ms/);
+  assert.match(text, /Draw 3.1 ms/);
 });
