@@ -19,6 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 
+from pete_e import trend_timing
 from pete_e.config import settings
 from pete_e.infrastructure.db_conn import get_database_url
 from pete_e.infrastructure import log_utils
@@ -1718,16 +1719,17 @@ class PostgresDal(PlanRepository):
             ORDER BY dates.date ASC;
         """
         with self._get_cursor() as cur:
-            cur.execute(
-                sql_text,
-                {
-                    "profile_id": profile_id,
-                    "start_date": start_date,
-                    "end_date": end_date,
-                    "timezone_name": timezone_name,
-                },
-            )
-            rows = [dict(row) for row in cur.fetchall()]
+            with trend_timing.measure("sql"):
+                cur.execute(
+                    sql_text,
+                    {
+                        "profile_id": profile_id,
+                        "start_date": start_date,
+                        "end_date": end_date,
+                        "timezone_name": timezone_name,
+                    },
+                )
+                rows = [dict(row) for row in cur.fetchall()]
             if not include_sleep_times:
                 for row in rows:
                     row.pop("sleep_start", None)

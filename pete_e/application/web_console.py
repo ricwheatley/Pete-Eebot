@@ -13,6 +13,7 @@ from typing import Any, Callable
 from fastapi import HTTPException
 
 from pete_e.application.connection_summary import health_rows
+from pete_e import trend_timing
 from pete_e.application.trend_history import HISTORY_DAYS
 from pete_e.config import settings
 from pete_e.domain.auth import AuthenticatedPrincipal
@@ -28,9 +29,15 @@ def _error_payload(exc: Exception) -> dict[str, Any]:
     return {"status": "unavailable", "error": message}
 
 
-def _safe_load(loader: Callable[[], dict[str, Any]], fallback: dict[str, Any]) -> dict[str, Any]:
+def _safe_load(
+    loader: Callable[[], dict[str, Any]], fallback: dict[str, Any], *, trend_stage: str | None = None
+) -> dict[str, Any]:
     try:
-        payload = loader()
+        if trend_stage:
+            with trend_timing.measure(trend_stage, stage=True):
+                payload = loader()
+        else:
+            payload = loader()
     except Exception as exc:
         payload = _error_payload(exc)
     return payload if isinstance(payload, dict) else fallback
@@ -377,6 +384,7 @@ class WebConsoleReadModel:
         coach_state = _safe_load(
             lambda: self._metrics_service.coach_state(target_date.isoformat(), principal=principal),
             {"summary": {}, "derived": {}, "baselines": {}, "data_quality": {"status": "unavailable"}},
+            trend_stage="coach",
         )
         daily_summary = _safe_load(
             lambda: self._metrics_service.daily_summary_for_profile(
@@ -384,6 +392,7 @@ class WebConsoleReadModel:
                 principal=principal,
             ),
             {"metrics": {}, "data_quality": {"status": "unavailable"}},
+            trend_stage="daily",
         )
 
         baselines = coach_state.get("baselines") or {}
@@ -454,6 +463,7 @@ class WebConsoleReadModel:
                 )
             },
             {"rows": []},
+            trend_stage="history",
         )
         trend_rows = history.get("rows", [])
         series: list[dict[str, Any]] = []

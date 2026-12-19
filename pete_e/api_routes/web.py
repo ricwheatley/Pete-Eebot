@@ -1060,16 +1060,16 @@ def console_plan(request: Request):
 
 @router.get("/console/trends")
 def console_trends(request: Request):
-    return _render_console(
-        request,
-        "trends",
-        template_name="console/trends.html",
-        context_loader=lambda user: {
-            "trends_view": _console_read_model().trends(
+    def context(user: AuthUser):
+        with dependencies.trace_trends("page") as timings:
+            view = _console_read_model().trends(
                 target_date=_operator_today(),
                 principal=AuthenticatedPrincipal.for_user(user),
             )
-        },
+        return {"trends_view": view, "trend_timings": timings.report()}
+
+    return _render_console(
+        request, "trends", template_name="console/trends.html", context_loader=context,
     )
 
 

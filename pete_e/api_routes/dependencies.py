@@ -1,5 +1,6 @@
 import concurrent.futures
 import contextvars
+from contextlib import contextmanager
 import hashlib
 import hmac
 import re
@@ -22,6 +23,7 @@ from pete_e.client_identity import client_identity
 from pete_e.application.trend_history import HISTORY_DAYS
 from pete_e.application.api_services import MetricsService, PlanService, StatusService
 from pete_e.application.composition import provide_metrics_service
+from pete_e import trend_timing
 from pete_e.application import alerts
 from pete_e.application.concurrency_guard import OperationInProgress, high_risk_operation_guard
 from pete_e.application.jobs import ApplicationJobService
@@ -326,14 +328,26 @@ def operator_today() -> date:
     return datetime.now(timezone).date()
 
 
+@contextmanager
+def trace_trends(source: str):
+    with trend_timing.capture() as timings:
+        try:
+            yield timings
+        finally:
+            log_utils.log_event(
+                event="trends_reads", source=source, timings=timings.report(),
+            )
+
+
 def warm_trends(user: AuthUser) -> None:
     """Optional read after the response. Do not enqueue a durable operation."""
     try:
         today = operator_today()
-        get_metrics_service().health_history_for_profile(
-            today - timedelta(days=HISTORY_DAYS), today,
-            principal=AuthenticatedPrincipal.for_user(user), warm=True,
-        )
+        with trace_trends("warmup"), trend_timing.measure("history", stage=True):
+            get_metrics_service().health_history_for_profile(
+                today - timedelta(days=HISTORY_DAYS), today,
+                principal=AuthenticatedPrincipal.for_user(user), warm=True,
+            )
     except Exception:
         log_utils.log_event(event="trends_warmup", outcome="unavailable", level="WARNING")
 

@@ -128,3 +128,164 @@ def test_dense_chart_preserves_zero_and_missing_values():
     assert [m["key"] for m in chart["metrics"]] == ["steps", "weight_kg"]
     assert chart["days"][0] == [START.isoformat(), 0, None]
     assert chart["days"][-1] == [DAY.isoformat(), 365, 70]
+
+
+def test_partial_refresh_replaces_deleted_days_and_preserves_hard_expiry():
+    from pete_e import trend_timing
+
+    tick = [0]
+    cache = TrendHistory(clock=lambda: tick[0])
+    key = (PROFILE, START, DAY)
+    older = {"date": DAY - timedelta(days=7), "steps": 1}
+    cutoff = DAY - timedelta(days=6)
+    full = Mock(
+        return_value=[older, {"date": cutoff, "steps": 2}, {"date": DAY, "steps": 3}]
+    )
+    recent = Mock(return_value=[{"date": cutoff, "steps": 0}])
+
+    def read(at, outcome, warm=False):
+        tick[0] = at
+        with trend_timing.capture() as trace:
+            rows = cache.read(key, full, warm=warm, recent=recent)
+            assert trace.cache == outcome
+        return rows
+
+    read(0, "full", warm=True)
+    assert len(read(119, "hit")) == 3
+    assert read(120, "recent") == [older, {"date": cutoff, "steps": 0}]
+    recent.assert_called_once_with(cutoff)
+    recent.side_effect = RuntimeError("offline")
+    with pytest.raises(RuntimeError):
+        read(240, "recent")
+    recent.side_effect = None
+    assert read(241, "recent")[0] == older
+    read(1799, "recent", warm=True)
+    full.assert_called_once()
+    full.return_value = []
+    assert read(1800, "full") == []
+    assert full.call_count == 2
+
+
+def test_recent_health_refresh_preserves_rolling_age_and_live_strength(monkeypatch):
+    from dataclasses import replace
+    from pete_e.application.profile_workouts import ProfileWorkoutReader
+
+    profiles, dal = Mock(), Mock()
+    profiles.resolve_profile.return_value = replace(
+        PROFILE, date_of_birth=date(1980, 1, 1)
+    )
+    tick = [0]
+    metrics = MetricsService(dal, profile_service=profiles)
+    metrics._trend_history = TrendHistory(clock=lambda: tick[0])
+    principal = AuthenticatedPrincipal.for_user(_user())
+    rows = [
+        {"date": DAY - timedelta(days=i), "steps": i, "weight_kg": 70 + i}
+        for i in range(15)
+    ]
+    dal.get_health_history_for_profile.side_effect = lambda _, start, end, **kw: [
+        row for row in rows if start <= row["date"] <= end
+    ]
+    strength = Mock(return_value=[{"date": DAY, "strength_volume_kg": 12}])
+    monkeypatch.setattr(ProfileWorkoutReader, "daily", strength)
+
+    def read(**kw):
+        return metrics.health_history_for_profile(START, DAY, principal=principal, **kw)
+
+    read(warm=True)
+    strength.assert_not_called()
+    original = read()
+    assert original[-1]["strength_volume_kg"] == 12
+    strength.return_value = []
+    assert read()[-1]["strength_volume_kg"] is None
+    rows[0]["steps"] = 1234
+    tick[0] = 120
+    fresh = read()
+    assert fresh[-1]["steps"] == 1234
+    assert fresh[-7]["date"] == DAY - timedelta(days=6)
+    assert fresh[-7]["body_age_years"] == original[-7]["body_age_years"]
+    assert dal.get_health_history_for_profile.call_args.args == (
+        1,
+        DAY - timedelta(days=12),
+        DAY,
+    )
+    assert dal.get_health_history_for_profile.call_count == 2
+
+
+def test_timings_are_isolated_and_never_contain_raw_exceptions():
+    from pete_e import trend_timing
+
+    with trend_timing.capture() as first:
+        with trend_timing.measure("coach", stage=True):
+            with pytest.raises(RuntimeError), trend_timing.measure("health"):
+                raise RuntimeError("private query and parameters")
+    assert set(first.report()["ms"]) == {"coach", "coach_health"}
+    assert first.report()["failed"] == ["coach_health"]
+    assert "private" not in str(first.report())
+    with trend_timing.capture() as second:
+        assert second.report()["ms"] == {}
+        assert second.report()["failed"] == []
+
+
+@pytest.mark.parametrize(
+    "role,view",
+    [("operator", ""), ("read_only", ""), ("owner", "personal-1"), ("owner", "1")],
+)
+def test_chart_read_timings_only_visible_in_full_owner_view(monkeypatch, role, view):
+    from tests.test_maintenance import session
+
+    _, request = session(monkeypatch, role)
+    request.cookies["pete_standard_view"] = view
+    with TestClient(
+        api.app, cookies=request.cookies, headers=request.headers
+    ) as browser:
+        response = browser.get("/console/trends")
+        assert response.status_code == 200
+        assert "trend-timings" not in response.text
+
+
+def test_wait_for_warm_read_tracks_wait_time_without_a_second_query(monkeypatch):
+    from pete_e import trend_timing
+
+    cache = TrendHistory()
+    key = (PROFILE, START, DAY)
+    started, waiting = Event(), Event()
+    mark = trend_timing.cache
+
+    def record(outcome, *args):
+        mark(outcome, *args)
+        if outcome == "wait":
+            waiting.set()
+
+    monkeypatch.setattr(trend_timing, "cache", record)
+
+    def load():
+        started.set()
+        assert waiting.wait(3)
+        return [{"date": DAY, "steps": 42}]
+
+    with ThreadPoolExecutor(1) as executor:
+        warm = executor.submit(cache.read, key, load, warm=True)
+        assert started.wait(3)
+        with trend_timing.capture() as trace:
+            rows = cache.read(key, Mock(side_effect=AssertionError), warm=False)
+        assert rows[0]["steps"] == 42
+        assert trace.cache == "wait" and trace.durations["history_wait"] >= 0
+        assert warm.result() == []
+
+
+def test_calendar_and_profile_changes_require_a_full_read():
+    from dataclasses import replace
+
+    cache = TrendHistory()
+    load = Mock(return_value=[])
+    recent = Mock(side_effect=AssertionError)
+    for profile, day in (
+        (PROFILE, DAY),
+        (PROFILE, DAY + timedelta(days=1)),
+        (replace(PROFILE, timezone="America/New_York"), DAY),
+        (replace(PROFILE, date_of_birth=date(1980, 2, 3)), DAY),
+    ):
+        cache.read(
+            (profile, day - timedelta(days=365), day), load, warm=True, recent=recent
+        )
+    assert load.call_count == 4

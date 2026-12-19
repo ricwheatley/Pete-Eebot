@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, cast
 
+from pete_e import trend_timing
 from pete_e.application.profile_workouts import ProfileWorkoutReader
 from pete_e.domain import metrics_service as metrics_analysis
 from pete_e.domain.body_age import calculate_body_age
@@ -222,14 +223,15 @@ class ProfileHealthReader:
             )
 
         health_start = start_date - timedelta(days=6)
-        raw_health = health_loader(
-            self._profile.id,
-            health_start,
-            end_date,
-            timezone_name=self._profile.timezone,
-            **({"include_sleep_times": True} if self._include_sleep_times else {}),
-        )
-        health_rows = [dict(row) for row in cast(Iterable[Mapping[str, Any]], raw_health or ())]
+        with trend_timing.measure("health"):
+            raw_health = health_loader(
+                self._profile.id,
+                health_start,
+                end_date,
+                timezone_name=self._profile.timezone,
+                **({"include_sleep_times": True} if self._include_sleep_times else {}),
+            )
+            health_rows = [dict(row) for row in cast(Iterable[Mapping[str, Any]], raw_health or ())]
         self._attach_body_age(health_rows)
 
         by_date = {
@@ -238,20 +240,31 @@ class ProfileHealthReader:
             if isinstance(row.get("date"), date) and row["date"] >= start_date
         }
         if self._include_global_strength:
-            for row in by_date.values():
-                row.update(strength_volume_kg=None, strength_status="unavailable")
-            try:
-                strength_rows = ProfileWorkoutReader(
-                    self._dal, self._profile, start_date, end_date
-                ).daily()
-            except Exception:
-                strength_rows = []
-            for row in strength_rows:
-                by_date.setdefault(row["date"], {"date": row["date"]}).update(row)
-
+            self._add_strength(by_date, start_date, end_date)
         self._cache_start = start_date
         self._cache_end = end_date
         self._cache_rows = [by_date[key] for key in sorted(by_date)]
+
+    def chart_with_strength(
+        self, health: list[dict[str, Any]], start_date: date, end_date: date
+    ) -> list[dict[str, Any]]:
+        """Join live profile workout evidence onto detached chart rows only."""
+        by_date = {row["date"]: row for row in health}
+        self._add_strength(by_date, start_date, end_date)
+        return [by_date[key] for key in sorted(by_date)]
+
+    def _add_strength(self, by_date, start_date: date, end_date: date) -> None:
+        for row in by_date.values():
+            row.update(strength_volume_kg=None, strength_status="unavailable")
+        try:
+            with trend_timing.measure("strength"):
+                strength_rows = ProfileWorkoutReader(
+                    self._dal, self._profile, start_date, end_date
+                ).daily()
+        except Exception:
+            strength_rows = []
+        for row in strength_rows:
+            by_date.setdefault(row["date"], {"date": row["date"]}).update(row)
 
     def _attach_body_age(self, rows: list[dict[str, Any]]) -> None:
         if self._profile.date_of_birth is None:
